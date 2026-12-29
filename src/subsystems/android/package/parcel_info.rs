@@ -3,9 +3,9 @@
 //! reply built by the package authority can be compared byte for byte with
 //! the one the reference SystemServer gave for the same data.
 //!
-//! Only the shapes the reference produced for an admitted app are accepted:
-//! component arrays, signatures, non-string metadata, shared libraries and
-//! squashed back references are refused as unsupported rather than skipped.
+//! The test readers cover only selected shapes. In particular, the PackageInfo
+//! reader refuses component arrays and signatures even though the writer
+//! emits them. Provider lists have their own shared-application reader.
 #![cfg_attr(
     not(any(test, feature = "keystore")),
     expect(
@@ -128,15 +128,7 @@ impl Out<'_> {
         self.int(i32::from(value));
     }
     fn s8(&mut self, value: Option<&str>) {
-        let Some(value) = value else {
-            self.int(-1);
-            return;
-        };
-        self.int(value.len() as i32);
-        let bytes = &mut self.0.bytes;
-        bytes.extend_from_slice(value.as_bytes());
-        bytes.push(0);
-        bytes.resize(bytes.len().next_multiple_of(4), 0);
+        self.0.string8(value);
     }
     fn s8_array(&mut self, value: Option<&[String]>) {
         let Some(items) = value else {
@@ -156,17 +148,6 @@ impl Out<'_> {
         self.int(items.len() as i32);
         for item in items {
             self.int(*item);
-        }
-    }
-    fn typed_array<T>(&mut self, value: Option<&[T]>, write: impl Fn(&mut Self, &T)) {
-        let Some(items) = value else {
-            self.int(-1);
-            return;
-        };
-        self.int(items.len() as i32);
-        for item in items {
-            self.int(1);
-            write(self, item);
         }
     }
     fn s16(&mut self, value: Option<&str>) {
@@ -284,27 +265,7 @@ impl ItemInfo {
         w.int(self.icon);
         w.int(self.logo);
         if let Some(items) = &self.metadata {
-            let values: Vec<Vec<u16>> = items
-                .iter()
-                .map(|(_, value)| match value {
-                    MetaValue::String(s) => s.encode_utf16().collect(),
-                    _ => Vec::new(),
-                })
-                .collect();
-            let entries = items
-                .iter()
-                .zip(&values)
-                .map(|((key, value), text)| {
-                    let reply = match value {
-                        MetaValue::String(_) => bundle::Reply::String(Some(text)),
-                        MetaValue::Integer(n) => bundle::Reply::Integer(*n),
-                        MetaValue::Boolean(b) => bundle::Reply::Boolean(*b),
-                        MetaValue::Float(bits) => bundle::Reply::Float(f32::from_bits(*bits)),
-                    };
-                    (key.as_str(), reply)
-                })
-                .collect();
-            bundle::write(w.0, entries);
+            write_metadata(w.0, items);
         } else {
             w.absent();
         }
@@ -312,6 +273,43 @@ impl ItemInfo {
         w.int(self.show_user_icon);
         w.flag(self.archived);
     }
+}
+
+/// Bundle sorts the entries while borrowing the UTF-16 strings. Keep one
+/// backing buffer alive for that call. UTF-8 bytes bound the number of units
+/// from above, and only actual strings need ranges (including empty ones).
+fn write_metadata(writer: &mut Writer, items: &[(String, MetaValue)]) {
+    let strings = items.iter().filter_map(|(_, value)| match value {
+        MetaValue::String(s) => Some(s),
+        _ => None,
+    });
+    let (count, bytes) = strings
+        .clone()
+        .fold((0, 0), |(n, bytes), s| (n + 1, bytes + s.len()));
+    let mut units = Vec::with_capacity(bytes);
+    let mut ranges = Vec::with_capacity(count);
+    for text in strings {
+        let start = units.len();
+        units.extend(text.encode_utf16());
+        ranges.push(start..units.len());
+    }
+    let mut ranges = ranges.into_iter();
+    let entries = items
+        .iter()
+        .map(|(key, value)| {
+            let reply = match value {
+                MetaValue::String(_) => {
+                    let range = ranges.next().expect("one range per string");
+                    bundle::Reply::String(Some(&units[range]))
+                }
+                MetaValue::Integer(n) => bundle::Reply::Integer(*n),
+                MetaValue::Boolean(b) => bundle::Reply::Boolean(*b),
+                MetaValue::Float(bits) => bundle::Reply::Float(f32::from_bits(*bits)),
+            };
+            (key.as_str(), reply)
+        })
+        .collect();
+    bundle::write(writer, entries);
 }
 
 /// Android 15 r1 `SharedLibraryInfo` for a verified builtin platform JAR
@@ -693,7 +691,7 @@ impl ApplicationInfo {
         w.s8(self.se_info.as_deref());
         w.s8(self.se_info_user.as_deref());
         w.s8_array(self.shared_library_files.as_deref());
-        w.typed_array(self.shared_library_infos.as_deref(), |w, item| item.write(w));
+        w.typed(self.shared_library_infos.as_deref(), |w, item| item.write(w));
         w.absent();
         w.s8(self.data_dir.as_deref());
         w.s8(self.device_protected_data_dir.as_deref());
@@ -753,7 +751,7 @@ impl ApplicationInfo {
     }
 }
 
-/// Android 15 r1 `PackageInfo` without component arrays or signatures.
+/// Android 15 r1 `PackageInfo` with the fields selected by the package authority.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct PackageInfo {
     pub(crate) package_name: Option<String>,
@@ -882,8 +880,7 @@ impl FeatureGroupInfo {
     }
 }
 
-/// Android 15 r1 `PermissionInfo` of a declaration with a name and a
-/// protection level alone.
+/// Android 15 r1 `PermissionInfo` as projected from the declaration.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PermissionInfo {
     pub(crate) item: ItemInfo,
@@ -921,7 +918,14 @@ impl PermissionInfo {
     /// `nonLocalizedDescription`, and `knownCerts`).
     pub(crate) fn write_to(&self, reply: &mut Writer) {
         let mut w = Out(reply);
-        self.item.write(&mut w);
+        self.write_fields(&mut w);
+        w.absent(); // knownCerts: null in a direct reply
+    }
+
+    // Both paths carry the same projected fields. Only the trailing
+    // certificate set distinguishes null (direct) from empty (declared).
+    fn write_fields(&self, w: &mut Out<'_>) {
+        self.item.write(w);
         w.int(self.protection_level);
         w.int(self.flags);
         w.s8(self.group.as_deref());
@@ -930,11 +934,10 @@ impl PermissionInfo {
         w.int(0); // requestRes
         w.int(1); // TextUtils.writeToParcel(null): plain CharSequence
         w.s8(None); // nonLocalizedDescription
-        w.int(-1); // Parcelling.BuiltIn.ForStringSet.parcel(null): knownCerts
     }
 }
 
-/// Android 15 r1 `SigningDetails` of one signer without rotation.
+/// Android 15 r1 `SigningDetails` of one signer with optional rotation history.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SigningInfo {
     pub(crate) scheme: i32,
@@ -1078,18 +1081,8 @@ impl PackageInfo {
         });
         w.absent(); // instrumentation
         w.typed(self.permissions.as_deref(), |w, info| {
-            info.item.write(w);
-            w.int(info.protection_level);
-            w.int(info.flags);
-            // Group, background permission, description, request detail.
-            w.s8(None);
-            w.s8(None);
-            w.int(0);
-            w.int(0);
-            // A null CharSequence and no known certificates.
-            w.int(1);
-            w.s8(None);
-            w.int(0);
+            info.write_fields(w);
+            w.int(0); // ParsedPermission.getKnownCerts returns an empty set.
         });
         w.s8_array(self.requested_permissions.as_deref());
         w.int_array(self.requested_permissions_flags.as_deref());
@@ -1421,19 +1414,20 @@ impl<'a> Matched<'a> {
 
 /// `IntentFilter.writeToParcel` of a filter without data.
 fn write_filter(filter: &ServiceFilter, writer: &mut Writer) {
-    let list = |values: &[String], writer: &mut Writer| {
+    fn list(values: &[impl AsRef<str>], writer: &mut Writer) {
         writer.i32(values.len() as i32);
         for value in values {
-            writer.string(value);
+            writer.string(value.as_ref());
         }
-    };
+    }
     list(&filter.actions, writer);
     writer.i32(i32::from(!filter.categories.is_empty()));
     if !filter.categories.is_empty() {
-        let mut categories: Vec<String> = Vec::new();
+        // addCategory keeps only the first occurrence, in declaration order.
+        let mut categories = Vec::with_capacity(filter.categories.len());
         for category in &filter.categories {
-            if !categories.contains(category) {
-                categories.push(category.clone());
+            if !categories.contains(&category) {
+                categories.push(category);
             }
         }
         list(&categories, writer);
@@ -1636,10 +1630,10 @@ impl ProviderInfo {
         w.s8(self.write_permission.as_deref());
         w.flag(self.grant_uri_permissions);
         w.flag(self.force_uri_permissions);
-        w.typed_array(self.uri_permission_patterns.as_deref(), |w, pattern| {
+        w.typed(self.uri_permission_patterns.as_deref(), |w, pattern| {
             pattern.write(w);
         });
-        w.typed_array(self.path_permissions.as_deref(), |w, permission| {
+        w.typed(self.path_permissions.as_deref(), |w, permission| {
             permission.pattern.write(w);
             w.s16(permission.read.as_deref());
             w.s16(permission.write.as_deref());
@@ -1652,13 +1646,10 @@ impl ProviderInfo {
 
     /// `ProviderInfoList.writeToParcel`, a typed list that allows squashing.
     pub(crate) fn write_list(providers: &[Self], writer: &mut Writer) {
-        let mut w = Out(writer);
         let mut first = None;
-        w.int(providers.len() as i32);
-        for provider in providers {
-            w.int(1);
-            provider.write_squashed(&mut w, &mut first);
-        }
+        Out(writer).typed(Some(providers), |w, provider| {
+            provider.write_squashed(w, &mut first);
+        });
     }
 
     #[cfg(test)]

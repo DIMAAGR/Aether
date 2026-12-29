@@ -101,7 +101,10 @@ impl ZipFile {
             )
             .into());
         }
-        let mut out = Vec::new();
+        // Leave one byte for the EOF probe that checks size and CRC. A
+        // forged size cannot force a reservation larger than one window.
+        let initial = entry.size.saturating_add(1).min(BUFFER as u64);
+        let mut out = Vec::with_capacity(initial as usize);
         self.reader(entry).read_to_end(&mut out)?;
         Ok(out)
     }

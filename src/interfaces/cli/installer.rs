@@ -77,8 +77,11 @@ pub(super) fn confirm(question: &str) -> io::Result<bool> {
             "sem terminal para confirmar. Use --yes para autorizar esta operação",
         ));
     }
-    print!("{question} [s/N] ");
-    io::stdout().flush()?;
+    // Install, loss and environment reset must never read an answer if
+    // the terminal did not receive the full question.
+    let mut out = io::stdout();
+    write!(out, "{question} [s/N] ")?;
+    out.flush()?;
     let mut answer = String::new();
     io::stdin().read_line(&mut answer)?;
     Ok(matches!(
@@ -167,7 +170,7 @@ pub(super) fn install(path: &Path) -> io::Result<bool> {
     aether::activity::install_with_options(
         path,
         aether::activity::InstallOptions {
-            confirmed: Some(preview.digest.clone()),
+            confirmed: Some(preview.digest),
             allow_update,
             install_source: None,
         },

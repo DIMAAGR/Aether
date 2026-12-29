@@ -61,12 +61,20 @@ fn with_peeked_entry(
     limit: u64,
     visit: impl FnOnce(&[u8]),
 ) -> std::io::Result<()> {
-    if let Some((offset, size, expected_crc, length)) =
-        ZipArchive::peek_stored_span(file, name, limit)?
-    {
+    // Absence and DEFLATE both rule out a mapped visit, but only the
+    // latter needs a read. Resolve the central directory once per visit.
+    let Some(entry) = ZipArchive::preview(file, name, limit)? else {
+        return Ok(());
+    };
+    if let Some((offset, size, expected_crc, length)) = entry.stored_span()? {
         let meta = file.metadata()?;
+        if meta.len() != length {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "arquivo alterado durante a leitura",
+            ));
+        }
         if meta.is_file()
-            && meta.len() == length
             && let (Ok(len_usize), Ok(start), Ok(size_usize)) = (
                 usize::try_from(length),
                 usize::try_from(offset),
@@ -95,9 +103,7 @@ fn with_peeked_entry(
             return Ok(());
         }
     }
-    if let Some(table) = ZipArchive::peek(file, name, limit)? {
-        visit(&table);
-    }
+    visit(&entry.read()?);
     Ok(())
 }
 
@@ -106,9 +112,7 @@ fn with_peeked_entry(
 /// enabled flag. Neighbors uses this only to select candidates. Full
 /// resource resolution belongs to the later read of the signed APK.
 #[cfg(feature = "keystore")]
-pub(crate) fn unverified_manifest_for_providers(
-    file: &std::fs::File,
-) -> std::io::Result<Manifest> {
+pub(crate) fn unverified_manifest_for_providers(file: &std::fs::File) -> std::io::Result<Manifest> {
     let mut manifest = unverified_manifest_light(file)?;
     if manifest.declared.has_provider_references() {
         with_peeked_entry(file, "resources.arsc", MAX_ENTRY_SIZE, |table| {

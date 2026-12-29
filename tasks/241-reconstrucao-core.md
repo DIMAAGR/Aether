@@ -106,3 +106,7 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 29/12/2026 · [Evidências](../docs/research/reconstrucao/revisao_memory_details.md). MAP3–4 passaram em consultas simuladas. Sem vetor na consulta pontual. Recusa de estouro e falta de avanço.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_launcher_host.md). LH1–2 passaram com entradas próprias. Um digest por busca e buffer reaproveitado para ancestrais validados.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_cli_workflows.md). CW1–4 passaram. Busca ordenada nos recibos, validação UTF-8 única por saída e prompt falível.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_zip.md). ZIP1–4 passaram. Controle adicional ZIP5 confirmou zero visitas após mudança de tamanho. Uma busca por prévia, nomes emprestados apenas durante validação. CLI com e sem recursos passou com avisos.

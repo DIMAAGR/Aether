@@ -338,6 +338,14 @@ impl Gpu {
         )
     }
 
+    fn validate_size(&self, [w, h]: [usize; 2]) -> io::Result<()> {
+        let sides = 1..=self.capabilities.max_side;
+        if !sides.contains(&w) || !sides.contains(&h) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(())
+    }
+
     fn make(
         &self,
         size: [usize; 2],
@@ -345,12 +353,8 @@ impl Gpu {
         read_only: bool,
         create: impl FnOnce(&MTLTextureDescriptor) -> Option<Object<dyn MTLTexture>>,
     ) -> io::Result<Texture> {
+        self.validate_size(size)?;
         let [w, h] = size;
-        if !(1..=self.capabilities.max_side).contains(&w)
-            || !(1..=self.capabilities.max_side).contains(&h)
-        {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
         let left = self.budget.limit.saturating_sub(self.used());
         if (w * h * 4) as u64 > left {
             return Err(io::ErrorKind::StorageFull.into());
@@ -460,6 +464,7 @@ impl Gpu {
         let slot = (self.slots.iter().position(|slot| slot.ticket <= done))
             .ok_or(io::ErrorKind::WouldBlock)?;
         let mut count = 0;
+        let mut cpu_base = None;
         let mut pictures = [None; RECORDS];
         for rect in rects {
             if let Source::Texture { texture, .. } = rect.source
@@ -471,13 +476,15 @@ impl Gpu {
             let Some(record) = record(rect, &target)? else {
                 continue;
             };
+            // The slot owns one shared buffer for the whole submission. Only
+            // ask for its mapped address if there is a visible rectangle.
+            let records = cpu_base
+                .get_or_insert_with(|| self.slots[slot].records.contents().cast::<Record>());
             // SAFETY: the buffer has room for `RECORDS` of these, `count` is
             // below the number of rectangles, and the GPU ended the last frame
             // that read it. Shared memory is mapped for as long as it exists.
             unsafe {
-                (self.slots[slot].records.contents().cast::<Record>())
-                    .add(count)
-                    .write(record);
+                records.add(count).write(record);
             }
             if let Source::Texture { texture, .. } = rect.source {
                 pictures[count] = Some(texture);
@@ -532,12 +539,18 @@ impl Gpu {
                 MTLRenderStages::Vertex | MTLRenderStages::Fragment,
             );
             let mut last = None;
+            // No address is bound for a clear-only pass.
+            let gpu_base = if count == 0 {
+                0
+            } else {
+                slot.records.gpuAddress()
+            };
             for (i, picture) in pictures[..count].iter().enumerate() {
                 let pipeline = usize::from(picture.is_some());
                 if last.replace(pipeline) != Some(pipeline) {
                     encoder.setRenderPipelineState(&self.pipelines[pipeline]);
                 }
-                let record = slot.records.gpuAddress() + (i * size_of::<Record>()) as u64;
+                let record = gpu_base + (i * size_of::<Record>()) as u64;
                 // SAFETY: the table has these indices. The record is written,
                 // and the slot keeps its buffer and the texture.
                 unsafe {

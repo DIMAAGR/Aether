@@ -18,7 +18,12 @@ impl Gpu {
     /// As [`Self::texture`], and what the system says of the memory.
     pub fn view(&self, memory: &File, [width, height]: [usize; 2]) -> io::Result<Texture> {
         let invalid = || io::Error::from(io::ErrorKind::InvalidInput);
-        let row = width.checked_next_multiple_of(4).ok_or_else(invalid)? * 4;
+        // Refuse impossible pictures before inspecting or mapping the file.
+        self.validate_size([width, height])?;
+        let row = width
+            .checked_next_multiple_of(4)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(invalid)?;
         let bytes = (row.checked_mul(height))
             .and_then(|bytes| bytes.checked_next_multiple_of(PAGE))
             .filter(|bytes| *bytes > 0)

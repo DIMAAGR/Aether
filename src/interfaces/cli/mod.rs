@@ -747,13 +747,12 @@ fn launch_logging_is_opt_in() {
 #[cfg(feature = "keystore")]
 fn display_command(args: &[String]) -> i32 {
     let usage = "aether display <zoom [100|125|150|200] | graphics [legacy|zephyr] | window [16:9|9:16 | size PACKAGE | reset PACKAGE]>";
-    let slice: Vec<&str> = args.iter().map(String::as_str).collect();
-    match slice.as_slice() {
-        ["zoom"] => match aether::display::zoom() {
+    match args {
+        [verb] if verb == "zoom" => match aether::display::zoom() {
             Ok(percent) => { println!("{percent}"); 0 }
             Err(err) => { eprintln!("display zoom: {err}"); 1 }
         },
-        ["zoom", value] => {
+        [verb, value] if verb == "zoom" => {
             let Some(percent) = value.parse().ok().filter(|n| aether::display::ZOOM_LEVELS.contains(n)) else {
                 return usage_error(usage);
             };
@@ -762,11 +761,11 @@ fn display_command(args: &[String]) -> i32 {
                 Err(err) => { eprintln!("display zoom: {err}"); 1 }
             }
         }
-        ["graphics"] => match aether::display::graphics_engine() {
+        [verb] if verb == "graphics" => match aether::display::graphics_engine() {
             Ok(engine) => { println!("{}", engine.as_str()); 0 }
             Err(err) => { eprintln!("display graphics: {err}"); 1 }
         },
-        ["graphics", value] => {
+        [verb, value] if verb == "graphics" => {
             let Some(engine) = aether::display::GraphicsEngine::parse(value) else {
                 return usage_error(usage);
             };
@@ -775,20 +774,20 @@ fn display_command(args: &[String]) -> i32 {
                 Err(err) => { eprintln!("display graphics: {err}"); 1 }
             }
         }
-        ["window"] => match aether::display::window_shape() {
+        [verb] if verb == "window" => match aether::display::window_shape() {
             Ok(shape) => { println!("{}", shape.as_str()); 0 }
             Err(err) => { eprintln!("display window: {err}"); 1 }
         },
-        ["window", "size", package] => match aether::activity::window_size(package) {
+        [verb, op, package] if verb == "window" && op == "size" => match aether::activity::window_size(package) {
             Ok(Some([width, height])) => { println!("{width}x{height}"); 0 }
             Ok(None) => { println!("initial"); 0 }
             Err(err) => { eprintln!("display window: {package}: {err}"); 1 }
         },
-        ["window", "reset", package] => match aether::activity::reset_window_size(package) {
+        [verb, op, package] if verb == "window" && op == "reset" => match aether::activity::reset_window_size(package) {
             Ok(()) => { println!("initial"); 0 }
             Err(err) => { eprintln!("display window: {package}: {err}"); 1 }
         },
-        ["window", value] => {
+        [verb, value] if verb == "window" => {
             let Some(shape) = aether::display::WindowShape::parse(value) else {
                 return usage_error(usage);
             };
@@ -808,8 +807,8 @@ fn microg_command(args: &[String]) -> i32 {
         eprintln!("microg: HOME indisponível");
         return 4;
     };
-    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        ["status"] | [] => {
+    match args {
+        [] | [_] if args.first().is_none_or(|verb| verb == "status") => {
             let enabled = microg::load_enabled(&home);
             println!(
                 "microG assinatura (ADR 104): {}",
@@ -820,13 +819,13 @@ fn microg_command(args: &[String]) -> i32 {
             println!("SHA-256 Google: {}", microg::GOOGLE_SIGNER_SHA256);
             0
         }
-        ["enable"] => {
+        [verb] if verb == "enable" => {
             eprintln!("{}", microg::WARNING_PT_BR);
             eprintln!("\nPara confirmar conscientemente, execute:");
             eprintln!("  aether microg enable --accept-warning");
             2
         }
-        ["enable", "--accept-warning"] => {
+        [verb, flag] if verb == "enable" && flag == "--accept-warning" => {
             println!("{}", microg::WARNING_PT_BR);
             match microg::save_enabled(&home, true) {
                 Ok(()) => {
@@ -839,7 +838,7 @@ fn microg_command(args: &[String]) -> i32 {
                 }
             }
         }
-        ["disable"] => match microg::save_enabled(&home, false) {
+        [verb] if verb == "disable" => match microg::save_enabled(&home, false) {
             Ok(()) => {
                 println!("microG assinatura (ADR 104): desativado.");
                 0
@@ -860,8 +859,8 @@ fn accounts_command(args: &[String]) -> i32 {
         eprintln!("accounts: HOME indisponível");
         return 4;
     };
-    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        ["list"] | [] => {
+    match args {
+        [] | [_] if args.first().is_none_or(|verb| verb == "list") => {
             let list = match accounts::list_public(&home) {
                 Ok(list) => list,
                 Err(e) => {
@@ -878,7 +877,7 @@ fn accounts_command(args: &[String]) -> i32 {
             }
             0
         }
-        ["list", "--json"] => {
+        [verb, flag] if verb == "list" && flag == "--json" => {
             let list = match accounts::list_public(&home) {
                 Ok(list) => list,
                 Err(e) => {
@@ -896,7 +895,7 @@ fn accounts_command(args: &[String]) -> i32 {
             }
             0
         }
-        ["remove", account_type, name] => {
+        [verb, account_type, name] if verb == "remove" => {
             match accounts::remove_account(&home, account_type, name) {
                 Ok(true) => {
                     println!("conta removida: {account_type} / {name}");
@@ -912,7 +911,10 @@ fn accounts_command(args: &[String]) -> i32 {
                 }
             }
         }
-        ["allowed", rest @ ..] if matches!(rest, [] | ["--json"]) => match accounts::list_token_grants(&home) {
+        [verb, rest @ ..]
+            if verb == "allowed"
+                && (rest.is_empty() || matches!(rest, [flag] if flag == "--json")) =>
+        match accounts::list_token_grants(&home) {
             Ok(grants) => {
                 let json = !rest.is_empty();
                 if grants.is_empty() && !json {
@@ -941,8 +943,8 @@ fn accounts_command(args: &[String]) -> i32 {
                 4
             }
         },
-        [verb @ ("show" | "hide"), account_type, name, package] => {
-            let shown = *verb == "show";
+        [verb, account_type, name, package] if matches!(verb.as_str(), "show" | "hide") => {
+            let shown = verb == "show";
             match accounts::set_shown(&home, account_type, name, package, shown) {
                 Ok(Some(())) if shown => {
                     println!("{package} agora vê a conta {account_type} / {name}");
@@ -962,7 +964,7 @@ fn accounts_command(args: &[String]) -> i32 {
                 }
             }
         }
-        ["revoke", account_type, name, package] => {
+        [verb, account_type, name, package] if verb == "revoke" => {
             match accounts::revoke_tokens(&home, account_type, name, package) {
                 Ok(0) => {
                     eprintln!("{package} não tem acesso à conta {account_type} / {name}");

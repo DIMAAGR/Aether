@@ -212,140 +212,178 @@ fn host_record(phase: &str, observation: Option<&startup::HostMemoryObservation>
     }
 }
 
-fn result(stdout: &[u8]) -> Option<(i64, i64)> {
-    let last = std::str::from_utf8(stdout).ok()?.lines().last()?;
-    let (a, b) = last
-        .strip_prefix("bench startup_ns=")?
-        .split_once(" shutdown_ns=")?;
-    let pair = (a.parse().ok()?, b.parse().ok()?);
-    (pair.0 > 0 && pair.1 >= 0).then_some(pair)
+/// The parent only needs the four required footer lines, optional FDs and
+/// the two host observations. Count prefixes throughout stdout so stray or
+/// malformed earlier records cannot be hidden by a valid-looking footer.
+struct Report<'a> {
+    tail: [Option<&'a str>; 7],
+    fd_rows: usize,
+    host_rows: usize,
 }
 
-fn phase_result(stdout: &[u8], total: i64) -> Option<[i64; PHASES.len()]> {
-    let line = std::str::from_utf8(stdout).ok()?.lines().rev().nth(3)?;
-    let mut fields = line.strip_prefix("bench phases_ns ")?.split(' ');
-    let mut phases = [0; PHASES.len()];
-    let mut sum = 0_i64;
-    for phase in &mut phases {
-        let field = fields.next()?;
-        if !field.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
+impl<'a> Report<'a> {
+    fn read(stdout: &'a [u8]) -> Option<Self> {
+        let mut report = Self {
+            tail: [None; 7],
+            fd_rows: 0,
+            host_rows: 0,
+        };
+        for (index, line) in std::str::from_utf8(stdout).ok()?.lines().rev().enumerate() {
+            if let Some(slot) = report.tail.get_mut(index) {
+                *slot = Some(line);
+            }
+            report.fd_rows += usize::from(line.starts_with("bench fds"));
+            report.host_rows += usize::from(line.starts_with("bench host"));
         }
-        *phase = field.parse().ok()?;
-        sum = sum.checked_add(*phase)?;
+        Some(report)
     }
-    (fields.next().is_none() && sum == total).then_some(phases)
-}
 
-fn memory_result(stdout: &[u8]) -> Option<[Option<i64>; 9]> {
-    let mut lines = std::str::from_utf8(stdout).ok()?.lines().rev();
-    lines.next()?;
-    let line = lines.next()?;
-    let (processes, threads) = lines
-        .next()?
-        .strip_prefix("bench maxima ")?
-        .split_once(' ')?;
-    let mut fields = line.strip_prefix("bench memory ")?.split_ascii_whitespace();
-    let mut data = [None; 9];
-    data[7] = Some(processes.parse().ok()?);
-    data[8] = Some(threads.parse().ok()?);
-    for (index, value) in data[..7].iter_mut().enumerate() {
-        let field = fields.next()?;
-        if index == 2 && field == "na" {
-            continue;
-        }
-        let n = field.parse::<i64>().ok()?;
-        if n < 0 || (index != 2 && n == 0) {
-            return None;
-        }
-        *value = Some(n);
+    fn result(&self) -> Option<(i64, i64)> {
+        let last = self.tail[0]?;
+        let (a, b) = last
+            .strip_prefix("bench startup_ns=")?
+            .split_once(" shutdown_ns=")?;
+        let pair = (a.parse().ok()?, b.parse().ok()?);
+        (pair.0 > 0 && pair.1 >= 0).then_some(pair)
     }
-    (fields.next().is_none()
-        && data[0] >= data[1]
-        && data[4] >= data[3]
-        && data[6] >= data[5]
-        && data[7] >= data[3].max(data[5])
-        && data[8] >= data[4].max(data[6]).max(data[7]))
-    .then_some(data)
-}
 
-fn fd_result(stdout: &[u8]) -> Option<[Option<i64>; 5]> {
-    let output = std::str::from_utf8(stdout).ok()?;
-    let mut records = output.lines().filter(|line| line.starts_with("bench fds"));
-    let Some(record) = records.next() else {
-        return Some([None; 5]);
-    };
-    if records.next().is_some() || output.lines().rev().nth(4)? != record {
-        return None;
-    }
-    let mut fields = record.strip_prefix("bench fds ")?.split(' ');
-    let mut data = [None; 5];
-    for (index, value) in data.iter_mut().enumerate() {
-        let field = fields.next()?;
-        if field == "na" && index < 3 {
-            continue;
-        }
-        if !field.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        *value = Some(field.parse::<i64>().ok()?);
-    }
-    let (complete, total) = (data[3]?, data[4]?);
-    (fields.next().is_none()
-        && total > 0
-        && complete <= total
-        && (complete > 0) == data[0].is_some()
-        && data[0] >= data[1].max(data[2])
-        && (complete < total || data[1].is_some() && data[2].is_some()))
-    .then_some(data)
-}
-
-/// A missing observation is distinct from a malformed machine record.
-fn host_result(stdout: &[u8]) -> Option<[Option<[i64; 9]>; 2]> {
-    let output = std::str::from_utf8(stdout).ok()?;
-    let mut lines = output.lines().filter(|line| line.starts_with("bench host"));
-    let Some(before) = lines.next() else {
-        return Some([None, None]);
-    };
-    let after = lines.next()?;
-    let mut tail = output.lines().rev();
-    let last_record = tail.nth(4)?;
-    let (after_tail, before_tail) = if last_record.starts_with("bench fds ") {
-        (tail.next()?, tail.next()?)
-    } else {
-        (last_record, tail.next()?)
-    };
-    if lines.next().is_some() || after_tail != after || before_tail != before {
-        return None;
-    }
-    let parse = |line: &str, phase: &str| {
-        let record = line.strip_prefix(phase)?;
-        if record == "na" {
-            return Some(None);
-        }
-        let mut fields = record.split(' ');
-        let mut values = [0; 9];
-        for value in &mut values {
+    fn phase_result(&self, total: i64) -> Option<[i64; PHASES.len()]> {
+        let line = self.tail[3]?;
+        let mut fields = line.strip_prefix("bench phases_ns ")?.split(' ');
+        let mut phases = [0; PHASES.len()];
+        let mut sum = 0_i64;
+        for phase in &mut phases {
             let field = fields.next()?;
             if !field.bytes().all(|b| b.is_ascii_digit()) {
                 return None;
             }
-            *value = field.parse::<i64>().ok()?;
+            *phase = field.parse().ok()?;
+            sum = sum.checked_add(*phase)?;
+        }
+        (fields.next().is_none() && sum == total).then_some(phases)
+    }
+
+    fn memory_result(&self) -> Option<[Option<i64>; 9]> {
+        let line = self.tail[1]?;
+        let (processes, threads) = self.tail[2]?
+            .strip_prefix("bench maxima ")?
+            .split_once(' ')?;
+        let mut fields = line.strip_prefix("bench memory ")?.split_ascii_whitespace();
+        let mut data = [None; 9];
+        data[7] = Some(processes.parse().ok()?);
+        data[8] = Some(threads.parse().ok()?);
+        for (index, value) in data[..7].iter_mut().enumerate() {
+            let field = fields.next()?;
+            if index == 2 && field == "na" {
+                continue;
+            }
+            let n = field.parse::<i64>().ok()?;
+            if n < 0 || (index != 2 && n == 0) {
+                return None;
+            }
+            *value = Some(n);
         }
         (fields.next().is_none()
-            && values[0] > 0
-            && values[1] <= values[0]
-            && values[2] <= values[0])
-            .then_some(Some(values))
-    };
-    let before = parse(before, "bench host before ")?;
-    let after = parse(after, "bench host after ")?;
-    if let (Some(before), Some(after)) = (before, after)
-        && (before[0] != after[0] || before[5..].iter().zip(&after[5..]).any(|(b, a)| b > a))
-    {
-        return None;
+            && data[0] >= data[1]
+            && data[4] >= data[3]
+            && data[6] >= data[5]
+            && data[7] >= data[3].max(data[5])
+            && data[8] >= data[4].max(data[6]).max(data[7]))
+        .then_some(data)
     }
-    Some([before, after])
+
+    fn fd_result(&self) -> Option<[Option<i64>; 5]> {
+        if self.fd_rows == 0 {
+            return Some([None; 5]);
+        }
+        if self.fd_rows != 1 {
+            return None;
+        }
+        let record = self.tail[4]?;
+        let mut fields = record.strip_prefix("bench fds ")?.split(' ');
+        let mut data = [None; 5];
+        for (index, value) in data.iter_mut().enumerate() {
+            let field = fields.next()?;
+            if field == "na" && index < 3 {
+                continue;
+            }
+            if !field.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            *value = Some(field.parse::<i64>().ok()?);
+        }
+        let (complete, total) = (data[3]?, data[4]?);
+        (fields.next().is_none()
+            && total > 0
+            && complete <= total
+            && (complete > 0) == data[0].is_some()
+            && data[0] >= data[1].max(data[2])
+            && (complete < total || data[1].is_some() && data[2].is_some()))
+        .then_some(data)
+    }
+
+    /// A missing observation is distinct from a malformed machine record.
+    fn host_result(&self) -> Option<[Option<[i64; 9]>; 2]> {
+        if self.host_rows == 0 {
+            return Some([None, None]);
+        }
+        if self.host_rows != 2 {
+            return None;
+        }
+        let offset = 4 + usize::from(self.tail[4]?.starts_with("bench fds "));
+        let after = self.tail[offset]?;
+        let before = self.tail[offset + 1]?;
+        let parse = |line: &str, phase: &str| {
+            let record = line.strip_prefix(phase)?;
+            if record == "na" {
+                return Some(None);
+            }
+            let mut fields = record.split(' ');
+            let mut values = [0; 9];
+            for value in &mut values {
+                let field = fields.next()?;
+                if !field.bytes().all(|b| b.is_ascii_digit()) {
+                    return None;
+                }
+                *value = field.parse::<i64>().ok()?;
+            }
+            (fields.next().is_none()
+                && values[0] > 0
+                && values[1] <= values[0]
+                && values[2] <= values[0])
+                .then_some(Some(values))
+        };
+        let before = parse(before, "bench host before ")?;
+        let after = parse(after, "bench host after ")?;
+        if let (Some(before), Some(after)) = (before, after)
+            && (before[0] != after[0] || before[5..].iter().zip(&after[5..]).any(|(b, a)| b > a))
+        {
+            return None;
+        }
+        Some([before, after])
+    }
+}
+
+// Individual byte-level parser checks use the same report as repeat.
+#[cfg(test)]
+fn result(stdout: &[u8]) -> Option<(i64, i64)> {
+    Report::read(stdout)?.result()
+}
+#[cfg(test)]
+fn phase_result(stdout: &[u8], total: i64) -> Option<[i64; PHASES.len()]> {
+    Report::read(stdout)?.phase_result(total)
+}
+#[cfg(test)]
+fn memory_result(stdout: &[u8]) -> Option<[Option<i64>; 9]> {
+    Report::read(stdout)?.memory_result()
+}
+#[cfg(test)]
+fn fd_result(stdout: &[u8]) -> Option<[Option<i64>; 5]> {
+    Report::read(stdout)?.fd_result()
+}
+#[cfg(test)]
+fn host_result(stdout: &[u8]) -> Option<[Option<[i64; 9]>; 2]> {
+    Report::read(stdout)?.host_result()
 }
 
 #[derive(Default)]
@@ -430,11 +468,12 @@ pub(super) fn repeat(args: &[String], n: u16) -> io::Result<bool> {
         let output = run.output()?;
         io::stdout().write_all(&output.stdout)?;
         if output.status.success()
-            && let Some((a, b)) = result(&output.stdout)
-            && let Some(intervals) = phase_result(&output.stdout, a)
-            && let Some(values) = memory_result(&output.stdout)
-            && let Some(fd_values) = fd_result(&output.stdout)
-            && let Some(observations) = host_result(&output.stdout)
+            && let Some(report) = Report::read(&output.stdout)
+            && let Some((a, b)) = report.result()
+            && let Some(intervals) = report.phase_result(a)
+            && let Some(values) = report.memory_result()
+            && let Some(fd_values) = report.fd_result()
+            && let Some(observations) = report.host_result()
         {
             host.add(observations);
             for (column, value) in fds.iter_mut().zip(fd_values) {

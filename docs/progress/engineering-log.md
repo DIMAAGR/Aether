@@ -95,6 +95,14 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [ZIP directory and preview](../research/reconstrucao/tdd_zip.md).** ZIP1–4 passed. A follow-up control ZIP5 rejects a changed file length before mapping. In-memory allocations fell from 259 to 130 for 128 ordered entries. Offline locked CLI checks passed with warnings in both configurations.
+
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [CLI lookups and child output](../research/reconstrucao/tdd_cli_workflows.md).** CW1–4 passed. One UTF-8 decode per successful child, one package lookup per admitted row and no answer read on prompt failure.
+
+**2026-12-29 · [AET-247](../../tasks/247-admissao-identidade.md) · [Package parcel projections](../research/reconstrucao/tdd_parcel_info.md).** PIF1–5 passed in isolation. Permission fields now survive package serialization. Reference-device validation remains pending.
+
+**2026-12-29 · [AET-250](../../tasks/250-apresentacao-controle.md) · [Metal address reuse](../research/reconstrucao/tdd_metal_host.md).** MT1–2 passed with test doubles. Invalid dimensions stop before mapping. One address per side for 256 visible rectangles. No GPU measurements.
+
 **2026-12-29 · [AET-250](../../tasks/250-apresentacao-controle.md) · [Graphics demand and recovery](../research/reconstrucao/tdd_zephyr_session.md).** ZS1–6 passed. No pressure or presenter query on EOF. Failed spawn, join and preparation allow retry after new work. Offline locked CLI checks with and without defaults passed with warnings. No GPU run.
 
 **2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [QuickCore observers](../research/reconstrucao/tdd_facades.md).** FAC1–7 and FAC9 passed in isolation. FAC8 and FAC10 reproduced identity and late delivery questions pending Binder validation.

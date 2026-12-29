@@ -91,9 +91,14 @@ fn table(apps: &[(AdmittedApp, Installation)], pending: &[PendingApp]) -> String
 }
 
 /// The installed folder is what `run` resolves. An older laboratory record
-/// of the same package must not hide it.
+/// of the same package must not hide it. Both searches in this listing
+/// rely on Core's container_states sorting by package, including moved apps.
 fn supersede(pending: &mut Vec<PendingApp>, containers: &[(String, Installation)]) {
-    pending.retain(|app| !containers.iter().any(|(name, _)| *name == app.package));
+    pending.retain(|app| {
+        containers
+            .binary_search_by(|(name, _)| name.cmp(&app.package))
+            .is_err()
+    });
 }
 
 pub(super) fn run(args: &[String]) -> i32 {
@@ -111,12 +116,25 @@ pub(super) fn run(args: &[String]) -> i32 {
     }) {
         Ok((mut apps, mut pending, containers)) => {
             supersede(&mut pending, &containers);
-            for (app, state) in &mut apps {
-                if *state == Installation::Absent {
-                    if let Some((_, receipt)) =
-                        containers.iter().find(|(name, _)| name == app.package())
-                    {
-                        *state = *receipt;
+            // No remaining pending name can match. Mark *all* receipts for
+            // admitted names, but only the first may supply an absent state.
+            let mut represented = Vec::new();
+            if !apps.is_empty() && !containers.is_empty() {
+                represented.resize(containers.len(), false);
+                for (app, state) in &mut apps {
+                    let package = app.package();
+                    let first = containers.partition_point(|(name, _)| name.as_str() < package);
+                    for (index, (name, receipt)) in containers.iter().enumerate().skip(first) {
+                        if name != package {
+                            break;
+                        }
+                        if index == first && *state == Installation::Absent {
+                            *state = *receipt;
+                        }
+                        if represented[index] {
+                            break;
+                        }
+                        represented[index] = true;
                     }
                 }
             }
@@ -128,10 +146,8 @@ pub(super) fn run(args: &[String]) -> i32 {
                     table(&apps, &pending)
                 }
             );
-            for (name, receipt) in containers {
-                if pending.iter().any(|app| app.package == name)
-                    || apps.iter().any(|(app, _)| app.package() == name)
-                {
+            for (i, (name, receipt)) in containers.into_iter().enumerate() {
+                if represented.get(i) == Some(&true) {
                     continue;
                 }
                 if as_json {

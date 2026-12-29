@@ -19,6 +19,20 @@ pub(super) const MAX_COMMENT: usize = 0xffff;
 pub(super) const FLAG_ENCRYPTED: u16 = 0x0001;
 const FLAG_STRONG_ENCRYPTION: u16 = 0x0040;
 
+/// A single lookup for inspection only. Borrow the same descriptor for both
+/// the location and the read. This never stands in for a validated directory.
+pub(crate) struct Preview<'f> {
+    file: &'f std::fs::File,
+    name: &'f str,
+    data: u64,
+    method: Method,
+    compressed: u64,
+    uncompressed: u64,
+    crc32: u32,
+    #[cfg(feature = "keystore")]
+    length: u64,
+}
+
 impl<'a> ZipArchive<'a> {
     pub(crate) fn parse(bytes: &'a [u8]) -> Result<Self, ZipError> {
         let eocd = find_eocd(bytes)?;
@@ -39,11 +53,11 @@ impl<'a> ZipArchive<'a> {
 
     /// One entry of a file, without reading the others. Nothing here proves
     /// that the rest of the file is well formed or whose it is.
-    fn peek_location(
-        file: &std::fs::File,
-        name: &str,
+    pub(crate) fn preview<'f>(
+        file: &'f std::fs::File,
+        name: &'f str,
         limit: u64,
-    ) -> std::io::Result<Option<(u64, Method, u64, u64, u32, u64)>> {
+    ) -> std::io::Result<Option<Preview<'f>>> {
         use std::{io, os::unix::fs::FileExt};
         let invalid = |error: ZipError| io::Error::new(io::ErrorKind::InvalidData, error.message);
         let read = |offset: u64, size: usize| -> io::Result<Vec<u8>> {
@@ -77,8 +91,12 @@ impl<'a> ZipArchive<'a> {
                 pos += at as u64;
                 at = 0;
                 filled = rem;
-                let left = (cd_size - pos - filled as u64).min((buf.len() - filled) as u64) as usize;
-                file.read_exact_at(&mut buf[filled..filled + left], cd_start + pos + filled as u64)?;
+                let left =
+                    (cd_size - pos - filled as u64).min((buf.len() - filled) as u64) as usize;
+                file.read_exact_at(
+                    &mut buf[filled..filled + left],
+                    cd_start + pos + filled as u64,
+                )?;
                 filled += left;
                 if filled < CENTRAL_SIZE {
                     break;
@@ -130,7 +148,8 @@ impl<'a> ZipArchive<'a> {
             }
         }
         if let Some((header, method, compressed, uncompressed, crc32)) = header_entry {
-            let local = read(header, LOCAL_SIZE)?;
+            let mut local = [0; LOCAL_SIZE];
+            file.read_exact_at(&mut local, header)?;
             if u32_at(&local, 0) != LOCAL_SIGNATURE || compressed > limit || uncompressed > limit {
                 return Err(invalid(malformed("cabeçalho local")));
             }
@@ -142,32 +161,33 @@ impl<'a> ZipArchive<'a> {
             if data.checked_add(compressed).is_none_or(|end| end > length) {
                 return Err(invalid(truncated("entrada fora do arquivo")));
             }
-            return Ok(Some((data, method, compressed, uncompressed, crc32, length)));
+            return Ok(Some(Preview {
+                file,
+                name,
+                data,
+                method,
+                compressed,
+                uncompressed,
+                crc32,
+                #[cfg(feature = "keystore")]
+                length,
+            }));
         }
         Ok(None)
     }
 
-    /// Returns `(data_offset, size, crc32, file_len)` when `name` is stored
-    /// uncompressed within `limit`, so callers can inspect it via `ReadOnlyMap`
-    /// without allocating it on the heap.
+    /// Compatibility entry point for consumers interested only in stored bytes.
     #[cfg(feature = "keystore")]
+    #[allow(dead_code)]
     pub(crate) fn peek_stored_span(
         file: &std::fs::File,
         name: &str,
         limit: u64,
     ) -> std::io::Result<Option<(u64, u64, u32, u64)>> {
-        let Some((data, Method::Stored, compressed, uncompressed, crc32, length)) =
-            Self::peek_location(file, name, limit)?
-        else {
-            return Ok(None);
-        };
-        if compressed != uncompressed {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "entrada stored com tamanho divergente",
-            ));
+        match Self::preview(file, name, limit)? {
+            Some(entry) => entry.stored_span(),
+            None => Ok(None),
         }
-        Ok(Some((data, uncompressed, crc32, length)))
     }
 
     pub(crate) fn peek(
@@ -175,37 +195,9 @@ impl<'a> ZipArchive<'a> {
         name: &str,
         limit: u64,
     ) -> std::io::Result<Option<Vec<u8>>> {
-        use std::{io, os::unix::fs::FileExt};
-        let invalid = |error: ZipError| io::Error::new(io::ErrorKind::InvalidData, error.message);
-        let Some((data, method, compressed, uncompressed, crc32, _)) =
-            Self::peek_location(file, name, limit)?
-        else {
-            return Ok(None);
-        };
-        let mut bytes = vec![0; compressed as usize];
-        file.read_exact_at(&mut bytes, data)?;
-        if method == Method::Stored {
-            if compressed != uncompressed
-                || crate::shared::algorithms::checksum::crc32(&bytes) != crc32
-            {
-                return Err(invalid(malformed("entrada stored corrompida")));
-            }
-            return Ok(Some(bytes));
-        }
-        let one = ZipArchive {
-            bytes: &bytes,
-            entries: vec![Entry {
-                name: name.into(),
-                method,
-                compressed_size: compressed,
-                size: uncompressed,
-                crc32,
-                header_offset: 0,
-                data_offset: 0,
-            }],
-        };
-        let content = one.read(&one.entries[0], limit).map_err(invalid)?;
-        Ok(Some(content.into_owned()))
+        Self::preview(file, name, limit)?
+            .map(Preview::read)
+            .transpose()
     }
 
     /// Reads only the APK Signing Block immediately preceding the central
@@ -261,6 +253,61 @@ impl<'a> ZipArchive<'a> {
 
     pub(crate) fn find(&self, name: &str) -> Option<&Entry> {
         self.entries.iter().find(|e| e.name == name)
+    }
+}
+
+impl Preview<'_> {
+    /// A stored payload can be visited in place. The caller still checks
+    /// the file length around the visit and the CRC before exposing bytes.
+    #[cfg(feature = "keystore")]
+    pub(crate) fn stored_span(&self) -> std::io::Result<Option<(u64, u64, u32, u64)>> {
+        if self.method != Method::Stored {
+            return Ok(None);
+        }
+        if self.compressed != self.uncompressed {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "entrada stored com tamanho divergente",
+            ));
+        }
+        Ok(Some((
+            self.data,
+            self.uncompressed,
+            self.crc32,
+            self.length,
+        )))
+    }
+
+    /// Both lengths were checked against the caller's limit during lookup.
+    pub(crate) fn read(self) -> std::io::Result<Vec<u8>> {
+        use std::{io, os::unix::fs::FileExt};
+        let invalid = |error: ZipError| io::Error::new(io::ErrorKind::InvalidData, error.message);
+        let mut bytes = vec![0; self.compressed as usize];
+        self.file.read_exact_at(&mut bytes, self.data)?;
+        if self.method == Method::Stored {
+            if self.compressed != self.uncompressed
+                || crate::shared::algorithms::checksum::crc32(&bytes) != self.crc32
+            {
+                return Err(invalid(malformed("entrada stored corrompida")));
+            }
+            return Ok(bytes);
+        }
+        let entry = Entry {
+            name: self.name.into(),
+            method: self.method,
+            compressed_size: self.compressed,
+            size: self.uncompressed,
+            crc32: self.crc32,
+            header_offset: 0,
+            data_offset: 0,
+        };
+        let one = ZipArchive {
+            bytes: &bytes,
+            entries: Vec::new(),
+        };
+        one.read(&entry, self.uncompressed)
+            .map(|data| data.into_owned())
+            .map_err(invalid)
     }
 }
 
@@ -332,12 +379,17 @@ pub(super) fn read_directory<E: From<ZipError>>(
     end: &End,
     mut local: impl FnMut(u64, &mut [u8]) -> Result<(), E>,
 ) -> Result<Vec<Entry>, E> {
-    let mut entries = Vec::with_capacity(end.total);
-    let mut names = HashSet::with_capacity(end.total);
+    // A count alone cannot justify reserving thousands of entries. Preserve
+    // parse order so the first malformed record still determines the error.
+    let capacity = end.total.min(bytes.len() / CENTRAL_SIZE);
+    let mut entries = Vec::with_capacity(capacity);
+    let mut names = HashSet::with_capacity(capacity);
     let mut at = 0;
     for index in 0..end.total {
-        let entry = parse_central(bytes, &mut at, end.offset, index, &mut local)?;
-        if !names.insert(entry.name.clone()) {
+        let (name, entry) = parse_central(bytes, &mut at, end.offset, index, &mut local)?;
+        // The directory lives through the entire scan. Only Entry needs a
+        // name that outlives it, including when the file buffer is dropped.
+        if !names.insert(name) {
             return Err(ZipError::new(
                 ZipErrorKind::Duplicate,
                 format!("entrada duplicada `{}`", entry.name),
@@ -353,13 +405,13 @@ pub(super) fn read_directory<E: From<ZipError>>(
     Ok(entries)
 }
 
-fn parse_central<E: From<ZipError>>(
-    bytes: &[u8],
+fn parse_central<'d, E: From<ZipError>>(
+    bytes: &'d [u8],
     at: &mut usize,
     cd_offset: u64,
     index: usize,
     read_local: &mut impl FnMut(u64, &mut [u8]) -> Result<(), E>,
-) -> Result<Entry, E> {
+) -> Result<(&'d str, Entry), E> {
     let cd_end = bytes.len();
     let here = *at;
     let fixed_end = here
@@ -369,7 +421,8 @@ fn parse_central<E: From<ZipError>>(
     if u32_at(bytes, here) != CENTRAL_SIGNATURE {
         return Err(malformed(format!(
             "assinatura inválida na entrada {index} do diretório central"
-        )).into());
+        ))
+        .into());
     }
     let flags = u16_at(bytes, here + 8);
     let method = u16_at(bytes, here + 10);
@@ -384,9 +437,7 @@ fn parse_central<E: From<ZipError>>(
 
     let record_end = fixed_end + name_len + extra_len + comment_len;
     if record_end > cd_end {
-        return Err(truncated(format!(
-            "entrada {index} do diretório central truncada"
-        )).into());
+        return Err(truncated(format!("entrada {index} do diretório central truncada")).into());
     }
     if name_len > MAX_NAME_LEN {
         return Err(ZipError::new(
@@ -412,15 +463,11 @@ fn parse_central<E: From<ZipError>>(
         0 => Method::Stored,
         8 => Method::Deflated,
         other => {
-            return Err(unsupported(format!(
-                "`{name}` usa o método de compressão {other}"
-            )).into());
+            return Err(unsupported(format!("`{name}` usa o método de compressão {other}")).into());
         }
     };
     if method == Method::Stored && compressed_size != size {
-        return Err(malformed(format!(
-            "`{name}` sem compressão com tamanhos diferentes"
-        )).into());
+        return Err(malformed(format!("`{name}` sem compressão com tamanhos diferentes")).into());
     }
     if name.ends_with('/') && size != 0 {
         return Err(malformed(format!("diretório `{name}` com conteúdo")).into());
@@ -430,24 +477,21 @@ fn parse_central<E: From<ZipError>>(
     // o nome. Os tamanhos valem pelo diretório central (o local pode usar
     // descritor de dados).
     if header_offset + LOCAL_SIZE as u64 > cd_offset {
-        return Err(truncated(format!(
-            "cabeçalho local de `{name}` fora da área de dados"
-        )).into());
+        return Err(truncated(format!("cabeçalho local de `{name}` fora da área de dados")).into());
     }
     let mut local = [0; LOCAL_SIZE];
     read_local(header_offset, &mut local)?;
     if u32_at(&local, 0) != LOCAL_SIGNATURE {
         return Err(malformed(format!(
             "assinatura do cabeçalho local de `{name}` inválida"
-        )).into());
+        ))
+        .into());
     }
     let local_name_len = u16_at(&local, 26) as usize;
     let local_extra_len = u16_at(&local, 28) as usize;
     let data_offset = header_offset + (LOCAL_SIZE + local_name_len + local_extra_len) as u64;
     if data_offset > cd_offset {
-        return Err(truncated(format!(
-            "cabeçalho local de `{name}` fora da área de dados"
-        )).into());
+        return Err(truncated(format!("cabeçalho local de `{name}` fora da área de dados")).into());
     }
     let mut local_name = [0; MAX_NAME_LEN];
     let local_name = &mut local_name[..name_len];
@@ -455,30 +499,29 @@ fn parse_central<E: From<ZipError>>(
         read_local(header_offset + LOCAL_SIZE as u64, local_name)?;
     }
     if local_name_len != name_len || local_name != raw_name {
-        return Err(malformed(format!(
-            "nome do cabeçalho local difere de `{name}`"
-        )).into());
+        return Err(malformed(format!("nome do cabeçalho local difere de `{name}`")).into());
     }
     if data_offset + compressed_size > cd_offset {
-        return Err(truncated(format!(
-            "dados de `{name}` terminam após a área de dados"
-        )).into());
+        return Err(truncated(format!("dados de `{name}` terminam após a área de dados")).into());
     }
 
-    Ok(Entry {
+    Ok((
         name,
-        method,
-        compressed_size,
-        size,
-        crc32: crc,
-        header_offset,
-        data_offset,
-    })
+        Entry {
+            name: name.to_owned(),
+            method,
+            compressed_size,
+            size,
+            crc32: crc,
+            header_offset,
+            data_offset,
+        },
+    ))
 }
 
 /// Aceita só caminhos relativos, UTF-8, com componentes não vazios e sem
 /// `.`, `..`, `\` ou NUL. Diretórios terminam com `/`.
-fn validate_name(raw: &[u8], index: usize) -> Result<String, ZipError> {
+fn validate_name(raw: &[u8], index: usize) -> Result<&str, ZipError> {
     let invalid = |why: &str, shown: &str| {
         ZipError::new(ZipErrorKind::Path, format!("caminho `{shown}` {why}"))
     };
@@ -491,11 +534,19 @@ fn validate_name(raw: &[u8], index: usize) -> Result<String, ZipError> {
             invalid(why, &name.escape_debug().to_string())
         });
     }
-    Ok(name.to_owned())
+    Ok(name)
 }
 
 /// Rejeita entradas cujo cabeçalho e dados se sobrepõem a outra entrada.
 fn check_overlaps(entries: &[Entry]) -> Result<(), ZipError> {
+    // If each range ends before the next header, directory order already
+    // proves disjointness. Otherwise sort a copy to preserve order and errors.
+    if entries
+        .windows(2)
+        .all(|pair| pair[0].data_offset + pair[0].compressed_size <= pair[1].header_offset)
+    {
+        return Ok(());
+    }
     let mut spans: Vec<(u64, u64, &str)> = entries
         .iter()
         .map(|e| {
