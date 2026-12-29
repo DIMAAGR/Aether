@@ -1,7 +1,7 @@
 //! Data acquired for the page on screen and released when it closes.
 //!
 //! Each page names the feeds it consumes. Files wake the collector through
-//! one kernel queue. A timer exists only while a live session is on screen.
+//! one kernel queue. Incomplete coverage requires timed rediscovery.
 use aether_admin::{
     art,
     bench::{self, Report},
@@ -519,6 +519,88 @@ pub struct Collector {
 
 const RECENT: usize = 48;
 
+// Reserve room for both generations while the pump replaces the old queue.
+// Each subscribes to at most 96 names plus its kqueue. EMFILE is still
+// handled by the pump, since the rest of the process also owns descriptors.
+const WATCH_LIMIT: usize = 96;
+const FOCUS_FILES: [&str; 4] = [
+    "authority.stderr",
+    "manager.stderr",
+    "preview.stdout",
+    "activity-probe.stdout",
+];
+
+#[derive(Default)]
+struct WatchPlan {
+    paths: std::collections::BTreeSet<PathBuf>,
+    incomplete: bool,
+}
+
+impl WatchPlan {
+    fn add(&mut self, path: PathBuf) {
+        if self.paths.len() < WATCH_LIMIT {
+            self.paths.insert(path);
+        } else if !self.paths.contains(&path) {
+            self.incomplete = true;
+        }
+    }
+
+    fn session(&mut self, s: &Session) {
+        self.add(s.path.clone());
+        self.add(s.path.join("activation.jsonl"));
+    }
+
+    /// Bound temporary storage too. Directory enumeration order must never
+    /// make a full queue change its subset and wake itself on every pass.
+    fn children(&mut self, dir: &Path, eligible: impl Fn(&std::fs::DirEntry) -> std::io::Result<bool>) {
+        if dir.is_symlink() {
+            return;
+        }
+        let entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(e) => {
+                self.incomplete |= e.kind() != std::io::ErrorKind::NotFound;
+                return;
+            }
+        };
+        let free = WATCH_LIMIT - self.paths.len();
+        let mut names = std::collections::BTreeSet::new();
+        for entry in entries {
+            let Ok(e) = entry else {
+                self.incomplete = true;
+                continue;
+            };
+            let Ok(keep) = eligible(&e) else {
+                self.incomplete = true;
+                continue;
+            };
+            if keep {
+                names.insert(e.path());
+                if names.len() > free {
+                    self.incomplete = true;
+                    names.pop_last();
+                    if free == 0 {
+                        break;
+                    }
+                }
+            }
+        }
+        self.paths.append(&mut names);
+    }
+
+    fn workers(&mut self, dir: &Path) {
+        // Same worker vocabulary as sessions::logs. Avoid joining the
+        // directory twice and never subscribe to a symlink or a FIFO.
+        self.children(dir, |e| {
+            let name = e.file_name();
+            let file = Path::new(&name);
+            Ok(file.extension().is_some_and(|ext| ext == "stdout" || ext == "stderr")
+                && file.file_stem().and_then(|n| n.to_str()).is_some_and(journal::id)
+                && e.file_type()?.is_file())
+        });
+    }
+}
+
 impl Collector {
     /// The reader of the host, replaced so a test sees no launch but its own.
     #[cfg(test)]
@@ -652,7 +734,7 @@ impl Collector {
                 let docs = Arc::new(library::index());
                 Box::new(move |d: &mut Data| d.docs = docs) as Change
             }),
-            Feed::Logs => Some(self.logs(want)),
+            Feed::Logs => Some(self.logs(want, beat)),
             Feed::Issues => self.due(feed, want, 600).then(|| {
                 let i = Issues::fetch();
                 Box::new(move |d: &mut Data| d.issues = Some(i)) as Change
@@ -696,13 +778,7 @@ impl Collector {
 
     fn focus(&mut self, want: &Want) -> Option<Change> {
         let first = self.first(Feed::Focus, want);
-        let requested = want.session.as_ref();
-        let selected = if want.page == Page::Qgk {
-            inspector(&self.sessions.items, requested)
-        } else {
-            default(&self.sessions.items, requested.and_then(SessionChoice::id))
-        };
-        let Some(s) = selected else {
+        let Some(s) = self.focus_session(want) else {
             // Forget stale services when an explicit target leaves the list.
             if !first && self.focus.1.id.is_empty() {
                 return None;
@@ -711,15 +787,10 @@ impl Collector {
             return Some(Box::new(|d: &mut Data| d.focus = Arc::default()));
         };
         // The logs only grow, so their size tells whether to read them again.
-        let size = [
-            "authority.stderr",
-            "manager.stderr",
-            "preview.stdout",
-            "activity-probe.stdout",
-        ]
-        .iter()
-        .filter_map(|f| Some(s.path.join(f).metadata().ok()?.len()))
-        .sum();
+        let size = FOCUS_FILES
+            .iter()
+            .filter_map(|f| Some(s.path.join(f).metadata().ok()?.len()))
+            .sum();
         let same = self.focus.0 == size && self.focus.1.id == s.id && self.focus.1.path == s.path;
         if same && !first {
             return None;
@@ -850,80 +921,119 @@ impl Collector {
         Some(Box::new(move |d| d.own = own))
     }
 
-    fn logs(&mut self, want: &Want) -> Change {
-        self.agents.refresh();
-        let all = match &want.scope {
+    fn logs(&mut self, want: &Want, beat: bool) -> Change {
+        // A full pass already published Agents. On a timer only the general
+        // log consumes that tail, and the sidebar must see the same sample.
+        let general = matches!(want.scope, Scope::Any);
+        let updated = (general && beat && self.agents.refresh()).then(|| self.agents.items.clone());
+        let all = self.log_sources(&want.scope, |sessions, batches| {
+            let agents = if general { self.agents.items.as_slice() } else { &[] };
+            records::collect(sessions, batches, agents)
+        });
+        let all = Arc::new(all);
+        Box::new(move |d| {
+            if let Some(items) = updated {
+                d.agents = items;
+            }
+            d.logs = all;
+        })
+    }
+
+    /// Both the reader and its wakeups must resolve links against the visible
+    /// snapshot, even if a paused page still knows a directory that left it.
+    fn log_sources<T>(&self, scope: &Scope, read: impl FnOnce(&[&Session], &[&str]) -> T) -> T {
+        match scope {
             Scope::Any => {
                 let picked: Vec<_> = self.sessions.items.iter().take(2).collect();
                 let names: Vec<_> = self.names.iter().take(2).map(String::as_str).collect();
-                records::collect(&picked, &names, &self.agents.items)
+                read(&picked, &names)
             }
             Scope::Session(id) => {
                 let picked: Vec<_> = self.sessions.items.iter().filter(|s| &s.id == id).collect();
-                records::collect(&picked, &[], &[])
+                read(&picked, &[])
             }
             Scope::Exact { id, path } => {
                 let picked = self.sessions.items.iter()
                     .find(|s| s.id == *id && s.path == *path);
-                records::collect(picked.as_slice(), &[], &[])
+                read(picked.as_slice(), &[])
             }
-            Scope::Batch(name) => records::collect(&[], &[name], &[]),
-        };
-        let all = Arc::new(all);
-        Box::new(move |d| d.logs = all)
+            Scope::Batch(name) => read(&[], &[name]),
+        }
     }
 
-    /// Files whose change is worth a wakeup for this page.
-    pub fn watched(&self, want: &Want) -> Vec<PathBuf> {
+    /// Prioritize ongoing work and visible journals. A directory announces
+    /// creation and replacement, but appends require the file itself.
+    pub fn watched(&self, want: &Want) -> (Vec<PathBuf>, bool) {
         let root = Path::new(ROOT);
-        let mut all = vec![root.to_path_buf(), root.join("suites")];
-        all.extend(
-            std::fs::read_dir(root.join("suites"))
-                .into_iter()
-                .flatten()
-                .flatten()
-                .map(|e| e.path()),
-        );
+        let suites = root.join("suites");
+        let mut plan = WatchPlan::default();
+        if !root.is_dir() {
+            let target = Path::new("target");
+            let parent = if target.is_dir() { target } else { Path::new(".") };
+            plan.add(parent.to_owned());
+        }
+        plan.add(root.to_owned());
+        plan.add(suites.clone());
         if self.run.exit.is_none() && !self.run.name.is_empty() {
-            all.push(self.run.path().join("events.jsonl"));
+            plan.add(self.run.path().join("events.jsonl"));
+        }
+        for s in self.sessions.live() {
+            plan.add(s.path.join("activation.jsonl"));
         }
         let feeds = want.feeds();
-        all.extend(sessions::opening());
-        for s in self.sessions.live() {
-            all.push(s.path.clone());
-            all.push(s.path.join("activation.jsonl"));
-            if feeds.contains(&Feed::Logs) {
-                all.extend(
-                    ["managed", "activity-probe", "preview"]
-                        .iter()
-                        .map(|w| s.path.join(format!("{w}.stdout"))),
-                );
+        if feeds.contains(&Feed::Logs) {
+            self.log_sources(&want.scope, |sessions, batches| {
+                for s in sessions {
+                    plan.session(s);
+                }
+                for name in batches {
+                    if self.names.iter().any(|known| known == name) {
+                        plan.add(root.join(name).join("events.jsonl"));
+                    }
+                }
+                for s in sessions {
+                    plan.workers(&s.path);
+                }
+            });
+        } else if feeds.contains(&Feed::Focus) && let Some(s) = self.focus_session(want) {
+            plan.session(s);
+            for name in FOCUS_FILES {
+                plan.add(s.path.join(name));
             }
         }
+        for s in self.sessions.live() {
+            plan.add(s.path.clone());
+        }
+        let mut opening = sessions::opening();
+        opening.sort_unstable();
+        for path in opening {
+            plan.add(path);
+        }
         if feeds.contains(&Feed::Bench) {
-            // The store is created by the first measurement.
-            all.push("target/dashboard".into());
-            all.push(bench::STORE.into());
-            all.extend(self.measuring());
+            plan.add("target/dashboard".into());
+            plan.add(bench::STORE.into());
+            if let Some(path) = self.measuring() {
+                plan.add(path);
+            }
         }
-        if feeds
-            .iter()
-            .any(|f| matches!(f, Feed::Board | Feed::Agents))
-        {
-            all.extend(
-                [
-                    "tasks/README.md",
-                    "tasks",
-                    "MARCOS.md",
-                    // The journal and its directory can be created later.
-                    "target",
-                    "target/dashboard",
-                    TASKS,
-                ]
-                .map(PathBuf::from),
-            );
+        if feeds.iter().any(|f| matches!(f, Feed::Board | Feed::Agents)) {
+            for path in ["tasks/README.md", "tasks", "MARCOS.md", "target", "target/dashboard", TASKS] {
+                plan.add(path.into());
+            }
         }
-        all
+        plan.children(&suites, |e| {
+            Ok(e.file_type()?.is_dir() && journal::id(&e.file_name().to_string_lossy()))
+        });
+        (plan.paths.into_iter().collect(), plan.incomplete)
+    }
+
+    fn focus_session(&self, want: &Want) -> Option<&Session> {
+        let requested = want.session.as_ref();
+        if want.page == Page::Qgk {
+            inspector(&self.sessions.items, requested)
+        } else {
+            default(&self.sessions.items, requested.and_then(SessionChoice::id))
+        }
     }
     /// Bench logs that can still grow.
     fn measuring(&self) -> Option<PathBuf> {

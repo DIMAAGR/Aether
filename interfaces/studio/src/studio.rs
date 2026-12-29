@@ -1205,6 +1205,16 @@ impl Studio {
     }
 }
 
+// A timer on an incomplete watch has to rediscover directories as well.
+// Keep a faster page clock and return to event-only waiting once covered.
+fn watch_timer(period: Option<Duration>, incomplete: bool) -> (Option<Duration>, bool) {
+    if incomplete {
+        (period.or(Some(Duration::from_secs(5))), false)
+    } else {
+        (period, true)
+    }
+}
+
 async fn pump(
     this: WeakEntity<Studio>,
     cx: &mut AsyncApp,
@@ -1248,7 +1258,7 @@ async fn pump(
             cx.notify();
         })?;
         let (c, w) = (collector.clone(), want.clone());
-        let (paths, period) = cx
+        let ((paths, incomplete), period) = cx
             .background_executor()
             .spawn(async move {
                 let c = c.lock().unwrap_or_else(|e| e.into_inner());
@@ -1281,7 +1291,8 @@ async fn pump(
             beat = false;
             continue;
         }
-        beat = match period {
+        let (period, ordinary) = watch_timer(period, incomplete);
+        let timed = match period {
             Some(p) => {
                 let timer = cx.background_executor().timer(p);
                 matches!(
@@ -1294,6 +1305,7 @@ async fn pump(
                 false
             }
         };
+        beat = timed && ordinary;
     }
 }
 

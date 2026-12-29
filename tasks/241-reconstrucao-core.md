@@ -72,3 +72,5 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_session_selection.md). Identidade por caminho e ID na navegação, com prefixo inequívoco. Quatro provas de seleção e quatro de validade do cache passaram. Ver também tdd_session_cache.md. Pendentes a notificação de arquivos tardios e a atualização de metadados auxiliares.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_studio_watch.md). Monitor não anuncia cobertura parcial e aguarda recuperação em falha. A janela de leitura preserva a linha na fronteira e evita fragmentos. Pendentes os interesses do Collector e arquivos auxiliares tardios.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_collector_paths.md). Limite por fila e retorno à linha de base de descritores. A atualização completa deixou de repetir a coleta de agentes na mesma passagem.

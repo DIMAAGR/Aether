@@ -95,6 +95,12 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Bounded Studio subscriptions](../research/reconstrucao/tdd_collector_paths.md).** Six pilots passed. Two overlapping sets of 96 subscriptions reached 197 descriptors including three baseline handles and returned to three. The Studio check and navigation pilots also passed.
+
+**2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [Gate accounting controls](../research/reconstrucao/tdd_observation_controls.md).** Reactivation released callback capacity in both cycles. Eight suspension commands produced twelve policy queries and eight writes in the fixture. Both negative probes caught the added work. Timing remains open.
+
+**2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Installer handoff and verified identity](../research/reconstrucao/tdd_installer_completion.md).** Four handoff and five neighbor pilots passed. A native queue retained the publication event for the next turn. A preliminary provider hint no longer supplies the signed manifest. The staged CLI also compiled without local developer edits.
+
 **2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Package change observation](../research/reconstrucao/tdd_package_watch.md).** Four focused pilots passed. One root open replaced two and four receipt reads replaced six. Watching two incomplete containers added two descriptors until unsubscribe. The catalogue signal source was simulated.
 
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Trace windows and watch recovery](../research/reconstrucao/tdd_studio_watch.md).** Five watcher pilots passed, including real descriptor exhaustion and macOS kqueue teardown. Four window and four cache pilots passed after sharing the file version check. Continuous writes can temporarily hide a changing log.

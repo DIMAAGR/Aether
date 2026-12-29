@@ -35,8 +35,8 @@ pub use inspection::{
 };
 #[cfg(feature = "keystore")]
 pub(crate) use inspection::{
-    platform_manifest, resolve_manifest_components, unverified_manifest,
-    unverified_manifest_for_providers, unverified_manifest_light,
+    platform_manifest, unverified_manifest, unverified_manifest_for_providers,
+    unverified_manifest_light,
 };
 /// `Build.VERSION.SDK_INT` and `RESOURCES_SDK_INT` of the reference.
 pub(crate) const DEVICE_SDK: i32 = 35;

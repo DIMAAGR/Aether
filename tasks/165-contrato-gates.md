@@ -54,3 +54,5 @@ Todos cabem no caminho já ativado por `-l`, sem custo quando ninguém pede evid
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_gate_projection.md). Projeções de suspensão preservam o detalhe por endpoint e distinguem totais indisponíveis de zero confirmado. Integração gráfica continua pendente.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_trim.md). Sem reserva de callbacks após a última saída. A rejeição em uso permanece. Medir realocação na reativação e manter o comando remoto separado.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_observation_controls.md). Controles de amostragem e escrita detectaram o trabalho extra. Falta quantificar a latência com observador e sem observador.

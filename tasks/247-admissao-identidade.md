@@ -47,3 +47,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_apk_set.md). Quatro pilotos de conjunto e dez controles passaram. A abertura mantém os mapas necessários, a verificação solta cada parte imediatamente.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_package_watch.md). Inscrição antes da leitura e retenção do catálogo anterior em falha. Restam notificações reais, entrega de broadcasts e identidade de vizinhos.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_installer_completion.md). Sinal preservado antes de cancelar, manifesto e assinatura no mesmo descritor e remoção da varredura de componentes sem consumidor. Ver também tdd_neighbor_identity.md.

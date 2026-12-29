@@ -26,6 +26,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+mod completion;
+
 // Keep disjoint from `neighbors::providers::FIRST_LINK_NODE` (`1 << 35`).
 pub(super) const PACKAGE_INSTALLER_NODE: u64 = 1 << 36;
 pub(super) const FIRST_SESSION_NODE: u64 = PACKAGE_INSTALLER_NODE + 1;
@@ -1782,37 +1784,6 @@ impl<A: App> ActivityAuthority<'_, A> {
         };
         let receiver = self.installer.sessions.get(&id).and_then(|s| s.status_receiver);
         self.send_status(receiver, question_fill_intent(id, &question));
-    }
-
-    /// Tells how the sessions ended that the Aether Installer had.
-    pub(super) fn finish_installs(&mut self) {
-        let Some(others) = &self.start.others else {
-            return;
-        };
-        let ended: Vec<(i32, bool)> = (self.installer.sessions.iter())
-            .filter(|(_, session)| session.kept)
-            .filter_map(|(id, session)| {
-                let digest = session.digest.as_deref();
-                if digest.is_some_and(|digest| others.has_apk(digest)) {
-                    return Some((*id, true));
-                }
-                // The user closed the installer without installing.
-                let there = |entry: io::Result<std::fs::DirEntry>| {
-                    entry.is_ok_and(|e| e.path().extension().is_some_and(|x| x == "apk"))
-                };
-                let waiting = std::fs::read_dir(&session.staging)
-                    .is_ok_and(|mut entries| entries.any(there));
-                (!waiting).then_some((*id, false))
-            })
-            .collect();
-        for (id, installed) in ended {
-            let (status, message) = if installed {
-                (STATUS_SUCCESS, None)
-            } else {
-                (STATUS_FAILURE_ABORTED, Some(REJECTED))
-            };
-            self.end_session(id, status, message);
-        }
     }
 
     fn deliver_status(&mut self, id: i32, status: i32, message: Option<&str>) {

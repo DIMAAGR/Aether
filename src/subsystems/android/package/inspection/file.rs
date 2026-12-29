@@ -103,25 +103,24 @@ fn with_peeked_entry(
 
 /// The manifest of an APK that nobody verified yet, resolving `resources.arsc`
 /// only when a `<provider>` carries resource references for its authority or
-/// enabled flag. Returns `(manifest, components_resolved)`.
+/// enabled flag. Neighbors uses this only to select candidates. Full
+/// resource resolution belongs to the later read of the signed APK.
 #[cfg(feature = "keystore")]
 pub(crate) fn unverified_manifest_for_providers(
     file: &std::fs::File,
-) -> std::io::Result<(Manifest, bool)> {
+) -> std::io::Result<Manifest> {
     let mut manifest = unverified_manifest_light(file)?;
     if manifest.declared.has_provider_references() {
         with_peeked_entry(file, "resources.arsc", MAX_ENTRY_SIZE, |table| {
             manifest.declared.resolve_components(table);
         })?;
-        return Ok((manifest, true));
     }
-    let resolved = !manifest.declared.has_component_references();
-    Ok((manifest, resolved))
+    Ok(manifest)
 }
 
 /// Resolves component resource references from `resources.arsc` when needed.
 #[cfg(feature = "keystore")]
-pub(crate) fn resolve_manifest_components(
+fn resolve_manifest_components(
     file: &std::fs::File,
     manifest: &mut Manifest,
 ) -> std::io::Result<()> {

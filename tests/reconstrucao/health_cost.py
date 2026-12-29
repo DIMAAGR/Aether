@@ -31,6 +31,8 @@ def instrument(extra):
     if extra:
         observer = insert_after(observer, "        observe(last);",
                                 "let _ = Observation::sample(&health, 0);")
+    # A helper shared by sibling tests lives at the isolated probe's root.
+    call = function(fixture, "call").removeprefix("pub(super) ")
     return (
         "mod platforms { pub mod power_source {\n"
         + power[power.index("#[derive(Clone, Debug, Default, PartialEq)]"):power.index("impl PowerSource")]
@@ -39,7 +41,7 @@ def instrument(extra):
         + "\npub mod wire {\n" + (android / "binder/wire.rs").read_text()
         + "\n}}}}\nmod info {\n" + (android / "health/info.rs").read_text()
         + "\n}\nmod inspection {\n" + observer + "\n}\n"
-        + owner + function(fixture, "call") + "\n" + function(trace, "append").replace("pub(super) fn", "fn") + "\n" + function(trace, "emit")
+        + owner + call + "\n" + function(trace, "append").replace("pub(super) fn", "fn") + "\n" + function(trace, "emit")
     )
 
 

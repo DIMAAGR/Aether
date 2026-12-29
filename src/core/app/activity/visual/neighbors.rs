@@ -80,7 +80,7 @@ struct State {
     known: BTreeMap<String, Option<Arc<Known>>>,
     /// The manifests of the apps this one could see, read once and only to
     /// choose which one to verify.
-    listed: Option<Vec<(package::Manifest, bool)>>,
+    listed: Option<Vec<package::Manifest>>,
     /// What the installed apps declare, for the list of apps it was read from.
     authenticators: Option<(Vec<String>, Vec<Authenticator>)>,
     /// The way into the domain of this session, until it ends.
@@ -268,43 +268,36 @@ impl Shared {
             Some(known) => return Ok(known),
             None => runtime(package)?.is_some(),
         };
-        let read = if has_runtime {
-            let (_, file, digest_hex) = container::stored_file_and_digest(package)?;
-            let signature = package::signature::verify_file_with_digest(&file, &digest_hex)
-                .map_err(io::Error::other)?;
-            if signature.signers.len() != 1 {
-                return Err(io::ErrorKind::Unsupported.into());
+        // The receipt names the installation. Its signed manifest must
+        // agree before we expose certificate metadata or assign a UID.
+        let check_name = |manifest: &package::Manifest| {
+            if manifest.package == package {
+                Ok(())
+            } else {
+                Err(io::Error::from(io::ErrorKind::InvalidData))
             }
-            let manifest = {
-                let cached = self
-                    .state()
-                    .listed
-                    .as_ref()
-                    .and_then(|listed| listed.iter().find(|(m, _)| m.package == package).cloned());
-                match cached {
-                    Some((manifest, true)) => manifest,
-                    Some((mut manifest, false)) => {
-                        package::resolve_manifest_components(&file, &mut manifest)
-                            .map_err(io::Error::other)?;
-                        if let Some(listed) = &mut self.state().listed
-                            && let Some(entry) = listed.iter_mut().find(|(m, _)| m.package == package)
-                        {
-                            *entry = (manifest.clone(), true);
-                        }
-                        manifest
-                    }
-                    None => package::unverified_manifest(&file).map_err(io::Error::other)?,
+        };
+        let read = if has_runtime {
+            Some(container::inspect_stored_base(package, |file, digest_hex| {
+                let signature = package::signature::verify_file_with_digest(file, digest_hex)
+                    .map_err(io::Error::other)?;
+                if signature.signers.len() != 1 {
+                    return Err(io::ErrorKind::Unsupported.into());
                 }
-            };
-            let signing = package::settings::verified_signing_info_from_file(
-                &file,
-                &signature,
-                &digest_hex,
-            )
-            .inspect_err(|e| eprintln!("neighbors: {package}: signature: {e}"))
-            .ok();
-            let digest = hex_to_32(&digest_hex)?;
-            Some((manifest, signature, signing, digest))
+                // The provider list is a hint from a different open. Even
+                // resolved components cannot identify the signed APK here.
+                let manifest = package::unverified_manifest(file).map_err(io::Error::other)?;
+                check_name(&manifest)?;
+                let signing = package::settings::verified_signing_info_from_file(
+                    file,
+                    &signature,
+                    digest_hex,
+                )
+                .inspect_err(|e| eprintln!("neighbors: {package}: signature: {e}"))
+                .ok();
+                let digest = hex_to_32(digest_hex)?;
+                Ok((manifest, signature, signing, digest))
+            })?)
         } else {
             match container::stored_mapped_with_digest(package) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => None,
@@ -312,6 +305,7 @@ impl Shared {
                 Ok((_, bytes, digest_hex)) => {
                     let report = admission_check::preflight_bytes_with_digest(&bytes, &digest_hex)
                         .map_err(|(_, message)| io::Error::other(message))?;
+                    check_name(&report.inventory.manifest)?;
                     let launcher_only = report
                         .incompatibilities
                         .iter()
@@ -883,13 +877,14 @@ impl Shared {
                             eprintln!("neighbors: {name}: {error}");
                             None
                         }
-                        Ok(entry) => Some(entry),
+                        Ok(manifest) if manifest.package == name => Some(manifest),
+                        Ok(_) => None,
                     }
                 })
                 .collect();
             state.listed = Some(listed);
         }
-        for (manifest, _) in state.listed.iter().flatten() {
+        for manifest in state.listed.iter().flatten() {
             // One that cannot be read never hides the others.
             match app_info::provider_class(manifest, authority) {
                 Ok(Some(_)) => return Ok(Some(manifest.package.clone())),

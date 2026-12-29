@@ -1361,11 +1361,32 @@ fn validate_admitted(saved: &Manifest, app: AdmittedApp) -> io::Result<()> {
 pub(super) fn stored_file_and_digest(name: &str) -> io::Result<(File, File, String)> {
     stored_checked(name, |dir, saved| {
         let (parent, filename) = apk_parent(dir, saved)?;
-        stream_base(&parent, filename, saved)
+        let (file, digest, _) = stream_base(&parent, filename, saved)?;
+        Ok((file, digest))
     })
 }
 
-fn stream_base(parent: &File, filename: &str, manifest: &Manifest) -> io::Result<(File, String)> {
+/// Keep the receipt and APK version checks around the entire inspection.
+/// Neighbors must not publish a manifest read after the hashed file changed.
+pub(super) fn inspect_stored_base<T>(
+    name: &str,
+    inspect: impl FnOnce(&File, &str) -> io::Result<T>,
+) -> io::Result<T> {
+    with_receipt(name, |dir, saved| {
+        let (parent, filename) = apk_parent(dir, saved)?;
+        let (file, digest, before) = stream_base(&parent, filename, saved)?;
+        let value = inspect(&file, &digest)?;
+        files::same_version(&before, &file.metadata()?)?;
+        Ok(value)
+    })
+    .map(|(_, value)| value)
+}
+
+fn stream_base(
+    parent: &File,
+    filename: &str,
+    manifest: &Manifest,
+) -> io::Result<(File, String, std::fs::Metadata)> {
     // Streaming must enforce the same owner and mode as mapping or
     // copying. Verify the file version again after the full hash.
     let (file, before) = files::open_private_object(parent, filename.as_bytes(), SOURCE_LIMIT)?;
@@ -1374,7 +1395,7 @@ fn stream_base(parent: &File, filename: &str, manifest: &Manifest) -> io::Result
     if digest != manifest.sha256 {
         return Err(invalid("o hash do APK não confere"));
     }
-    Ok((file, digest))
+    Ok((file, digest, before))
 }
 
 /// Verifies the stored APK digest of an admitted app via streaming 64 KiB

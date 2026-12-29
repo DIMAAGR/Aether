@@ -104,6 +104,8 @@ class SessionSelection(unittest.TestCase):
         self.assertIn("target.pin(&this.data.sessions)", studio)
         self.assertIn("want.session = Some(target.clone())", studio)
         focus = collect.split("fn focus(", 1)[1].split("fn run(", 1)[0]
+        self.assertIn("self.focus_session(want)", focus)
+        focus += collect.split("fn focus_session(", 1)[1].split("\n    }", 1)[0]
         self.assertIn("inspector(", focus)
         self.assertIn("self.focus.1.path == s.path", focus)
         self.assertIn("focus.path != s.path", services)
