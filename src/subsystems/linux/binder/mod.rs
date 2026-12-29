@@ -98,14 +98,16 @@ fn write_read(
     domain: Option<&Domain>,
 ) -> Result<i64, Pending> {
     let mut header = [0; 48];
-    if !read_bytes(address, &mut header)?
-        || !SPACE.lock().unwrap_or_else(|e| e.into_inner()).accessible(
-            address,
-            header.len(),
-            true,
-        )?
     {
-        return Ok(-EFAULT);
+        // Refuse a header that cannot be written back before any command
+        // reaches the domain. The answer is checked again when written.
+        let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+        if !space.accessible(address, header.len(), false)?
+            || !copy::read(address, &mut header)
+            || !space.accessible(address, header.len(), true)?
+        {
+            return Ok(-EFAULT);
+        }
     }
     let size = u64_field(&header, 0);
     let mut consumed = u64_field(&header, 1);

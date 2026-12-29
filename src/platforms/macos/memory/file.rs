@@ -285,16 +285,12 @@ fn check_shm(file: &File, length: u64, access: i32) -> io::Result<bool> {
     // Darwin shm_open objects have no vnode type or link. Check the actual
     // status flags as well as the size, independently of the wire tag.
     let meta = file.metadata()?;
-    // SAFETY: F_GETFL only inspects this live descriptor.
-    let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
-    if flags < 0 {
-        return Err(io::Error::last_os_error());
-    }
+    let flags = crate::platforms::fd_events::status_flags(file.as_fd())?;
     Ok(length > 0
         && meta.len() == length
         && meta.mode() & u32::from(libc::S_IFMT) == 0
         && meta.nlink() == 0
-        && flags & libc::O_ACCMODE == access)
+        && flags.access == access as u32)
 }
 
 /// The user's private Darwin temporary directory, with symbolic links
@@ -352,10 +348,7 @@ pub(crate) fn empty_backing() -> io::Result<File> {
     let base = path.len();
     let fd = loop {
         let mut random = [0u8; ENTROPY_BYTES];
-        // SAFETY: getentropy fills at most 256 bytes of this live buffer.
-        if unsafe { libc::getentropy(random.as_mut_ptr().cast(), random.len()) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
+        crate::platforms::process::entropy(&mut random)?;
         path.truncate(base);
         crate::shared::algorithms::digest::append_hex(&mut path, &random);
         path.push(0);

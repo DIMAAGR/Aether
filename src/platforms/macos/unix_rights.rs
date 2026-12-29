@@ -17,12 +17,8 @@ const FULL: Duration = Duration::from_secs(10);
 pub(crate) use super::fd_events::close_on_exec;
 
 pub(crate) fn read_only_regular(file: &File) -> io::Result<bool> {
-    // SAFETY: fcntl reads the status of the live file handle.
-    let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
-    if flags == -1 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(flags & libc::O_ACCMODE == libc::O_RDONLY && file.metadata()?.is_file())
+    let access = fd_events::status_flags(file.as_fd())?.access;
+    Ok(access == libc::O_RDONLY as u32 && file.metadata()?.is_file())
 }
 
 pub(crate) fn send_marked_file(socket: BorrowedFd<'_>, file: &File) -> io::Result<()> {
@@ -43,20 +39,7 @@ pub(crate) fn send_modal_files(
 }
 
 fn marked(socket: BorrowedFd<'_>, marker: u8, files: &[BorrowedFd<'_>]) -> io::Result<()> {
-    let enabled: libc::c_int = 1;
-    // SAFETY: socket is live and setsockopt reads only the supplied integer.
-    let status = unsafe {
-        libc::setsockopt(
-            socket.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_NOSIGPIPE,
-            (&enabled as *const libc::c_int).cast(),
-            size_of::<libc::c_int>() as libc::socklen_t,
-        )
-    };
-    if status < 0 {
-        return Err(io::Error::last_os_error());
-    }
+    fd_events::set_socket_option(socket, libc::SOL_SOCKET, libc::SO_NOSIGPIPE, 1)?;
     // The bytes before this message were written by a call that waits. This one
     // waits too, unless the owner made the socket nonblocking.
     let waits = !fd_events::status_flags(socket)?.nonblocking;

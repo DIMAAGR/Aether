@@ -53,6 +53,7 @@ impl ComponentUse<'_> {
 
 /// Start with the admitted package and the platform registry. A reviewed
 /// launcher is not a grant to invent an app id or reuse SystemServer state.
+/// `bytes` must be the ones whose hash the caller matched to `app.digest()`.
 pub(super) fn quickcore(
     app: AdmittedApp,
     bytes: impl std::ops::Deref<Target = [u8]>,

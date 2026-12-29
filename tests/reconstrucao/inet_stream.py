@@ -8,7 +8,7 @@ class InetStream(unittest.TestCase):
     def test_own_stops_and_releases(self):
         adapter = (ROOT / "src/platforms/macos/inet.rs").read_text()
         owner = (ROOT / "src/subsystems/android/netd/apps/server.rs").read_text()
-        own = adapter[adapter.index("pub(crate) fn is_own("):adapter.index("pub(crate) struct Query")]
+        own = adapter[adapter.index("/// The addresses of this Mac at one moment"):adapter.index("pub(crate) struct Query")]
         refusal = owner[owner.index("fn refusal("):owner.index("\nfn open(")]
         codes = "\n".join(line.removeprefix("pub(super) ") for line in owner.splitlines()
                           if line.startswith(("pub(super) const ENETUNREACH:", "pub(super) const ECONNREFUSED:")))

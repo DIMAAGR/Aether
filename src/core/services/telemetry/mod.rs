@@ -8,7 +8,7 @@ mod producer;
 pub(crate) mod session;
 
 pub(crate) use aggregate::Batch;
-pub(crate) use producer::{Collector, Producer, Session};
+pub(crate) use producer::{Collector, Handoff, Producer, Session};
 
 macro_rules! site {
     ($name:literal) => {

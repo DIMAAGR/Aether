@@ -9,8 +9,29 @@ use std::cell::Cell;
 
 pub use crate::core::services::telemetry::activation::Mode as ProfileMode;
 
+/// What a direct request asks of the report. The package is always the one that
+/// this call opens, so there is no wider scope to choose.
+#[derive(Clone, Copy)]
+pub struct Selection {
+    mode: ProfileMode,
+    minimum_ns: Option<u64>,
+}
+
+impl From<ProfileMode> for Selection {
+    fn from(mode: ProfileMode) -> Self {
+        (mode, None).into()
+    }
+}
+
+impl From<(ProfileMode, Option<u64>)> for Selection {
+    fn from((mode, minimum_ns): (ProfileMode, Option<u64>)) -> Self {
+        Self { mode, minimum_ns }
+    }
+}
+
 pub(super) struct Ticket {
     mode: ProfileMode,
+    minimum_ns: Option<u64>,
     report: Cell<Option<Vec<u8>>>,
 }
 
@@ -23,7 +44,8 @@ impl Ticket {
         work: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<T> {
         Target::Session(generation).require_session(binding)?;
-        let capture = profile::start(context(binding, correlation), self.mode)?;
+        let capture =
+            profile::start_above(context(binding, correlation), self.mode, self.minimum_ns)?;
         let (result, report) = measure(capture, work);
         let value = result?;
         self.report.set(Some(report?));
@@ -35,7 +57,9 @@ pub(super) fn context(binding: Binding, correlation: u64) -> Context {
     Context {
         session: correlation,
         generation: binding.generation.into(),
-        process: 1,
+        // The start of this process tells it from another that reuses the pid.
+        // Zero is unknown. The value is correlation, never an authorization.
+        process: process::current_usage().map_or(0, |sample| sample.usage.ri_proc_start_abstime),
         pid: std::process::id(),
     }
 }
@@ -46,7 +70,10 @@ pub(super) fn measure<T>(
     capture: crate::core::services::telemetry::session::Capture,
     work: impl FnOnce() -> io::Result<T>,
 ) -> (io::Result<T>, io::Result<Vec<u8>>) {
-    let result = profile::observe(&capture, 1, 1, || timed("launch.admitted", work));
+    let thread = stages::routing::thread_identity();
+    let result = profile::observe(&capture, thread, 1, || {
+        stages::timed_result("launch.admitted", 0, work)
+    });
     (result, capture.finish().map(|report| report.json))
 }
 
@@ -56,17 +83,17 @@ pub(super) fn measure<T>(
 pub fn launch_profiled(
     target: &str,
     regime: Regime,
-    mode: ProfileMode,
+    selection: impl Into<Selection>,
 ) -> io::Result<(bool, Vec<u8>)> {
-    if mode == ProfileMode::Trace {
-        return Err(io::ErrorKind::Unsupported.into());
-    }
+    let Selection { mode, minimum_ns } = selection.into();
     let ticket = Ticket {
         mode,
+        minimum_ns,
         report: Cell::new(None),
     };
     let status = launch_request(
         target,
+        None,
         Environment::Installed,
         Mode::Consumer,
         Window::Interactive(0),
@@ -147,6 +174,7 @@ mod reconstrucao_opening {
     fn direct_capture_demands_the_admitted_session() -> io::Result<()> {
         let ticket = Ticket {
             mode: ProfileMode::Detailed,
+            minimum_ns: None,
             report: Cell::new(None),
         };
         let token = [9; 16];

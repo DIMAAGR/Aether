@@ -71,12 +71,12 @@ impl AddressSpace {
             Outside::Unmapped => (self.mapped_prefix(&range), -ENOMEM),
             Outside::Host => return Err(Pending("mprotect fora do espaço do convidado")),
         };
-        if self.owned.iter().any(|m| {
+        let changed = self.overlapping(&(range.start..applied));
+        if changed.iter().any(|m| {
             matches!(
                 m.backing,
                 Backing::ExecutableFile | Backing::PendingIndex { .. }
-            ) && m.range.start < applied
-                && m.range.end > range.start
+            )
         }) {
             return Ok(-EACCES);
         }
@@ -88,7 +88,7 @@ impl AddressSpace {
             Err(errno) => return Ok(errno),
         };
         if protection == Protection::ReadWrite {
-            if let Some(denied) = self.owned.iter().find(|m| {
+            if let Some(denied) = changed.iter().find(|m| {
                 matches!(
                     m.backing,
                     Backing::SharedReadOnlyFile
@@ -96,8 +96,7 @@ impl AddressSpace {
                         | Backing::BinderReceiver
                         | Backing::Relro { sealed: true }
                         | Backing::SharedMemory { may_write: false }
-                ) && m.range.start < applied
-                    && m.range.end > range.start
+                )
             }) {
                 let prefix = denied.range.start.saturating_sub(range.start);
                 if prefix != 0 {
@@ -109,10 +108,8 @@ impl AddressSpace {
         }
         if applied > range.start {
             if protection == Protection::Read
-                && self.owned.iter().any(|m| {
+                && changed.iter().any(|m| {
                     m.backing == (Backing::Relro { sealed: false })
-                        && m.range.start < applied
-                        && m.range.end > range.start
                         && (range.start > m.range.start || applied < m.range.end)
                 })
             {
@@ -153,7 +150,9 @@ impl AddressSpace {
                 && range.start <= m.range.start
                 && m.range.end <= range.end
         };
-        self.owned.iter().find(late).map(|m| m.range.clone())
+        (self.overlapping(range).iter())
+            .find(late)
+            .map(|m| m.range.clone())
     }
 
     /// The linker finished with a page that code and `PT_GNU_RELRO` share. A

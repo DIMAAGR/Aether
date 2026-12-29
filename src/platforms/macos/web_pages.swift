@@ -1433,9 +1433,15 @@ private final class Pages {
         pages = [:]
         held = []
         root.removeFromSuperview()
-        shutdown(fd, SHUT_RDWR)
-        let fd = fd
-        source.setCancelHandler { Darwin.close(fd) }
+        // Write first and on its own: Darwin refuses SHUT_RDWR once the session
+        // has ended its side, and the writer would stay asleep in a full buffer.
+        let fd = fd, writer = writer
+        shutdown(fd, SHUT_WR)
+        shutdown(fd, SHUT_RD)
+        // The writer keeps only the number. Nothing is queued without a source,
+        // so this close comes after every message, and before that nobody else
+        // gets the number.
+        source.setCancelHandler { writer.async { Darwin.close(fd) } }
         source.cancel()
     }
 }

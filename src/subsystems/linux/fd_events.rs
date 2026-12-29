@@ -71,12 +71,7 @@ pub(super) fn read_pipe(fd: BorrowedFd<'_>, address: usize, size: usize) -> Resu
     if count == 0 {
         return Ok(0);
     }
-    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    if !space.accessible(address, count, true)? {
-        return Ok(-EFAULT);
-    }
-    // SAFETY: SPACE holds the validated guest range through the copy.
-    Ok(if unsafe { copy::write(address, &bytes[..count]) } {
+    Ok(if super::memory::write_control(address, &bytes[..count])? {
         count as i64
     } else {
         -EFAULT
@@ -143,6 +138,15 @@ struct Request {
     descriptor: Option<PollDescriptor>,
     events: u16,
     revents: u16,
+}
+
+/// DEFAULT_POLLMASK: a file never makes its reader wait.
+fn always_ready(events: u16) -> Request {
+    Request {
+        descriptor: None,
+        events,
+        revents: events & (POLLIN | POLLOUT | POLLRDNORM | POLLWRNORM),
+    }
 }
 
 /// The relative timeout of `ppoll` and `pselect6`: none, or the errno.
@@ -309,6 +313,33 @@ fn wait(
                     revents: 0,
                 });
             }
+            // Files never wait and native descriptors only answer to the
+            // host. The rest is refused by `pollable` and answered here.
+            if files.is_file(fd) {
+                return Ok(always_ready(events));
+            }
+            let refused = match files.pollable(fd) {
+                Ok(descriptor) => {
+                    if descriptor.is_some()
+                        && events & !(POLLIN | POLLOUT | POLLERR | POLLHUP | POLLNVAL) != 0
+                        && !matches!(descriptor, Some(PollDescriptor::Inet(_)))
+                    {
+                        return Err(Pending("ppoll: máscara de eventos fora do perfil"));
+                    }
+                    let revents = if descriptor.is_some() {
+                        native += 1;
+                        0
+                    } else {
+                        POLLNVAL
+                    };
+                    return Ok(Request {
+                        descriptor,
+                        events,
+                        revents,
+                    });
+                }
+                Err(pending) => pending,
+            };
             if let Some(bound) = files.uevent(fd) {
                 if !bound.load(Relaxed) || events != POLLIN {
                     return Err(Pending("ppoll de uevent fora da assinatura"));
@@ -336,10 +367,9 @@ fn wait(
                     revents: ready & (events | POLLHUP),
                 });
             }
-            if let Some((socket, _)) = files.inet(fd)
-                && socket.host().is_none()
-            {
-                // Not connected: a stream is hung up, a datagram can be sent.
+            if let Some((socket, _)) = files.inet(fd) {
+                // `pollable` found no destination. Not connected: a stream
+                // is hung up, a datagram can be sent.
                 let ready = POLLOUT | if socket.is_stream() { POLLHUP } else { 0 };
                 return Ok(Request {
                     descriptor: None,
@@ -347,32 +377,10 @@ fn wait(
                     revents: ready & (events | POLLHUP),
                 });
             }
-            if files.is_file(fd) || files.character_device(fd).is_some() {
-                // DEFAULT_POLLMASK: a file never makes its reader wait.
-                return Ok(Request {
-                    descriptor: None,
-                    events,
-                    revents: events & (POLLIN | POLLOUT | POLLRDNORM | POLLWRNORM),
-                });
+            if files.character_device(fd).is_some() {
+                return Ok(always_ready(events));
             }
-            let descriptor = files.pollable(fd)?;
-            if descriptor.is_some()
-                && events & !(POLLIN | POLLOUT | POLLERR | POLLHUP | POLLNVAL) != 0
-                && !matches!(descriptor, Some(PollDescriptor::Inet(_)))
-            {
-                return Err(Pending("ppoll: máscara de eventos fora do perfil"));
-            }
-            let revents = if descriptor.is_some() {
-                native += 1;
-                0
-            } else {
-                POLLNVAL
-            };
-            Ok(Request {
-                descriptor,
-                events,
-                revents,
-            })
+            Err(refused)
         });
         for request in classified {
             requests.push(request?);

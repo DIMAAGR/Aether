@@ -526,9 +526,8 @@ impl AddressSpace {
             return Err(Pending("munmap fora do espaço do convidado"));
         }
         let owned: Vec<_> = self
-            .owned
+            .overlapping(&range)
             .iter()
-            .filter(|m| m.range.start < range.end && m.range.end > range.start)
             .map(|m| {
                 (
                     m.range.start.max(range.start)..m.range.end.min(range.end),
@@ -601,9 +600,7 @@ impl AddressSpace {
         if !matches!(self.outside(&to)?, Outside::Nothing) {
             return Err(Pending("destino de mremap fora do espaço do convidado"));
         }
-        if self.owned.iter().any(|m| {
-            m.range.start < from.end && m.range.end > from.start && m.backing != Backing::Anonymous
-        }) {
+        if (self.overlapping(&from).iter()).any(|m| m.backing != Backing::Anonymous) {
             return Err(Pending("mremap de arquivo fora do perfil"));
         }
         let moved_names: Vec<_> = self

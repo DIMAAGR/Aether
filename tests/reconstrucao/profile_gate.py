@@ -34,6 +34,12 @@ mod process {
         CALLS.fetch_add(1, Relaxed);
         Ok(CLOCK.load(Relaxed) as i64)
     }
+    // Host facts read once by the opening context, outside the clock count.
+    pub struct Usage { pub ri_proc_start_abstime: u64 }
+    pub struct Sample { pub usage: Usage }
+    pub fn current_usage() -> io::Result<Sample> {
+        Ok(Sample { usage: Usage { ri_proc_start_abstime: 5 } })
+    }
 }
 #[path="@SRC@/platforms/macos/stages.rs"] mod stages;
 mod profile {
@@ -103,14 +109,14 @@ fn decisions(full: bool, flag: bool) -> (u64,u64) {
     (OPENS.swap(0,Relaxed),GRANTS.swap(0,Relaxed))
 }
 mod opening {
-    use super::{io, profile, stages::{self,timed}, decisions, CALLS, Relaxed};
+    use super::{io, process, profile, stages::{self,timed}, decisions, CALLS, Relaxed};
     enum Environment { Installed }
     enum Mode { Consumer }
     enum Window { Interactive(u16) }
     enum LaunchLogs { Off, Full }
     pub enum Regime { SystemServer }
     @TICKET@
-    fn launch_request(_: &str, _: Environment, _: Mode, _: Window, logs: LaunchLogs,
+    fn launch_request(_: &str, _: Option<()>, _: Environment, _: Mode, _: Window, logs: LaunchLogs,
                       _:Regime, ticket: Option<&Ticket>) -> io::Result<bool> {
         let ticket = ticket.unwrap();
         let token = [91;16];
@@ -128,7 +134,6 @@ mod opening {
 }
 fn main() {
     use opening::{ProfileMode, Regime, launch_profiled};
-    assert!(launch_profiled("private.target",Regime::SystemServer,ProfileMode::Trace).is_err());
     for (full,flag) in [(false,false),(false,true),(true,false)] {
         assert_eq!(decisions(full,flag),(0,0));
     }
@@ -136,6 +141,12 @@ fn main() {
     let (ok,report) = launch_profiled("private.target",Regime::SystemServer,ProfileMode::Detailed).unwrap();
     assert!(ok);
     assert_eq!(CALLS.load(Relaxed),4); // start, enter, mark and drop
+    println!("{}",String::from_utf8(report).unwrap());
+    // A trace and a minimum change the report, never the grants or the clock.
+    CALLS.store(0,Relaxed);
+    let (ok,report) = launch_profiled("private.target",Regime::SystemServer,(ProfileMode::Trace,Some(0))).unwrap();
+    assert!(ok);
+    assert_eq!(CALLS.load(Relaxed),4);
     println!("{}",String::from_utf8(report).unwrap());
 }
 """.replace("@BROKER@", function(source("session_broker"), "grant_trace")).replace(
@@ -195,7 +206,7 @@ fn main() {
 
 class ProfileGate(unittest.TestCase):
     def test_separate_channels(self):
-        grants, report = compile_and_run(grant_probe())
+        grants, report, again, trace = compile_and_run(grant_probe())
         self.assertEqual(grants, [0, 0])
         self.assertEqual(report["session"], "7")
         self.assertEqual(report["generation"], "9")
@@ -203,6 +214,10 @@ class ProfileGate(unittest.TestCase):
         self.assertEqual(report["events"][0]["parent"], report["events"][1]["span"])
         for private in ("private.target", "qgk.snapshot", "activation.jsonl", "consumers"):
             self.assertNotIn(private, json.dumps(report))
+            self.assertNotIn(private, json.dumps(trace))
+        self.assertEqual((again, trace["mode"]), ([0, 0], "Trace"))
+        self.assertEqual([item["name"] for item in trace["events"]], ["dispatch", "launch.admitted"])
+        self.assertEqual(trace["selection"]["selected"], "2")
 
     def test_attribution(self):
         off, row1, scoped, row2, point, row3, partial = compile_and_run(attribution_probe())

@@ -123,11 +123,7 @@ const SYSTEM_COMPAT: &str = "system/etc/compatconfig/";
 const ART_COMPAT: &str = "apex/com.android.art/etc/compatconfig/";
 
 fn system_image() -> io::Result<File> {
-    package_cache::directory(
-        &crate::platforms::runtime::root()
-            .join("target/m05-aosp-profile")
-            .join(package_cache::SYSTEM),
-    )
+    package_cache::image(package_cache::SYSTEM)
 }
 
 /// Loading a pinned profile can hash every system APK. Publishing a value
@@ -192,10 +188,9 @@ fn visit_pinned_files(
 ) -> io::Result<()> {
     packages().ok_or(BAD)?;
     let base = crate::platforms::runtime::root().join("target");
-    let store = package_cache::directory(&base.join("store/sha256"))?;
+    let store = package_cache::store()?;
     let system = system_image()?;
-    let product =
-        package_cache::directory(&base.join("m05-aosp-profile").join(package_cache::PRODUCT))?;
+    let product = package_cache::image(package_cache::PRODUCT)?;
     for row in package_cache::PINS.lines() {
         let mut fields = row.split_ascii_whitespace();
         let guest = format!("/{}", fields.next().ok_or(BAD)?);
@@ -208,11 +203,7 @@ fn visit_pinned_files(
     }
     for (guest, pin) in STORE {
         if guest.ends_with(".apk") {
-            review(
-                source(&store, &format!("/{}/{pin}", &pin[..2]))?,
-                pin,
-                guest,
-            )?;
+            review(source(&store, &package_cache::blob(pin))?, pin, guest)?;
         }
     }
     role_apex::visit_apks(&base.join("store"), review)?;

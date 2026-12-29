@@ -65,3 +65,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_service_owners.md). Supervisão e pilotos de sessão atualizados. A prova sintética não substitui saída fatal de processo real.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_artd_channel.md). ACH1–3 verdes. Resposta ausente ou recusada consome o controle de artd sem segundo envio.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_be2f97b1.md). Canais privados do ciclo da sessão retirados por um só dono.

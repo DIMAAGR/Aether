@@ -83,9 +83,7 @@ pub fn window_shape() -> io::Result<WindowShape> {
 }
 
 pub fn set_window_shape(shape: WindowShape) -> io::Result<()> {
-    let path = preference_dir()?;
-    std::fs::create_dir_all(&path)?;
-    let dir = std::fs::File::open(path)?;
+    let dir = writable_preferences()?;
     crate::platforms::private_files::publish(&dir, SHAPE_FILE, shape.as_str().as_bytes(), true)?;
     Ok(())
 }
@@ -138,6 +136,13 @@ fn preference_dir() -> io::Result<std::path::PathBuf> {
         .join("Library/Application Support/Aether"))
 }
 
+/// Only a write creates the directory. Reading an absent one has a default.
+fn writable_preferences() -> io::Result<std::fs::File> {
+    let path = preference_dir()?;
+    std::fs::create_dir_all(&path)?;
+    std::fs::File::open(path)
+}
+
 fn read_graphics_engine(dir: &std::fs::File) -> io::Result<GraphicsEngine> {
     read_preference(
         dir,
@@ -167,9 +172,7 @@ pub fn graphics_engine() -> io::Result<GraphicsEngine> {
 }
 
 pub fn set_graphics_engine(engine: GraphicsEngine) -> io::Result<()> {
-    let path = preference_dir()?;
-    std::fs::create_dir_all(&path)?;
-    let dir = std::fs::File::open(path)?;
+    let dir = writable_preferences()?;
     write_graphics_engine(&dir, engine)
 }
 
@@ -188,9 +191,7 @@ pub fn set_zoom(percent: u32) -> io::Result<()> {
     if !ZOOM_LEVELS.contains(&percent) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let path = preference_dir()?;
-    std::fs::create_dir_all(&path)?;
-    let dir = std::fs::File::open(path)?;
+    let dir = writable_preferences()?;
     crate::platforms::private_files::publish(&dir, ZOOM_FILE, percent.to_string().as_bytes(), true)?;
     Ok(())
 }

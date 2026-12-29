@@ -145,27 +145,43 @@ pub(crate) fn pair() -> io::Result<[OwnedFd; 2]> {
     Ok([one.into(), other.into()])
 }
 
+/// The addresses of this Mac at one moment. Its only owner frees the list, and
+/// the entries that it lends cannot outlive it.
+struct Interfaces(*mut libc::ifaddrs);
+
+impl Interfaces {
+    fn list() -> io::Result<Self> {
+        let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+        // SAFETY: getifaddrs writes one pointer, which Drop releases.
+        check(unsafe { libc::getifaddrs(&mut list) })?;
+        Ok(Self(list))
+    }
+
+    /// The entries with this address, in the order of the system.
+    fn of(&self, address: IpAddr) -> impl Iterator<Item = &libc::ifaddrs> {
+        // SAFETY: null or the first entry, live as long as this borrow.
+        let first = unsafe { self.0.as_ref() };
+        // SAFETY: null or another entry of the same live list.
+        std::iter::successors(first, |entry| unsafe { entry.ifa_next.as_ref() }).filter(
+            move |entry| {
+                // SAFETY: the addresses of the list have the size of their family.
+                unsafe { read_address(entry.ifa_addr) }.is_some_and(|own| own.ip() == address)
+            },
+        )
+    }
+}
+
+impl Drop for Interfaces {
+    fn drop(&mut self) {
+        // SAFETY: the list came from getifaddrs and is freed once.
+        unsafe { libc::freeifaddrs(self.0) };
+    }
+}
+
 /// Whether the address belongs to an interface of this Mac.
 pub(crate) fn is_own(address: IpAddr) -> io::Result<bool> {
-    let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
-    // SAFETY: getifaddrs writes one pointer, released below.
-    check(unsafe { libc::getifaddrs(&mut list) })?;
-    let mut found = false;
-    let mut entry = list;
-    while !entry.is_null() {
-        // SAFETY: the list is live until freeifaddrs and its addresses have
-        // the size of their family.
-        unsafe {
-            if read_address((*entry).ifa_addr).is_some_and(|own| own.ip() == address) {
-                found = true;
-                break;
-            }
-            entry = (*entry).ifa_next;
-        }
-    }
-    // SAFETY: the list came from getifaddrs and is freed once.
-    unsafe { libc::freeifaddrs(list) };
-    Ok(found)
+    let interfaces = Interfaces::list()?;
+    Ok(interfaces.of(address).next().is_some())
 }
 
 pub(crate) struct Query<'a> {
@@ -253,16 +269,7 @@ pub(crate) fn set_option(fd: BorrowedFd<'_>, setting: Setting, value: i32) -> io
         Setting::KeepInterval => (libc::IPPROTO_TCP, libc::TCP_KEEPINTVL),
         Setting::KeepCount => (libc::IPPROTO_TCP, libc::TCP_KEEPCNT),
     };
-    // SAFETY: the descriptor is live and the integer lives through the call.
-    check(unsafe {
-        libc::setsockopt(
-            fd.as_raw_fd(),
-            level,
-            option,
-            (&raw const value).cast(),
-            size_of::<i32>() as libc::socklen_t,
-        )
-    })
+    super::fd_events::set_socket_option(fd, level, option, value)
 }
 
 /// `SO_ERROR`, which reading clears.
@@ -350,55 +357,51 @@ pub(crate) fn outgoing() -> Vec<LocalAddress> {
         return Vec::new();
     }
     // TEST-NET-1 and the documentation prefix, which only a default route has.
-    ["192.0.2.1:9", "[2001:db8::1]:9"]
-        .into_iter()
-        .filter_map(|to| {
-            let socket = connect(false, &to.parse().expect("a literal")).ok()?;
-            let ip = name(socket.as_fd(), false).ok()?.ip();
-            let usable = !ip.is_unspecified() && !ip.is_loopback();
-            usable.then(|| LocalAddress {
-                ip,
-                prefix: prefix(ip).unwrap_or(if ip.is_ipv4() { 32 } else { 128 }),
-            })
+    let own = ["192.0.2.1:9", "[2001:db8::1]:9"].map(|to| {
+        let socket = connect(false, &to.parse().expect("a literal")).ok()?;
+        let ip = name(socket.as_fd(), false).ok()?.ip();
+        (!ip.is_unspecified() && !ip.is_loopback()).then_some(ip)
+    });
+    if own == [None; 2] {
+        return Vec::new();
+    }
+    // Taken after both addresses are known, so that it has the two.
+    let interfaces = Interfaces::list().ok();
+    own.into_iter()
+        .flatten()
+        .map(|ip| LocalAddress {
+            ip,
+            prefix: interfaces
+                .as_ref()
+                .and_then(|list| prefix(list, ip))
+                .unwrap_or(if ip.is_ipv4() { 32 } else { 128 }),
         })
         .collect()
 }
 
-fn prefix(address: IpAddr) -> Option<u8> {
-    let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
-    // SAFETY: getifaddrs writes one pointer, released below.
-    check(unsafe { libc::getifaddrs(&mut list) }).ok()?;
-    let mut found = None;
-    let mut entry = list;
-    while !entry.is_null() && found.is_none() {
-        // SAFETY: the list is live until freeifaddrs. The mask of an address
-        // has the layout and the size of that address, but not always its
-        // family, so its bytes are read through the family of the address.
-        unsafe {
-            let info = &*entry;
-            if read_address(info.ifa_addr).is_some_and(|own| own.ip() == address)
-                && !info.ifa_netmask.is_null()
-            {
-                let mask = info.ifa_netmask;
-                found = Some(match address {
-                    IpAddr::V4(_) => (mask.cast::<libc::sockaddr_in>().read_unaligned())
-                        .sin_addr
-                        .s_addr
-                        .count_ones(),
-                    IpAddr::V6(_) => (mask.cast::<libc::sockaddr_in6>().read_unaligned())
-                        .sin6_addr
-                        .s6_addr
-                        .iter()
-                        .map(|byte| byte.count_ones())
-                        .sum(),
-                } as u8);
-            }
-            entry = info.ifa_next;
+fn prefix(interfaces: &Interfaces, address: IpAddr) -> Option<u8> {
+    let mask = interfaces
+        .of(address)
+        .map(|entry| entry.ifa_netmask)
+        .find(|mask| !mask.is_null())?;
+    // SAFETY: the list is live through the borrow. The mask of an address has
+    // the layout and the size of that address, but not always its family, so
+    // its bytes are read through the family of the address.
+    let bits: u32 = unsafe {
+        match address {
+            IpAddr::V4(_) => (mask.cast::<libc::sockaddr_in>().read_unaligned())
+                .sin_addr
+                .s_addr
+                .count_ones(),
+            IpAddr::V6(_) => (mask.cast::<libc::sockaddr_in6>().read_unaligned())
+                .sin6_addr
+                .s6_addr
+                .iter()
+                .map(|byte| byte.count_ones())
+                .sum(),
         }
-    }
-    // SAFETY: the list came from getifaddrs and is freed once.
-    unsafe { libc::freeifaddrs(list) };
-    found
+    };
+    Some(bits as u8)
 }
 
 /// Tells that the routes of the Mac changed, and not how.

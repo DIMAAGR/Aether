@@ -2,6 +2,7 @@
 import unittest
 
 from .selecao import ROOT, function, pilot
+from .unix_retire import host
 
 ACTIVITY = ROOT / "src/core/app/activity"
 
@@ -18,7 +19,7 @@ def audio_scope():
 
 class WorkerDomains(unittest.TestCase):
     def test_cleanup(self):
-        pilot(AUDIO + audio_scope() + END + r"""
+        pilot(host() + AUDIO + audio_scope() + END + r"""
 fn main() {
     for mode in 0..=7 {
         let result = run(mode);
@@ -38,7 +39,7 @@ fn main() {
 """)
 
     def test_diagnostic(self):
-        pilot(AUDIO + audio_scope() + END + r"""
+        pilot(host() + AUDIO + audio_scope() + END + r"""
 fn main() {
     FAULT.store(true, SeqCst);
     run(0).unwrap().unwrap();

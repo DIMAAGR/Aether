@@ -249,9 +249,11 @@ impl AppLayers {
 
     /// Everything that waited, once no image is on its way any more.
     pub(in super::super) fn finish(&mut self) -> Vec<Message> {
-        self.offered.push_back((0, std::mem::take(&mut self.left)));
+        // Asked on every turn, mostly with nothing to say.
         (std::mem::take(&mut self.offered).into_iter())
-            .flat_map(|(_, answers)| answers.returned.into_iter().chain(answers.complete))
+            .map(|(_, answers)| answers)
+            .chain([std::mem::take(&mut self.left)])
+            .flat_map(|answers| answers.returned.into_iter().chain(answers.complete))
             .collect()
     }
 }

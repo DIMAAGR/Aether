@@ -69,7 +69,10 @@ fn open_neighbor_node(shared: &Arc<Shared>, path: &str) -> io::Result<Option<Nod
         .map(|(at, _)| (&path[..at], &path[at + 1..]))
         .filter(|(_, inside)| *inside != "base.apk")
     else {
-        return Ok(open_visible_neighbor_code(shared, path)?.map(Node::Plain));
+        let Some(other) = visible_neighbor(shared, path)? else {
+            return Ok(None);
+        };
+        return Ok(verified_code(&other)?.map(Node::Plain));
     };
     let base = format!("{directory}/base.apk");
     let Some(package) = parse_neighbor_code_path(&base) else {
@@ -96,16 +99,17 @@ fn open_neighbor_node(shared: &Arc<Shared>, path: &str) -> io::Result<Option<Nod
     }) else {
         return Ok(None);
     };
-    // Whether the other is still seen is asked each time, and its file read
-    // again only for a new library.
+    // Whether the other is still seen is asked each time, after the lock of
+    // the opened ones, and its file read again only for a new library.
     let key = (package.to_owned(), name.to_owned());
-    if visible_neighbor(shared, &base)?.is_none() {
+    let opened = shared.state().libraries.get(&key).cloned();
+    let Some(other) = visible_neighbor(shared, &base)? else {
         return Ok(None);
+    };
+    if let Some(library) = opened {
+        return Ok(Some(Node::Library(library)));
     }
-    if let Some(known) = shared.state().libraries.get(&key) {
-        return Ok(Some(Node::Library(known.clone())));
-    }
-    let Some(apk) = open_visible_neighbor_code(shared, &base)? else {
+    let Some(apk) = verified_code(&other)? else {
         return Ok(None);
     };
     let entry = format!("lib/arm64-v8a/{name}");
@@ -182,12 +186,11 @@ fn visible_neighbor(shared: &Arc<Shared>, guest_path: &str) -> io::Result<Option
     Ok((guest_path == expected).then_some(other))
 }
 
-fn open_visible_neighbor_code(shared: &Arc<Shared>, guest_path: &str) -> io::Result<Option<File>> {
+/// The `base.apk` of an app that `visible_neighbor` has just returned, with
+/// the bytes that were verified when it became known.
+fn verified_code(other: &Known) -> io::Result<Option<File>> {
     use std::io::{Seek, SeekFrom};
     use std::os::unix::fs::MetadataExt;
-    let Some(other) = visible_neighbor(shared, guest_path)? else {
-        return Ok(None);
-    };
     let mut file = container::base_file(&other.package)?;
     let before = file.metadata()?;
     if !before.is_file() || before.nlink() != 1 || before.len() > SOURCE_LIMIT {

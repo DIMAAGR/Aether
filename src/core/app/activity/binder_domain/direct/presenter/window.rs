@@ -1,25 +1,7 @@
 //! Observe the selected window process until the producer and its receipts settle.
 use super::*;
 
-pub(super) enum ViewProc {
-    Std(Running),
-    Posix(crate::platforms::iosurface_hub::SpawnedProc),
-}
-
-impl ViewProc {
-    fn try_wait(&mut self) -> io::Result<Option<std::process::ExitStatus>> {
-        match self {
-            Self::Std(r) => r.0.try_wait(),
-            Self::Posix(p) => p.try_wait(),
-        }
-    }
-    fn wait_success(self, name: &str, timeout: Duration) -> io::Result<()> {
-        match self {
-            Self::Std(r) => r.wait_success(name, timeout),
-            Self::Posix(p) => p.wait_success(name, timeout),
-        }
-    }
-}
+pub(super) use super::super::Spawned as ViewProc;
 
 pub(super) fn observe(
     view: &mut ViewProc,

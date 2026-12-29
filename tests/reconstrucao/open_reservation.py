@@ -18,8 +18,9 @@ mod core {
         use crate::{activation::Mode, core::contracts::telemetry::Context, *};
         pub struct Capture;
         pub struct Report { pub json: Vec<u8> }
-        pub fn start(context: Context, mode: Mode) -> io::Result<Capture> {
+        pub fn start_above(context: Context, mode: Mode, minimum_ns: Option<u64>) -> io::Result<Capture> {
             count(&STARTS);
+            assert_eq!(minimum_ns, None);
             assert_eq!(mode, Mode::Detailed);
             assert_eq!((context.generation, context.session), (3, u64::from_ne_bytes([8; 8])));
             Ok(Capture)
@@ -45,6 +46,11 @@ fn count(counter: &'static std::thread::LocalKey<Cell<u32>>) { counter.set(count
 
 mod process {
     use super::*;
+    pub struct Usage { pub ri_proc_start_abstime: u32 }
+    pub struct Sample { pub usage: Usage }
+    pub fn current_usage() -> io::Result<Sample> {
+        Ok(Sample { usage: Usage { ri_proc_start_abstime: 5 } })
+    }
     pub fn entropy(out: &mut [u8]) -> io::Result<()> {
         if out.len() == 16 {
             // Exercise the actual installation nonce conversion separately.
@@ -100,8 +106,14 @@ fn timed<T>(name: &str, work: impl FnOnce() -> T) -> T {
     assert_eq!(name, "launch.admitted");
     work()
 }
+mod stages {
+    pub mod routing { pub fn thread_identity() -> u32 { 1 } }
+    pub fn timed_result<T, E>(name: &str, _: u64, work: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
+        super::timed(name, work)
+    }
+}
 #[path = "/* PROFILE */"] mod profiling;
-fn launch_request(_: &str, _: Environment, _: Mode, _: Window, _: LaunchLogs, _: Regime,
+fn launch_request(_: &str, _: Option<()>, _: Environment, _: Mode, _: Window, _: LaunchLogs, _: Regime,
                   request: Option<&profiling::Ticket>) -> io::Result<bool> {
     let runtime = if MODE.get() == "moved" { "other" } else { "runtime" };
     let room = Room { reservation: Reservation(File::open(runtime)?),

@@ -159,3 +159,25 @@ pub(super) fn gesture(
         scroll: None,
     })
 }
+
+impl Queue {
+    /// An end that found no receiver still ends what the person held. The
+    /// window that got its start is told by the loss of its focus. Kept, the
+    /// record would refuse the next press and hold every resize and switch.
+    /// A remote dispatcher keeps its own record, which nobody corrected.
+    pub(super) fn forget_end(&mut self, message: i64, pid: u32) {
+        if !self.keys.is_local() {
+            return;
+        }
+        match (message as u64 >> 32) as u8 {
+            1 | 3 => {
+                self.gesture = None;
+                self.captured = None;
+            }
+            5 => {
+                let _ = keyboard(message, pid, &mut self.keys, 0);
+            }
+            _ => {}
+        }
+    }
+}

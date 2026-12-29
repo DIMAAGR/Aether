@@ -146,6 +146,9 @@ struct DeathSubscription {
 struct Objects {
     exported: BTreeMap<u64, Arc<Object>>,
     imported: BTreeMap<u32, Reference>,
+    /// The handle of each imported object, by its address. The reference
+    /// owns the object, so an address here never names another one.
+    handles: BTreeMap<usize, u32>,
     last_handle: u32,
     subscriptions: BTreeMap<u64, Arc<DeathSubscription>>,
 }

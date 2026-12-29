@@ -74,6 +74,23 @@ impl Lease {
         self.data.try_clone()
     }
 
+    /// Enters the volume again for a record written after the opening. It may
+    /// have been replaced since, so every call finds it by name and compares
+    /// the pinned directories and the owner.
+    pub(super) fn revisit(
+        &self,
+        store: &Path,
+        owner: [u8; 16],
+    ) -> impl Fn() -> io::Result<File> + Clone + Send + 'static + use<> {
+        let binding = self.binding;
+        let path = store.to_owned();
+        move || {
+            let root = binding.checked(&path)?;
+            verify_owner(&path, &root, &owner)?;
+            Ok(root)
+        }
+    }
+
     // No guest or Binder service can obtain this private one-shot endpoint.
     // Recheck the pinned tree after both workers have exited successfully.
     pub(super) fn initial_data(

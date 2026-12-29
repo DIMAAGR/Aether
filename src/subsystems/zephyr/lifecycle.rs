@@ -100,37 +100,26 @@ impl ComponentTable {
     pub fn apply_pressure(&mut self, pressure: MemoryPressure) -> PressureAction {
         match pressure {
             MemoryPressure::Normal => PressureAction::Keep,
-            MemoryPressure::Warning => {
-                let mut suspended = 0;
-                for component in GraphicsComponent::ALL {
-                    if component.is_optional_under_warning()
-                        && self.state(component) == LifecycleState::Idle
-                        && self
-                            .states[component as usize]
-                            .suspend()
-                            .is_ok()
-                    {
-                        suspended += 1;
-                    }
-                }
-                PressureAction::TrimIdle { suspended }
-            }
-            MemoryPressure::Critical => {
-                let mut suspended = 0;
-                for component in GraphicsComponent::ALL {
-                    if component != GraphicsComponent::Presenter
-                        && self.state(component) == LifecycleState::Idle
-                        && self
-                            .states[component as usize]
-                            .suspend()
-                            .is_ok()
-                    {
-                        suspended += 1;
-                    }
-                }
-                PressureAction::SuspendOptional { suspended }
+            MemoryPressure::Warning => PressureAction::TrimIdle {
+                suspended: self.suspend_idle(GraphicsComponent::is_optional_under_warning),
+            },
+            MemoryPressure::Critical => PressureAction::SuspendOptional {
+                suspended: self.suspend_idle(|component| component != GraphicsComponent::Presenter),
+            },
+        }
+    }
+
+    fn suspend_idle(&mut self, eligible: impl Fn(GraphicsComponent) -> bool) -> usize {
+        let mut suspended = 0;
+        for component in GraphicsComponent::ALL {
+            if eligible(component)
+                && self.state(component) == LifecycleState::Idle
+                && self.states[component as usize].suspend().is_ok()
+            {
+                suspended += 1;
             }
         }
+        suspended
     }
 }
 

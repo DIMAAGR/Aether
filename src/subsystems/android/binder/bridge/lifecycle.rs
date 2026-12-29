@@ -63,8 +63,9 @@ impl Bridge {
         // The diagnostic sink may be closed or slow during session teardown.
         // Release all readers before attempting to report the first failure.
         for stream in &self.streams {
-            let _ = stream.shutdown(Shutdown::Both);
+            crate::platforms::unix_stream::retire(stream);
         }
+        // Both ends of this pair stay here and neither is ever half closed.
         let _ = self.stop.0.shutdown(Shutdown::Both);
         if let Err(error) = result
             && !matches!(

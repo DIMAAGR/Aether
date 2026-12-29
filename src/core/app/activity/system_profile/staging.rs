@@ -31,11 +31,9 @@ fn clone_verified(
 }
 
 pub(in super::super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<Vec<u8>> {
-    let base = crate::platforms::runtime::root().join("target");
-    let profiles = base.join("m05-aosp-profile");
-    let system = package_cache::directory(&profiles.join(package_cache::SYSTEM))?;
-    let product = package_cache::directory(&profiles.join(package_cache::PRODUCT))?;
-    let store = package_cache::directory(&base.join("store/sha256"))?;
+    let system = system_image()?;
+    let product = package_cache::image(package_cache::PRODUCT)?;
+    let store = package_cache::store()?;
     let out = private_files::open_directory(&package_cache::directory(logs)?, b"session")?;
     let mut text = String::new();
     source(&out, "/manifest.txt")?.read_to_string(&mut text)?;
@@ -61,7 +59,7 @@ pub(in super::super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<V
         let (parent, name) = relative(&out, guest, true)?;
         if !defer {
             let file = if stored {
-                source(&store, &format!("/{}/{digest}", &digest[..2]))?
+                source(&store, &package_cache::blob(digest))?
             } else {
                 source(&system, guest)?
             };
@@ -104,7 +102,7 @@ pub(in super::super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<V
     // each XML 1000:1000 0644, labelled system_file by the APEX contexts.
     for (index, (guest, digest)) in art_rows.into_iter().enumerate() {
         let (parent, name) = relative(&out, &guest, true)?;
-        let file = source(&store, &format!("/{}/{digest}", &digest[..2]))?;
+        let file = source(&store, &package_cache::blob(digest))?;
         let copy = clone_verified(&file, &parent, &name, &out, &guest, digest)?;
         copy.set_permissions(fs::Permissions::from_mode(0o644))?;
         if index == 0 {

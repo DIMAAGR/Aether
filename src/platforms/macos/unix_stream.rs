@@ -165,21 +165,9 @@ impl Connected {
         }
         super::fd_events::close_on_exec(stream.as_fd())?;
         stream.set_nonblocking(true)?;
-        let enabled: libc::c_int = 1;
-        // SAFETY: socket is live and the option reads only the supplied integer.
-        let result = unsafe {
-            libc::setsockopt(
-                fd,
-                libc::SOL_SOCKET,
-                libc::SO_NOSIGPIPE,
-                (&enabled as *const libc::c_int).cast(),
-                size_of::<libc::c_int>() as libc::socklen_t,
-            )
-        };
-        if result < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(Self(stream))
+        let connected = Self(stream);
+        connected.set_option(libc::SO_NOSIGPIPE, 1)?;
+        Ok(connected)
     }
 
     pub(crate) fn has_unnamed_peer(&self) -> io::Result<bool> {
@@ -227,39 +215,15 @@ impl Connected {
         } else {
             libc::SO_RCVBUF
         };
-        // SAFETY: the live socket reads exactly one initialized integer.
-        let result = unsafe {
-            libc::setsockopt(
-                self.0.as_raw_fd(),
-                libc::SOL_SOCKET,
-                option,
-                (&size as *const i32).cast(),
-                size_of::<i32>() as libc::socklen_t,
-            )
-        };
-        if result == 0 {
-            Ok(())
-        } else {
-            Err(io::Error::last_os_error())
-        }
+        self.set_option(option, size)
+    }
+
+    fn set_option(&self, option: i32, value: i32) -> io::Result<()> {
+        super::fd_events::set_socket_option(self.as_fd(), libc::SOL_SOCKET, option, value)
     }
 
     pub(crate) fn set_send_low_water(&self, bytes: i32) -> io::Result<()> {
-        // SAFETY: the stream is live and setsockopt reads a single integer.
-        let status = unsafe {
-            libc::setsockopt(
-                self.0.as_raw_fd(),
-                libc::SOL_SOCKET,
-                libc::SO_SNDLOWAT,
-                (&bytes as *const i32).cast(),
-                size_of::<i32>() as libc::socklen_t,
-            )
-        };
-        if status == 0 {
-            Ok(())
-        } else {
-            Err(io::Error::last_os_error())
-        }
+        self.set_option(libc::SO_SNDLOWAT, bytes)
     }
 
     pub(crate) fn send_files(&self, bytes: &[u8], files: &[BorrowedFd<'_>]) -> io::Result<usize> {

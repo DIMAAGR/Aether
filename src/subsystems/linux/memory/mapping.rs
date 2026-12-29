@@ -146,6 +146,13 @@ impl AddressSpace {
             })
     }
 
+    /// The mappings that share a byte with `range`, in address order.
+    pub(super) fn overlapping(&self, range: &Range<usize>) -> &[Mapping] {
+        let first = self.owned.partition_point(|m| m.range.end <= range.start);
+        let met = &self.owned[first..];
+        &met[..met.partition_point(|m| m.range.start < range.end)]
+    }
+
     pub(super) fn remove(&mut self, range: &Range<usize>) {
         // Only the sorted window that meets `range` changes; the rest of
         // `owned` keeps its place.

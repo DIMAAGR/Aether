@@ -1,12 +1,14 @@
 """Synthetic Darwin dispositions. No host signal, handler, kqueue, FIFO or guest."""
 import unittest
 
-from .selecao import ROOT, pilot
+from .selecao import ROOT, function, pilot
 
 
 def check(case):
     source = (ROOT / "src/platforms/macos/session_control.rs").read_text()
     signals = source[source.index("struct Signals"):source.index("fn checked(")]
+    signals += ("\nmod fd_events { use super::*; use std::os::fd::BorrowedFd;\n"
+                + function((ROOT / "src/platforms/macos/fd_events.rs").read_text(), "register") + "\n}\n")
     request = source[source.index("    pub(crate) fn request("):source.index("impl AsFd for SessionControl")]
     pilot(MOCK + signals + CONTROL + request + CASES + "\nfn main() { " + case + "(); }\n")
 
@@ -29,7 +31,7 @@ class SignalRestore(unittest.TestCase):
 
 
 MOCK = r"""
-use std::{io,os::fd::{AsRawFd, OwnedFd},sync::{Mutex,atomic::{AtomicBool, AtomicI32, Ordering}}};
+use std::{io,os::fd::{AsFd, AsRawFd, OwnedFd},sync::{Mutex,atomic::{AtomicBool, AtomicI32, Ordering}}};
 
 const INITIAL:[libc::sigaction;3]=[
     libc::sigaction{sa_sigaction:10,sa_mask:0x20,sa_flags:0x40},

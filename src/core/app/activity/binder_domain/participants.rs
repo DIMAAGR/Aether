@@ -24,13 +24,7 @@ impl Domain {
         command
             .current_dir(crate::platforms::runtime::root())
             .args(["__hosted", "session-broker", mode.tag(), app.map_or("-", |a| a.stem())]);
-        for (key, value) in adapter.get_envs() {
-            if let Some(value) = value {
-                command.env(key, value);
-            } else {
-                command.env_remove(key);
-            }
-        }
+        copy_env(&mut command, adapter.get_envs());
         if matches!(phase, Phase::Preview(Some(Window::Measure(_)), _)) {
             command.env("AETHER_STARTUP_MARKS", "1");
         } else {

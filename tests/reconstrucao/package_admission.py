@@ -17,7 +17,7 @@ class PackageAdmission(unittest.TestCase):
     def method(self, path, name):
         return next(m[2] for m in METHOD.finditer(self.owner(path)) if m[3] == name)
 
-    def split(self, root, owners, count, digest, tail_hash, block=None):
+    def split(self, root, owners, count, digest, tail_hash, block=None, revised=()):
         self.assertFalse(root.with_suffix(".rs").exists())
         front = self.owner(root / "mod.rs")
         marker = "#[test]\nfn aliases_are" if root.name == "visual" else "#[cfg(test)]\nmod tests {"
@@ -36,7 +36,11 @@ class PackageAdmission(unittest.TestCase):
             methods = {m[3] for m in METHOD.finditer(child)}
             self.assertTrue(set(expected) <= methods, (name, methods))
             units.append(child)
-        bodies = sorted(m[2] for text in units for m in METHOD.finditer(text))
+        # The digest covers the bodies that are still those of the move in
+        # d2642f2a. A revised one is named here and has a case of its own.
+        methods = [m for text in units for m in METHOD.finditer(text)]
+        self.assertEqual({m[3] for m in methods} & set(revised), set(revised))
+        bodies = sorted(m[2] for m in methods if m[3] not in revised)
         self.assertEqual(len(bodies), count)
         self.assertEqual(sha256("\0".join(bodies).encode()).hexdigest(), digest)
         return content
@@ -46,7 +50,8 @@ class PackageAdmission(unittest.TestCase):
             "digest": ("file", "split_file", "set_digest", "split_name", "short_component", "java_name"),
             "registry": ("registry", "decimal", "row", "parse"),
         }, 37, "3e68707dee2402355fe30f2f0e9a2be2b5e60cd4c966350a40ff3f9514f66036",
-           "b2cb0f2aa7816666cd3566bfc0b4393966ef33feafaac1a8abd63c72cd3fed26")
+           "b2cb0f2aa7816666cd3566bfc0b4393966ef33feafaac1a8abd63c72cd3fed26",
+           revised=("registered_launch",))
         for name in ["signed.lock", "verified.lock"]:
             self.assertIn(f'include_str!("../../../../tests/fixtures/visual-probes/{name}")', front)
         self.assertIn('include_str!("../admitted-apps.lock")', front)
@@ -70,8 +75,9 @@ fn main(){
             "paths": ("valid_package", "check_user", "uid", "sandbox_paths", "subdirectories"),
             "creation": ("installed_inodes", "create_locked", "prepare_profiles", "remove_stage", "destroy"),
             "migration": ("migrate", "cleanup_invalid_package_dirs", "fixup_group"),
-        }, 35, "eec7aeb6fd0b067ce1229214a68cdbd498e1787203e464504186325eae7bafa0",
-           "cf6a6ce81800de9a2c2f2d2e7811a0b2eb309eda10cb4581fd070d07fa182f58")
+        }, 33, "178cb48e0d7083f0508fd3bca3bce3d8124c1d060668255605e1f83faf0fa425",
+           "cf6a6ce81800de9a2c2f2d2e7811a0b2eb309eda10cb4581fd070d07fa182f58",
+           revised=("cleanup_invalid_package_dirs", "create_locked"))
 
     def test_migration(self):
         migrate = self.method(ANDROID / "installd/app_data/migration.rs", "migrate")
@@ -120,10 +126,11 @@ fn main(){
             "contexts": ("session_contexts", "verify_contexts", "prepare_empty"),
             "protocol": ("exception", "write", "transaction", "dispatch", "create_args", "write_created"),
             "endpoint": ("event_source", "serve", "serve_with_receipt", "observe"),
-        }, 23, "df78ed4209b09ae1e45f031296e52610c2158a5a6b15822114a39b4ddfd77618",
+        }, 21, "823feb9672a1635b5b984398bca6bfdcf3534302ec6c9b8437926e598901fd8d",
            "0b5024d6478b3d854726012c8c85b04cb328e06949e6dfd0d0e3a6fd4614a54b",
            (b'#[cfg(all(test, feature = "keystore"))]',1614,
-            "c8ac604964ba5bb4f2d21d3999b19c404d98044c96b6ba9c092e9d441a2a9e98"))
+            "c8ac604964ba5bb4f2d21d3999b19c404d98044c96b6ba9c092e9d441a2a9e98"),
+           revised=("answer",))
 
     def test_receipt(self):
         self.owner(ANDROID / "installd/protocol.rs")
@@ -147,10 +154,11 @@ fn main(){
             "code": ("stage_code", "stage_update", "write_code", "clear_code_cache"),
             "records": ("commit_update", "publish_checked", "read_installed_state", "commit_component_use"),
             "recovery": ("cold_recovery_needed", "recovery_launch_state", "framework_status"),
-        }, 42, "a487aa8f264983361cdb22b6c550ef8c0baa9c6bd61924547c482ba2b5aaf02f",
+        }, 41, "ade348189bb59be4f448d4eb58a507932ef97ae7089864ad320339e51291b09d",
            "48d93e1d1475d6337e945c14c65ea8f966e44c38a8b82616bda5d557bf4e86b3",
            (b"#[cfg(test)]\npub(super) fn publish_initial",238,
-            "e3e188a5a7313215b87ad83ed4af38aee25b7ba9de18c455cd94482252b5621c"))
+            "e3e188a5a7313215b87ad83ed4af38aee25b7ba9de18c455cd94482252b5621c"),
+           revised=("blob", "framework_status", "image", "store"))
         self.assertIn('include_str!("../package_cache.lock")',front)
 
     def test_backup(self):
@@ -185,10 +193,14 @@ fn main(){
             "control": ("open_or_show", "stop", "wait_closed"),
             "provision": ("prepare_stopped", "with_code", "provision_native", "with_product"),
             "recovery": ("create", "restore_runtime", "prepare_runtime", "create_admitted"),
-        }, 56, "577106f89f355479231b52caf181e335e7b25337264061022acf2be98ac3b3a5",
+        }, 43, "97f2f4364bda71960f82c2946f1247d993ccf6e52dfd824dc137e2df523c2bd1",
            "d8e323b5aec379f4ab35ba428c6c78d9c65decd868061eb8b4e001879eaea3d4",
            (b"#[test]\nfn installation_requires",1050,
-            "ecdf376e992d896316bbd4df9e921efe77c36a0af3051899cb24d1fefbe84f28"))
+            "ecdf376e992d896316bbd4df9e921efe77c36a0af3051899cb24d1fefbe84f28"),
+            revised=(
+                "end_background", "hold", "launch", "launch_installed", "launch_request",
+                "open", "open_or_show", "reserve", "reserved", "resolve_visual",
+                "selection_with_data", "stop", "subject", "wait_closed"))
         self.assertIn("mod container;",front)
 
     def test_show(self):
@@ -196,10 +208,15 @@ fn main(){
         pilot(r'''
 use std::{io,time::Duration,sync::atomic::{AtomicUsize,Ordering::Relaxed}};
 type Regime=(); type LaunchLogs=();
-enum Environment{Installed}
+#[derive(Clone,Copy)] enum Environment{Installed}
+impl Environment{fn mode(self,_:bool){}}
+enum Window{Interactive(u16)}
 enum Request{Show}
+fn launch_request(_: &str,_:Option<(u8,())>,_:Environment,_:(),_:Window,_:(),_:())->io::Result<bool>{
+    COUNT.fetch_add(1,Relaxed);Ok(false)
+}
 static COUNT:AtomicUsize=AtomicUsize::new(0);
-fn selection(_: &str)->io::Result<Option<u8>>{Ok(Some(1))}
+fn selection_with_data(_: &str)->io::Result<Option<(u8,())>>{Ok(Some((1,())))}
 fn installed(_:u8)->io::Result<u8>{Ok(2)}
 mod package_cache {pub fn directory(p:&u8)->std::io::Result<u8>{Ok(*p)}}
 mod session_control{use super::*;pub fn ask(_: &u8,_:Request)->io::Result<bool>{Ok(true)}}

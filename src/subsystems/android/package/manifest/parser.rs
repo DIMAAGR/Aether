@@ -54,7 +54,7 @@ fn parse_as(
     let events = axml::parse(bytes)?;
     let mut manifest = Manifest::default();
     let mut package = None;
-    let mut stack: Vec<String> = Vec::new();
+    let mut stack: Vec<&str> = Vec::new();
     let mut activity: Option<ActivityDeclaration> = None;
     let mut activity_search = SearchMetadata::empty();
     let mut activity_metadata = Vec::new();
@@ -77,7 +77,7 @@ fn parse_as(
                 if stack.len() >= MAX_DEPTH {
                     return Err(format!("XML com mais de {MAX_DEPTH} níveis"));
                 }
-                let parent = stack.last().map(String::as_str);
+                let parent = stack.last().copied();
                 // ParsedMainComponentUtils reads this on each concrete component.
                 // An alias uses NOT_SET and cannot independently set the bit.
                 if stack.len() == 2
@@ -101,7 +101,7 @@ fn parse_as(
                         None => {}
                     }
                 }
-                if stack.get(2).is_some_and(|s| s == "provider") && !capture_provider {
+                if stack.get(2) == Some(&"provider") && !capture_provider {
                     if stack.len() == 3 && name == "intent-filter" {
                         manifest.declared.provider_filter = true;
                     }
@@ -114,7 +114,7 @@ fn parse_as(
                             _ => None,
                         };
                         let filter = name == "intent-filter"
-                            || stack.get(3).is_some_and(|tag| tag == "intent-filter");
+                            || stack.get(3) == Some(&"intent-filter");
                         if let Some(list) = list {
                             list.push(attributes.clone());
                         } else if !filter {
@@ -135,7 +135,7 @@ fn parse_as(
                 }
                 if stack.len() == 4
                     && parent == Some("intent-filter")
-                    && let Some(filter) = (manifest.declared.last_of(&stack[2]))
+                    && let Some(filter) = (manifest.declared.last_of(stack[2]))
                         .and_then(|service| service.filters.last_mut())
                 {
                     match name.as_str() {
@@ -181,7 +181,7 @@ fn parse_as(
                         launcher_attrs = None;
                     }
                 }
-                if stack.get(1).is_some_and(|tag| tag == "queries") {
+                if stack.get(1) == Some(&"queries") {
                     let inside = &stack[2..];
                     manifest.declared.queries.read(inside, name, attributes)?;
                 }
@@ -467,15 +467,15 @@ fn parse_as(
                     }
                     _ => {}
                 }
-                stack.push(name.clone());
+                stack.push(name);
             }
             Event::End { name } => {
-                if stack.pop().as_deref() != Some(name.as_str()) {
+                if stack.pop() != Some(name.as_str()) {
                     return Err(format!("fechamento de `{name}` fora de ordem"));
                 }
                 if name == "intent-filter"
                     && stack.len() == 3
-                    && matches!(stack[2].as_str(), "activity" | "activity-alias")
+                    && matches!(stack[2], "activity" | "activity-alias")
                 {
                     // r1 warns of a filter without actions and goes on as if it
                     // was not there (ParsedMainComponentUtils).

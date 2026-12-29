@@ -49,8 +49,9 @@ pub(crate) fn begin(
     let Some((mode, binding)) = store.claim(actual)? else {
         return Ok(None);
     };
-    // A v2 record can carry an internal mode the installed launcher cannot
-    // deliver. Discard that one-shot request without starting a collector.
+    // A v2 record can carry a mode that no command reserves. Its fixed format
+    // has no room for the other choices of a direct request. Discard that
+    // one-shot request without starting a collector.
     if actual == Target::Next && mode == crate::core::services::telemetry::activation::Mode::Trace {
         return Err(io::ErrorKind::Unsupported.into());
     }
@@ -63,7 +64,21 @@ pub(crate) fn start(
     context: Context,
     mode: crate::core::services::telemetry::activation::Mode,
 ) -> io::Result<Capture> {
-    Capture::start(context, mode, continuous_time, Limits::default())
+    start_above(context, mode, None)
+}
+
+/// List only what lasted `minimum_ns` and what encloses it. The capture and
+/// every value in the report are the same as without a minimum.
+pub(crate) fn start_above(
+    context: Context,
+    mode: crate::core::services::telemetry::activation::Mode,
+    minimum_ns: Option<u64>,
+) -> io::Result<Capture> {
+    let limits = Limits {
+        minimum_ns,
+        ..Limits::of(mode)
+    };
+    Capture::start(context, mode, continuous_time, limits)
 }
 
 /// O limite usa a mesma base contínua da reserva, inclusive na suspensão.
@@ -78,9 +93,26 @@ struct Observer(Producer<'static>);
 fn site(name: &'static str, caller: &'static Location<'static>) -> Site {
     Site {
         name,
-        module: "stages",
+        module: module(caller.file()),
         file: caller.file(),
         line: caller.line(),
+    }
+}
+
+/// O caminho do fonte sem raiz, extensão nem `mod`. É um recorte estático do
+/// local de chamada, não o adaptador que o observou.
+fn module(file: &'static str) -> &'static str {
+    let path = file.strip_prefix("src/").unwrap_or(file);
+    let path = path.strip_suffix(".rs").unwrap_or(path);
+    path.strip_suffix("/mod").unwrap_or(path)
+}
+
+struct Passage(crate::core::services::telemetry::Handoff);
+
+impl stages::routing::Carrier for Passage {
+    fn arrive(self: Box<Self>) -> Rc<dyn stages::routing::Sink> {
+        let thread = stages::routing::thread_identity();
+        Rc::new(Observer(self.0.adopt(thread)))
     }
 }
 
@@ -96,6 +128,19 @@ impl stages::routing::Sink for Observer {
     }
     fn mark(&self, name: &'static str, caller: &'static Location<'static>) {
         self.0.mark(site(name, caller))
+    }
+    fn settled(
+        &self,
+        name: &'static str,
+        caller: &'static Location<'static>,
+        bytes: u64,
+        work: &mut dyn FnMut() -> Option<bool>,
+    ) {
+        self.0.settled(site(name, caller), bytes, work)
+    }
+    fn carry(&self) -> Option<Box<dyn stages::routing::Carrier>> {
+        let handoff = self.0.handoff()?;
+        Some(Box::new(Passage(handoff)))
     }
 }
 

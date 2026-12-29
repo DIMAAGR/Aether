@@ -14,9 +14,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         const PERMISSION: &str = "android.permission.FOREGROUND_SERVICE";
         let uid = self.start.uid;
         let target = self.start.bind.info.target_sdk_version;
-        let permitted = (self.start.permissions)
-            .check(Some(PERMISSION), uid, 0, uid)
-            .is_ok_and(|result| result == 0);
+        let permitted = self.start.holds(PERMISSION, uid);
         let Some(record) = (self.services.find(token)).filter(|record| record.class == class)
         else {
             return Ok(false);

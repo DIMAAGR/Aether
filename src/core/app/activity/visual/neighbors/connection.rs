@@ -34,7 +34,7 @@ impl Shared {
     pub(super) fn leave(&self, entry: u64) {
         let mut state = self.state();
         if let Some(at) = state.channels.iter().position(|(known, _)| *known == entry) {
-            let _ = state.channels.swap_remove(at).1.shutdown(Shutdown::Both);
+            unix_stream::retire(&state.channels.swap_remove(at).1);
         }
     }
 

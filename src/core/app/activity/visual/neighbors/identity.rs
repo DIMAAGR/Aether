@@ -25,22 +25,32 @@ pub(super) fn number(package: &str, known: &BTreeMap<String, Option<Arc<Known>>>
         .ok_or_else(|| io::Error::other("neighbor UID range exhausted"))
 }
 
-/// Whether `caller` holds a permission that `owner` declares. The user has no
-/// way yet to allow a runtime permission of an app, so that one is denied.
+/// Whether `caller` holds a permission that `owner` declares.
 pub(super) fn granted_by(caller: &Known, owner: &Known, permission: &str) -> io::Result<bool> {
-    let Some(definition) = (permission_decl::definitions(&owner.manifest)?.into_iter())
-        .find(|definition| definition.name == permission)
-    else {
-        return Ok(false);
+    let declared = permission_decl::definitions(&owner.manifest)?;
+    Ok(granted_among(&declared, caller, owner, permission))
+}
+
+/// The same for one of several permissions, with what `owner` declares already
+/// read. The user has no way yet to allow a runtime permission of an app, so
+/// that one is denied.
+pub(super) fn granted_among(
+    declared: &[permission_decl::Definition],
+    caller: &Known,
+    owner: &Known,
+    permission: &str,
+) -> bool {
+    let Some(definition) = declared.iter().find(|definition| definition.name == permission) else {
+        return false;
     };
-    Ok(caller.manifest.permissions.iter().any(|p| p == permission)
+    caller.manifest.permissions.iter().any(|p| p == permission)
         && match definition.base() {
             permission_decl::PROTECTION_NORMAL => true,
             permission_decl::PROTECTION_SIGNATURE => {
                 owner.who().shares(caller.who(), package::signature::PERMISSION)
             }
             _ => false,
-        })
+        }
 }
 
 /// The platform permissions of an app that is not of this session.

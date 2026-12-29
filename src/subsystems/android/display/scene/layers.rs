@@ -7,6 +7,7 @@ impl Scene {
             eprintln!("surfaceflinger: revoked {} scene layers", self.layers.len());
             self.latched = None;
             self.latched_display = None;
+            self.projected = None;
             self.layers.clear();
             self.windows = Default::default();
         }
@@ -245,6 +246,7 @@ impl Scene {
         }
         self.next = self.next.checked_add(1).ok_or(Error::Capacity)?;
         let id = LayerId(self.next);
+        self.projected = None;
         self.layers.insert(
             id,
             Layer {
@@ -303,6 +305,7 @@ impl Scene {
     }
 
     pub(in super::super) fn release(&mut self, id: LayerId) {
+        self.projected = None;
         if self.latched == Some(id) {
             self.latched = None;
             self.latched_display = None;
@@ -363,6 +366,7 @@ impl Scene {
             .filter_map(|(&id, l)| (!l.handle_alive && l.placement.parent.is_none()).then_some(id))
             .collect();
         while let Some(id) = gone.pop() {
+            self.projected = None;
             if let Some(layer) = self.layers.remove(&id) {
                 eprintln!("surfaceflinger: destroyed layer {:?}", layer.name);
             }

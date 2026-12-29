@@ -141,10 +141,9 @@ impl Endpoint {
 
     pub(super) fn import(&self, object: Arc<Object>, tid: Option<i64>) -> io::Result<u32> {
         let mut objects = self.objects.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((&handle, reference)) = objects
-            .imported
-            .iter_mut()
-            .find(|(_, old)| Arc::ptr_eq(&old.object, &object))
+        let address = Arc::as_ptr(&object) as usize;
+        if let Some(handle) = objects.handles.get(&address).copied()
+            && let Some(reference) = objects.imported.get_mut(&handle)
         {
             if reference.strong_hold.is_none() {
                 reference.strong_hold = Some(object.hold(STRONG, tid)?);
@@ -174,6 +173,7 @@ impl Endpoint {
                 weak: 0,
             },
         );
+        objects.handles.insert(address, handle);
         Ok(handle)
     }
 
@@ -330,6 +330,7 @@ impl Endpoint {
             let mut objects = self.objects.lock().unwrap_or_else(|e| e.into_inner());
             objects.subscriptions.clear();
             objects.imported.clear();
+            objects.handles.clear();
             std::mem::take(&mut objects.exported)
         };
         for object in exported.values() {
@@ -352,6 +353,8 @@ impl Endpoint {
             reference.strong_hold = None;
         }
         if reference.strong == 0 && reference.weak == 0 && reference.parcels == 0 {
+            let retired = Arc::as_ptr(&reference.object) as usize;
+            objects.handles.remove(&retired);
             objects.imported.remove(&handle);
         }
         Ok(())

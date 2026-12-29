@@ -200,10 +200,7 @@ impl Plan {
         let root = crate::platforms::runtime::root();
         let direct = self.step != Step::Install;
         let (signer, component) = catalog::Entry::pins(self.app)?;
-        let framework = PROFILE
-            .lines()
-            .find_map(|line| line.strip_prefix("--framework-assets "))
-            .ok_or(io::ErrorKind::InvalidData)?;
+        let framework = profile_path("--framework-assets ")?;
         let mut command = crate::platforms::process::sealed(std::env::current_exe()?);
         let fd = process::inherit_private_fd(&mut command, endpoint.into());
         let native = self.step == Step::Launch && !cfg!(feature = "art-launch-client");

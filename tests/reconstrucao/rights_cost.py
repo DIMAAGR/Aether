@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from .allocations import FRESH_COUNTER
+from .selecao import function
 
 ROOT = Path(__file__).resolve().parents[2]
 MAC = ROOT / "src/platforms/macos"
@@ -180,10 +181,12 @@ class RightsCost(unittest.TestCase):
         code = code[:code.index("#[cfg(test)]")]
         digest = (ROOT / "src/shared/algorithms/digest.rs").read_text()
         hex_fn = digest[digest.index("pub(crate) fn append_hex("):].split("\n}", 1)[0] + "\n}"
+        entropy = function((MAC / "process/mod.rs").read_text(), "entropy")
         probe("""
     use std::os::{fd::FromRawFd, unix::{ffi::OsStrExt, fs::MetadataExt}};
     mod shared { pub mod algorithms { pub mod digest { """ + hex_fn + """ } } }
-""" + code.replace("crate::shared::", "shared::") + r"""
+    mod platforms { pub mod process { """ + entropy + """ } }
+""" + code.replace("crate::shared::", "shared::").replace("crate::platforms::", "platforms::") + r"""
     let file = empty_backing()?;
     assert_eq!(file.metadata()?.nlink(), 0);
     // SAFETY: the backing is still owned here.

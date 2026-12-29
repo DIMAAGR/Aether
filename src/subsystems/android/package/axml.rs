@@ -8,6 +8,7 @@
 //! [Formato no AOSP](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/libs/androidfw/include/androidfw/ResourceTypes.h)
 
 use crate::shared::codecs::binary::little_endian::{u16_at, u32_at};
+use std::sync::Arc;
 
 const RES_STRING_POOL_TYPE: u16 = 0x0001;
 const RES_XML_TYPE: u16 = 0x0003;
@@ -47,7 +48,8 @@ pub(super) enum Value {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Attribute {
-    pub(super) namespace: Option<String>,
+    /// Shared by the attributes of one document, which rarely name a second one.
+    pub(super) namespace: Option<Arc<str>>,
     pub(super) name: String,
     /// Identificador do recurso do atributo, pelo mapa de recursos.
     pub(super) resource_id: Option<u32>,
@@ -92,6 +94,7 @@ fn parse_xml(bytes: &[u8], drawable: bool) -> AxmlResult<Vec<Event>> {
 
     let mut strings = None;
     let mut resource_map: &[u8] = &[];
+    let mut namespace = None;
     let mut events = Vec::new();
     let mut at = header;
     while at < size {
@@ -116,6 +119,7 @@ fn parse_xml(bytes: &[u8], drawable: bool) -> AxmlResult<Vec<Event>> {
                     pool,
                     resource_map,
                     &mut budget,
+                    &mut namespace,
                 )?);
             }
             RES_XML_START_NAMESPACE_TYPE | RES_XML_END_NAMESPACE_TYPE | RES_XML_CDATA_TYPE => {}
@@ -149,6 +153,16 @@ pub(super) fn chunk_header(
     Ok((kind, header, size))
 }
 
+/// Only a drawable has a budget of text.
+fn spend(budget: &mut Option<usize>, size: usize) -> AxmlResult<()> {
+    if let Some(left) = budget {
+        *left = left
+            .checked_sub(size)
+            .ok_or("drawable excede limite de texto")?;
+    }
+    Ok(())
+}
+
 fn element(
     chunk: &[u8],
     header: usize,
@@ -156,21 +170,18 @@ fn element(
     pool: &StringPool<'_>,
     resource_map: &[u8],
     budget: &mut Option<usize>,
+    known: &mut Option<(u32, Arc<str>)>,
 ) -> AxmlResult<Event> {
-    let mut string = |index| {
+    let string = |index, budget: &mut Option<usize>| {
         let value = pool.get(index)?;
-        if let Some(left) = budget.as_mut() {
-            *left = left
-                .checked_sub(value.len())
-                .ok_or("drawable excede limite de texto")?;
-        }
+        spend(budget, value.len())?;
         Ok::<_, String>(value)
     };
     if header != NODE_HEADER || chunk.len() < NODE_HEADER + 8 {
         return Err("nó XML com cabeçalho inválido".into());
     }
     let ext = NODE_HEADER;
-    let name = string(u32_at(chunk, ext + 4))?;
+    let name = string(u32_at(chunk, ext + 4), budget)?;
     if kind == RES_XML_END_ELEMENT_TYPE {
         return Ok(Event::End { name });
     }
@@ -192,27 +203,36 @@ fn element(
         let a = &chunk[start + i * size..start + i * size + ATTRIBUTE_SIZE];
         let namespace = match u32_at(a, 0) {
             NO_INDEX => None,
-            index => Some(string(index)?),
+            index => Some(match known {
+                // The pool is immutable, so an equal index is the same text.
+                // It still counts against the budget of the document.
+                Some((last, text)) if *last == index => {
+                    let text = text.clone();
+                    spend(budget, text.len())?;
+                    text
+                }
+                _ => known.insert((index, string(index, budget)?.into())).1.clone(),
+            }),
         };
         let name_index = u32_at(a, 4);
         let raw = u32_at(a, 8);
         let data_type = a[15];
         let data = u32_at(a, 16);
         let value = match data_type {
-            TYPE_STRING => Value::Str(string(data)?),
+            TYPE_STRING => Value::Str(string(data, budget)?),
             TYPE_INT_DEC | TYPE_INT_HEX => Value::Int(data as i32 as i64),
             TYPE_INT_BOOLEAN => Value::Bool(data != 0),
             TYPE_REFERENCE => Value::Reference(data),
             0x04 => Value::FloatBits(data),
             0x1c..=0x1f => Value::Color(data),
-            _ if raw != NO_INDEX => Value::Str(string(raw)?),
+            _ if raw != NO_INDEX => Value::Str(string(raw, budget)?),
             _ => Value::Other,
         };
         let map_at = name_index as usize * 4;
         let resource_id = (map_at + 4 <= resource_map.len()).then(|| u32_at(resource_map, map_at));
         attributes.push(Attribute {
             namespace,
-            name: string(name_index)?,
+            name: string(name_index, budget)?,
             resource_id,
             value,
         });
@@ -306,12 +326,13 @@ fn utf16_string(data: &[u8]) -> Option<String> {
         (((first & 0x7fff) << 16) | u16_at(data, 2) as usize, 4)
     };
     let end = start.checked_add(len.checked_mul(2)?)?;
-    let units: Vec<u16> = data
-        .get(start..end)?
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
-        .collect();
-    String::from_utf16(&units).ok()
+    let units = data.get(start..end)?.chunks_exact(2);
+    // Names and values are mostly ASCII, one byte for each unit.
+    let mut text = String::with_capacity(len);
+    for c in char::decode_utf16(units.map(|c| u16::from_le_bytes([c[0], c[1]]))) {
+        text.push(c.ok()?);
+    }
+    Some(text)
 }
 
 #[cfg(test)]

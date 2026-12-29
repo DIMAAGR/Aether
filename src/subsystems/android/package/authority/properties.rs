@@ -155,13 +155,10 @@ impl PackageAuthority {
             }
         }
         // A non-null ParceledListSlice<Property>.
-        reply.i32(1).i32(found.len() as i32);
-        if !found.is_empty() {
-            reply.string("android.content.pm.PackageManager$Property");
-        }
-        for (package, held) in &found {
-            write(reply.i32(1), package, &name, held);
-        }
+        let class = "android.content.pm.PackageManager$Property";
+        reply.inline_list(class, &found, |reply, (package, held)| {
+            write(reply, package, &name, held)
+        });
         Ok(())
     }
 }

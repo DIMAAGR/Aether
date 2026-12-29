@@ -51,3 +51,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_presenter_routes.md). Rotas diretas conferidas com a declaração e o catálogo.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_presentation_owners.md). Separadas coordenação, ritmo e recibos. Composição gráfica integral pendente.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_presentation_cycles.md). CYC, TURN e PRESS verdes. Corrigidas a publicação local sem movimento ativo e a tecla que ficava marcada quando o fim era recusado.

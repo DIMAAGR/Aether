@@ -1,4 +1,4 @@
-//! Small, all-or-nothing guest inputs for ashmem ioctl and netd BPF commands.
+//! Small guest inputs and answers of one system call, admitted as a whole.
 //! Streams with partial-read semantics must keep their own progress counters.
 use super::{AddressSpace, Pending};
 use crate::platforms::memory::copy;
@@ -38,8 +38,13 @@ fn read_with(
     Ok(true)
 }
 
-/// Ashmem and netd translate a rejected range or Mach failure to EFAULT.
-/// Validate the entire range before writing. Mach provides no rollback.
+/// Callers translate a rejected range or Mach failure to EFAULT.
+///
+/// The whole range is admitted before the first byte: a refused or `Pending`
+/// page anywhere in it leaves the guest untouched. That is the only case with
+/// this guarantee. Once the Mach copy starts there is no rollback, so `false`
+/// after admission may leave a written prefix. Streams that owe the guest a
+/// partial count must not use this function.
 pub(in crate::subsystems::linux) fn write_control(
     at: usize,
     bytes: &[u8],
@@ -49,7 +54,7 @@ pub(in crate::subsystems::linux) fn write_control(
         return Ok(false);
     }
     // SAFETY: SPACE keeps the admitted writable guest range mapped.
-    // Both callers serialize into host buffers disjoint from guest memory.
+    // Callers serialize into host buffers disjoint from guest memory.
     Ok(unsafe { copy::write(at, bytes) })
 }
 

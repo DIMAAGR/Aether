@@ -8,8 +8,9 @@ pub fn open_or_show(
     logs: LaunchLogs,
     regime: super::Regime,
 ) -> io::Result<bool> {
-    let app = selection(target)?
+    let selected = selection_with_data(target)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "aplicativo não instalado"))?;
+    let app = selected.0;
     let shown = || -> io::Result<bool> {
         let dir = installed(app)?;
         match package_cache::directory(&dir) {
@@ -20,7 +21,14 @@ pub fn open_or_show(
     if shown()? {
         return Ok(true);
     }
-    match launch_in(target, Environment::Installed, false, hold, logs, regime) {
+    let environment = Environment::Installed;
+    let first = launch_request(
+        target, Some(selected), environment, environment.mode(false),
+        Window::Interactive(hold), logs, regime,
+        #[cfg(feature = "telemetry")]
+        None,
+    );
+    match first {
         // Another opening won. It listens once its own checks are over.
         Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
             let limit = std::time::Instant::now() + Duration::from_secs(10);
@@ -63,7 +71,7 @@ pub fn stop(target: &str, environment: Option<&str>) -> io::Result<()> {
     {
         return Err(closed());
     }
-    wait_closed(&dir)
+    wait_closed(&dir, &directory)
 }
 
 /// Ends the session that another app opened without a window. The one that
@@ -75,16 +83,37 @@ pub(super) fn end_background(dir: &Path) -> io::Result<bool> {
     };
     let ending = session_control::end_background(&directory)?;
     if ending {
-        wait_closed(dir)?;
+        wait_closed(dir, &directory)?;
     }
     Ok(ending)
 }
 
-fn wait_closed(dir: &Path) -> io::Result<()> {
+/// Waits for the session of `asked`, the directory where the request was
+/// delivered. Whatever takes its name meanwhile answers for another session:
+/// it is refused before being locked, and never receives a second request.
+fn wait_closed(dir: &Path, asked: &File) -> io::Result<()> {
+    // The caller keeps `asked` open, so its inode cannot be recycled.
+    let asked = asked.metadata()?;
+    let current = || -> io::Result<File> {
+        let named = package_cache::directory(dir)?;
+        if !private_files::same_directory(&asked, &named.metadata()?) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "o runtime do aplicativo foi substituído durante o encerramento, que não foi confirmado",
+            ));
+        }
+        Ok(named)
+    };
     // The window and the app have 10 and 12 seconds to leave.
     let limit = std::time::Instant::now() + Duration::from_secs(40);
     loop {
-        match Room::open(dir).map(drop) {
+        // Lock the very descriptor that was compared. The volume may be found
+        // by name, so the name must still lead here once both locks are held.
+        let closed = current()
+            .and_then(hold)
+            .and_then(|reservation| Room::reserved(dir, reservation))
+            .and_then(|_room| current().map(drop));
+        match closed {
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                 if std::time::Instant::now() > limit {
                     return Err(io::Error::new(

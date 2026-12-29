@@ -215,11 +215,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             .ok_or(io::ErrorKind::NotConnected)?;
         if let Some(profile) = self.start.profile {
             let (uid, target) = (self.start.uid, self.start.bind.info.target_sdk_version);
-            let holds = |name| {
-                (self.start.permissions)
-                    .check(Some(name), uid, 0, uid)
-                    .is_ok_and(|answer| answer == crate::android::permissions::PERMISSION_GRANTED)
-            };
+            let holds = |name| self.start.holds(name, uid);
             // AlarmManager's changes start at S and, for USE_EXACT_ALARM, T.
             let exact = facades::ExactAlarms {
                 restricted: target >= 31,

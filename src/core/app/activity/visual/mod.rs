@@ -35,12 +35,12 @@ use recovery::{create, prepare, prepare_installed};
 #[cfg(test)]
 use reservation::{android_state, resolve_locked};
 pub use reservation::resolve_visual;
-use reservation::{open, open_with_preverified, reserve, resolve_installed};
+use reservation::{hold, open, open_with_preverified, reserve, resolve_installed};
 pub use selection::check_visual_source;
 pub(super) use selection::web_installed;
 pub(in crate::core::app) use selection::{SOURCE_LIMIT, read_source};
 use selection::{
-    admitted, has_container, has_selection, installation, installation_of, installed, kept, named,
+    Selected, admitted, has_container, has_selection, installation, installation_of, installed, kept, named,
     selection, selection_with_data,
 };
 
@@ -109,7 +109,11 @@ struct Room {
 
 impl Room {
     fn open(dir: &Path) -> io::Result<Self> {
-        let reservation = reserve(dir)?;
+        Self::reserved(dir, reserve(dir)?)
+    }
+
+    /// Adds the volume to the reservation of `dir` that the caller holds.
+    fn reserved(dir: &Path, reservation: Reservation) -> io::Result<Self> {
         let (lease, separate_parent, store) =
             match private_files::open_directory(&reservation.0, b"volume") {
                 Ok(root) => (volume::Lease::existing(root)?, None, dir.join("volume")),

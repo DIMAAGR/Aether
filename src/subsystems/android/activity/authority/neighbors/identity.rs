@@ -143,9 +143,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         self.refresh_for(&permission);
         for &uid in uids[..count].iter().skip(from_source.into()) {
             let granted = if uid == self.start.uid {
-                (self.start.permissions)
-                    .check(Some(&permission), uid, 0, uid)
-                    .is_ok_and(|answer| answer == crate::android::permissions::PERMISSION_GRANTED)
+                self.start.holds(&permission, uid)
             } else {
                 (self.start.others.as_mut())
                     .is_some_and(|others| others.admits(uid, Some(&permission)))

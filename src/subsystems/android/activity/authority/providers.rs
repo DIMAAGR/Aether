@@ -85,11 +85,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     /// The media the app may read now.
     pub(super) fn media(&self) -> media::Media {
         let (uid, target) = (self.start.uid, self.start.bind.info.target_sdk_version);
-        let holds = |name| {
-            (self.start.permissions)
-                .check(Some(name), uid, 0, uid)
-                .is_ok_and(|answer| answer == crate::android::permissions::PERMISSION_GRANTED)
-        };
+        let holds = |name| self.start.holds(name, uid);
         // READ_MEDIA_* took its place in Tiramisu.
         let old = target < 33 && holds("android.permission.READ_EXTERNAL_STORAGE");
         media::Media {

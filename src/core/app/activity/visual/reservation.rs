@@ -2,11 +2,12 @@
 use super::*;
 
 pub(super) fn reserve(dir: &Path) -> io::Result<Reservation> {
-    let file = File::options()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-        .open(dir)?;
-    Reservation::exclusive(file).map_err(|err| {
+    hold(package_cache::directory(dir)?)
+}
+
+/// Reserves a directory that the caller already opened and identified.
+pub(super) fn hold(directory: File) -> io::Result<Reservation> {
+    Reservation::exclusive(directory).map_err(|err| {
         if err.kind() == io::ErrorKind::WouldBlock {
             io::Error::new(err.kind(), "aplicativo já aberto neste ambiente")
         } else {
@@ -62,8 +63,9 @@ fn resolve_locked_with_preverified(
 /// Resolve an installed, approved launcher without starting Android or opening CE.
 /// No authority to launch, access user data or infer current enabled state.
 pub fn resolve_visual(target: &str) -> io::Result<String> {
-    let app = selection(target)?.ok_or(io::ErrorKind::InvalidInput)?;
-    if has_container(app)? || named(target).is_none() {
+    let (app, verified) = selection_with_data(target)?.ok_or(io::ErrorKind::InvalidInput)?;
+    // A selection with data has just authenticated the whole stored set.
+    if verified.is_none() && (named(target).is_none() || has_container(app)?) {
         container::admitted_bytes(app)?;
     }
     resolve_installed(app)

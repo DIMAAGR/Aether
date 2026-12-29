@@ -1,6 +1,18 @@
 //! Transfer first, then commit observations only for a successful post.
 use super::*;
 
+/// The answer to one question for every object of a parcel: the policy stays
+/// locked, and both roles fixed, until the last of them.
+fn once(
+    answer: &mut Option<bool>,
+    ask: impl FnOnce() -> std::io::Result<bool>,
+) -> std::io::Result<bool> {
+    if answer.is_none() {
+        *answer = Some(ask()?);
+    }
+    Ok(*answer == Some(true))
+}
+
 impl Authority {
     pub(in super::super) fn send_call(
         &self,
@@ -283,6 +295,7 @@ impl Authority {
             );
         }
         let sender = (endpoint.pid, endpoint.principal);
+        let mut transfer = None;
         parcel.transfer(endpoint, source.tid, &target, |file| {
             if file {
                 if node.flags & FLAT_BINDER_FLAG_ACCEPTS_FDS == 0 {
@@ -290,7 +303,9 @@ impl Authority {
                 }
                 policy.fd_use(target.principal, endpoint.principal)
             } else {
-                policy.binder_transfer(endpoint.principal, target.principal)
+                once(&mut transfer, || {
+                    policy.binder_transfer(endpoint.principal, target.principal)
+                })
             }
         })?;
         // Capture only after transfer, while the translated handle is
@@ -469,6 +484,7 @@ impl Authority {
             return Ok(());
         }
         let recipient = &caller.endpoint;
+        let mut transfer = None;
         parcel.transfer(endpoint, tid, recipient, |file| {
             if file {
                 if !allows_files {
@@ -476,7 +492,9 @@ impl Authority {
                 }
                 policy.fd_use(recipient.principal, endpoint.principal)
             } else {
-                policy.binder_transfer(endpoint.principal, recipient.principal)
+                once(&mut transfer, || {
+                    policy.binder_transfer(endpoint.principal, recipient.principal)
+                })
             }
         })?;
         recipient.post(Message::Reply {

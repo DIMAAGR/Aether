@@ -259,25 +259,20 @@ pub(super) fn control(args: [u64; 6]) -> Result<i64, Pending> {
             -EINVAL
         });
     };
-    if files.is_file(fd) || files.character_device(fd).is_some() {
-        return Ok(-1); // EPERM: a file cannot be waited for.
-    }
-    if operation == 2
-        && let Some((socket, _)) = files.inet(fd)
-        && socket.host().is_none()
-    {
-        return Ok(-2); // ENOENT
-    }
-    if let Some((socket, _)) = files.inet(fd)
-        && socket.host().is_none()
-    {
-        // Linux reports such a socket as hung up. The runtimes seen so far
-        // connect first.
-        eprintln!("linux: epoll of a socket with no destination refused");
-        return Ok(-1);
-    }
-    let Some(target) = files.pollable(fd)? else {
-        return Ok(-EBADF);
+    let target = match files.pollable(fd) {
+        Ok(Some(target)) => target,
+        Ok(None) => return Ok(-EBADF),
+        // EPERM: a file cannot be waited for.
+        Err(_) if files.is_file(fd) || files.character_device(fd).is_some() => return Ok(-1),
+        Err(refused) if files.inet(fd).is_none() => return Err(refused),
+        // An IP socket is refused only without a destination.
+        Err(_) if operation == 2 => return Ok(-2), // ENOENT
+        Err(_) => {
+            // Linux reports such a socket as hung up. The runtimes seen so far
+            // connect first.
+            eprintln!("linux: epoll of a socket with no destination refused");
+            return Ok(-1);
+        }
     };
     // Holding FILES orders registration against close and guest descriptor reuse.
     epoll.control(operation, fd, &target, event, &files)

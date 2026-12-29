@@ -355,16 +355,9 @@ pub(in super::super) fn located(name: &str) -> io::Result<File> {
 
 /// The APK of an installed app, open and not checked.
 pub(in super::super) fn base_file(name: &str) -> io::Result<File> {
-    if !package_name(name) || name.len() > 230 {
-        return Err(ErrorKind::InvalidInput.into());
-    }
-    let dir = locate(&root(&home()?, false)?, name)?;
+    let dir = located(name)?;
     let manifest = receipt(&dir, name)?;
-    let (folders, file) = (manifest.base.rsplit_once('/')).unwrap_or(("", &manifest.base));
-    let mut place = dir;
-    for folder in folders.split('/').filter(|folder| !folder.is_empty()) {
-        place = files::open_directory(&place, folder.as_bytes())?;
-    }
+    let (place, file) = apk_parent(&dir, &manifest)?;
     files::open(&place, file.as_bytes(), true, false, false)
 }
 
@@ -390,15 +383,9 @@ fn external_app_with_data(
     Ok((app, map, outline))
 }
 
+/// The lookup authenticates nothing, so it cannot tell who admitted the app.
 pub(in super::super) fn has_external_by_name(name: &str) -> io::Result<bool> {
-    if !package_name(name) || name.len() > 230 {
-        return Ok(false);
-    }
-    match root(&home()?, false).and_then(|parent| locate(&parent, name)) {
-        Ok(_) => Ok(true),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e),
-    }
+    has_app(name)
 }
 
 pub(in super::super) fn external_by_name_with_data(

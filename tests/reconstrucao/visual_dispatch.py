@@ -125,6 +125,14 @@ use VisualOutcome::*;
 """
 
 
+# The two shutdowns moved to the platform. visual_retire.py uses a real socket.
+RETIRE = r"""
+mod platforms {pub mod unix_stream {
+    pub fn retire(s:&mut crate::UnixStream){let _=s.shutdown(std::net::Shutdown::Both);}
+}}
+"""
+
+
 class VisualDispatch(unittest.TestCase):
     def check_protocol(self, body):
         parent = SOURCE.read_text()
@@ -134,7 +142,7 @@ class VisualDispatch(unittest.TestCase):
         else:
             start = parent.index("    fn selector(")
             module = "impl VisualRequest {\n" + parent[start:parent.index("\n}", start)+2]
-        pilot(FIXTURE + module + PEER + "\nfn main() {\n" + body + "\n}")
+        pilot(FIXTURE + module + PEER + RETIRE + "\nfn main() {\n" + body + "\n}")
         self.assertTrue("mod dispatch;" in parent)
         self.assertEqual(code.count("fn read_dispatch("), 1)
         self.assertEqual(code.count("self.read_dispatch(channel,"), 4)

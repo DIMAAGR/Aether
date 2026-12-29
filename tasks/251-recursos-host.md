@@ -49,3 +49,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_host_reads.md). Validador reaproveita a leitura dentro da chamada. Preservadas as falhas por digest, caminho e símbolos.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_unix_retire.md). RTR1–3 verdes. Um só mecanismo de retirada definitiva de canal Unix privado, com cinco consumidores. Demais cancelamentos seguem na triagem.
+
+29/12/2026 · [Host](../docs/research/reconstrucao/tdd_host_primitives.md) e [syscalls](../docs/research/reconstrucao/tdd_syscall_lookups.md). Uma consulta de descritor por operação e espera do futex privado sem a trava do espaço de endereços.

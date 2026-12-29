@@ -1,9 +1,9 @@
 //! `FileBridge` of r1: the app writes a staged file through a socket, so that
 //! nothing it keeps can change the file after the session is sealed.
+use crate::platforms::unix_stream;
 use std::{
     fs::File,
     io::{self, Read, Write},
-    net::Shutdown,
     os::{fd::OwnedFd, unix::net::UnixStream},
     sync::{
         Arc,
@@ -34,7 +34,9 @@ impl FileBridge {
                     eprintln!("file bridge: {error}");
                 }
                 done.store(true, Ordering::Release);
-                let _ = stream.shutdown(Shutdown::Both);
+                // The session keeps the other descriptor of this end, so the
+                // app learns of the end only from here.
+                unix_stream::retire(&stream);
             })?;
         Ok((Self { server, closed }, File::from(OwnedFd::from(client))))
     }
@@ -47,7 +49,7 @@ impl FileBridge {
 
 impl Drop for FileBridge {
     fn drop(&mut self) {
-        let _ = self.server.shutdown(Shutdown::Both);
+        unix_stream::retire(&self.server);
     }
 }
 

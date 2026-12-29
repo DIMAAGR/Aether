@@ -80,21 +80,9 @@ impl Plan {
         trace: bool,
     ) -> io::Result<Self> {
         let root = crate::platforms::runtime::root();
-        let option = |prefix: &str| {
-            PROFILE
-                .lines()
-                .find_map(|line| line.strip_prefix(prefix))
-                .map(|p| root.join(p))
-                .ok_or(io::ErrorKind::InvalidData)
-        };
+        let option = |name: &str| profile_path(name).map(|path| root.join(path));
         let mut command = crate::platforms::process::sealed(parent.get_program());
-        for (key, value) in parent.get_envs() {
-            if let Some(value) = value {
-                command.env(key, value);
-            } else {
-                command.env_remove(key);
-            }
-        }
+        copy_env(&mut command, parent.get_envs());
         command
             .current_dir(root)
             .args([

@@ -1,5 +1,6 @@
 //! The caller owns the receive slot even while answering a nested request.
 use super::*;
+use std::io::Write as _;
 
 impl HostClient {
     pub(crate) fn new(domain: Domain) -> Self {
@@ -66,7 +67,8 @@ impl HostClient {
                             .submit_parcel(self.tid, true, 0, 0, 0, &answer)?;
                         continue;
                     }
-                    eprintln!(
+                    let _ = writeln!(
+                        std::io::stderr(),
                         "binder: refused reentrant call code={} oneway={oneway}",
                         nested.code
                     );

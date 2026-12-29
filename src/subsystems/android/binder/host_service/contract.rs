@@ -1,6 +1,7 @@
 //! Borrow each delivery only until its slot is released by the host loop.
 use super::super::parcel::ReceivedParcel;
 use super::*;
+use std::io::Write as _;
 
 /// A hangup revokes a display but is a fault on a notification stream.
 #[derive(Clone, Copy)]
@@ -174,7 +175,7 @@ impl HostService {
                 Err(error) => return Err(error),
             };
             if call.parcel.clear {
-                eprintln!("binder: TF_CLEAR_BUF method {}", call.code);
+                let _ = writeln!(std::io::stderr(), "binder: TF_CLEAR_BUF method {}", call.code);
             }
             let request = Call::borrowed(&call);
             if let Some(super::super::SharedRegion::Drawing(size, producer)) = call.parcel.region {
@@ -189,7 +190,7 @@ impl HostService {
                     reader,
                     call.parcel.graphics_credit.clone(),
                 ) {
-                    eprintln!("binder: rejected drawing {error:?}");
+                    let _ = writeln!(std::io::stderr(), "binder: rejected drawing {error:?}");
                 }
                 drop(call.parcel);
                 self.domain().free_buffer(SLOT)?;
@@ -223,7 +224,8 @@ impl HostService {
                 if error.kind() != ErrorKind::InvalidInput {
                     return Err(error);
                 }
-                eprintln!(
+                let _ = writeln!(
+                    std::io::stderr(),
                     "binder: refused reply node={} code={}: {error}",
                     call.binder, call.code
                 );

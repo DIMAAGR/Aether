@@ -6,6 +6,7 @@ from .properties_area import METER
 from .bundle import bundle_source
 from .selecao import ROOT, function, pilot
 from .settings_table import exercise
+from .unix_retire import module
 
 
 ANDROID = ROOT / "src/subsystems/android"
@@ -25,7 +26,7 @@ def web(body):
     src = counter(src, "fn encode(&self) -> Vec<u8> {", "ENCODE")
     pilot(METER + r"""
 static ENCODE:AtomicUsize=AtomicUsize::new(0);
-mod platforms{pub mod fd_events{
+mod platforms{""" + module() + r"""pub mod fd_events{
     pub struct Interest<'a>{pub fd:std::os::fd::BorrowedFd<'a>,pub read:bool,pub write:bool}
     pub struct Ready{pub read:bool,pub hangup:bool,pub error:bool}
     pub fn poll_one(_:Interest<'_>,_:Option<std::time::Duration>)->std::io::Result<Ready>{unreachable!()}

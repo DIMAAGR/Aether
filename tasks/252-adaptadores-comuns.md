@@ -45,3 +45,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_residual_groups.md). Escritores unificados e registro das alocações iniciais compartilhado. Cinco grupos estruturais novos com decisões de preservação.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_create_proof.md). O adaptador vivo exige a cobertura dos pacotes antes da conferência de atributos. Reabertura no convidado ainda pendente.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_zip_checks.md). Verificações ZIP comuns às leituras de bytes e arquivo.

@@ -24,6 +24,7 @@ def attributes():
 use std::io;
 static READS:AtomicUsize=AtomicUsize::new(0);
 mod axml {
+use std::sync::Arc;
 """ + part(source("axml"),"#[derive(Clone, Debug, PartialEq, Eq)]\npub(super) enum Value",
            "#[derive(Clone, Debug)]\npub(super) enum Event") + r"""
 }
@@ -48,6 +49,16 @@ impl Element<'_>{
     }
 }
 """
+
+
+def component_names():
+    """The production comparison of a component name, over the local Element."""
+    attrs = source("app_info/attributes")
+    if "fn is_class(" not in attrs:
+        return ""
+    body = "".join(part(attrs, f"    pub(super) fn {n}(", "\n    }") + "\n    }\n" for n in ("text", "is_class"))
+    reference = part(attrs, "    pub(super) fn reference(", "\n    }") + "\n    }\n"
+    return "\nimpl Element<'_>{\n" + (reference + body).replace("pub(super) ", "") + "}\n"
 
 
 class PackageCalls(unittest.TestCase):
@@ -82,6 +93,13 @@ impl Writer{
  fn i32(&mut self,n:i32)->&mut Self{self.string(&n.to_string())}
  fn f32(&mut self,n:f32)->&mut Self{self.i32(n.to_bits() as i32)}
  fn string(&mut self,s:&str)->&mut Self{self.0.push(s.into());self}
+ // The framing of the real writer has its own case.
+ fn inline_list<T>(&mut self,class:&str,items:impl IntoIterator<Item=T>,mut write:impl FnMut(&mut Self,T)){
+  let items:Vec<_>=items.into_iter().collect();
+  self.i32(1).i32(items.len() as i32);
+  if !items.is_empty(){self.string(class);}
+  for item in items{self.i32(1);write(self,item);}
+ }
 }
 mod props{
 use super::*;
@@ -157,7 +175,7 @@ struct Declaration{name:String}
 struct Component{attributes:Vec<Attribute>}
 struct Manifest{package:String,activity_declarations:Vec<Declaration>,declared:Declared}
 #[derive(Default)]struct Declared{states:state::ComponentStates,private_services:Vec<Component>,private_receivers:Vec<Component>,private_providers:Vec<Component>}
-""" + function(source("app_info/attributes"),"class_name").replace("pub(super) ", "") + "\nmod state{\n" + code + r"""
+""" + function(source("app_info/attributes"),"class_name").replace("pub(super) ", "") + component_names() + "\nmod state{\n" + code + r"""
 }
 fn main(){
  let mut m=Manifest{package:"pkg".into(),activity_declarations:vec![Declaration{name:"b".into()}],declared:Default::default()};

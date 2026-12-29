@@ -19,9 +19,13 @@ def implementation():
     return "fn retire(socket:&UnixStream) {\n" + line.replace("self.cancel", "socket") + "\n}"
 
 
+def module():
+    return ("pub mod unix_stream {\nuse std::os::unix::net::UnixStream;\n"
+            + implementation() + "\n}\n")
+
+
 def host():
-    return ("mod platforms { pub mod unix_stream {\n"
-            "use std::os::unix::net::UnixStream;\n" + implementation() + "\n} }\n")
+    return "mod platforms { " + module() + "}\n"
 
 
 def zygote_host():

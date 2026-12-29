@@ -2,6 +2,8 @@
 //! enabled state. Keep process and intent filters at the call site.
 use super::*;
 
+const RESOLVE_INFO: &str = "android.content.pm.ResolveInfo";
+
 impl PackageAuthority {
     /// Classify search metadata of the admitted caller's own component.
     /// The activity authority must verify the live process and its CE grant
@@ -49,11 +51,8 @@ impl PackageAuthority {
         activity: &parcel_info::ActivityInfo,
     ) -> bool {
         let theme = if activity.theme != 0 { activity.theme } else { app.theme };
-        let name = app.item.package_name.as_deref();
-        u32::try_from(app.uid)
-            .ok()
-            .and_then(|uid| self.own(uid, name?).ok())
-            .is_some_and(|package| package.manifest.declared.is_see_through(theme as u32))
+        self.bound(app)
+            .is_ok_and(|package| package.manifest.declared.is_see_through(theme as u32))
     }
 
     /// The one activity of the caller's own package whose filters accept an
@@ -65,10 +64,7 @@ impl PackageAuthority {
         bound_process: &str,
         wanted: &Wanted<'_>,
     ) -> io::Result<Option<String>> {
-        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
-        let uid = u32::try_from(app.uid).map_err(|_| denied())?;
-        let name = app.item.package_name.as_deref().ok_or_else(denied)?;
-        let manifest = &self.own(uid, name).map_err(|_| denied())?.manifest;
+        let manifest = &self.bound(app)?.manifest;
         let mut found = None;
         for filter in &manifest.declared.activity_filters {
             if !filter.accepts(wanted) {
@@ -83,14 +79,15 @@ impl PackageAuthority {
             if filter.narrowed || declaration.is_alias {
                 return Ok(None);
             }
+            // Its other filters lead to the same projection.
+            if found.as_ref() == Some(&declaration.name) {
+                continue;
+            }
             let info = self.direct_activity(app, bound_process, &declaration.name)?;
             if !info.component.exported && app.target_sdk_version >= 34 {
                 continue;
             }
-            if found
-                .as_ref()
-                .is_some_and(|other| *other != declaration.name)
-            {
+            if found.is_some() {
                 return Ok(None);
             }
             found = Some(declaration.name.clone());
@@ -105,10 +102,7 @@ impl PackageAuthority {
         app: &parcel_info::ApplicationInfo,
         intent: &crate::android::intent::Intent,
     ) -> io::Result<Option<parcel_info::ServiceInfo>> {
-        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
-        let uid = u32::try_from(app.uid).map_err(|_| denied())?;
-        let name = app.item.package_name.as_deref().ok_or_else(denied)?;
-        let manifest = &self.own(uid, name).map_err(|_| denied())?.manifest;
+        let manifest = &self.bound(app)?.manifest;
         if let Some((_, class)) = &intent.component {
             return app_info::service_info(manifest, app.clone(), class, 0);
         }
@@ -134,10 +128,7 @@ impl PackageAuthority {
         app: &parcel_info::ApplicationInfo,
         authority: &str,
     ) -> io::Result<Option<parcel_info::ProviderInfo>> {
-        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
-        let uid = u32::try_from(app.uid).map_err(|_| denied())?;
-        let name = app.item.package_name.as_deref().ok_or_else(denied)?;
-        let manifest = &self.own(uid, name).map_err(|_| denied())?.manifest;
+        let manifest = &self.bound(app)?.manifest;
         match app_info::provider_class(manifest, authority)? {
             Some(class) => app_info::provider_info(manifest, app.clone(), &class, 0),
             None => Ok(None),
@@ -150,10 +141,7 @@ impl PackageAuthority {
         app: &parcel_info::ApplicationInfo,
         process: &str,
     ) -> io::Result<Vec<parcel_info::ProviderInfo>> {
-        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
-        let uid = u32::try_from(app.uid).map_err(|_| denied())?;
-        let name = app.item.package_name.as_deref().ok_or_else(denied)?;
-        let manifest = &self.own(uid, name).map_err(|_| denied())?.manifest;
+        let manifest = &self.bound(app)?.manifest;
         app_info::process_providers(manifest, app, Some(process))
     }
 
@@ -174,10 +162,7 @@ impl PackageAuthority {
         app: &parcel_info::ApplicationInfo,
         intent: &crate::android::intent::Intent,
     ) -> io::Result<Vec<(i32, parcel_info::ActivityInfo)>> {
-        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
-        let uid = u32::try_from(app.uid).map_err(|_| denied())?;
-        let name = app.item.package_name.as_deref().ok_or_else(denied)?;
-        let manifest = &self.own(uid, name).map_err(|_| denied())?.manifest;
+        let manifest = &self.bound(app)?.manifest;
         let classes = match (&intent.component, &intent.action) {
             (Some((_, class)), _) => vec![(class.clone(), 0)],
             // A filter with data is never compared, so none is claimed.
@@ -269,14 +254,9 @@ impl PackageAuthority {
                     found.extend(info.map(|info| (info, matched(filter))));
                 }
             }
-            reply.i32(1).i32(found.len() as i32);
-            if !found.is_empty() {
-                reply.string("android.content.pm.ResolveInfo");
-            }
-            for (receiver, matched) in &found {
-                reply.i32(1);
-                receiver.resolve_info(matched, reply);
-            }
+            reply.inline_list(RESOLVE_INFO, &found, |reply, (receiver, matched)| {
+                receiver.resolve_info(matched, reply)
+            });
             return Ok(());
         }
         let mut found = Vec::new();
@@ -310,14 +290,9 @@ impl PackageAuthority {
             return Ok(());
         }
         // ParceledListSlice<ResolveInfo>.
-        reply.i32(1).i32(found.len() as i32);
-        if !found.is_empty() {
-            reply.string("android.content.pm.ResolveInfo");
-        }
-        for (service, matched) in &found {
-            reply.i32(1);
-            service.resolve_info(matched, reply);
-        }
+        reply.inline_list(RESOLVE_INFO, &found, |reply, (service, matched)| {
+            service.resolve_info(matched, reply)
+        });
         Ok(())
     }
 
@@ -405,11 +380,9 @@ impl PackageAuthority {
         let now = (self.uptime_millis)().map_err(refused)?;
         let app = (package.application_info(flags & !app_info::GET_URI_PERMISSION_PATTERNS, now))
             .map_err(refused)?;
-        let mut found = Vec::new();
-        for class in app_info::provider_classes(&package.manifest).map_err(refused)? {
-            let info = app_info::provider_info(&package.manifest, app.clone(), &class, flags);
-            found.extend(info.map_err(refused)?);
-        }
+        let classes = app_info::provider_classes(&package.manifest).map_err(refused)?;
+        let infos = package.manifest.provider_infos(&classes, &app, flags);
+        let mut found = infos.map_err(refused)?;
         if let Some(process) = process {
             found.retain(|info| {
                 info.component.process_name.as_ref() == Some(&process) && uid as u32 == call.uid
@@ -417,14 +390,9 @@ impl PackageAuthority {
         }
         found.sort_by_key(|info| std::cmp::Reverse(info.init_order));
         // ParceledListSlice<ProviderInfo>.
-        reply.i32(1).i32(found.len() as i32);
-        if !found.is_empty() {
-            reply.string("android.content.pm.ProviderInfo");
-        }
-        for info in &found {
-            reply.i32(1);
-            info.write_to(reply);
-        }
+        reply.inline_list("android.content.pm.ProviderInfo", &found, |reply, info| {
+            info.write_to(reply)
+        });
         Ok(())
     }
 
@@ -528,7 +496,7 @@ impl PackageAuthority {
         reply
             .i32(1)
             .i32(1)
-            .string("android.content.pm.ResolveInfo")
+            .string(RESOLVE_INFO)
             .i32(1);
         // IntentFilter.MATCH_CATEGORY_EMPTY + MATCH_ADJUSTMENT_NORMAL.
         let matched = parcel_info::Matched {

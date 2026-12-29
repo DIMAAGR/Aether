@@ -4,6 +4,7 @@ use super::{Receiver, domain::Lease};
 use std::{
     collections::{BTreeMap, VecDeque},
     fs::File,
+    io::Write as _,
     sync::Arc,
 };
 
@@ -81,7 +82,8 @@ impl OpenFile {
                     if let Some(delay) = self.spawn_requested.take().map(|asked| asked.elapsed())
                         && delay >= SLOW_SPAWN
                     {
-                        eprintln!(
+                        let _ = writeln!(
+                            std::io::stderr(),
                             "binder: thread do pool registrada {} ms depois do pedido tid={tid}",
                             delay.as_millis()
                         );

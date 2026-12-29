@@ -257,10 +257,7 @@ impl IosurfaceHub {
             return Err(io::ErrorKind::InvalidInput.into());
         };
         let mut token = [0u8; 8];
-        // SAFETY: getentropy fills at most 256 bytes of this live buffer.
-        if unsafe { libc::getentropy(token.as_mut_ptr().cast(), token.len()) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
+        crate::platforms::process::entropy(&mut token)?;
         // The row alignment of Apple GPUs.
         let ptr = create(width, height, (width * 4 + 63) & !63);
         if ptr.is_null() {

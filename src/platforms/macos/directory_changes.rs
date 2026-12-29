@@ -30,21 +30,7 @@ impl DirectoryChanges {
             data: 0,
             udata: ptr::null_mut(),
         };
-        // SAFETY: one initialized change and no output array.
-        if unsafe {
-            libc::kevent(
-                self.0.as_raw_fd(),
-                &change,
-                1,
-                ptr::null_mut(),
-                0,
-                ptr::null(),
-            )
-        } < 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(())
+        super::fd_events::register(self.0.as_fd(), &change)
     }
 
     /// The descriptor of one changed directory, without waiting.

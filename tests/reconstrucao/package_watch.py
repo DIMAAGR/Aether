@@ -105,14 +105,15 @@ impl Shared{
     fn sees(&self,_:&App,other:&App)->io::Result<bool>{Ok(other.uid!=5)}
 }
 ''' + watch + r'''
-struct Peers{watch:Option<Watch>,shared:Shared}
+mod android{pub mod web{pub mod provider{pub const PACKAGE:&str="com.google.android.webview";}}}
+struct Peers{watch:Option<Watch>,shared:Shared,web_trusted:Option<()>}
 impl Peers{
     fn visible(&self,name:&str)->io::Result<Option<App>>{Ok((name!="com.private").then_some(App{uid:8}))}
 ''' + notify + r'''
 }
 fn main()->io::Result<()>{
     fs::create_dir("apps")?;
-    let mut p=Peers{watch:None,shared:Shared{own:App{uid:0},state:RefCell::default()}};
+    let mut p=Peers{web_trusted:None,watch:None,shared:Shared{own:App{uid:0},state:RefCell::default()}};
     publish("com.a","before");
 ''' + case + r'''
     assert!(p.changed_packages(None)?.is_empty());

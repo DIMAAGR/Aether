@@ -86,14 +86,7 @@ impl PackageAuthority {
         bound_process: &str,
         class: &str,
     ) -> io::Result<parcel_info::ActivityInfo> {
-        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
-        let package = self
-            .own(
-                u32::try_from(app.uid).map_err(|_| denied())?,
-                app.item.package_name.as_deref().ok_or_else(denied)?,
-            )
-            .map_err(|_| denied())?;
-        let manifest = &package.manifest;
+        let manifest = &self.bound(app)?.manifest;
         app_info::activity_info(manifest, app, self.low_ram, class, 0)?
             .filter(|info| {
                 manifest.component_enabled(class, info.component.enabled)
@@ -103,7 +96,15 @@ impl PackageAuthority {
                     && matches!(info.launch_mode, 0..=3)
                     && info.document_launch_mode == 0
             })
-            .ok_or_else(denied)
+            .ok_or_else(|| io::ErrorKind::PermissionDenied.into())
+    }
+
+    /// The package that a bound application belongs to.
+    pub(super) fn bound(&self, app: &parcel_info::ApplicationInfo) -> io::Result<&Installed> {
+        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+        let uid = u32::try_from(app.uid).map_err(|_| denied())?;
+        let name = app.item.package_name.as_deref().ok_or_else(denied)?;
+        self.own(uid, name).map_err(|_| denied())
     }
 
     pub(super) fn own(&self, uid: u32, name: &str) -> Result<&Installed, Refusal> {

@@ -41,8 +41,7 @@ pub(super) fn framework_status(
     cache: &File,
     recovery_code: Option<&visual_request::InstalledCode>,
 ) -> io::Result<FrameworkCache> {
-    let profiles = crate::platforms::runtime::root().join("target/m05-aosp-profile");
-    let product = directory(&profiles.join(PRODUCT))?;
+    let product = image(PRODUCT)?;
     let (_, _file, version) = apk(&product, "system/framework/framework-res.apk")?;
     let modified = version.modified()?;
     let cached = optional(matches(

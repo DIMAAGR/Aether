@@ -27,11 +27,36 @@ fn parse(args: &[String]) -> Option<(&str, NextProfile)> {
     Some((package, command))
 }
 
+/// The fixed record of a reservation keeps the mode only. Name the choice that
+/// it would lose, never the value that came with it.
+fn unavailable(args: &[String]) -> Option<&'static str> {
+    let [verb, _, options @ ..] = args else {
+        return None;
+    };
+    if verb != "arm" {
+        return None;
+    }
+    options.iter().find_map(|option| match option.as_str() {
+        "--trace" => Some("--trace is unavailable for a reserved opening"),
+        "--profile-scope" => {
+            Some("--profile-scope is unavailable, a reservation always covers its own package only")
+        }
+        "--profile-min-duration" => {
+            Some("--profile-min-duration is unavailable for a reserved opening")
+        }
+        _ => None,
+    })
+}
+
 pub(in crate::interfaces::cli) fn run(args: &[String]) -> i32 {
     use NextProfile::{Arm, Cancel, Status};
     use ProfileMode::{Aggregate, Detailed};
 
     let Some((package, command)) = parse(args) else {
+        if let Some(reason) = unavailable(args) {
+            eprintln!("profile-next: {reason}");
+            eprintln!("Use: aether run <pacote> --profile --profile-source core");
+        }
         eprintln!("{USAGE}");
         return exit::USAGE;
     };

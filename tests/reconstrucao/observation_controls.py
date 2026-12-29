@@ -6,6 +6,7 @@ from unittest.mock import patch
 from . import health_cost, suspend_broker
 from .broker_wire import APP, append_helper
 from .selecao import pilot
+from .unix_retire import module
 
 
 def once(source, old, new):
@@ -147,6 +148,8 @@ def broker_program():
     helper = (append_helper() + f"#[path={json.dumps(str(APP / 'broker_trace.rs'))}] mod trace;\n"
               + methods + POLICY)
     source = once(source, "struct Authority{members:Members}", helper)
+    source = once(source, "mod platforms {pub mod idle_sleep {",
+                  "mod platforms {" + module() + "pub mod idle_sleep {")
     source = once(source, section(source, "    fn authorize_suspend_blocker(", "\n}"), """
     fn authorize_suspend_blocker(&self,role:FixturePrincipal)->io::Result<()>{
         CHECKS.fetch_add(1,SeqCst);

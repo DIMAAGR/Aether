@@ -50,14 +50,10 @@ pub(in super::super) fn compat_changes(
     target_sdk: i32,
 ) -> io::Result<crate::android::package::system_config::CompatChanges> {
     let base = crate::platforms::runtime::root().join("target/store");
-    let store = package_cache::directory(&base.join("sha256"))?;
+    let store = package_cache::store()?;
     let mut docs = role_apex::documents(&base, "/etc/compatconfig/")?;
     for (_, digest) in compat_config()? {
-        docs.push(verified_xml(
-            &store,
-            &format!("/{}/{digest}", &digest[..2]),
-            digest,
-        )?);
+        docs.push(verified_xml(&store, &package_cache::blob(digest), digest)?);
     }
     crate::android::package::system_config::CompatChanges::for_target(
         target_sdk,
@@ -97,9 +93,8 @@ fn load_platform_rules(
     low_ram: bool,
 ) -> io::Result<crate::android::package::system_config::Collector> {
     use crate::android::package::system_config::{Collector, Partition};
-    let base = crate::platforms::runtime::root().join("target");
     let system = system_image()?;
-    let store = package_cache::directory(&base.join("store/sha256"))?;
+    let store = package_cache::store()?;
     let mut collector = Collector::new(low_ram);
     collector.read(
         &verified_xml(&system, PRIVAPP.0, PRIVAPP.1)?,
@@ -109,8 +104,10 @@ fn load_platform_rules(
         if guest.starts_with("/system/etc/permissions/")
             || guest.starts_with("/system/etc/sysconfig/")
         {
-            let path = format!("/{}/{digest}", &digest[..2]);
-            collector.read(&verified_xml(&store, &path, digest)?, Partition::Platform)?;
+            collector.read(
+                &verified_xml(&store, &package_cache::blob(digest), digest)?,
+                Partition::Platform,
+            )?;
         }
     }
     if has_stored_blob(LEGACY_HTTP.1) {

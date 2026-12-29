@@ -1,7 +1,7 @@
 //! The files that the user keeps open to one application. The record lives
 //! outside Android's data tree and holds paths of the host, which the app
 //! never sees.
-use super::{AdmittedApp, private_files, verify_owner, volume};
+use super::{AdmittedApp, private_files, volume};
 use crate::android::activity::authority::Documents;
 use std::{io, path::Path};
 
@@ -22,13 +22,11 @@ pub(super) fn prepare(
         Err(error) => return Err(error),
     };
     let kept = records.strip_prefix(header.as_slice()).unwrap_or_default();
-    let binding = lease.binding;
-    let path = store.to_owned();
+    let enter = lease.revisit(store, owner);
     Ok(Documents::new(
         kept,
         Box::new(move |records| {
-            let root = binding.checked(&path)?;
-            verify_owner(&path, &root, &owner)?;
+            let root = enter()?;
             // The next read limits the entire record, including its owner.
             // Reject excess before copying the caller's serialized grants.
             if header.len().saturating_add(records.len()) > MAX_RECORD {

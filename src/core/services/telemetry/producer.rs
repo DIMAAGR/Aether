@@ -79,6 +79,28 @@ pub(crate) struct Producer<'a> {
     local: PhantomData<Rc<()>>,
 }
 
+/// O vínculo causal entre duas threads. Capturado no escopo aberto e usado
+/// uma vez pela thread nova. Enquanto existir, mantém a sessão alcançável, e
+/// encerrar a captura antes do uso declara o relatório parcial.
+pub(crate) struct Handoff {
+    session: Arc<Session>,
+    trace: u64,
+    parent: Option<u64>,
+}
+
+impl Handoff {
+    /// A profundidade recomeça porque mede a pilha local, não a causalidade.
+    pub(crate) fn adopt(self, thread: u64) -> Producer<'static> {
+        Producer {
+            link: Link::Owned(self.session),
+            thread,
+            trace: self.trace,
+            parent: Cell::new(self.parent),
+            ..Producer::disabled()
+        }
+    }
+}
+
 impl Session {
     /// Chamar somente após a admissão. O adaptador fornece nanossegundos
     /// monotônicos, sem alocação, reentrada ou pânico, inclusive no unwind.
@@ -231,6 +253,29 @@ impl Producer<'_> {
                 Outcome::Error
             }
         })
+    }
+
+    /// Para o despacho genérico, onde só o ponto de chamada conhece o tipo.
+    /// None conserva o resultado como desconhecido.
+    #[inline]
+    pub(crate) fn settled(&self, site: Site, bytes: u64, work: impl FnOnce() -> Option<bool>) {
+        self.measure(site, bytes, work, |failed| match failed {
+            None => Outcome::Returned,
+            Some(false) => Outcome::Ok,
+            Some(true) => Outcome::Error,
+        });
+    }
+
+    /// Um vínculo emprestado não pode sair do escopo da sessão.
+    pub(crate) fn handoff(&self) -> Option<Handoff> {
+        match &self.link {
+            Link::Owned(session) => Some(Handoff {
+                session: Arc::clone(session),
+                trace: self.trace,
+                parent: self.parent.get(),
+            }),
+            _ => None,
+        }
     }
 
     #[inline]

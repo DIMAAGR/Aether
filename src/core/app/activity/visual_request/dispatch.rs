@@ -204,7 +204,9 @@ impl VisualRequest {
                     Ok(VisualOutcome::Complete)
                 };
                 if result.is_err() {
-                    let _ = channel.shutdown(std::net::Shutdown::Both);
+                    // The adapter may have closed only its own direction, and
+                    // still waits to end the app that this scope joins.
+                    crate::platforms::unix_stream::retire(channel);
                 }
                 let collected = worker
                     .join()

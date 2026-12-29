@@ -1,12 +1,14 @@
 """AET-248. Simulate Darwin registration races without PID reuse or real signals."""
 import unittest
 
-from .selecao import ROOT, pilot
+from .selecao import ROOT, function, pilot
 
 
 def examine(test):
     mac = ROOT / "src/platforms/macos"
     proc = (mac / "process/watch.rs").read_text()
+    # The refusal is synthetic, so the shared adapter gets the same errno.
+    register = function((mac / "fd_events.rs").read_text(), "register")
     hub = (mac / "iosurface_hub/mod.rs").read_text()
     view = (ROOT / "src/core/app/activity/binder_domain/direct/presenter/window.rs").read_text()
     section = proc[proc.index("/// Watch only an owned"):proc.index("/// Arm NOTE_EXIT")]
@@ -15,7 +17,9 @@ def examine(test):
         section = proc[proc.index(trait):proc.index("/// Watch only an owned")] + section
     section += proc[proc.index("fn watch_and_wait"):]
     process = hub[hub.index("pub(crate) struct SpawnedProc"):hub.index("/// Spawns a trusted")]
-    window = view[view.index("enum ViewProc"):view.index("pub(super) fn observe(")]
+    direct = (ROOT / "src/core/app/activity/binder_domain/direct/mod.rs").read_text()
+    window = ("use self::Spawned as ViewProc;\n"
+              + direct[direct.index("enum Spawned"):direct.index("type Participant =")])
     setup = view[view.index("    let startup = Duration::from_secs(65)"):view.index("    let mut deadline = Some(start + startup)")]
     pilot(r"""
 use std::{io,fs::File,process::{Child,ExitStatus},os::{unix::process::ExitStatusExt,
@@ -76,10 +80,11 @@ mod fd_events {
         pub fn as_fd(&self)->BorrowedFd<'_>{self.0.as_fd()}
         pub fn change(&self,_:BorrowedFd<'_>,_:Option<usize>)->io::Result<()> {unreachable!()}
     }
+""" + register.replace("io::Error::last_os_error()", "io::Error::from_raw_os_error(libc::ESRCH)") + r"""
 }
 mod process {
     use super::*;
-    use fd_events::ReadQueue;
+    use fd_events::{ReadQueue, register};
     fn set_nonblocking(_:BorrowedFd<'_>,_:bool)->io::Result<()> {unreachable!()}
     fn read_pipe(_:BorrowedFd<'_>,_:&mut [u8])->io::Result<usize> {unreachable!()}
 """ + section.replace("io::Error::last_os_error()", "io::Error::from_raw_os_error(libc::ESRCH)") + r"""

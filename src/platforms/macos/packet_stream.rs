@@ -41,7 +41,9 @@ pub(crate) struct PacketStream {
     stream: Connected,
     // A packet goes out, and comes in, whole.
     sending: Mutex<()>,
-    receiving: Mutex<()>,
+    /// The turn of the reader and the frame that it reuses. Empty until the
+    /// first receive, so an end that only sends keeps no buffer.
+    receiving: Mutex<Vec<u8>>,
     send_buffer: AtomicI32,
     receive_buffer: AtomicI32,
     pair: Option<Arc<AtomicU8>>,
@@ -52,7 +54,7 @@ impl PacketStream {
         Ok(Self {
             stream: Connected::new(stream)?,
             sending: Mutex::new(()),
-            receiving: Mutex::new(()),
+            receiving: Mutex::new(Vec::new()),
             send_buffer: AtomicI32::new(212_992),
             receive_buffer: AtomicI32::new(212_992),
             pair: None,
@@ -233,8 +235,10 @@ impl PacketStream {
         peek: bool,
         rights: bool,
     ) -> io::Result<Option<(Packet, Vec<File>, bool)>> {
-        let _turn = self.receiving.lock().unwrap_or_else(|e| e.into_inner());
-        let mut frame = vec![0; HEADER + MAX_PACKET];
+        let mut frame = self.receiving.lock().unwrap_or_else(|e| e.into_inner());
+        // Nothing after `seen` belongs to this packet: an earlier one may have
+        // left bytes there.
+        frame.resize(HEADER + MAX_PACKET, 0);
         let seen = self.stream.receive(&mut frame, true, false)?.count;
         if seen == 0 {
             return Ok(None);

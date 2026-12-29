@@ -24,11 +24,10 @@ use crate::android::{
     },
     permissions::{PERMISSION_GRANTED, Permissions, decisions::Decisions},
 };
-use crate::platforms::{directory_changes::DirectoryChanges, session_meeting, unix_rights};
+use crate::platforms::{directory_changes::DirectoryChanges, session_meeting, unix_rights, unix_stream};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::{Read, Write},
-    net::Shutdown,
     os::fd::{AsFd, OwnedFd},
     os::unix::net::UnixStream,
     process::Stdio,
@@ -45,7 +44,7 @@ mod identity;
 use code::neighbor_code_dir;
 use connection::attend;
 pub use connection::open_in_background;
-use identity::{granted_by, holds, number, permissions, recorded};
+use identity::{granted_among, granted_by, holds, number, permissions, recorded};
 
 #[cfg(test)]
 use code::parse_neighbor_code_path;
@@ -131,7 +130,8 @@ pub(in crate::core::app::activity) struct Neighbors {
     meeting: Option<session_meeting::Meeting>,
     stop: Option<UnixStream>,
     door: Option<std::thread::JoinHandle<()>>,
-    /// Whether the installed WebView has the code of this version.
+    /// Whether the installed WebView has the code of this version. Forgotten
+    /// when that package changes, as the rest that was read from it.
     web_trusted: Option<bool>,
     /// The installed apps, while this one waits for a change of them.
     watch: Option<Watch>,
@@ -232,9 +232,19 @@ impl Others for Neighbors {
             return Ok(None);
         };
         let own = self.shared.own()?;
-        let admits = |permission: Option<&String>| match permission {
+        // Read once for all the entries, and only when one asks for a
+        // permission that is not of the platform.
+        let mut declared = None;
+        let mut admits = |permission: Option<&String>| match permission {
             None => io::Result::Ok(true),
-            Some(name) => Ok(platform(name) || granted_by(&own, &other, name)?),
+            Some(name) if platform(name) => Ok(true),
+            Some(name) => {
+                let declared = match &declared {
+                    Some(declared) => declared,
+                    None => declared.insert(permission_decl::definitions(&other.manifest)?),
+                };
+                Ok(granted_among(declared, &own, &other, name))
+            }
         };
         let class = info.component.item.name.as_deref().unwrap_or_default();
         let refusal = if !info.component.exported {
@@ -428,6 +438,9 @@ impl Others for Neighbors {
         let mut told = Vec::new();
         for (package, change) in found {
             let old = {
+                if package == crate::android::web::provider::PACKAGE {
+                    self.web_trusted = None;
+                }
                 let mut state = self.shared.state();
                 state.listed = None;
                 state.libraries.retain(|(owner, _), _| *owner != package);
@@ -667,7 +680,7 @@ impl Drop for Neighbors {
         };
         drop(arrivals);
         for (_, channel) in channels {
-            let _ = channel.shutdown(Shutdown::Both);
+            unix_stream::retire(&channel);
         }
         self.stop = None;
         if let Some(door) = self.door.take() {

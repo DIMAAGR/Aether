@@ -290,6 +290,25 @@ impl Permissions {
         requested
     }
 
+    /// `requested` over what a previous call left in `held`. The names of an
+    /// app do not change in a session, so only the flags are written again.
+    pub(crate) fn refresh_requested(&self, app_id: u32, held: &mut Vec<(String, i32)>) {
+        let app = self.apps.get(&app_id).filter(|app| {
+            app.requested.len() == held.len()
+                && (app.requested.iter().zip(held.iter())).all(|((new, _), (old, _))| new == old)
+        });
+        let Some(app) = app else {
+            *held = self.requested(app_id);
+            return;
+        };
+        for ((name, flags), (_, held)) in app.requested.iter().zip(held) {
+            *held = *flags;
+            if app.granted.contains(name) {
+                *held |= REQUESTED_GRANTED;
+            }
+        }
+    }
+
     pub(crate) fn installed_for(&self, uid: u32, package: &str) -> bool {
         self.apps
             .get(&uid)

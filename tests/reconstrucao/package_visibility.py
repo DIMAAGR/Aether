@@ -276,6 +276,7 @@ impl Manifest{fn component_enabled(&self,_:&str,enabled:bool)->bool{enabled}}
     receivers:Option<Vec<App>>,services:Option<Vec<App>>,providers:Option<Vec<App>>}
 fn classes(_:&Manifest,_:&str,list:&[String])->io::Result<Vec<String>>{Ok(list.to_vec())}
 fn provider_classes(_:&Manifest)->io::Result<Vec<String>>{Ok(vec!["p".into()])}
+impl Manifest{fn provider_infos(&self,names:&[String],a:&App,_:i64)->io::Result<Vec<App>>{Ok(names.iter().map(|_|a.clone()).collect())}}
 fn activity_info(_:&Manifest,a:&App,_:bool,_:&str,_:i64)->io::Result<Option<App>>{Ok(Some(a.clone()))}
 fn receiver_info(_:&Manifest,a:App,_:&str,_:i64)->io::Result<Option<App>>{Ok(Some(a))}
 use receiver_info as service_info;

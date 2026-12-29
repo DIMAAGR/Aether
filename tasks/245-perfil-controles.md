@@ -67,3 +67,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_first_use_log.md). FUL1–4 verdes. FirstUse e TransactionCount sobrevivem à perda do leitor de stderr. Contrapressão síncrona pendente.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_profile_veto.md). VET1–4 e seis controles verdes. O descarte explícito conserva a reserva sem sondá-la. Diagnóstico obrigatório mantido.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_profile_selection.md). `--profile-scope package` e `--profile-min-duration` disponíveis em `run --profile`. O corte acontece na escrita. `profile-next arm` recusa as três opções até existir registro v3, por isso o Settings não muda.

@@ -25,9 +25,10 @@ pub(super) fn has_selection(target: &str) -> io::Result<bool> {
     Ok(path.extension().is_some_and(|ext| ext == "aet"))
 }
 
-pub(super) fn selection_with_data(
-    target: &str,
-) -> io::Result<Option<(AdmittedApp, Option<(ApkBytes, package::Outline)>)>> {
+/// The app, and its authenticated bytes when the name itself required them.
+pub(super) type Selected = (AdmittedApp, Option<(ApkBytes, package::Outline)>);
+
+pub(super) fn selection_with_data(target: &str) -> io::Result<Option<Selected>> {
     if let Some(app) = named(target) {
         return Ok(Some((app, None)));
     }

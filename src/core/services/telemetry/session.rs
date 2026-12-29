@@ -13,6 +13,25 @@ pub(crate) struct Limits {
     pub events: usize,
     pub bytes: usize,
     pub duration: Duration,
+    /// Applied when the report is written. The producer never reads it.
+    pub minimum_ns: Option<u64>,
+}
+
+impl Limits {
+    /// A trace holds as many events as a capture may retain, and room for all of
+    /// them at their widest, so a full one is never refused after the opening.
+    /// What does not fit is counted in `loss` and `discarded`. The mode stays.
+    pub(crate) fn of(mode: Mode) -> Self {
+        match mode {
+            Mode::Trace => Self {
+                queue: 4096,
+                events: MAX_RETAINED,
+                bytes: 20 * 1024 * 1024,
+                ..Self::default()
+            },
+            Mode::Aggregate | Mode::Detailed => Self::default(),
+        }
+    }
 }
 
 impl Default for Limits {
@@ -22,6 +41,7 @@ impl Default for Limits {
             events: 8192,
             bytes: 4 * 1024 * 1024,
             duration: Duration::from_secs(600),
+            minimum_ns: None,
         }
     }
 }
@@ -35,6 +55,7 @@ pub(crate) struct Report {
 }
 
 use super::aggregate::{Groups, accumulate};
+use super::export::{Bounds, Statement};
 use crate::core::contracts::telemetry::Event;
 #[cfg(test)]
 use std::sync::atomic::AtomicUsize;
@@ -162,7 +183,7 @@ fn collect(
     expired: &AtomicBool,
     #[cfg(test)] retained: &AtomicUsize,
 ) -> io::Result<Report> {
-    let mut groups = (mode == Mode::Aggregate).then(Groups::new);
+    let mut groups = (mode == Mode::Aggregate).then(Groups::default);
     let mut events = if groups.is_some() {
         Vec::new()
     } else {
@@ -206,7 +227,25 @@ fn collect(
         collector.pending().for_each(accept);
     }
     let batch = collector.assembled(events, partial || discarded != 0);
-    let json = batch.encode(mode, expired, discarded, limits.bytes, groups)?;
+    // O modo agregado já descartou os intervalos, sem caminho a reconstruir.
+    let critical = if groups.is_none() {
+        batch.critical()
+    } else {
+        None
+    };
+    let statement = Statement {
+        mode,
+        expired,
+        discarded,
+        budget: limits.bytes,
+        minimum_ns: limits.minimum_ns,
+        bounds: (mode == Mode::Trace).then_some(Bounds {
+            queue: limits.queue,
+            events: limits.events,
+            duration_ns: limits.duration.as_nanos(),
+        }),
+    };
+    let json = batch.encode(&statement, groups, critical.as_deref())?;
     Ok(Report {
         json,
         events: count,

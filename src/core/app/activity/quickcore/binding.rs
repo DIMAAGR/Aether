@@ -23,11 +23,9 @@ pub(super) fn prepare<'a>(
 )> {
     let apk = match preverified {
         Some(outline) => outline,
-        None => package::outline(
-            &bytes,
-            &crate::shared::algorithms::digest::sha256_hex(&bytes),
-        )
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.message))?,
+        // The catalog compared the hash of these same bytes with this digest.
+        None => package::outline(&bytes, app.digest())
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.message))?,
     };
     catalog::admit(app, &apk).map_err(|item| {
         io::Error::new(io::ErrorKind::PermissionDenied, format!("admissão: {item}"))

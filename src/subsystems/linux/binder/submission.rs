@@ -56,7 +56,8 @@ pub(super) fn submit_parcel(
         .map(|offset| u64::from_le_bytes(offset.try_into().unwrap()))
         .collect();
     use std::io::ErrorKind;
-    if !reply && !domain.is_system_server() {
+    // Most parcels carry no object, and then there is nothing to withhold.
+    if !reply && !parcel.offsets.is_empty() && !domain.is_system_server() {
         let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
         parcel.withhold(
             |fd| matches!(files.shared_memory(fd), Some(Some(region)) if region.is_bitmap()),

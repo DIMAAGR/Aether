@@ -15,13 +15,16 @@ impl Session {
         FIRST_NODE + self.number * PER_SESSION + part
     }
 
+    /// Every controller hears the same bytes, each in a parcel of its own.
     pub(super) fn tell<A: App>(&self, app: &A, code: u32, body: &[u8]) {
+        if self.controllers.is_empty() {
+            return;
+        }
+        let mut frame = Writer::default();
+        (frame.interface(CONTROLLER_CALLBACK).bytes).extend_from_slice(body);
         for &handle in &self.controllers {
-            let mut w = Writer::default();
-            w.interface(CONTROLLER_CALLBACK)
-                .bytes
-                .extend_from_slice(body);
-            if let Err(error) = app.send(handle, code, Parcel::new(w.bytes, Vec::new())) {
+            let parcel = Parcel::new(frame.bytes.clone(), Vec::new());
+            if let Err(error) = app.send(handle, code, parcel) {
                 eprintln!("media-session: controller not told: {error}");
             }
         }

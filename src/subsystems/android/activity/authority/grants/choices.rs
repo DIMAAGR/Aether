@@ -265,6 +265,26 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
     }
 
+    /// Whether the app may install others, with every choice an app op reads
+    /// up to date. One reading of the record answers for both, unless opening
+    /// the storage ran in between: that leaves the authority.
+    pub(in super::super) fn app_op_choices(&mut self) -> bool {
+        let uid = self.start.uid;
+        if self.start.permissions.install_packages(uid).is_none() {
+            self.refresh_all_files();
+            return false;
+        }
+        let waits = |start: &Start| {
+            start.open_storage.is_some() && start.permissions.may_open_all_files(uid)
+        };
+        let waited = waits(&self.start);
+        let allowed = self.install_packages_allowed();
+        if waited && !waits(&self.start) {
+            return self.install_packages_allowed();
+        }
+        allowed
+    }
+
     /// The user is back from Aether Settings. r1 stopped the Activity
     /// meanwhile: it hears `onResume` again, after the result it waits for.
     pub(in super::super) fn settings_left(&mut self) -> io::Result<()> {
@@ -295,9 +315,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     pub(in super::super) fn notifications_allowed(&mut self) -> bool {
         self.refresh_for(POST_NOTIFICATIONS);
         let uid = self.start.uid;
-        (self.start.permissions)
-            .check(Some(POST_NOTIFICATIONS), uid, 0, uid)
-            .is_ok_and(|state| state == PERMISSION_GRANTED)
+        self.start.holds(POST_NOTIFICATIONS, uid)
     }
 
     pub(in super::super) fn exact_alarms_allowed(&mut self) -> bool {

@@ -31,3 +31,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_iovec.md). IOV1–3, LCX5 e LI1–4 passaram em isolamento. Mantida a ordem de validação por rota. Falta a prova integrada.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_binder_buffers.md). Binder, LMKD e netd separados. R243-ABI e R243-NET passaram após a correção do acesso ao codificador.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_guest_writes.md). GWR1–5 verdes. Escritas de controle no convidado usam uma só operação, com a mesma recusa por página.

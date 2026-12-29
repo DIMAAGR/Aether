@@ -211,9 +211,9 @@ impl Docs{fn name(&self,_:&str)->Option<String>{None}}
 struct Owner{documents:Docs}
 impl Owner{
     fn media(&self)->Docs{Docs}
-    fn open_shared(&self,uri:&str)->io::Result<Arc<File>>{
+    fn open_shared(&self,uri:&str)->io::Result<(Arc<File>,Option<String>)>{
         if uri=="bad"{return Err(io::ErrorKind::PermissionDenied.into())}
-        File::open(if uri.starts_with("long"){"large"}else{"tiny"}).map(Arc::new)
+        File::open(if uri.starts_with("long"){"large"}else{"tiny"}).map(|file|(Arc::new(file),None))
     }
 """ + receive + r"""
 }

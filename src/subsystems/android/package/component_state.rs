@@ -82,8 +82,7 @@ impl Manifest {
     pub(crate) fn declares_component(&self, class: &str) -> bool {
         let named = |tag, attributes: &Vec<Attribute>| {
             let element = Element { tag, attributes };
-            let name = element.string(NAME).ok().flatten();
-            class_name(&self.package, name).as_deref() == Some(class)
+            matches!(element.is_class(&self.package, class), Ok(true))
         };
         let declared = &self.declared;
         (self.activity_declarations.iter()).any(|activity| activity.name == class)

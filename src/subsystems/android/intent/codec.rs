@@ -178,7 +178,17 @@ impl Intent {
     }
 
     pub(crate) fn write(&self, writer: &mut Writer) {
-        self.write_inner(writer, None, |_| false);
+        let component = self.named_component();
+        self.write_inner(writer, component, None, |_| false);
+    }
+
+    /// `write` for one receiver, whose component takes the place of its own.
+    pub(crate) fn write_to(&self, writer: &mut Writer, package: &str, class: &str) {
+        self.write_inner(writer, Some((package, class)), None, |_| false);
+    }
+
+    fn named_component(&self) -> Option<(&str, &str)> {
+        (self.component.as_ref()).map(|(package, class)| (package.as_str(), class.as_str()))
     }
 
     pub(crate) fn write_with_objects(
@@ -187,12 +197,14 @@ impl Intent {
         objects: &mut Vec<u64>,
         allow_node: impl Fn(u64) -> bool,
     ) {
-        self.write_inner(writer, Some(objects), allow_node);
+        let component = self.named_component();
+        self.write_inner(writer, component, Some(objects), allow_node);
     }
 
     fn write_inner(
         &self,
         writer: &mut Writer,
+        component: Option<(&str, &str)>,
         objects: Option<&mut Vec<u64>>,
         allow_node: impl Fn(u64) -> bool,
     ) {
@@ -209,7 +221,7 @@ impl Intent {
         writer.string8(self.identifier.as_deref());
         writer.i32(self.flags).i32(self.extended_flags);
         writer.string8(self.package.as_deref());
-        match &self.component {
+        match component {
             Some((package, class)) => {
                 writer.string(package).string(class);
             }

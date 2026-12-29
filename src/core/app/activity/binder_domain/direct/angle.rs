@@ -39,24 +39,16 @@ fn programs(store: &Path) -> io::Result<OsString> {
     private_files::path_of(&directory).map(OsString::from_vec)
 }
 
-enum AngleProc {
-    Std(Running),
-    Posix(crate::platforms::iosurface_hub::SpawnedProc),
-}
-
 /// The running provider with the graphics session it serves. The session ends
 /// when the process does.
 pub(super) struct Provider {
-    process: AngleProc,
+    process: Spawned,
     session: GraphicsSession,
 }
 
 impl Provider {
     pub(super) fn wait_success(mut self, name: &str, timeout: Duration) -> io::Result<()> {
-        match self.process {
-            AngleProc::Std(child) => child.wait_success(name, timeout),
-            AngleProc::Posix(child) => child.wait_success(name, timeout),
-        }?;
+        self.process.wait_success(name, timeout)?;
         Ok(self.session.release()?)
     }
 }
@@ -145,7 +137,7 @@ pub(super) fn acquire(
             let input = File::open("/dev/null")?;
             let output = log(logs, "angle-display.stdout")?;
             let errors = log(logs, "angle-display.stderr")?;
-            AngleProc::Posix(crate::platforms::iosurface_hub::spawn_sealed_with_port(
+            Spawned::Posix(crate::platforms::iosurface_hub::spawn_sealed_with_port(
                 &command,
                 [&input, &output, &errors].map(|file| file.as_raw_fd()),
                 &[socket.as_raw_fd()],
@@ -155,7 +147,7 @@ pub(super) fn acquire(
         None => {
             command.stdin(Stdio::null());
             process::inherit_private_fd(&mut command, socket.into());
-            AngleProc::Std(app_worker::start_service(command, logs, "angle-display")?)
+            Spawned::Std(app_worker::start_service(command, logs, "angle-display")?)
         }
     };
     session.activate()?;

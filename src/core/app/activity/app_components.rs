@@ -1,7 +1,7 @@
 //! The components that an application turned on or off for itself. The record
 //! lives outside Android's data tree and belongs to the package, also after
 //! an update.
-use super::{AdmittedApp, private_files, verify_owner, volume};
+use super::{AdmittedApp, private_files, volume};
 use crate::android::package::authority::SaveComponents;
 use std::{io, path::Path};
 
@@ -29,11 +29,9 @@ pub(super) fn prepare(
     } else {
         kept = String::new();
     }
-    let binding = lease.binding;
-    let path = store.to_owned();
+    let enter = lease.revisit(store, owner);
     let save = move |states: &str| {
-        let root = binding.checked(&path)?;
-        verify_owner(&path, &root, &owner)?;
+        let root = enter()?;
         let record = format!("{header}{states}");
         private_files::publish(&root, RECORD, record.as_bytes(), true).map(drop)
     };

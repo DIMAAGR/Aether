@@ -53,8 +53,6 @@ pub(crate) const PROFILE_FOCUSES: &[(&str, &str)] = &[
     ("memory-mapping", "vmmap region breakdown and dirty/swapped pages"),
 ];
 
-pub(crate) const ZOOM_LEVELS: &[u16] = &[100, 125, 150, 200];
-
 /// Explicit unambiguous readable permission aliases -> official Android names.
 pub(crate) const PERMISSION_MAP: &[(&str, &str)] = &[
     ("camera", "android.permission.CAMERA"),

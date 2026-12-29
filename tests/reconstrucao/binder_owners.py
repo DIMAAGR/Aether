@@ -4,6 +4,7 @@ import re
 import unittest
 
 from .selecao import ROOT, pilot
+from .unix_retire import host
 
 BINDER = ROOT / "src/subsystems/android/binder"
 
@@ -87,7 +88,7 @@ class BinderOwners(unittest.TestCase):
 
     def test_principals(self):
         self.unit("policy", "access")
-        pilot(r'''
+        pilot(host() + r'''
 mod android {pub mod admission {
     #[derive(Clone,Copy)] pub struct AdmittedApp;
     impl AdmittedApp {pub fn package(self)->&'static str{"test.app"}}
@@ -119,7 +120,7 @@ fn main(){
 
     def test_closing(self):
         end = method(self.unit("bridge", "lifecycle"), "end")
-        pilot(r'''
+        pilot(host() + r'''
 use std::{io::{self,Read,Write,ErrorKind},net::Shutdown,os::unix::net::UnixStream,
           sync::atomic::{AtomicBool,Ordering}};
 struct Bridge{ended:AtomicBool,streams:Vec<UnixStream>,stop:(UnixStream,UnixStream)}

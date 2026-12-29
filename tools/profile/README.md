@@ -31,6 +31,17 @@ python3 tools/profile/build_report.py target/profile/aet206-all/bundle.json \
 - `ESTIMATED`: `PROC_PIDREGIONINFO` shared memory estimate and `libmalloc` `Malloc Large (empty)` quarantine attribution.
 - `STATIC`: GitNexus call-graph notes and manual Rust ownership matrix.
 
+## Relatório de abertura do Core (formato 2)
+
+`openings.py` ordena os métodos de um relatório ou compara dois. Aceita os modos agregado, detalhado e trace. Um valor ausente aparece como `?`, nunca como zero, e uma captura com perda não aponta regressão.
+
+Na captura do Core, `--trace` entrega o fluxo de eventos com os limites no campo `limits`. O que não couber é contado em `loss` e `discarded`. `--profile-min-duration 5ms` corta só a lista: no modo agregado ficam os métodos com alguma chamada desse tamanho e, nos outros, os eventos longos e seus ancestrais. Os valores vêm da captura inteira e `selection` informa o total e o que foi listado. `--profile-scope package` é o alcance de toda captura do Core. A reserva `profile-next` recusa as três opções.
+
+```sh
+python3 -I tools/profile/openings.py depois.json --sort exclusive
+python3 -I tools/profile/openings.py antes.json depois.json --sort total --json
+```
+
 ## Tempos por etapa
 
 `aether run PACOTE -l` grava as etapas da abertura na sessão: `stages.jsonl` para o núcleo e linhas JSON no `.stderr` de cada processo auxiliar. Sem `-l` nada é gravado.

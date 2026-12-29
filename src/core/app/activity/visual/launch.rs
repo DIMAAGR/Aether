@@ -37,14 +37,17 @@ pub(in super::super) fn launch(
     regime: super::Regime,
 ) -> io::Result<bool> {
     launch_request(
-        target, environment, mode, hold, logs, regime,
+        target, None, environment, mode, hold, logs, regime,
         #[cfg(feature = "telemetry")]
         None,
     )
 }
 
+/// `selected`: what the caller has just authenticated under this name. It
+/// applies to an installed app only, and never after waiting for a session.
 pub(super) fn launch_request(
     target: &str,
+    selected: Option<Selected>,
     environment: Environment<'_>,
     mode: Mode,
     hold: Window<'_>,
@@ -87,7 +90,7 @@ pub(super) fn launch_request(
             declared: false,
         })?;
         launch_installed(
-            target, opening,
+            target, selected, opening,
             #[cfg(feature = "telemetry")]
             profile,
         )
@@ -111,8 +114,9 @@ fn subject(
     environment: Environment<'_>,
     mode: Mode,
 ) -> io::Result<(AdmittedApp, Vec<u8>)> {
-    let (app, bytes) = match selection(target)? {
-        Some(app) => (Ok(app), container::admitted_bytes(app)?),
+    let (app, bytes) = match selection_with_data(target)? {
+        Some((app, Some((bytes, _)))) => (Ok(app), bytes.to_vec()),
+        Some((app, None)) => (Ok(app), container::admitted_bytes(app)?),
         None => {
             let bytes = read_source(Path::new(target))?;
             (admitted(&bytes), bytes)
@@ -276,18 +280,22 @@ fn profile_request<'a>(
 
 fn launch_installed(
     target: &str,
+    selected: Option<Selected>,
     opening: Opening<'_>,
     #[cfg(feature = "telemetry")] profile: Option<&profiling::Ticket>,
 ) -> io::Result<bool> {
     let Opening {
         hold, logs, regime, ..
     } = opening;
-    let (app, preverified) = timed("launch.select", || selection_with_data(target))?.ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::NotFound,
-            "aplicativo não instalado e nenhum APK com esse nome",
-        )
-    })?;
+    let (app, preverified) = match selected {
+        Some(selected) => selected,
+        None => timed("launch.select", || selection_with_data(target))?.ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "aplicativo não instalado e nenhum APK com esse nome",
+            )
+        })?,
+    };
     external::check_regime(app, regime)?;
     let shared = has_container(app)?
         .then(|| container::share(app))
@@ -319,7 +327,9 @@ fn launch_installed(
         }
         None
     } else {
-        if preverified.is_none() && (named(target).is_none() || has_container(app)?) {
+        if preverified.is_none()
+            && (shared.is_some() || named(target).is_none() || has_container(app)?)
+        {
             timed("launch.verify_admitted", || container::verify_admitted(app))?;
         }
         preverified

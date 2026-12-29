@@ -19,6 +19,14 @@ impl Domain {
         })
     }
 
+    /// The private channel of a hosted process. The authority itself has none.
+    fn connected(&self) -> std::io::Result<&RemoteContext> {
+        let ContextOwner::Remote(remote) = &self.owner else {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        };
+        Ok(remote)
+    }
+
     pub(crate) fn require_manager_policy(&self) -> std::io::Result<()> {
         match &self.owner {
             ContextOwner::Local(local) => local.require_manager_policy(self.principal),
@@ -34,10 +42,7 @@ impl Domain {
         &self,
         request: crate::android::netd::control::Request,
     ) -> std::io::Result<u64> {
-        match &self.owner {
-            ContextOwner::Remote(remote) => remote.network_control(request),
-            ContextOwner::Local(_) => Err(std::io::ErrorKind::NotConnected.into()),
-        }
+        self.connected()?.network_control(request)
     }
 
     pub(crate) fn is_artd(&self) -> bool {
@@ -111,10 +116,7 @@ impl Domain {
     }
 
     pub(crate) fn display_descriptor(&self) -> std::io::Result<[u8; 32]> {
-        let ContextOwner::Remote(remote) = &self.owner else {
-            return Err(std::io::ErrorKind::NotConnected.into());
-        };
-        remote.display_descriptor()
+        self.connected()?.display_descriptor()
     }
 
     pub(crate) fn require_verity_policy(&self) -> std::io::Result<()> {
@@ -125,24 +127,15 @@ impl Domain {
     }
 
     pub(crate) fn watch_display(&self) -> std::io::Result<std::fs::File> {
-        let ContextOwner::Remote(remote) = &self.owner else {
-            return Err(std::io::ErrorKind::NotConnected.into());
-        };
-        remote.watch_display()
+        self.connected()?.watch_display()
     }
 
     pub(crate) fn connect_display_vsync(&self) -> std::io::Result<std::os::unix::net::UnixStream> {
-        let ContextOwner::Remote(remote) = &self.owner else {
-            return Err(std::io::ErrorKind::NotConnected.into());
-        };
-        remote.connect_display_vsync()
+        self.connected()?.connect_display_vsync()
     }
 
     pub(crate) fn display_refresh_hz(&self) -> std::io::Result<u32> {
-        let ContextOwner::Remote(remote) = &self.owner else {
-            return Err(std::io::ErrorKind::NotConnected.into());
-        };
-        remote.display_refresh_hz()
+        self.connected()?.display_refresh_hz()
     }
 
     pub(crate) fn has_suspend_authority(&self) -> bool {
@@ -150,41 +143,26 @@ impl Domain {
     }
 
     pub(crate) fn suspend_blocker(&self, acquire: bool, name: &[u8]) -> std::io::Result<()> {
-        let ContextOwner::Remote(remote) = &self.owner else {
-            return Err(std::io::ErrorKind::NotConnected.into());
-        };
-        remote.suspend_blocker(acquire, name)
+        self.connected()?.suspend_blocker(acquire, name)
     }
 
     pub(crate) fn connect_zygote(&self) -> std::io::Result<UnixStream> {
-        let ContextOwner::Remote(remote) = &self.owner else {
-            return Err(std::io::ErrorKind::NotConnected.into());
-        };
-        remote.connect_zygote()
+        self.connected()?.connect_zygote()
     }
 
     /// Connect to the lmkd of the session, as `/dev/socket/lmkd` does.
     pub(crate) fn connect_lmkd(&self) -> std::io::Result<UnixStream> {
-        let ContextOwner::Remote(remote) = &self.owner else {
-            return Err(std::io::ErrorKind::NotConnected.into());
-        };
-        remote.connect_lmkd()
+        self.connected()?.connect_lmkd()
     }
 
     /// Become the lmkd of the session and receive its clients.
     pub(crate) fn serve_lmkd(&self) -> std::io::Result<UnixStream> {
-        let ContextOwner::Remote(remote) = &self.owner else {
-            return Err(std::io::ErrorKind::NotConnected.into());
-        };
-        remote.serve_lmkd()
+        self.connected()?.serve_lmkd()
     }
 
     /// Ask for a process of the session by the PID a client gave to lmkd.
     pub(crate) fn admit_process(&self, pid: i32) -> std::io::Result<AdmittedProcess> {
-        let ContextOwner::Remote(remote) = &self.owner else {
-            return Err(std::io::ErrorKind::NotConnected.into());
-        };
-        remote.admit_process(pid)
+        self.connected()?.admit_process(pid)
     }
 
     pub(crate) fn submit_parcel(
@@ -196,10 +174,7 @@ impl Domain {
         flags: u32,
         parcel: &Parcel,
     ) -> std::io::Result<()> {
-        let ContextOwner::Remote(remote) = &self.owner else {
-            return Err(std::io::ErrorKind::NotConnected.into());
-        };
-        remote.submit_parcel(tid, reply, handle, code, flags, parcel)
+        self.connected()?.submit_parcel(tid, reply, handle, code, flags, parcel)
     }
 
     pub(crate) fn thread_exit(&self, tid: i64) -> std::io::Result<()> {
@@ -210,10 +185,7 @@ impl Domain {
     }
 
     pub(crate) fn acknowledge(&self, binder: u64, cookie: u64, kind: u8) -> std::io::Result<()> {
-        let ContextOwner::Remote(remote) = &self.owner else {
-            return Err(std::io::ErrorKind::NotConnected.into());
-        };
-        remote.acknowledge(binder, cookie, kind)
+        self.connected()?.acknowledge(binder, cookie, kind)
     }
 
     pub(in super::super) fn disconnect(&self) {
@@ -223,10 +195,7 @@ impl Domain {
     }
 
     pub(crate) fn retire(&self, binder: u64, force: bool) -> std::io::Result<bool> {
-        match &self.owner {
-            ContextOwner::Remote(remote) => remote.retire(binder, force),
-            ContextOwner::Local(_) => Err(std::io::ErrorKind::NotConnected.into()),
-        }
+        self.connected()?.retire(binder, force)
     }
 
     pub(crate) fn free_buffer(&self, slot: u32) -> std::io::Result<()> {
@@ -244,10 +213,7 @@ impl Domain {
     }
 
     pub(crate) fn change_reference(&self, handle: u32, operation: u8) -> std::io::Result<()> {
-        let ContextOwner::Remote(remote) = &self.owner else {
-            return Err(std::io::ErrorKind::NotConnected.into());
-        };
-        remote.change_reference(handle, operation)
+        self.connected()?.change_reference(handle, operation)
     }
 
     pub(crate) fn death_notification(
@@ -256,10 +222,7 @@ impl Domain {
         handle: Option<u32>,
         cookie: u64,
     ) -> std::io::Result<()> {
-        let ContextOwner::Remote(remote) = &self.owner else {
-            return Err(std::io::ErrorKind::NotConnected.into());
-        };
-        remote.death_notification(request, handle, cookie)
+        self.connected()?.death_notification(request, handle, cookie)
     }
 
     pub(crate) fn transport_looper_entered(&self) -> std::io::Result<()> {
@@ -275,10 +238,7 @@ impl Domain {
         slot: u32,
         nodes_only: bool,
     ) -> std::io::Result<Option<Delivery>> {
-        let ContextOwner::Remote(remote) = &self.owner else {
-            return Err(std::io::ErrorKind::NotConnected.into());
-        };
-        remote.receive_parcel(tid, slot, nodes_only, false)
+        self.connected()?.receive_parcel(tid, slot, nodes_only, false)
     }
 
     /// Native services with no independent event source sleep until the
@@ -291,9 +251,7 @@ impl Domain {
         host: Option<HostEvent<'_>>,
     ) -> std::io::Result<Option<Delivery>> {
         use std::io::{ErrorKind, Read};
-        let ContextOwner::Remote(remote) = &self.owner else {
-            return Err(ErrorKind::NotConnected.into());
-        };
+        let remote = self.connected()?;
         loop {
             let message = remote.receive_parcel(tid, slot, false, true)?;
             let Some(Delivery::Wait(mut signal)) = message else {
@@ -320,10 +278,7 @@ impl Domain {
     /// Every Linux reader waits outside the channel, whatever its process:
     /// the thread that owes a reply shares that channel (ADR 051).
     pub(crate) fn receive_or_wait(&self, tid: i64, slot: u32) -> std::io::Result<Option<Delivery>> {
-        let ContextOwner::Remote(remote) = &self.owner else {
-            return Err(std::io::ErrorKind::NotConnected.into());
-        };
-        remote.receive_parcel(tid, slot, false, true)
+        self.connected()?.receive_parcel(tid, slot, false, true)
     }
 
     pub(crate) fn install_context(&self, node: ContextNode) -> Result<Lease, ContextError> {

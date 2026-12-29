@@ -14,6 +14,7 @@ def stored(directory):
     for name in ("mod.rs", "directory.rs", "extraction.rs"):
         text = (origin / name).read_text()
         if name == "extraction.rs":
+            text = text.replace(function(text, "ended"), "")
             text = "\n".join(line for line in text.splitlines() if not line.startswith("use miniz_oxide"))
             marker = "Method::Deflated => {"
             assert text.count(marker) == 2

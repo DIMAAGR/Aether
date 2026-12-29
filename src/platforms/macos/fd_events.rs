@@ -112,6 +112,31 @@ pub(crate) fn pipe_has_data(fd: BorrowedFd<'_>) -> io::Result<bool> {
     Ok(count > 0)
 }
 
+/// Every integer option of a socket. The caller names a pair of level and
+/// option whose value is one `c_int`.
+pub(super) fn set_socket_option(
+    fd: BorrowedFd<'_>,
+    level: libc::c_int,
+    option: libc::c_int,
+    value: libc::c_int,
+) -> io::Result<()> {
+    // SAFETY: the descriptor is live and the integer lives through the call,
+    // which reads no more than the size that it is told.
+    let status = unsafe {
+        libc::setsockopt(
+            fd.as_raw_fd(),
+            level,
+            option,
+            (&raw const value).cast(),
+            size_of::<libc::c_int>() as libc::socklen_t,
+        )
+    };
+    if status < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 pub(crate) struct Interest<'a> {
     pub fd: BorrowedFd<'a>,
     pub read: bool,
@@ -310,6 +335,28 @@ pub(super) fn new_queue() -> io::Result<OwnedFd> {
     Ok(fd)
 }
 
+/// Subscribe or unsubscribe, without taking any event. The errno is that of
+/// the kernel, and the caller decides what a refusal means. Whoever names a
+/// descriptor in `change` keeps it open while it is watched.
+pub(super) fn register(queue: BorrowedFd<'_>, change: &libc::kevent) -> io::Result<()> {
+    // SAFETY: a live queue and one initialized change, read during the call.
+    // There is no room for events, so the kernel writes nothing.
+    if unsafe {
+        libc::kevent(
+            queue.as_raw_fd(),
+            change,
+            1,
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null(),
+        )
+    } < 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 impl ReadQueue {
     pub(crate) fn new() -> io::Result<Self> {
         new_queue().map(Self)
@@ -361,22 +408,7 @@ impl ReadQueue {
             data: 0,
             udata: token as *mut libc::c_void,
         };
-        // SAFETY: the descriptor is borrowed from the caller for this operation,
-        // and the initialized changelist is live until kevent returns.
-        if unsafe {
-            libc::kevent(
-                self.0.as_raw_fd(),
-                &change,
-                1,
-                std::ptr::null_mut(),
-                0,
-                std::ptr::null(),
-            )
-        } < 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(())
+        register(self.0.as_fd(), &change)
     }
 
     pub(crate) fn wait(
@@ -465,26 +497,10 @@ impl ReadQueue {
             data: nanos as _,
             udata: std::ptr::null_mut(),
         };
-        // SAFETY: the queue is live and the initialized timer change is borrowed
-        // for exactly one kevent call.
-        if unsafe {
-            libc::kevent(
-                self.0.as_raw_fd(),
-                &change,
-                1,
-                std::ptr::null_mut(),
-                0,
-                std::ptr::null(),
-            )
-        } < 0
-        {
-            let error = io::Error::last_os_error();
-            if nanos == 0 && error.kind() == io::ErrorKind::NotFound {
-                return Ok(());
-            }
-            return Err(error);
+        match register(self.0.as_fd(), &change) {
+            Err(error) if nanos == 0 && error.kind() == io::ErrorKind::NotFound => Ok(()),
+            result => result,
         }
-        Ok(())
     }
 
     pub(crate) fn read_timer(&self, nonblocking: bool) -> io::Result<Option<u64>> {

@@ -90,9 +90,11 @@ fn offer(
     serial: u32,
 ) -> io::Result<()> {
     unix_rights::send_marked_file(endpoint.as_fd(), file)?;
-    endpoint.write_all(&producer.to_le_bytes())?;
+    let mut packet = [0; 12];
+    packet[..4].copy_from_slice(&producer.to_le_bytes());
     let wire = (1i64 << 61) | (i64::from(w) << 48) | (i64::from(h) << 32) | i64::from(serial);
-    endpoint.write_all(&wire.to_le_bytes())
+    packet[4..].copy_from_slice(&wire.to_le_bytes());
+    endpoint.write_all(&packet)
 }
 
 /// The pixels of a frame, wherever they are. A buffer that only names its
@@ -184,8 +186,9 @@ fn offer_iosurface(
 /// give back its own. It carries no image and has no receipt.
 pub(super) fn shape(endpoint: &mut UnixStream, producer: u32, [w, h]: [i32; 2]) -> io::Result<()> {
     eprintln!("surfaceflinger: picture producer={producer} shape={w}x{h}");
-    endpoint.write_all(&[4])?;
-    endpoint.write_all(&producer.to_le_bytes())?;
+    let mut packet = [4; 13];
+    packet[1..5].copy_from_slice(&producer.to_le_bytes());
     let wire = 1i64 << 32 | i64::from(w) << 16 | i64::from(h);
-    endpoint.write_all(&wire.to_le_bytes())
+    packet[5..].copy_from_slice(&wire.to_le_bytes());
+    endpoint.write_all(&packet)
 }

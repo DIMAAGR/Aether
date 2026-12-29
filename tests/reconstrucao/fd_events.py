@@ -2,7 +2,7 @@
 import unittest
 
 from .rights_cost import MAC, probe
-from .selecao import pilot
+from .selecao import function, pilot
 
 
 class FdEvents(unittest.TestCase):
@@ -64,9 +64,11 @@ class FdEvents(unittest.TestCase):
     def test_signal_rollback(self):
         source = (MAC / "session_control.rs").read_text()
         signals = source[source.index("struct Signals"):source.index("fn checked(")]
+        signals += ("\nmod fd_events { use super::*; use std::os::fd::BorrowedFd;\n"
+                    + function((MAC / "fd_events.rs").read_text(), "register") + "\n}\n")
         pilot(r"""
 #![allow(non_camel_case_types)]
-use std::{io,os::fd::{OwnedFd,AsRawFd},sync::{Mutex,atomic::{AtomicBool,Ordering}}};
+use std::{io,os::fd::{AsFd,OwnedFd,AsRawFd},sync::{Mutex,atomic::{AtomicBool,Ordering}}};
 const INITIAL:[usize;3]=[11,12,13];
 static HANDLERS:Mutex<[usize;3]>=Mutex::new(INITIAL);
 static FAIL:Mutex<Option<(usize,bool)>>=Mutex::new(None);

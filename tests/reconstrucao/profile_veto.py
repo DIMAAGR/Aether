@@ -20,7 +20,7 @@ def check(body):
     show = control[control.index("pub fn open_or_show("):control.index("/// Asks the open session")]
     selector = function(source, "profile_request")
     probe(BRIDGE.replace("@MODES@", modes).replace("@PARSER@", launch + parser)
-          .replace("@ARMS@", arms).replace("@SHOW@", show).replace("@RUN@", run.replace('#[cfg(feature = "telemetry")]', ''))
+          .replace("@ARMS@", arms).replace("@SHOW@", show.replace('#[cfg(feature = "telemetry")]', '')).replace("@RUN@", run.replace('#[cfg(feature = "telemetry")]', ''))
           .replace("@SELECT@", selector) + body)
 
 
@@ -57,7 +57,10 @@ mod bridge {
         @RUN@
         struct Opening<'a>{hold:Window<'a>,logs:LaunchLogs,container:bool}
         @SELECT@
-        fn launch_request(_: &str,env:Environment,_:Mode,hold:Window,logs:LaunchLogs,
+        fn selection_with_data(target: &str)->io::Result<Option<(App,())>>{
+            Ok(selection(target)?.map(|app|(app,())))
+        }
+        fn launch_request(_: &str,_:Option<(App,())>,env:Environment,_:Mode,hold:Window,logs:LaunchLogs,
                           _:Regime,profile:Option<&profiling::Ticket>)->io::Result<bool>{
             if FAULT.get()=="race" {
                 FAULT.set("");

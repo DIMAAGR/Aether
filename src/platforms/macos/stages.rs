@@ -199,6 +199,42 @@ pub(crate) mod routing {
             work: &mut dyn FnMut(),
         );
         fn mark(&self, stage: &'static str, site: &'static Location<'static>);
+        /// Like [`Sink::timed`]. `work` answers whether the stage failed, or
+        /// `None` when its type cannot tell. A sink without verdicts drops it.
+        fn settled(
+            &self,
+            stage: &'static str,
+            site: &'static Location<'static>,
+            bytes: u64,
+            work: &mut dyn FnMut() -> Option<bool>,
+        ) {
+            self.timed(stage, site, bytes, &mut || {
+                work();
+            });
+        }
+        /// What another thread needs to continue the stage open in this one.
+        fn carry(&self) -> Option<Box<dyn Carrier>> {
+            None
+        }
+    }
+
+    /// Captured in one thread and consumed once in another.
+    pub(crate) trait Carrier: Send {
+        fn arrive(self: Box<Self>) -> Rc<dyn Sink>;
+    }
+
+    unsafe extern "C" {
+        fn pthread_threadid_np(thread: usize, id: *mut u64) -> i32;
+    }
+
+    /// The kernel never reuses this number before a reboot, unlike the address
+    /// of a pthread. Zero means that the host did not answer.
+    pub(crate) fn thread_identity() -> u64 {
+        let mut id = 0;
+        // SAFETY: A null pthread_t, an integer-sized handle on Darwin, selects
+        // the caller. `id` is a live, aligned u64 that the call does not keep.
+        let status = unsafe { pthread_threadid_np(0, &mut id) };
+        if status == 0 { id } else { 0 }
     }
 
     use std::cell::RefCell;
@@ -247,21 +283,46 @@ pub fn timed<T>(stage: &'static str, work: impl FnOnce() -> T) -> T {
 /// The same, for work over a known number of bytes.
 #[cfg_attr(feature = "telemetry", track_caller)]
 pub fn timed_bytes<T>(stage: &'static str, bytes: u64, work: impl FnOnce() -> T) -> T {
+    observed(stage, bytes, work, |_| None)
+}
+
+/// The same, for work whose own type says whether it failed. [`timed`] cannot
+/// inspect its generic result and leaves the outcome of the stage unknown.
+#[cfg_attr(feature = "telemetry", track_caller)]
+pub fn timed_result<T, E>(
+    stage: &'static str,
+    bytes: u64,
+    work: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    observed(stage, bytes, work, |result| Some(result.is_err()))
+}
+
+/// Every span passes here once. The v1 record has no field for the verdict.
+#[cfg_attr(feature = "telemetry", track_caller)]
+#[cfg_attr(not(feature = "telemetry"), allow(unused_variables))]
+fn observed<T>(
+    stage: &'static str,
+    bytes: u64,
+    work: impl FnOnce() -> T,
+    failed: impl FnOnce(&T) -> Option<bool>,
+) -> T {
     let routes = routes();
     #[cfg(feature = "telemetry")]
     if let Some(sink) = routing::current(routes) {
         // Keep the original return type, including borrowed values, across
         // an object-safe callback. Only one path can take the FnOnce. If a
         // sink declines to measure, the caller still runs the operation.
-        let mut pending = Some(work);
+        let mut pending = Some((work, failed));
         let mut result = None;
-        sink.timed(stage, std::panic::Location::caller(), bytes, &mut || {
-            if let Some(call) = pending.take() {
-                result = Some(call());
-            }
+        sink.settled(stage, std::panic::Location::caller(), bytes, &mut || {
+            let (call, failed) = pending.take()?;
+            let value = call();
+            let verdict = failed(&value);
+            result = Some(value);
+            verdict
         });
         return match pending {
-            Some(call) => call(),
+            Some((call, _)) => call(),
             None => result.expect("completed stage"),
         };
     }
@@ -305,6 +366,34 @@ pub fn mark(stage: &'static str) {
     }
     if routes & LEGACY != 0 {
         moment(stage, nanos(Clock::Monotonic), 0);
+    }
+}
+
+/// The stage open in this thread, for a thread that it starts and joins before
+/// the capture ends. Take one per thread at the spawn. Without a capture this
+/// is one relaxed load and an empty value. The v1 writer keeps its own trees.
+#[must_use]
+pub fn link() -> Link {
+    Link {
+        #[cfg(feature = "telemetry")]
+        carrier: routing::current(routes()).and_then(|sink| sink.carry()),
+    }
+}
+
+pub struct Link {
+    #[cfg(feature = "telemetry")]
+    carrier: Option<Box<dyn routing::Carrier>>,
+}
+
+impl Link {
+    /// Stages of `work` have the captured stage as parent and the identity of
+    /// this thread. Their time is concurrent, so it is not taken from it.
+    pub fn run<T>(self, work: impl FnOnce() -> T) -> T {
+        #[cfg(feature = "telemetry")]
+        if let Some(carrier) = self.carrier {
+            return routing::scoped(carrier.arrive(), work);
+        }
+        work()
     }
 }
 

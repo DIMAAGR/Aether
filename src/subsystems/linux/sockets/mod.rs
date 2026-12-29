@@ -1,6 +1,6 @@
 //! Linux socket dispatch and shared access to validated guest memory.
 
-use super::{AddressSpace, FILES, Pending, SPACE};
+use super::{AddressSpace, Descriptors, FILES, Pending, SPACE};
 use crate::platforms::{
     fd_events::{self, Interest},
     memory::copy,
@@ -55,13 +55,67 @@ const SO_RCVBUF: u64 = 8;
 
 fn endpoint(fd: i32) -> Result<Arc<Endpoint>, i64> {
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-    files.unix_stream(fd).ok_or_else(|| {
-        if files.fcntl(fd, 1) == Ok(-EBADF) {
-            -EBADF
-        } else {
-            -ENOTSOCK
+    files
+        .unix_stream(fd)
+        .ok_or_else(|| not_a_socket(&files, fd))
+}
+
+/// What a call on a socket acts on, and whether it waits.
+pub(super) enum Route {
+    Inet(inet::Found),
+    Packets(packets::Socket),
+    Stream(Arc<Endpoint>, bool),
+}
+
+fn not_a_socket(files: &Descriptors, fd: i32) -> i64 {
+    if files.fcntl(fd, 1) == Ok(-EBADF) {
+        -EBADF
+    } else {
+        -ENOTSOCK
+    }
+}
+
+/// Decided under one hold of the table: asking for each kind on its own
+/// could see two owners of a number that is closed and reused meanwhile.
+pub(super) fn route(files: &Descriptors, fd: i32) -> Result<Route, i64> {
+    if let Some(found) = files.inet(fd) {
+        return Ok(Route::Inet(found));
+    }
+    if let Some(found) = files.unix_packets(fd) {
+        return Ok(Route::Packets(found));
+    }
+    let Some(stream) = files.unix_stream(fd) else {
+        return Err(not_a_socket(files, fd));
+    };
+    let waits = matches!(files.fcntl(fd, 3), Ok(status) if status & SOCK_NONBLOCK as i64 == 0);
+    Ok(Route::Stream(stream, waits))
+}
+
+fn look_up(fd: i32) -> Result<Route, i64> {
+    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    route(&files, fd)
+}
+
+impl Route {
+    /// A stream adopted from the supervisor only answers the socket calls.
+    pub(super) fn has_read(&self) -> bool {
+        !matches!(self, Self::Stream(stream, _) if !stream.paired)
+    }
+
+    /// `read`, after the caller has released the tables. A socket answers
+    /// with what it has, so a long request is cut to one part.
+    pub(super) fn read(&self, address: u64, len: u64) -> Result<i64, Pending> {
+        let part = len.min(MAX_PAYLOAD as u64);
+        match self {
+            Self::Inet(found) => inet::exchange(found, [0, address, len, 0, 0, 0], false),
+            Self::Packets(socket) => {
+                packets::receive_buffer(socket, address as usize, part as usize, 0)
+            }
+            Self::Stream(stream, waits) => {
+                pair_transfer(stream, *waits, address as usize, part, 0, false)
+            }
         }
-    })
+    }
 }
 
 fn transport_error(error: io::Error) -> Result<i64, Pending> {
@@ -102,14 +156,12 @@ fn write_guest(space: &AddressSpace, address: usize, bytes: &[u8]) -> Result<boo
 
 pub(super) fn message(args: [u64; 6], receiving: bool) -> Result<i64, Pending> {
     let [fd, at, flags, ..] = args;
-    if let Some(result) = inet::message(args, receiving) {
-        return result;
-    }
-    if let Some(socket) = packets::find(fd as i32) {
-        return packets::message(&socket, at as usize, flags, receiving);
-    }
-    let stream = match endpoint(fd as i32) {
-        Ok(stream) => stream,
+    let stream = match look_up(fd as i32) {
+        Ok(Route::Inet(found)) => return inet::message(&found, args, receiving),
+        Ok(Route::Packets(socket)) => {
+            return packets::message(&socket, at as usize, flags, receiving);
+        }
+        Ok(Route::Stream(stream, _)) => stream,
         Err(errno) => return Ok(errno),
     };
     // libbase passes both truncation flags on input. A Unix byte stream
@@ -295,23 +347,19 @@ pub(super) fn message(args: [u64; 6], receiving: bool) -> Result<i64, Pending> {
 
 pub(super) fn receive_from(args: [u64; 6]) -> Result<i64, Pending> {
     let [fd, address, len, flags, source, source_len] = args;
-    if let Some(result) = inet::buffer(args, false) {
-        return result;
-    }
-    if source == 0
-        && source_len == 0
-        && let Some(result) = pair_io(fd as i32, address as usize, len, flags, false)
-    {
-        return result;
-    }
-    if let Some(socket) = packets::find(fd as i32) {
-        if source != 0 || source_len != 0 {
-            return Err(Pending("endereço no recebimento de pacote Unix anônimo"));
+    let anonymous = source == 0 && source_len == 0;
+    let stream = match look_up(fd as i32) {
+        Ok(Route::Inet(found)) => return inet::exchange(&found, args, false),
+        Ok(Route::Stream(stream, waits)) if anonymous && stream.paired => {
+            return pair_transfer(&stream, waits, address as usize, len, flags, false);
         }
-        return packets::receive_buffer(&socket, address as usize, len as usize, flags);
-    }
-    let stream = match endpoint(fd as i32) {
-        Ok(stream) => stream,
+        Ok(Route::Packets(socket)) => {
+            if !anonymous {
+                return Err(Pending("endereço no recebimento de pacote Unix anônimo"));
+            }
+            return packets::receive_buffer(&socket, address as usize, len as usize, flags);
+        }
+        Ok(Route::Stream(stream, _)) => stream,
         Err(errno) => return Ok(errno),
     };
     if stream.is_property_service()
@@ -377,22 +425,21 @@ pub(super) fn receive_from(args: [u64; 6]) -> Result<i64, Pending> {
 
 pub(super) fn send_to(args: [u64; 6]) -> Result<i64, Pending> {
     let [fd, address, len, flags, destination, destination_len] = args;
-    if let Some(result) = inet::buffer(args, true) {
-        return result;
+    let found = look_up(fd as i32);
+    if let Ok(Route::Inet(found)) = &found {
+        return inet::exchange(found, args, true);
     }
     if destination != 0 || destination_len != 0 {
         return Err(Pending("endereço no envio de pacote Unix anônimo"));
     }
-    if let Some(result) = pair_io(fd as i32, address as usize, len, flags, true) {
-        return result;
+    match found {
+        Ok(Route::Stream(stream, waits)) if stream.paired => {
+            pair_transfer(&stream, waits, address as usize, len, flags, true)
+        }
+        Ok(Route::Packets(socket)) => packets::send_buffer(&socket, address as usize, len, flags),
+        Ok(_) => Err(Pending("sendto fora do perfil de pacotes Unix")),
+        Err(errno) => Ok(errno),
     }
-    let Some(socket) = packets::find(fd as i32) else {
-        return match endpoint(fd as i32) {
-            Err(errno) => Ok(errno),
-            Ok(_) => Err(Pending("sendto fora do perfil de pacotes Unix")),
-        };
-    };
-    packets::send_buffer(&socket, address as usize, len, flags)
 }
 
 fn wait(stream: &impl AsFd, waits: bool, flags: u64, write: bool) -> io::Result<()> {
@@ -410,8 +457,7 @@ fn wait(stream: &impl AsFd, waits: bool, flags: u64, write: bool) -> io::Result<
     .map(drop)
 }
 
-// FileBridge uses read/write on an anonymous stream. Like packet
-// sockets, wait only after EAGAIN and never under FILES or SPACE.
+/// `write` to a number that may be something else.
 pub(super) fn pair_io(
     fd: i32,
     address: usize,
@@ -425,59 +471,70 @@ pub(super) fn pair_io(
         let status = files.fcntl(fd, 3).ok()?;
         (stream, status & SOCK_NONBLOCK as i64 == 0)
     };
-    Some((|| {
-        if len > MAX_PAYLOAD as u64
-            || flags & !(MSG_DONTWAIT | if write { MSG_NOSIGNAL } else { MSG_PEEK }) != 0
-        {
-            return Err(Pending(
-                "anonymous Unix stream flags or length outside profile",
-            ));
+    Some(pair_transfer(&stream, waits, address, len, flags, write))
+}
+
+// FileBridge uses read/write on an anonymous stream. Like packet
+// sockets, wait only after EAGAIN and never under FILES or SPACE.
+fn pair_transfer(
+    stream: &Endpoint,
+    waits: bool,
+    address: usize,
+    len: u64,
+    flags: u64,
+    write: bool,
+) -> Result<i64, Pending> {
+    if len > MAX_PAYLOAD as u64
+        || flags & !(MSG_DONTWAIT | if write { MSG_NOSIGNAL } else { MSG_PEEK }) != 0
+    {
+        return Err(Pending(
+            "anonymous Unix stream flags or length outside profile",
+        ));
+    }
+    if len == 0 {
+        return Ok(0);
+    }
+    let mut bytes = vec![0; len as usize];
+    {
+        let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+        if !(if write {
+            read_guest(&space, address, &mut bytes)?
+        } else {
+            space.accessible(address, bytes.len(), true)?
+        }) {
+            return Ok(-EFAULT);
         }
-        if len == 0 {
-            return Ok(0);
-        }
-        let mut bytes = vec![0; len as usize];
-        {
-            let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-            if !(if write {
-                read_guest(&space, address, &mut bytes)?
-            } else {
-                space.accessible(address, bytes.len(), true)?
-            }) {
-                return Ok(-EFAULT);
-            }
-        }
-        loop {
-            let result = if write {
-                stream.connected.send(&bytes)
-            } else {
-                stream
-                    .connected
-                    .receive(&mut bytes, flags & MSG_PEEK != 0, false)
-                    .map(|r| r.count)
-            };
-            match result {
-                Ok(n) => {
-                    if !write
-                        && !write_guest(
-                            &SPACE.lock().unwrap_or_else(|e| e.into_inner()),
-                            address,
-                            &bytes[..n],
-                        )?
-                    {
-                        return Ok(-EFAULT);
-                    }
-                    return Ok(n as i64);
+    }
+    loop {
+        let result = if write {
+            stream.connected.send(&bytes)
+        } else {
+            stream
+                .connected
+                .receive(&mut bytes, flags & MSG_PEEK != 0, false)
+                .map(|r| r.count)
+        };
+        match result {
+            Ok(n) => {
+                if !write
+                    && !write_guest(
+                        &SPACE.lock().unwrap_or_else(|e| e.into_inner()),
+                        address,
+                        &bytes[..n],
+                    )?
+                {
+                    return Ok(-EFAULT);
                 }
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    if let Err(e) = wait(&stream, waits, flags, write) {
-                        return transport_error(e);
-                    }
-                }
-                Err(e) => return transport_error(e),
+                return Ok(n as i64);
             }
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                if let Err(e) = wait(stream, waits, flags, write) {
+                    return transport_error(e);
+                }
+            }
+            Err(e) => return transport_error(e),
         }
-    })())
+    }
 }
 
 #[cfg(test)]

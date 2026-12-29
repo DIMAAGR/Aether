@@ -67,3 +67,4 @@ tools/architecture/test_inventory.py	AET-242	Análise estrutural e oráculos imu
 tools/architecture/test_migration.py	AET-253	Contraprovas da contabilidade de migração
 tools/architecture/test_module_identity.py	AET-242	Provas privadas de endereço lógico e físico de testes
 tools/architecture/test_review.py	AET-242	Análise estrutural e oráculos imutáveis da campanha
+tools/profile/openings.py	AET-244	Leitura e comparação de aberturas perfiladas

@@ -544,7 +544,7 @@ pub(crate) fn supervise_observed(
                     };
                     scope.spawn(move || {
                         if let Err(error) = serve(authority, channel, role, None, None, None) {
-                            eprintln!("later participant {}: {error}", role.name());
+                            let _ = writeln!(io::stderr(), "later participant {}: {error}", role.name());
                         }
                     });
                 }
@@ -582,14 +582,14 @@ pub(crate) fn supervise_observed(
                                             None,
                                             None,
                                         ) {
-                                            eprintln!("artd Binder: {error}");
+                                            let _ = writeln!(io::stderr(), "artd Binder: {error}");
                                         }
                                     });
                                     0
                                 }
                                 Ok(None) => 0,
                                 Err(error) => {
-                                    eprintln!("artd control: {error}");
+                                    let _ = writeln!(io::stderr(), "artd control: {error}");
                                     0x20
                                 }
                             };

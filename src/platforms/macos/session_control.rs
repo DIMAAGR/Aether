@@ -88,21 +88,11 @@ impl Signals {
                 sa_mask: 0,
                 sa_flags: libc::SA_RESTART,
             };
-            // SAFETY: one initialized change on a live queue, then SIG_IGN
-            // or a static one-argument C handler. Only successful sigaction
-            // initializes the previous disposition in the separate slot.
+            fd_events::register(queue.as_fd(), &change)?;
+            // SAFETY: SIG_IGN or a static one-argument C handler. Only a
+            // successful sigaction initializes the previous disposition in
+            // the separate slot.
             unsafe {
-                if libc::kevent(
-                    queue.as_raw_fd(),
-                    &change,
-                    1,
-                    std::ptr::null_mut(),
-                    0,
-                    std::ptr::null(),
-                ) < 0
-                {
-                    return Err(io::Error::last_os_error());
-                }
                 let mut previous = std::mem::MaybeUninit::uninit();
                 if libc::sigaction(signal, &action, previous.as_mut_ptr()) != 0 {
                     return Err(io::Error::last_os_error());
@@ -205,20 +195,7 @@ impl SessionControl {
             data: 0,
             udata: std::ptr::null_mut(),
         };
-        // SAFETY: both descriptors are live and the change is initialized.
-        if unsafe {
-            libc::kevent(
-                queue.as_raw_fd(),
-                &change,
-                1,
-                std::ptr::null_mut(),
-                0,
-                std::ptr::null(),
-            )
-        } < 0
-        {
-            return Err(io::Error::last_os_error());
-        }
+        fd_events::register(queue.as_fd(), &change)?;
         let signals = Signals::take(&queue)?;
         Ok(Self {
             name,

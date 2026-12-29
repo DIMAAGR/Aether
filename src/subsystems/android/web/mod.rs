@@ -236,7 +236,9 @@ impl Pages {
 
     /// Nothing more travels. The window closes its pages.
     pub(crate) fn end(&mut self) -> Option<u32> {
-        let _ = self.stream.shutdown(std::net::Shutdown::Both);
+        // The writer has a duplicate and may be asleep in a full buffer. It
+        // returns the backlog only once its own direction ends.
+        crate::platforms::unix_stream::retire(&self.stream);
         self.writer = None;
         self.app.take()
     }

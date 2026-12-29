@@ -2,7 +2,6 @@
 use super::FixturePrincipal;
 use std::{
     io::{ErrorKind, Read, Write},
-    net::Shutdown,
     os::unix::net::UnixStream,
     time::Duration,
 };
@@ -38,17 +37,14 @@ impl Policy {
         {
             return Ok(false);
         }
-        let caller = principal.context();
-        for access in [
-            "u:object_r:display_service:s0 service_manager add",
-            "u:object_r:surfaceflinger_service:s0 service_manager find",
-            "u:r:surfaceflinger:s0 binder call",
-        ] {
-            if !self.query(format_args!("{caller} {access}"))? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        self.query_all(
+            principal,
+            &[
+                "u:object_r:display_service:s0 service_manager add",
+                "u:object_r:surfaceflinger_service:s0 service_manager find",
+                "u:r:surfaceflinger:s0 binder call",
+            ],
+        )
     }
 
     pub(in super::super) fn enable_system_data_verity(
@@ -65,17 +61,14 @@ impl Policy {
         if !matches!(principal, FixturePrincipal::SystemServer) || principal.uid() != 1000 {
             return Ok(false);
         }
-        let caller = principal.context();
-        for access in [
-            "u:object_r:hal_system_suspend_service:s0 service_manager find",
-            "u:r:system_suspend:s0 binder call",
-            "u:r:system_suspend:s0 binder transfer",
-        ] {
-            if !self.query(format_args!("{caller} {access}"))? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        self.query_all(
+            principal,
+            &[
+                "u:object_r:hal_system_suspend_service:s0 service_manager find",
+                "u:r:system_suspend:s0 binder call",
+                "u:r:system_suspend:s0 binder transfer",
+            ],
+        )
     }
 
     pub(in super::super) fn change_keystore_user(
@@ -143,22 +136,24 @@ impl Policy {
     }
 
     pub(in super::super) fn reach_zygote(&mut self) -> std::io::Result<bool> {
-        let caller = FixturePrincipal::SystemServer.context();
-        Ok(self.query(format_args!(
-            "{caller} u:object_r:zygote_socket:s0 sock_file write"
-        ))? && self.query(format_args!(
-            "{caller} u:r:zygote:s0 unix_stream_socket connectto"
-        ))?)
+        self.query_all(
+            FixturePrincipal::SystemServer,
+            &[
+                "u:object_r:zygote_socket:s0 sock_file write",
+                "u:r:zygote:s0 unix_stream_socket connectto",
+            ],
+        )
     }
 
     /// Whether the caller may connect to the lmkd socket.
     pub(in super::super) fn reach_lmkd(&mut self, caller: FixturePrincipal) -> std::io::Result<bool> {
-        let caller = caller.context();
-        Ok(self.query(format_args!(
-            "{caller} u:object_r:lmkd_socket:s0 sock_file write"
-        ))? && self.query(format_args!(
-            "{caller} u:r:lmkd:s0 unix_stream_socket connectto"
-        ))?)
+        self.query_all(
+            caller,
+            &[
+                "u:object_r:lmkd_socket:s0 sock_file write",
+                "u:r:lmkd:s0 unix_stream_socket connectto",
+            ],
+        )
     }
 
     /// Whether lmkd may set the priority of a process and end it.
@@ -210,6 +205,18 @@ impl Policy {
         })
     }
 
+    /// Everything that one operation needs, in this order. The first refusal
+    /// answers for all: nothing is asked after it.
+    fn query_all(&mut self, source: FixturePrincipal, accesses: &[&str]) -> std::io::Result<bool> {
+        let source = source.context();
+        for access in accesses {
+            if !self.query(format_args!("{source} {access}"))? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     fn exchange<T>(
         &mut self,
         query: std::fmt::Arguments<'_>,
@@ -236,7 +243,7 @@ impl Policy {
         });
         if result.is_err() {
             self.usable = false;
-            let _ = self.channel.shutdown(Shutdown::Both);
+            crate::platforms::unix_stream::retire(&self.channel);
         }
         result
     }

@@ -28,6 +28,7 @@ impl Scene {
     pub(in super::super) fn retire_producer(&mut self, id: LayerId) {
         if let Some(layer) = self.layers.get_mut(&id) {
             layer.producer_retired = true;
+            self.projected = None;
             if self.latched == Some(id) {
                 self.latched = None;
                 self.latched_display = None;
@@ -103,6 +104,7 @@ impl Scene {
             Ok(windows) => {
                 self.windows = std::sync::Arc::new(windows);
                 self.latched_display = Some(display);
+                self.projected = Some(display);
                 Ok(())
             }
             Err(error) => {
@@ -157,6 +159,7 @@ impl Scene {
         match self.input_windows(&BTreeMap::new(), display) {
             Ok(windows) => {
                 self.windows = std::sync::Arc::new(windows);
+                self.projected = Some(display);
                 Ok(())
             }
             Err(error) => {

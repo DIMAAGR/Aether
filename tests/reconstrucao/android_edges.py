@@ -4,6 +4,7 @@ import unittest
 from .account_choice import part
 from .selecao import ROOT, function, pilot
 from .wire_text import HARNESS
+from .unix_retire import host
 
 
 ANDROID = ROOT / "src/subsystems/android"
@@ -39,7 +40,9 @@ impl Owner{
  fn refresh_for(&mut self,_:&str){self.refresh+=1}
  fn session_client(&self,c:&Call)->bool{c.valid}
 }
-""" + part(code,"const GRANTED:", "impl<A: App>") + "\nimpl Owner{\n" + code[code.index("    fn check_chain("):] + r"""
+impl Start{
+""" + part(source("activity/authority/opening"), "    pub(crate) fn holds(", "    pub(crate) fn valid_target(") + "}\n"
+                + part(code,"const GRANTED:", "impl<A: App>") + "\nimpl Owner{\n" + code[code.index("    fn check_chain("):] + r"""
 fn nested(w:&mut Writer,ids:&[i32]){
  let at=w.bytes.len();
  w.i32(0).i32(1).i32(ids[0]).i32(0).i32(-1).i32(-1);
@@ -256,7 +259,7 @@ fn main(){
             marker=target+".store(true, Ordering::Release);"
             assert src.count(marker)==1
             src=src.replace(marker,"super::STORES.fetch_add(1,Ordering::SeqCst);"+marker)
-        pilot(r"""
+        pilot(host() + r"""
 use std::sync::atomic::{AtomicUsize,Ordering};
 static STORES:AtomicUsize=AtomicUsize::new(0);
 mod bridge {

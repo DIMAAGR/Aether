@@ -59,3 +59,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_site_macros.md). MA1 a MA3 preservam a pendência de macro opaca e verificam guardas, sombra e vínculo de operação.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_edb8dc45.md). O scanner distingue o iterador do corpo e registra encaminhamento local sem inferir cobertura.
+
+29/12/2026 · [Árvore](../docs/research/reconstrucao/tdd_profile_tree.md) e [seleção](../docs/research/reconstrucao/tdd_profile_selection.md). Pai causal entre threads da mesma abertura, tempo próprio, caminho crítico e comparação. `--trace` com limites declarados. CPU, espera, alocações e propagação entre processos seguem pendentes.

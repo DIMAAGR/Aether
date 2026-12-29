@@ -59,10 +59,9 @@ impl AddressSpace {
                 Outside::Host => return Err(Pending("madvise fora do espaço do convidado")),
                 Outside::Nothing => {}
             }
-            if let Some(mapping) = self
-                .owned
-                .iter()
-                .find(|m| m.range.start <= start && end <= m.range.end)
+            if let [mapping] = self.overlapping(&range)
+                && mapping.range.start <= start
+                && end <= mapping.range.end
                 && let Some(FileView {
                     source:
                         ViewSource::Index {
@@ -86,9 +85,7 @@ impl AddressSpace {
                     return Ok(-EINVAL);
                 }
                 private_index = Some((file, offset + (start - mapping.range.start) as u64));
-            } else if self.owned.iter().any(|m| {
-                m.range.start < end && start < m.range.end && m.backing != Backing::Anonymous
-            }) {
+            } else if (self.overlapping(&range).iter()).any(|m| m.backing != Backing::Anonymous) {
                 return Err(Pending("MADV_DONTNEED em arquivo fora do perfil"));
             }
         } else {
@@ -351,25 +348,35 @@ impl AddressSpace {
         }
         let mut name = Vec::new();
         if address != 0 {
-            for index in 0..80 {
-                let Some(at) = (address as usize).checked_add(index) else {
+            // Ask for each page of the name once and judge its bytes before
+            // the next page: the first fault or bad byte in order answers.
+            let mut bytes = [0; 80];
+            let mut used = 0;
+            loop {
+                let Some(at) = (address as usize).checked_add(used) else {
                     return Ok(-EFAULT);
                 };
-                let mut byte = [0];
-                if !self.accessible(at, 1, false)?
-                    || !crate::platforms::memory::copy::read(at, &mut byte)
+                let part = (PAGE_SIZE - at % PAGE_SIZE).min(bytes.len() - used);
+                let part = &mut bytes[used..used + part];
+                if !self.accessible(at, part.len(), false)?
+                    || !crate::platforms::memory::copy::read(at, part)
                 {
                     return Ok(-EFAULT);
                 }
-                if byte[0] == 0 {
-                    break;
-                }
-                if index == 79 || !(b' '..=b'~').contains(&byte[0]) || b"\\`$[]".contains(&byte[0])
-                {
+                let end = part.iter().position(|&byte| byte == 0);
+                let text = &part[..end.unwrap_or(part.len())];
+                if (text.iter()).any(|b| !(b' '..=b'~').contains(b) || b"\\`$[]".contains(b)) {
                     return Ok(-EINVAL);
                 }
-                name.push(byte[0]);
+                used += text.len();
+                if end.is_some() {
+                    break;
+                }
+                if used == bytes.len() {
+                    return Ok(-EINVAL);
+                }
             }
+            name.extend_from_slice(&bytes[..used]);
         }
         let named_image;
         let pages = self.image_pages(&range);
@@ -382,11 +389,7 @@ impl AddressSpace {
                 return Ok(-EBADF);
             }
             named_image = true;
-        } else if self.owned.iter().any(|m| {
-            m.range.start < range.end
-                && m.range.end > range.start
-                && m.backing != Backing::Anonymous
-        }) {
+        } else if (self.overlapping(&range).iter()).any(|m| m.backing != Backing::Anonymous) {
             return Ok(-EBADF);
         } else {
             named_image = false;

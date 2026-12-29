@@ -37,12 +37,26 @@ impl Element<'_> {
             ))),
         }
     }
-    pub(super) fn string(&self, attr: AndroidAttr) -> io::Result<Option<String>> {
+    pub(super) fn text(&self, attr: AndroidAttr) -> io::Result<Option<&str>> {
         match self.value(attr) {
             None => Ok(None),
-            Some(Value::Str(value)) => Ok(Some(value.clone())),
+            Some(Value::Str(value)) => Ok(Some(value)),
             Some(_) => Err(self.reference(attr)),
         }
+    }
+    pub(super) fn string(&self, attr: AndroidAttr) -> io::Result<Option<String>> {
+        Ok(self.text(attr)?.map(str::to_owned))
+    }
+    /// Whether `class_name` of this `android:name` is `class`, without
+    /// building it for each declaration of a search.
+    pub(super) fn is_class(&self, package: &str, class: &str) -> io::Result<bool> {
+        let inside = class.strip_prefix(package);
+        Ok(match self.text(NAME)? {
+            None | Some("") => false,
+            Some(name) if name.starts_with('.') => inside == Some(name),
+            Some(name) if name.contains('.') => name == class,
+            Some(name) => inside.and_then(|rest| rest.strip_prefix('.')) == Some(name),
+        })
     }
     /// `anInt(1, …)` then `PackageImpl.set…Supported(int)`: 1 leaves the
     /// value unset, a negative value is true.

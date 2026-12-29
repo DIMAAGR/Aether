@@ -3,6 +3,7 @@ import unittest
 
 from .allocations import FRESH_COUNTER
 from .selecao import ROOT, function, pilot
+from .unix_retire import host
 
 
 def fixture(*, transport=True):
@@ -243,7 +244,7 @@ mod injected{
         assert_eq!(s.read(&mut [0]).unwrap(),0);assert_eq!(EXIT.load(Relaxed),0);Ok(())
     }
 """
-        pilot(FRESH_COUNTER + types + r"""
+        pilot(host() + FRESH_COUNTER + types + r"""
 static ENTER:AtomicUsize=AtomicUsize::new(0);
 static EXIT:AtomicUsize=AtomicUsize::new(0);
 static SPAWN:AtomicUsize=AtomicUsize::new(0);

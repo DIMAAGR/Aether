@@ -75,6 +75,16 @@ fn requeue(from: usize, to: usize, count: i32, moves: i32) -> Result<i64, Pendin
     Ok(count)
 }
 
+fn wake_positive(at: usize, value: u64) -> Result<i64, Pending> {
+    if at % 4 != 0 {
+        return Ok(-22);
+    }
+    if value as i32 <= 0 {
+        return Err(Pending("futex wake exige contagem positiva neste perfil"));
+    }
+    Ok(wake(at, value as u32 as usize))
+}
+
 pub(in crate::subsystems::linux) fn futex(args: [u64; 6]) -> Result<i64, Pending> {
     let [at, op, value, time, other, bitset] = args;
     if matches!(op, 3 | 131) {
@@ -89,6 +99,12 @@ pub(in crate::subsystems::linux) fn futex(args: [u64; 6]) -> Result<i64, Pending
         return Err(Pending("futex bitset fora do perfil de espera integral"));
     }
     let waiting = abs || (op & 1) == 0;
+    if op == 129 {
+        // A private wake reads no guest memory: the address is only a key.
+        // Its caller stored before this takes the queue that a wait holds
+        // while it compares, so the space has nothing to add.
+        return wake_positive(at, value);
+    }
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let deadline = if waiting && time != 0 {
         let mut bytes = [0u8; 16];
@@ -153,13 +169,11 @@ pub(in crate::subsystems::linux) fn futex(args: [u64; 6]) -> Result<i64, Pending
         };
     }
     if !waiting {
-        if value as i32 <= 0 {
-            return Err(Pending("futex wake exige contagem positiva neste perfil"));
-        }
-        if op == 1 && !space.accessible(at, 4, false)? {
+        // Only a wake that may be shared arrives here, with its word checked.
+        if value as i32 > 0 && !space.accessible(at, 4, false)? {
             return Ok(-EFAULT);
         }
-        return Ok(wake(at, value as u32 as usize));
+        return wake_positive(at, value);
     }
     let copied = !space.atomic_word(at, false)?;
     if copied && !space.private_file_word(at)? {

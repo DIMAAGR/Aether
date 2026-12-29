@@ -150,8 +150,11 @@ impl SurfaceFlinger<'_> {
         let full = queue.full;
         let factor =
             scene::compat_factor(window.inverse_scale).ok_or(io::ErrorKind::InvalidData)?;
-        // Nothing is drawn over the window or about to change its size.
-        let plain = self.wanted.is_none_or(|extent| extent == queue.displayed)
+        // The next image may go before the receipt: the screen is slow, and
+        // nothing is drawn over the window or about to change its size. The
+        // pace only turns slow with an image that has none after it.
+        let plain = queue.pace.slow()
+            && self.wanted.is_none_or(|extent| extent == queue.displayed)
             && self.panel.absent()
             && !app.is(VisualFixture::Input)
             && !scene.has_other_surface(id)
@@ -232,6 +235,7 @@ impl SurfaceFlinger<'_> {
                     })
                 {
                     eprintln!("surfaceflinger: input refused during modal transition");
+                    queue.forget_end(message, producer);
                     return Ok(());
                 }
                 let target = dialog.map_or(window, |(w, _)| w);
@@ -271,6 +275,7 @@ impl SurfaceFlinger<'_> {
                 let expired = waiting.is_some_and(|event| std::time::Instant::now() >= event.until);
                 if !focused || self.offered != Some(id) || queue.previous.is_none() || expired {
                     eprintln!("surfaceflinger: input refused focus={focused} expired={expired}");
+                    queue.forget_end(message, producer);
                     return Ok(());
                 }
                 let local = match &mut self.managed {
@@ -307,6 +312,7 @@ impl SurfaceFlinger<'_> {
                         eprintln!(
                             "surfaceflinger: input refused focus={focused} acknowledged=false"
                         );
+                        queue.forget_end(message, producer);
                         return Ok(());
                     }
                     Admission::Ready => {
@@ -428,9 +434,8 @@ impl SurfaceFlinger<'_> {
             let send = |listener, code, parcel| self.binder.notify_parcel(listener, code, parcel);
             match read(message) {
                 Some(serial) => {
-                    let early = plain && queue.pace.slow();
-                    queue.mark_read(serial, early && !scene.has_children(id), send)?;
-                    if early {
+                    queue.mark_read(serial, plain && !scene.has_children(id), send)?;
+                    if plain {
                         answer(self.app_layers.read(serial), send);
                     }
                 }

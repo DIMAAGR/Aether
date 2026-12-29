@@ -141,13 +141,14 @@ impl Media {
             }
             OPEN_FILE | OPEN_ASSET_FILE | OPEN_TYPED_ASSET_FILE => {
                 let argument = request.string().map_err(malformed)?;
-                let mode = if call.code == OPEN_TYPED_ASSET_FILE {
-                    typed(self.item(&uri)?.kind().unwrap_or_default(), &argument)?;
-                    "r"
+                let (file, mode) = if call.code == OPEN_TYPED_ASSET_FILE {
+                    let item = self.item(&uri)?;
+                    typed(item.kind().unwrap_or_default(), &argument)?;
+                    (self.open_item(&item, READ, libc::O_RDONLY)?, "r")
                 } else {
-                    argument.as_str()
+                    (self.open(&uri, &argument)?, argument.as_str())
                 };
-                return Ok(opened(self.open(&uri, mode)?, mode, call.code, reply));
+                return Ok(opened(file, mode, call.code, reply));
             }
             CHECK_URI_PERMISSION => {
                 let _uid = request.i32().map_err(malformed)?;

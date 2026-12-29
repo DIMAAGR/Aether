@@ -111,19 +111,13 @@ impl Supervisor {
             .ok_or(io::ErrorKind::InvalidData)?;
         let name = format!("artd-{}", self.generation);
         let root = crate::platforms::runtime::root();
-        let framework = PROFILE
-            .lines()
-            .find_map(|line| line.strip_prefix("--framework-assets "))
-            .ok_or(io::ErrorKind::InvalidData)?;
+        let framework = profile_path("--framework-assets ")?;
         let profile = confinement(root, &self.logs, &self.store)?;
         let mut command = crate::platforms::process::sealed(&self.program);
-        for (key, value) in &self.env {
-            if let Some(value) = value {
-                command.env(key, value);
-            } else {
-                command.env_remove(key);
-            }
-        }
+        copy_env(
+            &mut command,
+            (self.env.iter()).map(|(key, value)| (key.as_os_str(), value.as_deref())),
+        );
         command
             .current_dir(root)
             .args(["__hosted", "linux-launch", "artd", "--no-trace"]);

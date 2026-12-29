@@ -138,7 +138,10 @@ impl Senders {
                 "a mutable PendingIntent needs an explicit Intent from target 34",
             ));
         }
-        let sent = intent.clone().unwrap_or_default();
+        // The key never has the extras, so they move to what is sent.
+        let extras = intent.as_mut().and_then(|intent| intent.extras.take());
+        let mut sent = intent.clone().unwrap_or_default();
+        sent.extras = extras;
         if let Some(intent) = &mut intent {
             // The parcelled form of the same URI may differ. filterEquals ignores flags and extras, and a package that only
             // repeats the one of the component.
@@ -147,7 +150,6 @@ impl Senders {
                 intent.extended_flags,
                 intent.content_user_hint,
             ) = (0, 0, 0);
-            intent.extras = None;
             if let Some((tag, _)) = &mut intent.uri {
                 *tag = 0;
             }

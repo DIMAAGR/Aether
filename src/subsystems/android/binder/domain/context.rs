@@ -264,7 +264,7 @@ impl Authority {
                 .unwrap_or_else(|e| e.into_inner())
                 .update(false)
         {
-            eprintln!("binder readiness revocation: {error}");
+            let _ = writeln!(std::io::stderr(), "binder readiness revocation: {error}");
         }
         drop(lease);
     }

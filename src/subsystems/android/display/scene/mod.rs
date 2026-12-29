@@ -134,7 +134,7 @@ pub(super) struct InputWindow {
     pub(super) region: [i32; 4],
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(super) struct Placement {
     priority: i32,
     category: (i32, bool),
@@ -219,6 +219,9 @@ pub(super) struct Scene {
     pub(super) windows: std::sync::Arc<Vec<InputWindow>>,
     pub(super) latched: Option<LayerId>,
     latched_display: Option<super::DisplayConfiguration>,
+    /// The display that `windows` was projected on, while no layer, handle,
+    /// producer or placement changed after it.
+    projected: Option<super::DisplayConfiguration>,
     next: i32,
     layers: BTreeMap<LayerId, Layer>,
 }

@@ -1,6 +1,6 @@
 //! One application and user per leased volume. The private preference
 //! lives outside Android's data tree, with no path supplied by the app.
-use super::{AdmittedApp, package_cache, private_files, verify_owner, visual_request, volume};
+use super::{AdmittedApp, package_cache, private_files, visual_request, volume};
 use crate::android::{
     activity::{authority::AppLanguages, configuration::Configuration},
     package::locale_config,
@@ -17,13 +17,7 @@ pub(super) fn prepare(
     resource: i32,
     (inherited, force_rtl): (&str, bool),
 ) -> io::Result<AppLanguages> {
-    let binding = lease.binding;
-    let path = store.to_owned();
-    let checked = move || {
-        let root = binding.checked(&path)?;
-        verify_owner(&path, &root, &owner)?;
-        Ok::<_, io::Error>(root)
-    };
+    let checked = lease.revisit(store, owner);
     let selected = read(&checked()?, app)?;
     let directory = checked.clone();
     Ok(AppLanguages {

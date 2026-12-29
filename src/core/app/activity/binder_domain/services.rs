@@ -62,13 +62,7 @@ impl Service {
             .current_dir(crate::platforms::runtime::root())
             .arg("__hosted");
         if let Some(parent) = parent {
-            for (key, value) in parent.get_envs() {
-                if let Some(value) = value {
-                    command.env(key, value);
-                } else {
-                    command.env_remove(key);
-                }
-            }
+            copy_env(&mut command, parent.get_envs());
         } else {
             command.env_clear();
         }
@@ -80,10 +74,7 @@ impl Service {
             if spec.name == "manager" {
                 command.arg("remote");
             } else {
-                let archive = PROFILE
-                    .lines()
-                    .find_map(|line| line.strip_prefix("--apex-archive "))
-                    .ok_or(io::ErrorKind::InvalidData)?;
+                let archive = profile_path("--apex-archive ")?;
                 command
                     .env(
                         "AETHER_TEST_PROJECTED_APEX",

@@ -102,6 +102,9 @@ fn path(p: &syn::Path) -> String {
         .join("::")
 }
 
+/// The entries of `platforms::macos::stages` that record a stage.
+const STAGES: [&str; 4] = ["timed", "timed_bytes", "timed_result", "mark"];
+
 #[derive(Default)]
 struct Report {
     imports: layers::Graph,
@@ -143,7 +146,7 @@ impl Report {
             };
             let local = target == "lib" && module == "platforms::macos::stages";
             let external = target == "bin" && module == "aether::stages";
-            if !(local || external) || !matches!(kind, "timed" | "timed_bytes" | "mark") {
+            if !(local || external) || !STAGES.contains(&kind) {
                 continue;
             }
             if call.shadow {
@@ -356,7 +359,7 @@ impl Walk<'_> {
             return;
         };
         let simple = last.ident.unraw().to_string();
-        let known = matches!(simple.as_str(), "timed" | "timed_bytes" | "mark");
+        let known = STAGES.contains(&simple.as_str());
         // Aliases may have arbitrary names, so do not filter by suffix alone.
         let name = label(c.args.first());
         if !known && name.is_err() && c.args.is_empty() {
@@ -725,12 +728,7 @@ impl<'ast> Visit<'ast> for Walk<'_> {
             _ => {
                 match e {
                     Call(c) => self.call(c),
-                    MethodCall(c)
-                        if matches!(
-                            c.method.to_string().as_str(),
-                            "timed" | "timed_bytes" | "mark"
-                        ) =>
-                    {
+                    MethodCall(c) if STAGES.contains(&c.method.to_string().as_str()) => {
                         self.gap(c.span(), "receiver")
                     }
                     _ => (),
@@ -1366,6 +1364,28 @@ fn sample() {
         );
         let local = f.lib("mod platforms {pub mod macos {pub mod stages;}}");
         assert!(local.contains("forwarder") && !local.contains("site-call\t"));
+    }
+
+    #[test]
+    fn verdict_entry() {
+        let out = Fixture::new().lib(
+            r#"
+            mod platforms { pub mod macos { pub mod stages { pub fn timed_result(){} } } }
+            use crate::platforms::macos::stages::{self, timed_result as settled};
+            fn open() -> R {
+                stages::timed_result("launch.admitted", 0, || work())?;
+                settled("images.read", 7, work)
+            }
+            fn method(p: P) { p.timed_result("images.hash", 0, work); }
+            mod other { fn timed_result(){} fn f(){ timed_result("process.main", 0, work); } }
+        "#,
+        );
+        assert_eq!(out.matches("site-call\t").count(), 2, "{out}");
+        for label in ["launch.admitted", "images.read"] {
+            assert!(out.contains(&format!("\ttimed_result\t{label}\tspan\tdirect")), "{out}");
+        }
+        assert_eq!(out.matches("\treceiver").count(), 1, "{out}");
+        assert!(!out.contains("images.hash") && !out.contains("process.main"));
     }
 
     #[test]

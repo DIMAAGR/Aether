@@ -82,6 +82,7 @@ class FacadeOwners(unittest.TestCase):
         body = method(client, "transact_answering").replace("super::super::", "")
         self.assertIn("self.domain().free_buffer(SLOT)?", contract)
         pilot(COMMON + r"""
+use std::io::Write as _;
 const ACCEPT_FDS:u32=16;const CLEAR_BUF:u32=32;const ONE_WAY:u32=1;
 const STATUS_CODE:u32=8;const INVALID_OPERATION:i32=-38;
 struct Parcel{clear:bool,bytes:Vec<u8>,offsets:Vec<u64>}

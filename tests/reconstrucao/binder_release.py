@@ -2,7 +2,7 @@
 import unittest
 
 from .studio_sources import collector_source
-from .selecao import ROOT, pilot
+from .selecao import ROOT, function, pilot
 
 
 def exercise(case):
@@ -11,17 +11,26 @@ def exercise(case):
     def source(name):
         return (directory / (name + ".rs")).read_text().split("#[cfg(test)]\nmod tests")[0]
 
-    domain = source("domain")
-    begin = domain.index("        let packages =", domain.index("    pub(super) fn send_call("))
-    body = domain[begin:domain.index("    pub(super) fn send_reply(", begin)]
-    body = body[:body.index("        if let Some(capture)")] + body[body.index("        let sender ="):]
-    begin = domain.index("    pub(super) fn finish_observation(")
-    finish = domain[begin:domain.index("\n    }", begin)+6]
-    parcel = source("parcel").split("pub(crate) const STATUS_CODE:")[0]
+    domain = source("domain/request")
+    begin = domain.index("        let packages =", domain.index(" fn send_call("))
+    body = domain[begin:domain.index("    pub(in super::super) fn send_reply(", begin)]
+    body = body[:body.index("        // Never materialize a private payload")] + body[body.index("        let sender ="):]
+    context = source("domain/context")
+    begin = context.index("    pub(in super::super) fn finish_observation(")
+    finish = context[begin:context.index("\n    }", begin) + 6].replace("pub(in super::super) ", "pub(super) ")
+    once = function(domain, "once")
+    parts = {name: source("parcel/" + name) for name in ("codec", "inbox", "lifetime", "rights")}
+    parcel = source("parcel/mod")
+    for name, text in parts.items():
+        parcel = parcel.replace(f"\nmod {name};\n", "\n", 1) + f"\nmod {name} {{\n{text}\n}}\n"
     pilot(r"""
 use std::{io,fs::{self,File},sync::{Arc,Weak,Mutex}};
 mod platforms {
-    pub mod unix_rights {}
+    pub mod unix_rights {
+        use std::{fs::File,io,os::fd::BorrowedFd};
+        pub fn receive_marked_descriptor(_:BorrowedFd)->io::Result<File>{unreachable!()}
+        pub fn receive_marked_file(_:BorrowedFd)->io::Result<File>{unreachable!()}
+    }
     pub mod fd_events {
         use std::{io,os::fd::{BorrowedFd,OwnedFd}};
         pub fn read_marker(_:BorrowedFd)->io::Result<()>{unreachable!()}
@@ -30,8 +39,10 @@ mod platforms {
     }
     pub mod memory {pub mod file {
         pub fn readonly_shm(_:&std::fs::File,_:u64)->std::io::Result<bool>{unreachable!()}
+        pub fn writable_shm(_:&std::fs::File,_:u64)->std::io::Result<bool>{unreachable!()}
     }}
 }
+mod android {pub mod graphics_allocator {pub fn valid_buffer_size(_:u64)->bool{unreachable!()}}}
 const RECEIVER_BYTES:usize=1024*1024-32768;
 #[derive(Clone,Copy)]struct ContextNode {cookie:u64,binder:u64,flags:u32}
 #[derive(Clone,Copy)]enum FixturePrincipal{SystemServer,SurfaceFlinger,ServiceManager,HostedActivity(u8)}
@@ -60,6 +71,7 @@ struct Broker{
 mod domain {
 use super::*;
 use io::{ErrorKind,Write};
+""" + once + r"""
 impl Broker{
 """ + finish + r"""
     pub fn send(&self,sender:&Arc<Endpoint>,target:&Arc<Endpoint>,mut parcel:Parcel,

@@ -41,7 +41,11 @@ impl Connection {
         if starts {
             self.dropped_gesture = false;
         }
-        let rest = motion && !starts && self.dropped_gesture;
+        // r1 InputState::trackMotion: the rest of a gesture that this channel
+        // never got, or that a loss of focus canceled, has no receiver here.
+        let continues = matches!(&event, Outgoing::Motion(m) if matches!(m.action, 1..=3));
+        let rest =
+            motion && !starts && self.dropped_gesture || continues && self.active_motion.is_none();
         // r1 canWindowReceiveMotionLocked: a gesture never starts on an
         // unresponsive window.
         let refused = motion && !self.responsive;

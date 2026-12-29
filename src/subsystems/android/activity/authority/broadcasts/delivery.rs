@@ -65,11 +65,9 @@ impl<A: App> ActivityAuthority<'_, A> {
                 w.i32(i32::from(delivery.sticky));
             }
             Target::Declared(info) => {
-                let class = info.component.item.name.clone().unwrap_or_default();
-                let mut intent = delivery.intent.clone();
-                intent.component = Some((self.start.bind.package_name.clone(), class));
+                let class = info.component.item.name.as_deref().unwrap_or_default();
                 w.i32(1);
-                intent.write(&mut w);
+                (delivery.intent).write_to(&mut w, &self.start.bind.package_name, class);
                 w.i32(1);
                 info.write_to(&mut w);
                 w.i32(1);
@@ -346,11 +344,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Ok(Vec::new());
         }
         let uid = self.start.uid;
-        let granted = |permission: &String| {
-            (self.start.permissions)
-                .check(Some(permission), uid, 0, uid)
-                .is_ok_and(|result| result == 0)
-        };
+        let granted = |permission: &String| self.start.holds(permission, uid);
         if !required.iter().all(granted) || excluded.iter().any(granted) {
             return Ok(Vec::new());
         }
@@ -386,9 +380,12 @@ impl<A: App> ActivityAuthority<'_, A> {
             assumed: true,
         };
         for (_, target) in self.receivers_of(intent, required, excluded)? {
-            let sent = self.schedule_receiver(&target, &delivery);
-            let main = self.host_of(&target).is_some_and(|p| self.is_main(&p));
-            if main || matches!(target, Target::Registered { .. }) {
+            let Some(process) = self.host_of(&target) else {
+                continue;
+            };
+            let (code, parcel) = self.receiver_parcel(&target, &delivery);
+            let sent = self.send_in(&process, code, parcel);
+            if matches!(target, Target::Registered { .. }) || self.is_main(&process) {
                 sent?;
             } else if let Err(Refusal::Exception(_, reason)) = sent {
                 eprintln!("broadcasts: {reason}");

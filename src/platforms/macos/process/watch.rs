@@ -1,5 +1,5 @@
 //! Observe and signal only the unreaped child held by the caller.
-use super::super::fd_events::{ReadQueue, read_pipe, set_nonblocking};
+use super::super::fd_events::{ReadQueue, read_pipe, register, set_nonblocking};
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::process::{Child, ExitStatus};
@@ -33,7 +33,7 @@ pub fn follow_parent() -> io::Result<()> {
     let queue = ReadQueue::new()?;
     // SAFETY: getppid has no arguments and cannot fail.
     let parent = unsafe { libc::getppid() };
-    let change = move || libc::kevent {
+    let change = libc::kevent {
         ident: parent as _,
         filter: libc::EVFILT_PROC,
         flags: libc::EV_ADD | libc::EV_ONESHOT,
@@ -41,25 +41,11 @@ pub fn follow_parent() -> io::Result<()> {
         data: 0,
         udata: std::ptr::null_mut(),
     };
-    let wait = move |changes: &[libc::kevent], events: &mut [libc::kevent]| {
-        // SAFETY: both slices are live and exclusive for the call, with their
-        // own lengths, and the queue belongs to the closure.
-        unsafe {
-            libc::kevent(
-                queue.as_fd().as_raw_fd(),
-                changes.as_ptr(),
-                changes.len() as _,
-                events.as_mut_ptr(),
-                events.len() as _,
-                std::ptr::null(),
-            )
-        }
-    };
-    if parent > 1 && wait(&[change()], &mut []) < 0 {
-        let error = io::Error::last_os_error();
-        if error.raw_os_error() != Some(libc::ESRCH) {
-            return Err(error);
-        }
+    if parent > 1
+        && let Err(error) = register(queue.as_fd(), &change)
+        && error.raw_os_error() != Some(libc::ESRCH)
+    {
+        return Err(error);
     }
     // It may have left before the subscription, and launchd took its place.
     // SAFETY: as above.
@@ -70,8 +56,20 @@ pub fn follow_parent() -> io::Result<()> {
         .name("parent-watch".into())
         .stack_size(64 << 10)
         .spawn(move || {
-            let mut event = [change()];
-            while wait(&[], &mut event) < 1 {}
+            let mut event = std::mem::MaybeUninit::<libc::kevent>::uninit();
+            // SAFETY: the queue belongs to this thread and there is room for
+            // the single event, which nobody reads.
+            while unsafe {
+                libc::kevent(
+                    queue.as_fd().as_raw_fd(),
+                    std::ptr::null(),
+                    0,
+                    event.as_mut_ptr(),
+                    1,
+                    std::ptr::null(),
+                )
+            } < 1
+            {}
             // SAFETY: nobody is left to hand anything over to.
             unsafe { libc::_exit(1) }
         })?;
@@ -116,22 +114,10 @@ pub(crate) fn watch_child(
         udata: std::ptr::null_mut(),
     };
     loop {
-        // SAFETY: a live private kqueue and one initialized change, no output
-        // slots. Closing the owned queue removes the subscription on all paths.
-        let registered = unsafe {
-            libc::kevent(
-                queue.as_fd().as_raw_fd(),
-                &change,
-                1,
-                std::ptr::null_mut(),
-                0,
-                std::ptr::null(),
-            )
-        };
-        if registered >= 0 {
+        // Closing the owned queue removes the subscription on all paths.
+        let Err(error) = register(queue.as_fd(), &change) else {
             break;
-        }
-        let error = io::Error::last_os_error();
+        };
         // Darwin may already have removed a short-lived child before EV_ADD.
         if let Some(status) = child.try_wait()? {
             return Ok(Some(status));

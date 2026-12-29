@@ -17,7 +17,7 @@ const MSG_CTRUNC: u64 = 8;
 const MSG_TRUNC: u64 = 0x20;
 
 /// A guest descriptor, and whether its calls wait.
-type Socket = (Arc<PacketStream>, bool);
+pub(in crate::subsystems::linux) type Socket = (Arc<PacketStream>, bool);
 
 pub(super) fn find(fd: i32) -> Option<Socket> {
     FILES
@@ -74,14 +74,6 @@ fn receive(socket: &Socket, packet: &mut [u8], flags: u64) -> io::Result<Option<
             result => return result,
         }
     }
-}
-
-pub(in crate::subsystems::linux) fn try_read(
-    fd: i32,
-    address: usize,
-    len: usize,
-) -> Option<Result<i64, Pending>> {
-    Some(receive_buffer(&find(fd)?, address, len, 0))
 }
 
 pub(super) fn receive_buffer(

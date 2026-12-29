@@ -1,5 +1,6 @@
 //! Metadata and filesystem projections for the namespace visible to this session.
 
+use super::super::memory::{read_control, write_control};
 use super::*;
 
 /// The twelve extended attribute calls of an app. Its files have the label
@@ -75,8 +76,7 @@ pub(in super::super) fn user_serial(args: [u64; 6], create: bool) -> Result<i64,
                     return Err(Pending("setxattr fora da criação de serial"));
                 }
                 let bytes = &mut serial[..size as usize];
-                let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-                if !space.accessible(address, bytes.len(), false)? || !copy::read(address, bytes) {
+                if !read_control(address, bytes)? {
                     return Ok(-EFAULT);
                 }
                 if !bytes.iter().all(u8::is_ascii_digit)
@@ -113,13 +113,8 @@ pub(in super::super) fn lsetxattr(args: [u64; 6]) -> Result<i64, Pending> {
             }
             let mut buffer = [0; 256];
             let label = &mut buffer[..size as usize];
-            {
-                let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-                if !space.accessible(address as usize, label.len(), false)?
-                    || !copy::read(address as usize, label)
-                {
-                    return Ok(-EFAULT);
-                }
+            if !read_control(address as usize, label)? {
+                return Ok(-EFAULT);
             }
             FILES
                 .lock()
@@ -156,12 +151,7 @@ fn copy_attribute(address: usize, size: u64, value: &[u8]) -> Result<i64, Pendin
     if size < value.len() as u64 {
         return Ok(-34); // ERANGE
     }
-    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    if !space.accessible(address, value.len(), true)? {
-        return Ok(-EFAULT);
-    }
-    // SAFETY: the exact guest destination remains writable under SPACE.
-    Ok(if unsafe { copy::write(address, value) } {
+    Ok(if write_control(address, value)? {
         value.len() as i64
     } else {
         -EFAULT
@@ -182,12 +172,8 @@ pub(in super::super) fn utimensat(args: [u64; 6]) -> Result<i64, Pending> {
         for nanos in [8, 24] {
             bytes[nanos..nanos + 8].copy_from_slice(&UTIME_NOW.to_le_bytes());
         }
-    } else {
-        let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-        let address = args[2] as usize;
-        if !space.accessible(address, bytes.len(), false)? || !copy::read(address, &mut bytes) {
-            return Ok(-EFAULT);
-        }
+    } else if !read_control(args[2] as usize, &mut bytes)? {
+        return Ok(-EFAULT);
     }
     let times = match explicit_times(bytes)? {
         Ok(times) => times,
@@ -392,6 +378,14 @@ pub(in super::super) fn readonly_system_directory(
 
 pub(in super::super) fn fstat(fd: i32, address: usize) -> Result<i64, Pending> {
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    // The usual descriptor. The kinds below exclude each other.
+    if let Some(file) = files.resource(fd).cloned() {
+        drop(files);
+        if file.in_volume() {
+            return write_status(file.volume_status(), address);
+        }
+        return write_stat(&file, address, Some(fd));
+    }
     if let Some(device) = files.character_device(fd) {
         drop(files);
         return write_stat_bytes(&device.metadata(), address);
@@ -414,13 +408,7 @@ pub(in super::super) fn fstat(fd: i32, address: usize) -> Result<i64, Pending> {
         drop(files);
         return write_stat_bytes(&super::super::ashmem::metadata(), address);
     }
-    let file = files.resource(fd).cloned();
-    drop(files);
-    let Some(file) = file else { return Ok(-EBADF) };
-    if file.in_volume() {
-        return write_status(file.volume_status(), address);
-    }
-    write_stat(&file, address, Some(fd))
+    Ok(-EBADF)
 }
 
 /// Whether a descriptor is a file of the session's `/data` volume.
@@ -463,12 +451,7 @@ pub(in super::super) fn statfs(path: usize, address: usize) -> Result<i64, Pendi
 }
 
 fn write_filesystem(address: usize, info: &[u8; 120]) -> Result<i64, Pending> {
-    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    if !space.accessible(address, info.len(), true)? {
-        return Ok(-EFAULT);
-    }
-    // SAFETY: buffer do convidado validado e mantido pelo lock.
-    Ok(if unsafe { copy::write(address, info) } {
+    Ok(if write_control(address, info)? {
         0
     } else {
         -EFAULT
@@ -548,12 +531,7 @@ pub(in super::super) fn readlinkat(args: [u64; 6]) -> Result<i64, Pending> {
         };
         let link = link[..link.len().min(len as usize)].to_vec();
         drop(files);
-        let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-        if !space.accessible(args[2] as usize, link.len(), true)? {
-            return Ok(-EFAULT);
-        }
-        // SAFETY: buffer de dados RW publicado, mantido pelo lock durante a cópia.
-        Ok(if unsafe { copy::write(args[2] as usize, &link) } {
+        Ok(if write_control(args[2] as usize, &link)? {
             link.len() as i64
         } else {
             -EFAULT
@@ -635,13 +613,7 @@ fn stat_bytes(
 }
 
 fn write_stat_bytes(result: &[u8; 128], address: usize) -> Result<i64, Pending> {
-    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    if !space.accessible(address, result.len(), true)? {
-        return Ok(-EFAULT);
-    }
-    // SAFETY: o destino é uma faixa RW do convidado e permanece mapeado
-    // sob o lock até a conclusão da cópia Mach.
-    Ok(if unsafe { copy::write(address, result) } {
+    Ok(if write_control(address, result)? {
         0
     } else {
         -EFAULT
@@ -721,13 +693,7 @@ pub(in super::super) fn statx_record(args: [u64; 6]) -> Result<i64, Pending> {
             out[i + 4..i + 8].copy_from_slice(&((dev & 0xffffff) as u32).to_le_bytes());
         }
         drop(files);
-        let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-        let dst = args[4] as usize;
-        if !space.accessible(dst, out.len(), true)? {
-            return Ok(-EFAULT);
-        }
-        // SAFETY: SPACE protects the entire writable result until the copy finishes.
-        Ok(if unsafe { copy::write(dst, &out) } {
+        Ok(if write_control(args[4] as usize, &out)? {
             0
         } else {
             -EFAULT
@@ -737,13 +703,9 @@ pub(in super::super) fn statx_record(args: [u64; 6]) -> Result<i64, Pending> {
 
 pub(in super::super) fn enable_verity(args: [u64; 6]) -> Result<i64, Pending> {
     let mut param = [0u8; 128];
-    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    if !space.accessible(args[2] as usize, param.len(), false)?
-        || !copy::read(args[2] as usize, &mut param)
-    {
+    if !read_control(args[2] as usize, &mut param)? {
         return Ok(-EFAULT);
     }
-    drop(space);
     if param[..12] != [1, 0, 0, 0, 1, 0, 0, 0, 0, 16, 0, 0] || param[12..].iter().any(|b| *b != 0) {
         return Ok(-22);
     }

@@ -33,7 +33,7 @@ pub(crate) fn check_zoom(raw: &str) -> Result<u16, String> {
     let value: u16 = cleaned
         .parse()
         .map_err(|_| format!("invalid display zoom `{raw}` (expected 100%, 125%, 150%, or 200%)"))?;
-    if super::vocabulary::ZOOM_LEVELS.contains(&value) {
+    if aether::display::ZOOM_LEVELS.contains(&u32::from(value)) {
         Ok(value)
     } else {
         Err(format!(

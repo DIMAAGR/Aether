@@ -70,7 +70,7 @@ impl Queries {
     /// An element below `<queries>`, whose open parents are `inside`.
     pub(super) fn read(
         &mut self,
-        inside: &[String],
+        inside: &[&str],
         tag: &str,
         attributes: &[Attribute],
     ) -> Result<(), String> {
@@ -88,7 +88,7 @@ impl Queries {
                 None => self.unread = true,
             },
             ([], "intent") => self.intents.push(QueryIntent::default()),
-            ([parent], child) if parent == "intent" => {
+            (["intent"], child) => {
                 let intent = self.intents.last_mut().ok_or("<queries> fora de ordem")?;
                 match child {
                     "action" => match text(attributes, NAME)? {

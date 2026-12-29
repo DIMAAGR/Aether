@@ -268,11 +268,7 @@ pub(crate) fn complete(
     }
     if flags & GET_PROVIDERS != 0 {
         let classes = provider_classes(manifest)?;
-        let mut found = Vec::new();
-        for class in &classes {
-            found.extend(provider_info(manifest, app.clone(), class, shared)?);
-        }
-        info.providers = some(found);
+        info.providers = some(manifest.provider_infos(&classes, app, shared)?);
     }
     Ok(())
 }

@@ -79,18 +79,31 @@ impl SurfaceFlinger<'_> {
         source: Option<(u32, u64, &std::fs::File)>,
         credit: Option<std::sync::Arc<std::fs::File>>,
     ) -> io::Result<()> {
-        if call.node != LEGACY_ROOT
-            || call.code != SET_TRANSACTION_STATE
-            || call.pid != 0
-            || !super::super::super::graphics_allocator::authorized_producer(
+        if Self::may_draw(call) && self.names_app_layer(call) {
+            return self.app_transaction(call, source, credit);
+        }
+        self.submit_window(call, source, credit)
+    }
+
+    fn may_draw(call: &Call<'_>) -> bool {
+        call.node == LEGACY_ROOT
+            && call.code == SET_TRANSACTION_STATE
+            && call.pid == 0
+            && super::super::super::graphics_allocator::authorized_producer(
                 call.uid,
                 call.security_context,
             )
-        {
+    }
+
+    /// A drawing already known to name no app layer.
+    fn submit_window(
+        &mut self,
+        call: &Call<'_>,
+        source: Option<(u32, u64, &std::fs::File)>,
+        credit: Option<std::sync::Arc<std::fs::File>>,
+    ) -> io::Result<()> {
+        if !Self::may_draw(call) {
             return Err(io::ErrorKind::PermissionDenied.into());
-        }
-        if self.names_app_layer(call) {
-            return self.app_transaction(call, source, credit);
         }
         let mut r = Reader::with_objects(call.parcel, call.objects);
         r.interface(LEGACY)?;
@@ -563,7 +576,8 @@ impl SurfaceFlinger<'_> {
             && call.uid == 10009
             && matches!(self.preview, Some((_, _, Some(_))))
         {
-            return self.submit(call, None, None).map_err(|err| {
+            // The app layers were looked for at the entry.
+            return self.submit_window(call, None, None).map_err(|err| {
                 eprintln!("surfaceflinger: cached drawing rejected {err:?}");
                 -1
             });

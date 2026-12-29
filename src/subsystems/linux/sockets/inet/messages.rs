@@ -16,18 +16,22 @@ const MSG_MORE: u64 = 0x8000;
 /// What one call moves through the host at a time.
 const PART: usize = 256 * 1024;
 
-/// `read` and `write`, `recvfrom` and `sendto`.
+/// `read` and `write` of a number that may be something else.
 pub(in crate::subsystems::linux) fn buffer(
     args: [u64; 6],
     write: bool,
 ) -> Option<Result<i64, Pending>> {
-    let [fd, address, len, flags, name, name_len] = args;
-    let found = find(fd)?;
-    Some(buffer_of(
-        &found,
-        [address, len, flags, name, name_len],
-        write,
-    ))
+    Some(exchange(&find(args[0])?, args, write))
+}
+
+/// The same, `recvfrom` and `sendto` on the socket that the caller found.
+pub(in crate::subsystems::linux::sockets) fn exchange(
+    found: &Found,
+    args: [u64; 6],
+    write: bool,
+) -> Result<i64, Pending> {
+    let [_, address, len, flags, name, name_len] = args;
+    buffer_of(found, [address, len, flags, name, name_len], write)
 }
 
 fn allowed(flags: u64, write: bool) -> bool {
@@ -140,12 +144,12 @@ fn destination(socket: &Socket, bytes: Result<&[u8], i64>) -> Result<(), i64> {
 /// `sendmsg` and `recvmsg`. Control data for the host is dropped on the way
 /// out, and there is none on the way in.
 pub(in crate::subsystems::linux::sockets) fn message(
+    found: &Found,
     args: [u64; 6],
     receiving: bool,
-) -> Option<Result<i64, Pending>> {
-    let [fd, at, flags, ..] = args;
-    let found = find(fd)?;
-    Some(message_of(&found, at as usize, flags, receiving))
+) -> Result<i64, Pending> {
+    let [_, at, flags, ..] = args;
+    message_of(found, at as usize, flags, receiving)
 }
 
 fn message_of(found: &Found, at: usize, flags: u64, receiving: bool) -> Result<i64, Pending> {

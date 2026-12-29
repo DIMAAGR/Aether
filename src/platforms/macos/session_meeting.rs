@@ -69,15 +69,18 @@ impl Meeting {
 
     /// The next session that comes, or `None` once `stop` closes.
     pub(crate) fn next(&self, stop: &UnixStream) -> io::Result<Option<UnixStream>> {
-        let queue = fd_events::ReadQueue::new()?;
-        queue.change(self.listener.as_fd(), Some(0))?;
-        queue.change(stop.as_fd(), Some(1))?;
+        let watched = [self.listener.as_fd(), stop.as_fd()].map(|fd| fd_events::Interest {
+            fd,
+            read: true,
+            write: false,
+        });
         loop {
-            let ready = match queue.wait(2, None) {
+            let ready = match fd_events::poll(&watched, None) {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 other => other?,
             };
-            if ready.iter().any(|event| event.token == 1) {
+            let end = &ready[1];
+            if end.read || end.hangup || end.error || end.invalid {
                 return Ok(None);
             }
             match self.listener.accept() {

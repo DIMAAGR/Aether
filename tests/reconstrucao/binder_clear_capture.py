@@ -1,7 +1,7 @@
 """AET-245. Verify that private frames never reach reference capture."""
 import unittest
 
-from .selecao import ROOT, pilot
+from .selecao import ROOT, function, pilot
 from .wire_text import HARNESS
 
 
@@ -40,7 +40,7 @@ def exercise(case):
 
     call = meter(call, "let sender =")
     reply = meter(reply, "let mut policy =")
-    pilot(HARNESS.split("const VALUES:")[0] + r"""
+    pilot(HARNESS.split("const VALUES:")[0] + function(domain, "once") + r"""
 use std::sync::{Arc,Weak,Mutex};
 use std::io;
 static COST:AtomicUsize=AtomicUsize::new(0);

@@ -185,23 +185,17 @@ impl PackageAuthority {
                     .features
                     .as_ref()
                     .map_err(|_| unanswered("system feature inventory"))?;
-                let items: Vec<parcel_info::FeatureInfo> = features
+                let items = features
                     .iter()
                     .map(|(name, version)| parcel_info::FeatureInfo {
                         name: Some(name.to_owned()),
                         version,
                         req_gl_es_version: 0,
                         flags: 0,
-                    })
-                    .collect();
-                reply.i32(1).i32(items.len() as i32);
-                if !items.is_empty() {
-                    reply.string("android.content.pm.FeatureInfo");
-                }
-                for item in &items {
-                    reply.i32(1);
-                    item.write_to(&mut reply);
-                }
+                    });
+                reply.inline_list("android.content.pm.FeatureInfo", items, |reply, item| {
+                    item.write_to(reply)
+                });
             }
             HAS_SYSTEM_FEATURE => {
                 let name = request.string().map_err(malformed)?;

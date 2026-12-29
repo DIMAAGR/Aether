@@ -40,6 +40,16 @@ pub(super) fn write_body(mut stream: impl Write, bytes: &[u8], len: u32) -> io::
     stream.write_all(bytes)
 }
 
+/// A received descriptor that must be a socket.
+fn received_socket(stream: &UnixStream) -> io::Result<File> {
+    use std::os::unix::fs::FileTypeExt;
+    let file = unix_rights::receive_marked_descriptor(stream.as_fd())?;
+    if !file.metadata()?.file_type().is_socket() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(file)
+}
+
 pub(in super::super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Parcel> {
     let mut header = [0; 2];
     stream.read_exact(&mut header)?;
@@ -47,12 +57,12 @@ pub(in super::super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::
     if count > MAX_OFFSETS {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let mut offsets = Vec::with_capacity(count);
-    for _ in 0..count {
-        let mut offset = [0; 8];
-        stream.read_exact(&mut offset)?;
-        offsets.push(u64::from_le_bytes(offset));
-    }
+    let mut table = [0; MAX_OFFSETS * size_of::<u64>()];
+    let table = &mut table[..count * size_of::<u64>()];
+    stream.read_exact(table)?;
+    let offsets = (table.chunks_exact(8))
+        .map(|offset| u64::from_le_bytes(offset.try_into().unwrap()))
+        .collect();
     let mut parcel = Parcel::new(read_payload(stream)?, offsets);
     parcel.clear = flags & CLEAR_BUF != 0;
     parcel.file = match header[1] {
@@ -103,19 +113,13 @@ pub(in super::super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::
                 parcel.region = Some(SharedRegion::Drawing(size, u32::from_le_bytes(producer)));
             }
             if matches!(header[1], 10 | 11) {
-                use std::os::unix::fs::FileTypeExt;
-                let credit = unix_rights::receive_marked_descriptor(stream.as_fd())?;
-                if !credit.metadata()?.file_type().is_socket() {
-                    return Err(io::ErrorKind::InvalidData.into());
-                }
-                parcel.graphics_credit = Some(Arc::new(credit));
+                parcel.graphics_credit = Some(Arc::new(received_socket(stream)?));
             }
             Some(Arc::new(file))
         }
         5 => {
-            use std::os::unix::fs::FileTypeExt;
-            let file = unix_rights::receive_marked_descriptor(stream.as_fd())?;
-            if !file.metadata()?.file_type().is_socket() || parcel.file_offset()?.is_none() {
+            let file = received_socket(stream)?;
+            if parcel.file_offset()?.is_none() {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             parcel.input_channel = true;
@@ -149,9 +153,8 @@ pub(in super::super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::
             Some(Arc::new(file))
         }
         17 => {
-            use std::os::unix::fs::FileTypeExt;
-            let socket = unix_rights::receive_marked_descriptor(stream.as_fd())?;
-            if !socket.metadata()?.file_type().is_socket() || parcel.file_offset()?.is_none() {
+            let socket = received_socket(stream)?;
+            if parcel.file_offset()?.is_none() {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             parcel.bridge = true;
@@ -162,16 +165,8 @@ pub(in super::super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::
             None
         }
         3 => {
-            use std::os::unix::fs::FileTypeExt;
             parcel.check_tube()?;
-            let socket = || -> io::Result<File> {
-                let file = unix_rights::receive_marked_descriptor(stream.as_fd())?;
-                if !file.metadata()?.file_type().is_socket() {
-                    return Err(io::ErrorKind::InvalidData.into());
-                }
-                Ok(file)
-            };
-            parcel.tube = Some([socket()?, socket()?]);
+            parcel.tube = Some([received_socket(stream)?, received_socket(stream)?]);
             None
         }
         // Private transport only. A reply has no Linux TF_CLEAR_BUF flag.

@@ -34,11 +34,8 @@ pub(in super::super) fn permission_source() -> io::Result<&'static PermissionSou
 /// framework manifest once per process via streaming 64 KiB SHA-256 and
 /// peeking only `AndroidManifest.xml` (no 34 MiB APK heap allocation).
 pub(super) fn platform_manifest() -> io::Result<crate::android::package::Manifest> {
-    let root = crate::platforms::runtime::root()
-        .join("target/m05-aosp-profile")
-        .join(package_cache::PRODUCT);
     let (guest, digest) = GRANTS[0];
-    let file = source(&package_cache::directory(&root)?, guest)?;
+    let file = source(&package_cache::image(package_cache::PRODUCT)?, guest)?;
     with_verified_apk(&file, digest, crate::android::package::platform_manifest_from_file)
 }
 
@@ -74,11 +71,8 @@ pub(in super::super) fn platform_package() -> io::Result<crate::android::package
 const IMAGE_TIME: i64 = 1_230_768_000_000;
 
 fn platform_apk() -> io::Result<Vec<u8>> {
-    let root = crate::platforms::runtime::root()
-        .join("target/m05-aosp-profile")
-        .join(package_cache::PRODUCT);
     let (guest, digest) = GRANTS[0];
-    let file = source(&package_cache::directory(&root)?, guest)?;
+    let file = source(&package_cache::image(package_cache::PRODUCT)?, guest)?;
     let len = file.metadata()?.len();
     if len > MAX {
         return Err(BAD.into());
@@ -96,9 +90,7 @@ fn platform_apk() -> io::Result<Vec<u8>> {
 /// Their extraction is recorded in AET-169 G12.4b and G10.3f.
 pub(in super::super) fn core_defaults() -> io::Result<crate::android::settings::core_settings::Defaults> {
     const FRAMEWORK: &str = "f3a7bca4fadf18b9454d004f7aec9dea9a44cb197e61df80ed545a97e87b107c";
-    let root = crate::platforms::runtime::root().join("target/store/sha256");
-    let store = package_cache::directory(&root)?;
-    let jar = source(&store, &format!("/{}/{FRAMEWORK}", &FRAMEWORK[..2]))?;
+    let jar = source(&package_cache::store()?, &package_cache::blob(FRAMEWORK))?;
     verify(&jar, FRAMEWORK)?;
     Ok(crate::android::settings::core_settings::image_defaults())
 }

@@ -31,10 +31,36 @@ pub(crate) fn provider_info(
 ) -> io::Result<Option<ProviderInfo>> {
     let mut matches = declarations(manifest)?
         .iter()
-        .filter(|declaration| declared_name(manifest, declaration).as_deref() == Some(class));
+        .filter(|declaration| {
+            let provider = Element {
+                tag: "provider",
+                attributes: &declaration.attributes,
+            };
+            matches!(provider.is_class(&manifest.package, class), Ok(true))
+        });
     match (matches.next(), matches.next()) {
         (Some(declaration), None) => project(manifest, app, declaration, flags),
         _ => Err(unsupported("provider absent or declared twice")),
+    }
+}
+
+impl Manifest {
+    /// `provider_info` of every declaration, in one pass over them. The
+    /// names are those that `provider_classes` read from this manifest.
+    pub(crate) fn provider_infos(
+        &self,
+        classes: &[String],
+        app: &ApplicationInfo,
+        flags: i64,
+    ) -> io::Result<Vec<ProviderInfo>> {
+        let mut found = Vec::new();
+        for (declaration, class) in declarations(self)?.iter().zip(classes) {
+            if classes.iter().filter(|other| *other == class).count() != 1 {
+                return Err(unsupported("provider absent or declared twice"));
+            }
+            found.extend(project(self, app.clone(), declaration, flags)?);
+        }
+        Ok(found)
     }
 }
 
@@ -55,7 +81,7 @@ pub(crate) fn provider_class(manifest: &Manifest, authority: &str) -> io::Result
             tag: "provider",
             attributes: &declaration.attributes,
         };
-        if (provider.string(AUTHORITIES)?).is_some_and(|own| shares(&own, authority)) {
+        if (provider.text(AUTHORITIES)?).is_some_and(|own| shares(own, authority)) {
             return Ok(declared_name(manifest, declaration));
         }
     }
@@ -243,7 +269,7 @@ fn project(
         syncable: provider.bool(false, SYNCABLE)?,
         component: ComponentInfo {
             item: ItemInfo {
-                name: name.clone(),
+                name,
                 package_name: app.item.package_name.clone(),
                 icon: provider.resource(ICON)?,
                 label_res,

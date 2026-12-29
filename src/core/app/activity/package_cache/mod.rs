@@ -40,6 +40,26 @@ pub(super) fn directory(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
+/// A partition of the reviewed platform image, by the digest of its product.
+pub(super) fn image(name: &str) -> io::Result<File> {
+    directory(
+        &crate::platforms::runtime::root()
+            .join("target/m05-aosp-profile")
+            .join(name),
+    )
+}
+
+/// The Store, where each object is named by its own SHA-256. The name proves
+/// nothing: every reader still compares the bytes with its pin.
+pub(super) fn store() -> io::Result<File> {
+    directory(&crate::platforms::runtime::root().join("target/store/sha256"))
+}
+
+/// Where an object is in the Store, as a path from its root.
+pub(super) fn blob(digest: &str) -> String {
+    format!("/{}/{digest}", &digest[..2])
+}
+
 // Retain the same directory and code through the handoff to installd.
 // The Core holds its exclusive volume lock before requesting this grant.
 pub(super) struct Setup {

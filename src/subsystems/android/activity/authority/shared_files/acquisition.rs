@@ -93,11 +93,8 @@ impl<A: App> ActivityAuthority<'_, A> {
         let mut buffer = Vec::new();
         let mut left = MAX_BYTES;
         for uri in uris {
-            let file = self.open_shared(uri)?;
-            // An item of the system providers has a number for a segment.
-            let name = (self.media().name(uri))
-                .or_else(|| self.documents.name(uri))
-                .unwrap_or_else(|| last_segment(uri));
+            let (file, name) = self.open_shared(uri)?;
+            let name = name.unwrap_or_else(|| last_segment(uri));
             left -= folder.add_buffered(&name, &file, left, &mut buffer)?;
         }
         Ok(folder)
@@ -106,22 +103,26 @@ impl<A: App> ActivityAuthority<'_, A> {
     /// Stage one APK from a granted `content://` URI into a private folder as
     /// `package.apk` after checking ZIP/APK magic bytes.
     pub(in super::super) fn receive_apk(&mut self, uri: &str) -> io::Result<Folder> {
-        let file = self.open_shared(uri)?;
+        let (file, _) = self.open_shared(uri)?;
         let folder = Folder::create(&std::env::temp_dir())?;
         folder.add_apk(&file, MAX_BYTES)?;
         Ok(folder)
     }
 
-    fn open_shared(&mut self, uri: &str) -> io::Result<Arc<File>> {
+    /// The file, and its name when a system provider answers: there the last
+    /// segment is only a number.
+    fn open_shared(&mut self, uri: &str) -> io::Result<(Arc<File>, Option<String>)> {
         let authority = (uri.strip_prefix("content://"))
             .and_then(|rest| rest.split('/').next())
             .ok_or(io::ErrorKind::InvalidInput)?;
         if authority == documents::AUTHORITY {
-            return (self.documents.shared(uri)).map(Arc::new);
+            let file = self.documents.shared(uri)?;
+            return Ok((Arc::new(file), self.documents.name(uri)));
         }
         if authority == media::AUTHORITY {
-            let file = self.media().open(uri, "r");
-            return (file.map(Arc::new)).map_err(|_| io::ErrorKind::PermissionDenied.into());
+            let (file, name) =
+                (self.media().open_named(uri)).map_err(|_| io::ErrorKind::PermissionDenied)?;
+            return Ok((Arc::new(file), Some(name)));
         }
         let (provider, handle) = (self.start.bind.providers.iter())
             .enumerate()
@@ -153,6 +154,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         if (answer.i32()?, answer.i32()?, answer.i32()?) != (0, 1, 0) || !reply.provided {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        (reply.file.take()).ok_or_else(|| io::ErrorKind::InvalidData.into())
+        let file = reply.file.take().ok_or(io::ErrorKind::InvalidData)?;
+        Ok((file, None))
     }
 }

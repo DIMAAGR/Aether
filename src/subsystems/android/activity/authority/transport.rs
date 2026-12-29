@@ -325,11 +325,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 if let Some(reply) = self.identity_call(call) {
                     return reply;
                 }
-                if call.node == facades::APP_OPS_NODE {
-                    self.refresh_all_files();
-                }
-                let install_packages =
-                    call.node == facades::APP_OPS_NODE && self.install_packages_allowed();
+                let install_packages = call.node == facades::APP_OPS_NODE && self.app_op_choices();
                 let battery_optimization =
                     call.node == facades::DEVICE_IDLE_NODE && self.battery_optimization_allowed();
                 if call.node == facades::CONTENT_NODE {
@@ -430,7 +426,8 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 match (call.node, &mut self.start.packages, &mut self.display) {
                     (PACKAGE_NODE, Some(packages), _) => {
                         // A grant can change in the session.
-                        packages.requested = self.start.permissions.requested(self.start.uid);
+                        (self.start.permissions)
+                            .refresh_requested(self.start.uid, &mut packages.requested);
                         return packages.answer(&local);
                     }
                     (DISPLAY_NODE, _, Some(display)) => return display.answer(&local),

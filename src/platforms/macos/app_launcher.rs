@@ -37,18 +37,20 @@ fn safe_label(label: &str) -> Option<&str> {
         .then_some(text)
 }
 
-fn info(package: &str, label: &str, cli: &Path, identifier: &str) -> io::Result<String> {
-    let label = label
-        .replace('&', "&amp;")
+/// Text between two tags of a property list.
+fn escaped(text: &str) -> String {
+    text.replace('&', "&amp;")
         .replace('<', "&lt;")
-        .replace('>', "&gt;");
+        .replace('>', "&gt;")
+}
+
+fn info(package: &str, label: &str, cli: &Path, identifier: &str) -> io::Result<String> {
+    let label = escaped(label);
     let executable = cli
         .to_str()
         .filter(|s| !s.chars().any(char::is_control))
-        .ok_or(ErrorKind::InvalidInput)?
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;");
+        .map(escaped)
+        .ok_or(ErrorKind::InvalidInput)?;
     Ok(format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>

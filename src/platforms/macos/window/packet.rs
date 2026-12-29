@@ -151,40 +151,22 @@ impl Body<'_> {
         Ok(())
     }
 
+    /// Fields that nothing checks one by one, so they are waited for together.
+    fn words<const N: usize>(&mut self) -> io::Result<[u32; N]> {
+        let mut bytes = [[0; 4]; N];
+        self.fill(bytes.as_flattened_mut())?;
+        Ok(bytes.map(u32::from_le_bytes))
+    }
+
     fn word(&mut self) -> io::Result<u32> {
-        let mut bytes = [0; 4];
-        self.fill(&mut bytes)?;
-        Ok(u32::from_le_bytes(bytes))
+        let [word] = self.words()?;
+        Ok(word)
     }
 
     fn long(&mut self) -> io::Result<u64> {
         let mut bytes = [0; 8];
         self.fill(&mut bytes)?;
         Ok(u64::from_le_bytes(bytes))
-    }
-
-    fn integer(&mut self) -> io::Result<i32> {
-        Ok(self.word()?.cast_signed())
-    }
-
-    fn float(&mut self) -> io::Result<f32> {
-        Ok(f32::from_bits(self.word()?))
-    }
-
-    fn integers<const N: usize>(&mut self) -> io::Result<[i32; N]> {
-        let mut values = [0; N];
-        for value in &mut values {
-            *value = self.integer()?;
-        }
-        Ok(values)
-    }
-
-    fn floats<const N: usize>(&mut self) -> io::Result<[f32; N]> {
-        let mut values = [0.; N];
-        for value in &mut values {
-            *value = self.float()?;
-        }
-        Ok(values)
     }
 }
 
@@ -258,23 +240,24 @@ fn memory([width, height]: [i32; 2]) -> u64 {
     (pixels * 4).next_multiple_of(16384)
 }
 
-fn picture(body: &mut Body<'_>) -> io::Result<Picture> {
-    Ok(Picture {
-        token: body.long()?,
-        slot: body.word()?,
-        generation: body.word()?,
-    })
-}
-
 impl Picture {
+    /// The token comes with its low half first.
+    fn new([low, high, slot, generation]: [u32; 4]) -> Self {
+        Self {
+            token: u64::from(high) << 32 | u64::from(low),
+            slot,
+            generation,
+        }
+    }
+
     fn exists(self) -> bool {
         self.token != 0 && self.slot < SLOTS && self.generation != 0
     }
 }
 
 fn surface(body: &mut Body<'_>, size: [i32; 2]) -> io::Result<Source> {
-    let picture = picture(body)?;
-    let (bytes_per_row, opaque) = (body.word()?, body.word()?);
+    let [low, high, slot, generation, bytes_per_row, opaque] = body.words()?;
+    let picture = Picture::new([low, high, slot, generation]);
     let least = size[0].cast_unsigned() * 4;
     admit(picture.exists() && opaque <= 1 && (least..=least + 256).contains(&bytes_per_row))?;
     Ok(Source::Surface {
@@ -306,11 +289,20 @@ fn inside([left, top, right, bottom]: [i32; 4], most: [i32; 2]) -> bool {
 fn layer(body: &mut Body<'_>, size: [i32; 2]) -> io::Result<Layer> {
     const COLOR: u32 = 1;
     const OPAQUE: u32 = 2;
-    let picture = picture(body)?;
-    let (flags, color) = (body.word()?, body.word()?);
-    let frame: [f32; 4] = body.floats()?;
-    let (clip, crop) = (body.integers()?, body.integers()?);
-    let (alpha, reserved) = (body.float()?, body.word()?);
+    // One name for each word of the record, in its order.
+    #[rustfmt::skip]
+    let [
+        low, high, slot, generation, flags, color,
+        left, top, right, bottom,
+        clip_left, clip_top, clip_right, clip_bottom,
+        crop_left, crop_top, crop_right, crop_bottom,
+        alpha, reserved,
+    ] = body.words()?;
+    let picture = Picture::new([low, high, slot, generation]);
+    let frame = [left, top, right, bottom].map(f32::from_bits);
+    let clip = [clip_left, clip_top, clip_right, clip_bottom].map(u32::cast_signed);
+    let crop = [crop_left, crop_top, crop_right, crop_bottom].map(u32::cast_signed);
+    let alpha = f32::from_bits(alpha);
     admit(frame.iter().all(|side| side.abs() <= FARTHEST))?;
     admit(frame[0] < frame[2] && frame[1] < frame[3] && inside(clip, size))?;
     admit(alpha > 0. && alpha <= 1. && reserved == 0)?;
@@ -340,8 +332,9 @@ fn panel(
     image: Option<File>,
     base: Option<File>,
 ) -> io::Result<Panel> {
-    let size: [i32; 2] = body.integers()?;
-    let [x, y, scale, alpha] = body.floats()?;
+    let [width, height, x, y, scale, alpha] = body.words()?;
+    let size = [width, height].map(u32::cast_signed);
+    let [x, y, scale, alpha] = [x, y, scale, alpha].map(f32::from_bits);
     match &image {
         Some(image) => {
             admit(size.iter().all(|side| (1..=16384).contains(side)))?;
@@ -351,7 +344,8 @@ fn panel(
         None => admit(size == [0; 2])?,
     }
     let modal = if number >= MODAL {
-        let (base_frame, dim, reserved) = (body.word()?, body.float()?, body.word()?);
+        let [base_frame, dim, reserved] = body.words()?;
+        let dim = f32::from_bits(dim);
         admit(base_frame != 0 && reserved == 0 && (0. ..=1.).contains(&dim))?;
         admit((0. ..=1.).contains(&alpha))?;
         // Only a dialog that goes away is invisible, and it dims nothing.

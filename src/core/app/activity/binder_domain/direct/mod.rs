@@ -23,6 +23,29 @@ pub(in super::super) struct Session<'a> {
     pub(in super::super) drain_timeout: Duration,
 }
 
+/// A child of the session, by the way it was started. Only `posix_spawn`
+/// carries the port of the shared pictures.
+enum Spawned {
+    Std(Running),
+    Posix(crate::platforms::iosurface_hub::SpawnedProc),
+}
+
+impl Spawned {
+    fn try_wait(&mut self) -> io::Result<Option<std::process::ExitStatus>> {
+        match self {
+            Self::Std(r) => r.0.try_wait(),
+            Self::Posix(p) => p.try_wait(),
+        }
+    }
+
+    fn wait_success(self, name: &str, timeout: Duration) -> io::Result<()> {
+        match self {
+            Self::Std(r) => r.wait_success(name, timeout),
+            Self::Posix(p) => p.wait_success(name, timeout),
+        }
+    }
+}
+
 type Participant = (UnixStream, Principal, Option<[OwnedFd; 2]>);
 
 struct Direct {
@@ -88,7 +111,7 @@ fn run(
             impl Drop for StopAudio {
                 fn drop(&mut self) {
                     for channel in &self.0 {
-                        let _ = channel.shutdown(std::net::Shutdown::Both);
+                        crate::platforms::unix_stream::retire(channel);
                     }
                 }
             }

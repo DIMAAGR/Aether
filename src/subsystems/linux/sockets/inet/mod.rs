@@ -5,7 +5,7 @@
 mod messages;
 mod options;
 pub(in crate::subsystems::linux) use messages::buffer;
-pub(super) use messages::message;
+pub(super) use messages::{exchange, message};
 #[cfg(test)]
 use messages::source;
 use options::setting;
@@ -518,7 +518,7 @@ fn wait(host: &OwnedFd, write: bool, timeout: Option<Duration>) -> io::Result<bo
     Ok(ready.read || ready.write || ready.hangup || ready.error)
 }
 
-type Found = (Arc<Socket>, bool);
+pub(in crate::subsystems::linux) type Found = (Arc<Socket>, bool);
 
 fn find(fd: u64) -> Option<Found> {
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());

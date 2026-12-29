@@ -2,9 +2,12 @@
 //! adapter cross SCM_RIGHTS. The policy and server ends stay with the Core.
 use super::{binder_policy::Running, *};
 use crate::platforms::{fd_events, unix_rights};
-use std::os::{
-    fd::{AsFd, OwnedFd},
-    unix::fs::OpenOptionsExt,
+use std::{
+    ffi::OsStr,
+    os::{
+        fd::{AsFd, OwnedFd},
+        unix::fs::OpenOptionsExt,
+    },
 };
 
 mod artd;
@@ -61,6 +64,28 @@ fn log_reader(logs: &Path, name: &str, output: &File) -> io::Result<File> {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     Ok(file)
+}
+
+/// Pass on what `source` sets and what it removes. The child inherits the rest
+/// from this process, so a removal is a decision as much as a value is.
+fn copy_env<'a>(
+    command: &mut Command,
+    source: impl IntoIterator<Item = (&'a OsStr, Option<&'a OsStr>)>,
+) {
+    for (key, value) in source {
+        match value {
+            Some(value) => command.env(key, value),
+            None => command.env_remove(key),
+        };
+    }
+}
+
+/// The value of one option of the pinned profile. `option` ends in a space.
+fn profile_path(option: &str) -> io::Result<&'static str> {
+    PROFILE
+        .lines()
+        .find_map(|line| line.strip_prefix(option))
+        .ok_or(io::ErrorKind::InvalidData.into())
 }
 
 mod grants;

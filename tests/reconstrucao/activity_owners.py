@@ -420,14 +420,14 @@ impl Docs {fn name(&self,_:&str)->Option<String>{None}}
 struct Owner {documents:Docs,calls:usize,source:Arc<File>}
 impl Owner {
     fn media(&self)->Docs{Docs}
-    fn open_shared(&mut self,uri:&str)->io::Result<Arc<File>>{
+    fn open_shared(&mut self,uri:&str)->io::Result<(Arc<File>,Option<String>)>{
         self.calls+=1;
         if uri=="lost"{
             let path=std::fs::read_dir("stage")?.next().unwrap()?.path();
             assert_eq!(std::fs::read_dir(path)?.count(),2);
             return Err(io::ErrorKind::PermissionDenied.into())
         }
-        Ok(self.source.clone())
+        Ok((self.source.clone(),None))
     }
 ''' + method(acquisition, "receive_files_in") + r'''
 }

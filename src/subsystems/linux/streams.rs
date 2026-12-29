@@ -22,32 +22,36 @@ pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
 
     let files = FILES.lock().unwrap_or_else(|p| p.into_inner());
     let fd = fd as i32;
-    let property = files
-        .unix_stream(fd)
-        .filter(|stream| stream.is_property_service());
-    let log = files.log_socket(fd);
-    if files.character_device(fd) == Some(super::descriptors::CharacterDevice::Null)
-        && files.fcntl(fd, 3)? & 3 != 0
-    {
-        drop(files);
-        if !vectored {
-            return Ok(count as i64);
-        }
-        return Ok(match vectors(address as usize, count)? {
-            Ok(parts) => parts.iter().map(|(_, length)| *length as i64).sum(),
-            Err(errno) => errno,
-        });
-    }
-    if !files.is_stream(fd) && property.is_none() && log.is_none() {
-        return Ok(-EBADF);
-    }
     let status = files.fcntl(fd, 3)?;
     if status < 0 || status & 3 == 0 {
         return Ok(-EBADF);
     }
-    let stream = files.resolve_io(fd);
-    if stream.is_none() && property.is_none() && log.is_none() {
-        return Ok(-EBADF);
+    // An inherited stream is the usual output and is no other kind of sink.
+    let stream = if files.is_stream(fd) {
+        files.resolve_io(fd)
+    } else {
+        None
+    };
+    let mut property = None;
+    let mut log = None;
+    if stream.is_none() {
+        if files.character_device(fd) == Some(super::descriptors::CharacterDevice::Null) {
+            drop(files);
+            if !vectored {
+                return Ok(count as i64);
+            }
+            return Ok(match vectors(address as usize, count)? {
+                Ok(parts) => parts.iter().map(|(_, length)| *length as i64).sum(),
+                Err(errno) => errno,
+            });
+        }
+        property = files
+            .unix_stream(fd)
+            .filter(|stream| stream.is_property_service());
+        log = files.log_socket(fd);
+        if property.is_none() && log.is_none() {
+            return Ok(-EBADF);
+        }
     }
     drop(files);
 
@@ -160,14 +164,13 @@ pub(super) fn read_parts(args: [u64; 6], positional: bool) -> Result<i64, Pendin
     };
     let file = {
         let files = FILES.lock().unwrap_or_else(|p| p.into_inner());
-        let known = files.is_stream(fd as i32)
-            || files.pipe_end(fd as i32).is_some()
-            || files.inet(fd as i32).is_some();
-        let file = files.is_file(fd as i32);
-        if !files.readable(fd as i32) {
-            return Ok(-super::errno::EBADF);
+        let fd = fd as i32;
+        if !files.readable(fd) {
+            return Ok(-EBADF);
         }
-        if !known && !file && parts.len() > 1 {
+        // An inherited stream is a file here too.
+        let file = files.is_file(fd);
+        if !file && parts.len() > 1 && files.pipe_end(fd).is_none() && files.inet(fd).is_none() {
             return Err(Pending("readv de descritor sem fluxo de bytes"));
         }
         file
@@ -195,10 +198,12 @@ pub(super) fn read_parts(args: [u64; 6], positional: bool) -> Result<i64, Pendin
 pub(super) fn write_parts(args: [u64; 6]) -> Option<Result<i64, Pending>> {
     let [fd, address, count, ..] = args;
     let files = FILES.lock().unwrap_or_else(|p| p.into_inner());
-    let known = files.pipe_end(fd as i32).is_some()
-        || files.resolve_io(fd as i32).is_some()
-        || files.inet(fd as i32).is_some();
-    if files.is_stream(fd as i32) || !known {
+    let number = fd as i32;
+    if files.is_stream(number)
+        || files.resolve_io(number).is_none()
+            && files.pipe_end(number).is_none()
+            && files.inet(number).is_none()
+    {
         return None;
     }
     drop(files);
@@ -236,12 +241,7 @@ pub(super) fn read_stdin(mut stream: &File, address: usize, size: usize) -> Resu
     if count == 0 {
         return Ok(0);
     }
-    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    if !space.accessible(address, count, true)? {
-        return Ok(-EFAULT);
-    }
-    // SAFETY: SPACE keeps the confirmed writable range valid through the copy.
-    Ok(if unsafe { copy::write(address, &bytes[..count]) } {
+    Ok(if super::memory::write_control(address, &bytes[..count])? {
         count as i64
     } else {
         -EFAULT

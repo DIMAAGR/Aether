@@ -2,7 +2,7 @@
 //! valida o alvo e devolve JSON já saneado. Nenhuma saída do laboratório
 //! pode ser usada como substituto nem nenhuma mensagem de erro vira JSON.
 
-use super::{CoreRequest, Format, ProfileMode};
+use super::{CoreRequest, Format, ProfileMode, Scope};
 use crate::interfaces::cli::exit;
 use aether::activity::{ProfileMode as CaptureMode, Regime};
 use std::io::{self, Write};
@@ -13,7 +13,10 @@ pub(super) fn run(request: &CoreRequest, default: Regime) -> i32 {
         default,
         io::stdout(),
         io::stderr(),
-        aether::activity::launch_profiled,
+        |target, regime, mode| {
+            let selection = (mode, request.min_duration_ns);
+            aether::activity::launch_profiled(target, regime, selection)
+        },
     )
 }
 
@@ -24,12 +27,12 @@ fn execute(
     mut err: impl Write,
     launch: impl FnOnce(&str, Regime, CaptureMode) -> io::Result<(bool, Vec<u8>)>,
 ) -> i32 {
-    let Some(mode) = supported_mode(request) else {
-        let _ = writeln!(
-            err,
-            "profile: Core supports only aggregate or detailed opening profiles as JSON on stdout"
-        );
-        return exit::USAGE;
+    let mode = match supported_mode(request) {
+        Ok(mode) => mode,
+        Err(reason) => {
+            let _ = writeln!(err, "profile: {reason}");
+            return exit::USAGE;
+        }
     };
     let regime = match request.regime.as_deref() {
         None => default,
@@ -68,22 +71,30 @@ fn execute(
 }
 
 /// Uma operação sem suporte deve falhar antes de resolver o alvo. Não
-/// descartar silenciosamente um filtro ou converter trace em agregado.
-fn supported_mode(request: &CoreRequest) -> Option<CaptureMode> {
-    if !request.metrics.is_empty()
-        || request.scope.is_some()
-        || request.min_duration_ns.is_some()
-        || request.focuses != ["all"]
-        || request.format == Some(Format::Html)
-        || request.out_path.is_some()
-    {
-        return None;
+/// descartar silenciosamente um filtro ou converter trace em agregado. O motivo
+/// é fixo e nomeia a opção, sem repetir nenhum valor recebido.
+fn supported_mode(request: &CoreRequest) -> Result<CaptureMode, &'static str> {
+    // A capture already covers this package and no other. A wider scope would
+    // need its own arm here before it could be accepted.
+    match request.scope {
+        None | Some(Scope::Package) => (),
     }
-    match request.mode {
-        ProfileMode::Aggregate => Some(CaptureMode::Aggregate),
-        ProfileMode::Detailed => Some(CaptureMode::Detailed),
-        ProfileMode::Trace => None,
-    }
+    let refusal = if !request.metrics.is_empty() {
+        "--profile-metrics is unavailable, Core stages measure elapsed time only"
+    } else if request.focuses != ["all"] {
+        "--focus is unavailable, Core records every stage of the opening"
+    } else if request.format == Some(Format::Html) {
+        "--html is unavailable, Core writes JSON only"
+    } else if request.out_path.is_some() {
+        "--out is unavailable, Core writes JSON to stdout only"
+    } else {
+        return Ok(match request.mode {
+            ProfileMode::Aggregate => CaptureMode::Aggregate,
+            ProfileMode::Detailed => CaptureMode::Detailed,
+            ProfileMode::Trace => CaptureMode::Trace,
+        });
+    };
+    Err(refusal)
 }
 
 #[cfg(test)]
@@ -146,10 +157,10 @@ mod reconstrucao_opening {
         for options in [
             "--html",
             "--out capture.json",
-            "--trace",
+            "--trace --focus memory",
+            "--profile-scope package --html",
+            "--profile-min-duration 0ns --out capture.json",
             "--focus memory",
-            "--profile-scope package",
-            "--profile-min-duration 0ns",
             "--profile-metrics cpu",
         ] {
             let mut output = Vec::new();
@@ -164,6 +175,37 @@ mod reconstrucao_opening {
             assert_eq!(status, exit::USAGE, "{options}");
             assert!(output.is_empty());
             assert!(!errors.is_empty());
+        }
+    }
+
+    #[test]
+    fn selections_reach_the_core() {
+        for (options, wanted, least) in [
+            ("--trace", CaptureMode::Trace, None),
+            ("--profile-scope package", CaptureMode::Aggregate, None),
+            (
+                "--deep --profile-min-duration 0ns",
+                CaptureMode::Detailed,
+                Some(0),
+            ),
+            (
+                "--trace --profile-scope package --profile-min-duration 2us",
+                CaptureMode::Trace,
+                Some(2000),
+            ),
+        ] {
+            let request = intent(options);
+            assert_eq!(request.min_duration_ns, least);
+            let mut output = Vec::new();
+            let launch = |target: &str, _, mode| {
+                assert_eq!((target, mode), ("org.videolan.vlc", wanted));
+                Ok((true, br#"{"v":2}"#.to_vec()))
+            };
+            let status = execute(&request, Regime::default(), &mut output, io::sink(), launch);
+            assert_eq!(
+                (status, output.as_slice()),
+                (exit::OK, b"{\"v\":2}\n".as_slice())
+            );
         }
     }
 

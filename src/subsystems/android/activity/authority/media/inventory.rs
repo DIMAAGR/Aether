@@ -161,7 +161,19 @@ impl Media {
     pub(in super::super) fn open(&self, uri: &str, mode: &str) -> Result<File, Refusal> {
         let (needs, flags) = open_mode(mode)
             .ok_or_else(|| Refusal::Exception(DB_ILLEGAL_ARGUMENT, format!("Bad mode: {mode}")))?;
+        self.open_item(&self.item(uri)?, needs, flags)
+    }
+
+    /// The file of `uri` for reading, with the name of that same item.
+    pub(in super::super) fn open_named(&self, uri: &str) -> Result<(File, String), Refusal> {
         let item = self.item(uri)?;
+        let file = self.open_item(&item, READ, libc::O_RDONLY)?;
+        Ok((file, item.name().to_owned()))
+    }
+
+    /// Each lookup of an item reads the whole shared storage, so whoever has
+    /// it opens it. The file number still tells whether the name moved.
+    pub(super) fn open_item(&self, item: &Item, needs: i32, flags: i32) -> Result<File, Refusal> {
         if item.media.is_none() {
             return Err(missing());
         }
@@ -172,7 +184,7 @@ impl Media {
             ));
         }
         let open = || {
-            let directory = self.parent(&item)?;
+            let directory = self.parent(item)?;
             let name = item.name().as_bytes();
             // Even when the guest writes alone. See `Parcel::write_only`.
             let file = if flags & libc::O_APPEND != 0 {
@@ -256,6 +268,7 @@ impl Media {
         Ok(rows.len() as i32)
     }
 
+    #[cfg(test)]
     pub(in super::super) fn name(&self, uri: &str) -> Option<String> {
         self.item(uri).ok().map(|item| item.name().to_owned())
     }
@@ -265,7 +278,7 @@ impl Media {
         if target.id.is_none() {
             return target.collection.kind();
         }
-        self.item(uri).ok()?.kind()
+        self.items(&target).ok()?.pop()?.kind()
     }
 
     /// `MediaStore.scanFile`: nothing to index, only the row to name.

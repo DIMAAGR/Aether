@@ -231,6 +231,9 @@ fn source(_: &(),name:&str)->io::Result<File>{
 mod platforms {pub mod runtime {pub fn root()->std::path::PathBuf{std::path::PathBuf::new()}}}
 mod package_cache {
     pub const PRODUCT:&str="android";
+    pub fn image(_: &str)->std::io::Result<()>{Ok(())}
+    pub fn store()->std::io::Result<()>{Ok(())}
+    pub fn blob(digest:&str)->String{format!("/{}/{digest}",&digest[..2])}
     pub const PINS:&str="system.apk sy";
     pub fn directory(_: &std::path::Path)->std::io::Result<()>{Ok(())}
 }

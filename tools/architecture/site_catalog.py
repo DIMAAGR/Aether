@@ -190,7 +190,7 @@ def inspect(sources, target, features, data, decisions=None):
                         and owner == "platforms::macos::stages::timed", "invalid forwarder")
                 continue
             method, label, measure, context = detail
-            require(method in {"mark", "timed", "timed_bytes"}
+            require(method in {"mark", "timed", "timed_bytes", "timed_result"}
                     and (context == "direct" or set(context.split(",")) <= CONTEXT)
                     and measure == ("point" if method == "mark" else "span")
                     and re.fullmatch(r"[a-z0-9_.]+", label), "invalid site")

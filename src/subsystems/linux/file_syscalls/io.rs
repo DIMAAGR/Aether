@@ -54,77 +54,83 @@ pub(in super::super) fn read(args: [u64; 6], positional: bool) -> Result<i64, Pe
     if positional && (offset as i64) < 0 {
         return Ok(-22);
     }
-    if !positional
-        && let Some(result) = super::super::sockets::inet::buffer([fd, at, len, 0, 0, 0], false)
-    {
-        return result;
-    }
-    if len > READ_PART {
-        return read_whole(args, positional);
-    }
-    if !positional
-        && let Some(result) =
-            super::super::sockets::packets::try_read(fd as i32, at as usize, len as usize)
-                .or_else(|| super::super::sockets::pair_io(fd as i32, at as usize, len, 0, false))
-    {
-        return result;
-    }
     let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    // One critical section decides what the number is and serves a file from
+    // the table, so a close and a reuse cannot fall between the two. Only
+    // what is not a file needs the other kinds asked for.
+    let file = files.is_file(fd as i32);
+    if !file
+        && !positional
+        && let Ok(route) = super::super::sockets::route(&files, fd as i32)
+        && route.has_read()
+    {
+        drop(files);
+        drop(space);
+        return route.read(at, len);
+    }
     if !files.readable(fd as i32) {
         return Ok(-EBADF);
     }
-    if let Some((pipe, access)) = files.pipe_end(fd as i32) {
-        if access != 0 {
-            return Ok(-EBADF);
-        }
-        if positional {
-            return Ok(-29);
-        }
-        if len == 0 {
-            return Ok(0);
-        }
-        if !space.accessible(at as usize, len as usize, true)? {
-            return Ok(-EFAULT);
-        }
+    if file && len > READ_PART {
         drop(files);
         drop(space);
-        return super::super::fd_events::read_pipe(pipe.as_fd(), at as usize, len as usize);
+        return read_whole(args, positional);
     }
-    if let Ok(observer) = files.observer(fd as i32) {
-        if positional {
-            return Ok(-29);
-        }
-        let nonblock = files.fcntl(fd as i32, 3)? as u32 & super::super::inotify::NONBLOCK != 0;
-        drop(files);
-        drop(space);
-        return observer.read(at as usize, len as usize, nonblock);
-    }
-    if let Some(timer) = files.timer(fd as i32) {
-        if positional {
-            return Ok(-29);
-        }
-        if len < 8 {
-            return Ok(-22);
-        }
-        if !space.accessible(at as usize, 8, true)? {
-            return Ok(-EFAULT);
-        }
-        drop(files);
-        drop(space);
-        return timer.read(at as usize);
-    }
-    if let Some(counter) = files.event_counter(fd as i32) {
-        if positional {
-            return Ok(-29); // ESPIPE
-        }
-        if len < 8 {
-            return Ok(-22);
-        }
-        if !files.nonblocking(fd as i32) {
+    let len = len.min(READ_PART);
+    if !file {
+        if let Some((pipe, access)) = files.pipe_end(fd as i32) {
+            if access != 0 {
+                return Ok(-EBADF);
+            }
+            if positional {
+                return Ok(-29);
+            }
+            if len == 0 {
+                return Ok(0);
+            }
+            if !space.accessible(at as usize, len as usize, true)? {
+                return Ok(-EFAULT);
+            }
             drop(files);
             drop(space);
-            return super::super::eventfd::wait_read(&counter, at as usize);
+            return super::super::fd_events::read_pipe(pipe.as_fd(), at as usize, len as usize);
+        }
+        if let Ok(observer) = files.observer(fd as i32) {
+            if positional {
+                return Ok(-29);
+            }
+            let nonblock = files.fcntl(fd as i32, 3)? as u32 & super::super::inotify::NONBLOCK != 0;
+            drop(files);
+            drop(space);
+            return observer.read(at as usize, len as usize, nonblock);
+        }
+        if let Some(timer) = files.timer(fd as i32) {
+            if positional {
+                return Ok(-29);
+            }
+            if len < 8 {
+                return Ok(-22);
+            }
+            if !space.accessible(at as usize, 8, true)? {
+                return Ok(-EFAULT);
+            }
+            drop(files);
+            drop(space);
+            return timer.read(at as usize);
+        }
+        if let Some(counter) = files.event_counter(fd as i32) {
+            if positional {
+                return Ok(-29); // ESPIPE
+            }
+            if len < 8 {
+                return Ok(-22);
+            }
+            if !files.nonblocking(fd as i32) {
+                drop(files);
+                drop(space);
+                return super::super::eventfd::wait_read(&counter, at as usize);
+            }
         }
     }
     if len == 0 {
@@ -141,7 +147,9 @@ pub(in super::super) fn read(args: [u64; 6], positional: bool) -> Result<i64, Pe
         drop(space);
         return super::super::streams::read_stdin(&stream, at as usize, len as usize);
     }
-    files.materialize(fd as i32, |node| node.render(&mut space))?;
+    if !file {
+        files.materialize(fd as i32, |node| node.render(&mut space))?;
+    }
     let mut bytes = vec![0; len as usize];
     files.read(
         fd as i32,

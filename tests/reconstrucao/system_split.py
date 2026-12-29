@@ -160,7 +160,12 @@ mod package_cache {
     pub const PRODUCT:&str="prod";
     pub const PINS:&str="system/app/p.apk cd";
     pub fn directory(path:&Path)->io::Result<File>{Ok(path.to_string_lossy().into_owned())}
+    // The Store and the image moved to the owner of their directories.
+    pub fn image(name:&str)->io::Result<File>{directory(Path::new(name))}
+    pub fn store()->io::Result<File>{directory(Path::new("store"))}
+    pub fn blob(digest:&str)->String{format!("/{}/{digest}",&digest[..2])}
 }
+fn system_image()->io::Result<File>{package_cache::image(package_cache::SYSTEM)}
 #[derive(Default)]
 struct Trace { steps:Vec<String>, fail:String, manifest:Vec<u8>, guest:String }
 thread_local!{static TRACE:RefCell<Trace>=RefCell::default();}

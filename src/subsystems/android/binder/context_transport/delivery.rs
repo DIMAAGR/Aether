@@ -154,7 +154,8 @@ const LATE_PICKUP: std::time::Duration = std::time::Duration::from_millis(100);
 pub(super) fn late_pickup(endpoint: &Endpoint, tid: i64, call: &super::parcel::Incoming) {
     let waited = call.queued.elapsed();
     if waited >= LATE_PICKUP {
-        eprintln!(
+        let _ = writeln!(
+            std::io::stderr(),
             "binder: entrega tardia {} ms para pid={} tid={tid} code={} de pid={} uid={} oneway={}",
             waited.as_millis(),
             endpoint.pid,

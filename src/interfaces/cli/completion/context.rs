@@ -239,9 +239,9 @@ fn compute_raw(prev: &[String], current: &str) -> Vec<Candidate> {
             ("size", "The size kept for an app"),
             ("reset", "Back to the initial size of an app"),
         ]),
-        ("display", 2) if last == "zoom" => vocabulary::ZOOM_LEVELS
+        ("display", 2) if last == "zoom" => aether::display::ZOOM_LEVELS
             .iter()
-            .map(u16::to_string)
+            .map(u32::to_string)
             .filter(|z| matches_prefix(z, current))
             .map(|z| Candidate::new(z, "Display zoom percent"))
             .collect(),

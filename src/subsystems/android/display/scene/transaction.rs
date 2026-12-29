@@ -110,7 +110,13 @@ impl Scene {
                 return Err(Error::Invalid);
             }
         }
-        for &id in placements.keys() {
+        // Each frame of an app's video layer comes with a transaction that
+        // often moves nothing. Then the scene in place is the candidate.
+        let settled = self.projected == Some(display)
+            && placements
+                .iter()
+                .all(|(id, next)| *next == self.layers[id].placement);
+        for &id in placements.keys().filter(|_| !settled) {
             for relative in [false, true] {
                 let mut cursor = Some(id);
                 // The original scene is valid. Any new loop reachable here
@@ -127,12 +133,17 @@ impl Scene {
                 }
             }
         }
-        let windows = self.input_windows(&placements, display)?;
+        let windows = if settled {
+            None
+        } else {
+            Some(self.input_windows(&placements, display)?)
+        };
         self.latched_display = self.latched.map(|_| display);
-        if windows != *self.windows {
+        if let Some(windows) = windows.filter(|windows| *windows != *self.windows) {
             eprintln!("surfaceflinger: input windows={}", windows.len());
             self.windows = std::sync::Arc::new(windows);
         }
+        self.projected = Some(display);
         for (&id, placement) in &mut placements {
             let layer = self.layers.get_mut(&id).expect("validated layer");
             std::mem::swap(&mut layer.placement, placement);

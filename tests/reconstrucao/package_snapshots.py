@@ -28,6 +28,7 @@ def app_types():
     return r"""
 use std::io::{self,ErrorKind};
 mod axml{
+use std::sync::Arc;
 """ + part(source("axml"),"#[derive(Clone, Debug, PartialEq, Eq)]\npub(super) enum Value", "#[derive(Clone, Debug)]\npub(super) enum Event") + r"""
 }
 use axml::{Value,Attribute};
