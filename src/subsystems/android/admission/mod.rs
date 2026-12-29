@@ -148,6 +148,13 @@ impl AdmittedApp {
         Self::registered(|row| row.digest == hash)
     }
 
+    /// Zygote has no APK digest. Resolve only a compiled launch tuple here.
+    /// The supervisor checks the pinned APK before consuming the returned tag.
+    /// A session bound by digest must never join this lookup by package name.
+    pub(super) fn registered_launch(package: &str, target_sdk: u16) -> Option<Self> {
+        Self::registered(|row| row.package == package && row.target_sdk == target_sdk)
+    }
+
     // Only compiled rows have registry positions. Resolve the slice once,
     // then construct the handle for the matching row, never for the session.
     fn registered(matches: impl FnMut(&Row) -> bool) -> Option<Self> {

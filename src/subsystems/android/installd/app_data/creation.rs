@@ -161,7 +161,13 @@ impl AppData<'_> {
                 Ok(()) // no SDK sandbox runs for this app
             };
             if let Err(error) = result {
-                eprintln!("installd: {path}/{package}: {error}");
+                // Preserve the successful inodes even if the warning cannot be written.
+                use std::io::Write;
+                let _ = writeln!(
+                    io::stderr(),
+                    "level=WARN event=installd.io operation=sdk-sandbox kind={:?}",
+                    error.kind()
+                );
             }
         }
         Ok(())

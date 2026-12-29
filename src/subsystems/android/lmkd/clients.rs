@@ -89,7 +89,10 @@ impl Service {
             }
         };
         let Some(request) = Request::parse(&packet[..count]) else {
-            eprintln!("lmkd: ignored {:?} from {pid}", &packet[..count]);
+            // Never echo unparsed client bytes. A failed diagnostic must
+            // leave the connection ready for its next command.
+            use std::io::Write;
+            let _ = writeln!(io::stderr(), "level=WARN event=lmkd.ignored bytes={count}");
             return;
         };
         match request {

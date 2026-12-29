@@ -37,3 +37,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/triagem_ben17.md). BEN17 coteja a sequência de Health com o encerramento e recusa erros tardios.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/prontidao_bench_ea1c.md). BEN18 e BEN19 alinham a intenção e o verificador e cobrem a agenda de Gate. Sem medição.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/plano_coleta_health.md). Montagens e contratos para O1 a O3 em Health, incluindo saldo de descritores. Ainda sem custo medido.

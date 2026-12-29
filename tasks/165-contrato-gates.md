@@ -74,3 +74,5 @@ Todos cabem no caminho já ativado por `-l`, sem custo quando ninguém pede evid
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_health_cleanup.md). Cancelamento macOS confirmado na montagem. O saldo de Health não prova o do Binder. Investigar separadamente a morte concorrente.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/triagem_forget.md). Morte enfileirada antes da retirada confirmada sem RELEASE duplo. Saldo zero no Endpoint do piloto. R165-HEALTH6, TRACE1 e HEALTH9 aprovados individualmente.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/plano_coleta_health.md). Controle disponível desligado e três regimes no mesmo corpo de Health, sem rodar coleta.

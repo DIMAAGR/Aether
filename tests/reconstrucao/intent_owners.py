@@ -23,8 +23,9 @@ class IntentOwners(unittest.TestCase):
             self.assertIn("mod " + child + ";", facade)
             body = source(name, child).read_text()
             for symbol in functions:
-                self.assertIn("fn " + symbol + "(", body)
-                self.assertNotIn("fn " + symbol + "(", facade)
+                declaration = rf"\bfn {symbol}(?:<[^>]+>)?\("
+                self.assertRegex(body, declaration)
+                self.assertNotRegex(facade, declaration)
 
     def test_zygote(self):
         pilot(f'#[path="{source("zygote")}"] mod zygote;\n' + r"""
@@ -40,9 +41,7 @@ mod platforms { pub mod unix_stream {
 mod admission {
     #[derive(Clone,Copy)] pub struct AdmittedApp;
     impl AdmittedApp {
-        pub fn all()->impl Iterator<Item=Self>{std::iter::empty()}
-        pub fn package(self)->&'static str{unreachable!()}
-        pub fn target_sdk(self)->u16{unreachable!()}
+        pub fn registered_launch(package:&str,sdk:u16)->Option<Self>{None}
         pub fn tag(self)->u64{unreachable!()}
     }
 }

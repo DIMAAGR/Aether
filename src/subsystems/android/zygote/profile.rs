@@ -82,6 +82,17 @@ pub(super) const HOME: &[&str] = &[
     "--is-top-app",
 ];
 
+/// Both launch profiles carry a positive Java long in canonical decimal.
+/// Parsing bounds the value. Checking the first byte rules out signs and
+/// padding without allocating a second string to compare with the request.
+fn sequence(field: &str) -> Option<u64> {
+    let digits = field.strip_prefix("seq=")?;
+    if !matches!(digits.as_bytes().first(), Some(b'1'..=b'9')) {
+        return None;
+    }
+    Some(digits.parse::<i64>().ok()? as u64)
+}
+
 pub(super) fn probe(args: &[String]) -> Option<[u64; 4]> {
     let [head @ .., map, bind, class, seq] = args else {
         return None;
@@ -93,65 +104,52 @@ pub(super) fn probe(args: &[String]) -> Option<[u64; 4]> {
     if head.len() != PROBE.len() + usize::from(native) {
         return None;
     }
-    let (front, rest) = head.split_at(9);
-    // The full package tuple must match. Only the supervisor with the
-    // corresponding pinned APK may consume the distinct visual launch tag.
-    let visual = super::super::admission::AdmittedApp::all().find(|app| {
-        front.iter()
-            .chain(&rest[usize::from(native)..])
-            .zip(PROBE)
-            .all(|(given, expected)| {
-                if let Some(prefix) = expected.strip_suffix("dev.aether.activityprobe") {
-                    given.strip_prefix(prefix) == Some(app.package())
-                } else if expected.starts_with("--target-sdk-version=") {
-                    // ProcessList passes the manifest's targetSdkVersion, the
-                    // one the reviewed row pins (35 for the SDK fixtures).
-                    *given == format!("--target-sdk-version={}", app.target_sdk())
-                } else if expected.starts_with("--seinfo=") {
-                    // SELinuxMMAC writes the same target SDK into the seinfo.
-                    *given
-                        == format!(
-                            "--seinfo=default:targetSdkVersion={}:complete",
-                            app.target_sdk()
-                        )
-                } else {
-                    given == expected
-                }
-            })
-    });
-    if (head != PROBE && head != HOME && visual.is_none())
-        || native && visual.is_none()
-        || bind != "--bind-mount-data-dirs"
-        || class != "android.app.ActivityThread"
-    {
+    if bind != "--bind-mount-data-dirs" || class != "android.app.ActivityThread" {
         return None;
     }
-    let seq = seq.strip_prefix("seq=")?;
-    let sequence = seq.parse::<i64>().ok()?;
-    let package = match visual {
-        Some(app) => app.package(),
-        None if head == HOME => "dev.aether.home",
-        None => "dev.aether.activityprobe",
-    };
+    let sequence = sequence(seq)?;
+    let package = head[7].strip_prefix("--nice-name=")?;
     let field = map
         .strip_prefix("--pkg-data-info-map=")?
         .strip_prefix(package)?
         .strip_prefix(",null,")?;
     let inode = field.parse::<u64>().ok()?;
-    // Parsing checked the remaining digits and range. The leading byte
-    // excludes signs and zero padding without reformatting either field.
-    if !matches!(seq.as_bytes().first(), Some(b'1'..=b'9'))
-        || !matches!(field.as_bytes().first(), Some(b'1'..=b'9'))
-    {
+    if !matches!(field.as_bytes().first(), Some(b'1'..=b'9')) {
         return None;
     }
+    let tag = if head == HOME {
+        1
+    } else {
+        // ProcessList repeats the manifest SDK in SELinuxMMAC's seinfo.
+        // Match the wire spelling before lookup. Parsing alone would also
+        // accept a leading plus or padding, unlike a pinned decimal string.
+        let sdk = head[5].strip_prefix("--target-sdk-version=")?;
+        let target = sdk.parse::<u16>().ok()?;
+        let tail = &head[9 + usize::from(native)..];
+        if sdk.starts_with('+')
+            || (sdk.len() > 1 && sdk.starts_with('0'))
+            || head[..5] != PROBE[..5]
+            || head[6] != PROBE[6]
+            || head[8]
+                .strip_prefix("--seinfo=default:targetSdkVersion=")?
+                .strip_suffix(":complete")?
+                != sdk
+            || tail[0].strip_prefix("--app-data-dir=/data/user/0/")? != package
+            || tail[1].strip_prefix("--package-name=")? != package
+            || tail[2] != PROBE[11]
+        {
+            return None;
+        }
+        // A compiled row takes precedence over the built-in probe. Only a
+        // registered visual launch can pass an explicit instruction set.
+        match super::super::admission::AdmittedApp::registered_launch(package, target) {
+            Some(app) => app.tag(),
+            None if head == PROBE => 0,
+            None => return None,
+        }
+    };
     // A zero second inode distinguishes both fixture tags from the three real system inodes.
-    Some([
-        sequence as u64,
-        inode,
-        0,
-        visual.map_or(u64::from(head == HOME), |app| app.tag()),
-    ])
+    Some([sequence, inode, 0, tag])
 }
 
 /// Changes a platform compat config can disable: the image declares 272.
@@ -162,29 +160,38 @@ pub(super) const MAX_DISABLED_CHANGES: usize = 512;
 /// disables a change for the app (AET-170). Only its form is checked: change
 /// ids in increasing order, as `CompatConfig.getDisabledChanges` sorts them.
 /// The list grants nothing; the app installs it from `bindApplication`.
-pub(super) fn without_disabled_changes(args: &[String]) -> Option<Vec<String>> {
+///
+/// The socket worker owns the vector and can remove the one optional
+/// argument in place. Borrowed callers keep their original request.
+pub(super) fn without_disabled_changes<'a>(
+    args: impl Into<std::borrow::Cow<'a, [String]>>,
+) -> Option<Vec<String>> {
+    let args = args.into();
     const PREFIX: &str = "--disabled-compat-changes=";
     let Some(at) = args.len().checked_sub(3) else {
-        return Some(args.to_vec());
+        return Some(args.into_owned());
     };
     let Some(list) = args[at].strip_prefix(PREFIX) else {
-        return (!args.iter().any(|arg| arg.starts_with(PREFIX))).then(|| args.to_vec());
+        return (!args.iter().any(|arg| arg.starts_with(PREFIX))).then(|| args.into_owned());
     };
     let mut last = 0u64;
-    let mut count = 0;
-    for id in list.split(',') {
+    for (index, id) in list.split(',').enumerate() {
+        if index == MAX_DISABLED_CHANGES {
+            return None;
+        }
         let value = id.parse::<u64>().ok()?;
         // parse accepts a leading plus and padding. Reject both without allocating.
         if value <= last || !matches!(id.as_bytes().first(), Some(b'1'..=b'9')) {
             return None;
         }
         last = value;
-        count += 1;
     }
-    if count > MAX_DISABLED_CHANGES || args[..at].iter().any(|arg| arg.starts_with(PREFIX)) {
+    if args[..at].iter().any(|arg| arg.starts_with(PREFIX)) {
         return None;
     }
-    Some([&args[..at], &args[at + 1..]].concat())
+    let mut owned = args.into_owned();
+    owned.remove(at);
+    Some(owned)
 }
 
 pub(super) fn system_ui(args: &[String]) -> Option<[u64; 4]> {
@@ -195,11 +202,7 @@ pub(super) fn system_ui(args: &[String]) -> Option<[u64; 4]> {
         return None;
     }
     let mut request = [0; 4];
-    let sequence = seq.strip_prefix("seq=")?.parse::<i64>().ok()?;
-    if sequence <= 0 || *seq != format!("seq={sequence}") {
-        return None;
-    }
-    request[0] = sequence as u64;
+    request[0] = sequence(seq)?;
     let mut fields = data.strip_prefix("--pkg-data-info-map=")?.split(',');
     for (slot, name) in request[1..].iter_mut().zip([
         "android",

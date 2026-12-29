@@ -97,3 +97,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_media_end.md). Fila terminal preservada. Divergência com leitura do Android 15 r1 exige diferencial.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/revisao_grants_74d1.md). Observador e entrega de escolhas protegidos antes dos efeitos. FAC10 continua em diagnóstico.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_zygote_dispatch.md). O socket drena antes do descarte do slot. Perfil compartilha sequência e preserva tupla, escolha do primeiro par pacote e SDK e exclusão da sessão externa.

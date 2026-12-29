@@ -95,6 +95,20 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Zygote and refusal paths](../research/reconstrucao/metodos_4dcc1f15.md).** The index accounts for 7,793 methods. The offline library and test check passed with warnings. Frozen legacy hashes were checked without execution.
+
+**2026-12-29 · [AET-165](../../tasks/165-contrato-gates.md) · [Observation controls](../research/reconstrucao/plano_coleta_health.md).** Prepared isolated Health collection for three observation modes. R165-09 remains unmeasured.
+
+**2026-12-29 · [AET-253](../../tasks/253-preservacao-isolamento.md) · [Health observation harness](../research/reconstrucao/plano_coleta_health.md).** BEN20–24 passed, including two offline builds and synthetic validation of observation modes. No benchmark ran.
+
+**2026-12-29 · [AET-242](../../tasks/242-governanca-arquitetural.md) · [Case plan and individual adapters](../research/reconstrucao/metodos_4dcc1f15.md).** Twelve synthetic controls passed for planning and exact Python and Rust selection. The static catalog accounted for 1,370 IDs.
+
+**2026-12-29 · [AET-247](../../tasks/247-admissao-identidade.md) · [Compiled launch identity](../research/reconstrucao/tdd_zygote_dispatch.md).** Admission now resolves the first compiled launch pair without admitting bound sessions. ZR3 and ADM2–3 passed.
+
+**2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [Zygote command ownership](../research/reconstrucao/tdd_zygote_dispatch.md).** Four local controls passed. Last-row lookup went from 13 catalog accesses to one. Owned normalization used zero allocations with zero, one and 512 IDs.
+
+**2026-12-29 · [AET-245](../../tasks/245-perfil-controles.md) · [Closed refusal diagnostics](../research/reconstrucao/triagem_logs_ea1c.md).** Zygote and LMKD socket controls and installd failure pilots preserved replies and behavior with unwritable stderr. UID and package evidence still has dependent readers.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Binder and evidence readiness](../research/reconstrucao/metodos_ea1c5ca1.md).** The four method ledgers contain 7,790 reviewed bodies. Both the instrumented Core and minimal CLI compiled. Runtime cost is pending.
 
 **2026-12-29 · [AET-253](../../tasks/253-preservacao-isolamento.md) · [Measurement plan preflight](../research/reconstrucao/prontidao_bench_ea1c.md).** Plan generation accepts all three Gate observation modes. Producer and verifier now reject inconsistent measurement configurations before the first slot.

@@ -288,9 +288,7 @@ pub(crate) fn run(){
 mod admission{
     #[derive(Clone,Copy)]pub struct AdmittedApp;
     impl AdmittedApp{
-        pub fn all()->impl Iterator<Item=Self>{[Self].into_iter()}
-        pub fn package(self)->&'static str{"demo.launch"}
-        pub fn target_sdk(self)->u16{36}
+        pub fn registered_launch(package:&str,sdk:u16)->Option<Self>{(package=="demo.launch" && sdk==36).then_some(Self)}
         pub fn tag(self)->u64{2}
     }
 }
@@ -318,16 +316,17 @@ pub fn run(){
         let mut bad=visual.clone();bad[index].push('!');assert!(probe(&bad).is_none());
     }
     visual.swap(9,10);assert!(probe(&visual).is_none());
-    println!("probe {regular:?} native {native:?}");assert!(regular.0<=2&&native.0<=4);
+    println!("probe {regular:?} native {native:?}");assert_eq!((regular,native),((0,0),(0,0)));
 }
 }
 fn main(){zygote::run()}
 """)
 
     def test_exchange(self):
+        channel = production("zygote/channel")
         pilot(METER + r"""
 use std::{io::{self,Read,Write},net::Shutdown,os::unix::net::UnixStream};
-""" + function(production("zygote/channel"),"exchange") + r"""
+""" + function(channel,"retire") + function(channel,"exchange") + r"""
 fn main(){
     let (mut own,mut peer)=UnixStream::pair().unwrap();
     let frame=[0x12345678_abcdef01,2,3,u64::MAX];

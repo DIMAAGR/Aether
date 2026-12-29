@@ -87,7 +87,13 @@ impl AppData<'_> {
                     .open(&name)
                     .and_then(|directory| self.delete(&parent, &name, &directory));
                 if let Err(error) = deleted {
-                    eprintln!("installd: {path}/{name}: {error}");
+                    // Rejected entry names can contain arbitrary text. Continue cleanup.
+                    use std::io::Write;
+                    let _ = writeln!(
+                        io::stderr(),
+                        "level=WARN event=installd.io operation=cleanup-invalid kind={:?}",
+                        error.kind()
+                    );
                 }
             }
         }

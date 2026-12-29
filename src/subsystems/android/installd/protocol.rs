@@ -72,7 +72,15 @@ pub(super) fn answer(
             match dispatch(proof, app_data, method, call) {
                 Ok(value) => return value.bytes,
                 Err(failure) => {
-                    eprintln!("installd: {} failed: {failure:?}", method.unwrap_or("?"));
+                    // check_installd_boot looks for "failed". The full message
+                    // belongs in the Binder reply, even when stderr is unavailable.
+                    let _ = writeln!(
+                        io::stderr(),
+                        "level=WARN event=installd.failed method={} exception={} status={}",
+                        method.unwrap_or("unknown"),
+                        failure.exception,
+                        failure.code
+                    );
                     failure.write(&mut reply);
                 }
             }

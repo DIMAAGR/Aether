@@ -22,6 +22,12 @@ INSTANCE = re.compile(rb'"monotonic_ns":([0-9]{1,20}),"pid":[0-9]{1,10},')
 
 def check(run, journal, stderr, status):
     """Consume raw bytes and the corresponding BEN13 fields, never a filtered trace."""
+    _callbacks(run, stderr, status)
+    require(run.get("mode") in ("R", "D", "O3"), "unsupported observation")
+    _journal(run, journal)
+
+
+def _callbacks(run, stderr, status):
     require(type(status) is int and status == 0, "owner did not exit cleanly")
     require(isinstance(run, dict) and run.get("unit") == "uptime_ns", "wrong clock")
     for key in ("started", "ended", "lost", "events", "written", "pid", "completed"):
@@ -30,15 +36,20 @@ def check(run, journal, stderr, status):
             and run["completed"] == 1 and run["lost"] == 0, "invalid owner window")
     require(isinstance(stderr, bytes) and stderr == CALLBACKS,
             "unexpected callback sequence or diagnostic")
-    mode = run.get("mode")
-    require(mode in ("R", "D", "O3"), "unsupported observation")
+
+
+def _journal(run, journal):
+    mode = run["mode"]
     require(isinstance(journal, bytes) and len(journal) == run["written"] <= 7 * 384,
             "invalid journal size")
     bench_receipts.observed(mode, run["events"], run["written"], {})
-    if mode != "O3":
+    if mode in ("R", "D"):
+        return
+    require(run["events"] == 7, "missing cycle edges")
+    if mode == "O1":
         return
     rows = journal.splitlines(keepends=True)
-    require(len(rows) == run["events"] == 7, "missing cycle edges")
+    require(len(rows) == run["events"], "missing cycle edges")
     fixture = (Path(__file__).parent / "fixtures/health.jsonl").read_bytes()
     previous = run["started"]
     for row, expected in zip(rows, fixture.splitlines(keepends=True), strict=True):

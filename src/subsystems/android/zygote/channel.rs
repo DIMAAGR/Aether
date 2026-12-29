@@ -12,6 +12,14 @@ use std::{
 
 const ABI: &[u8] = b"arm64-v8a"; // The only ABI admitted by the ARM64 worker.
 
+/// Darwin may reject SHUT_RDWR when a client has already sent EOF.
+/// Close the write direction first so the peer can drain the reply even
+/// while the worker slot or supervisor retains a duplicate descriptor.
+fn retire(socket: &UnixStream) {
+    let _ = socket.shutdown(Shutdown::Write);
+    let _ = socket.shutdown(Shutdown::Read);
+}
+
 fn exchange(control: &mut UnixStream, request: [u64; 4]) -> io::Result<i32> {
     let mut result = [0; 4];
     let mut frame = [0; 32];
@@ -23,9 +31,7 @@ fn exchange(control: &mut UnixStream, request: [u64; 4]) -> io::Result<i32> {
         .and_then(|()| control.read_exact(&mut result))
     {
         // A partial frame must never leak into the next connection.
-        // Darwin can reject SHUT_RDWR after the peer sent EOF.
-        let _ = control.shutdown(Shutdown::Write);
-        let _ = control.shutdown(Shutdown::Read);
+        retire(control);
         return Err(error);
     }
     Ok(i32::from_le_bytes(result))
@@ -56,7 +62,7 @@ fn serve(mut socket: &UnixStream, mut control: UnixStream) -> io::Result<()> {
                 socket.write_all(&(-1i32).to_be_bytes())?;
             }
             [first, ..] if first == "--runtime-args" => {
-                let admitted = without_disabled_changes(&args);
+                let admitted = without_disabled_changes(args);
                 let pid = if let Some(request) = admitted
                     .as_deref()
                     .and_then(|args| system_ui(args).or_else(|| probe(args)))
@@ -64,8 +70,9 @@ fn serve(mut socket: &UnixStream, mut control: UnixStream) -> io::Result<()> {
                     let pid = exchange(&mut control, request)?;
                     if pid <= 0 { -1 } else { pid }
                 } else {
-                    // Diagnostics only: the tuple an unadmitted start carried.
-                    eprintln!("zygote: refused {}", args.join(" "));
+                    // Arguments may carry private data. A closed diagnostic
+                    // sink must not prevent the negative PID reaching the client.
+                    let _ = writeln!(io::stderr(), "level=WARN event=zygote.refused");
                     -1
                 };
                 socket.write_all(&pid.to_be_bytes())?;
@@ -96,9 +103,13 @@ impl Connection {
             .name("zygote-protocol".into())
             .spawn(move || {
                 if let Err(error) = serve(&server, control) {
-                    eprintln!("zygote: {error}");
+                    let _ = writeln!(
+                        io::stderr(),
+                        "level=WARN event=zygote.channel kind={:?}",
+                        error.kind()
+                    );
                 }
-                let _ = server.shutdown(Shutdown::Both);
+                retire(&server);
             })?;
         *slot = Some(Self {
             cancel,
