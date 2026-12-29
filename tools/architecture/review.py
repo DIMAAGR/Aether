@@ -91,6 +91,7 @@ def queue(bodies, ledger, digests):
 
 ROOT = Path(__file__).resolve().parents[2]
 NOTES = ROOT / "docs/research/reconstrucao"
+QUEUE_HEADER = "file\torigin\tmethod\tsites\tgroups\toccurrences\tmacros\tloop_sites\twait_sites\tstatus\tevidence"
 HEADER = "file\torigin\tmethod\tsha256\tdecision\tevidence"
 # --calls records paths relative to src. Never select the source tree
 # independently from its ledger, even if two crates share identical files.
@@ -179,7 +180,7 @@ def main():
         bodies = inventory(stream, sizes)
     ledger = locate(ledger, digests)
     rows = queue(bodies, ledger, digests)
-    print("file\torigin\tmethod\tsites\tgroups\toccurrences\tmacros\tloop_sites\twait_sites\tstatus\tevidence")
+    print(QUEUE_HEADER)
     for row in rows:
         print(*row, sep="\t")
     for path, origin in sorted(ledger.keys() - bodies.keys()):

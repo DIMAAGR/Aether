@@ -1,0 +1,72 @@
+# AET-248 · Identidade e divisão do domínio Binder
+
+## Decisão proposta
+
+É viável preservar a árvore lógica. A migração simultânea dos oito arquivos exige primeiro uma prova de identidade para seis deles. O [mapa](indices/migracao.tsv) fornece onze destinos físicos. A árvore em 6ffb8fe2 ainda declara tudo em arquivos irmãos de activity. Todos os oito arquivos consultados estavam limpos. Esta leitura não altera o produto, os testes ou o inventário. Consulta e processamento locais pelo Context Mode, estado via RTK, contagens extraídas de [legado.tsv](legado.tsv) e das fontes. Não houve compilação nem execução de casos.
+
+A [referência de módulos do Rust](https://doc.rust-lang.org/reference/items/modules.html) distingue o identificador de mod do arquivo escolhido por path. Aqui as declarações relevantes são externas, fora de blocos inline. O caminho explícito resolve a partir do diretório físico da fonte declarante. O nome de libtest segue o módulo lógico, inclusive quando um pub use encurta a API de produção.
+
+## Mapa verificável
+
+A raiz da biblioteca é src/lib.rs:9 → core/mod.rs:3 → app/mod.rs:3–4 (keystore) → app/activity.rs:95 → binder_domain. O reexport de activity em lib.rs:24 e o de session_broker em activity.rs:97 não removem o prefixo core::app::activity::binder_domain. Abaixo, caminhos relativos a src/core/app/activity. Os arquivos finais da terceira coluna estão sob binder_domain/. A coluna final conta somente os casos históricos. Cada caso tem sufixo tests seguido de nome e inclui os ignorados.
+
+| Origem | Nome sob binder_domain | Destinos físicos | Legado |
+| --- | --- | --- | ---: |
+| binder_domain.rs | próprio módulo | mod.rs, participants.rs, broker.rs | 3 |
+| artd.rs | artd | artd.rs | 4 |
+| binder_grants.rs | grants | grants.rs | 4 |
+| binder_services.rs | services | services.rs | 5 |
+| child_sample.rs | child_sample | child_sample.rs | 0 |
+| installer.rs | installer | installer.rs | 3 |
+| managed.rs | managed | managed.rs | 6 |
+| direct_domain.rs | direct | direct/mod.rs, direct/participants.rs | 4 |
+
+São 29 casos históricos em sete origens. binder_services.rs:249–263 tem ainda reconstrucao_stop::status_is_not_proof_of_a_stop_request, adicionado durante a campanha. Conservar também esse módulo inteiro. Em artd.rs:367–370 há um filho que seleciona literalmente core::app::activity::binder_domain::artd::tests::confined_artd_denies_private_data_and_writes com --exact. A anotação ignore em 265 deve sobreviver, assim como a de direct_domain.rs:462. Uma alteração do nome pode fazer o filho selecionar zero testes. Nenhuma prova deve usar só o código de saída da seleção.
+
+### Arestas físicas
+
+* binder_domain.rs:10–20 e 263–268 usa path para artd, child_sample, direct, installer, managed, grants e services. Em binder_domain/mod.rs usar as mesmas declarações lógicas sem path, incluindo a visibilidade de child_sample e direct. Reter DispatchGate, internal_vold, Service e session_broker nos mesmos escopos. A nova declaração mod direct resolve direct/mod.rs. Não criar um segundo direct.rs.
+* binder_domain.rs:24–27 usa layout e session. São origens suplementares da AET-165. Manter no novo pai os paths explícitos ../broker_layout.rs e ../session_broker.rs. Dentro de session_broker.rs:10–11, broker_trace.rs continua relativo à origem de session. Não mover esses três arquivos no recorte. A importação super::gate_trace continua no mesmo escopo da fachada.
+* direct_domain.rs:12–15 declara angle e presenter. No novo direct/mod.rs usar ../../angle.rs e ../../presenter.rs até a AET-250. Preservar pub(in super::super) de presenter, Session e start_allocator. O caminho lógico de regime::ComponentUse em 18 permanece. Angle e presenter têm mais três e sete casos históricos, respectivamente. Não somá-los aos 29. Incluí-los na comparação do subgrafo transitivo por dependerem da resolução do pai.
+* A futura AET-250 pode retirar os paths quando angle.rs e presenter/mod.rs estiverem dentro de direct. O destino de presenter não equivale a presenter/mod.rs ao lado da antiga origem. Aplicar o mesmo controle de identidade antes da troca. Não usar cópia, symlink, arquivo órfão, include de teste ou reexport de outro módulo como substituto da aresta original.
+
+## Fronteira dos métodos e dos efeitos
+
+* Conservar Domain (30–40), Broker (270–278), stream 42, log 49 e log_reader 57 na fachada. O teste local em 358–379 e services::tests em binder_services.rs:386 constroem Broker com literais. Manter campos privados no pai permite as construções dos filhos e preserva a ordem de destruição. Mover impl Domain (69–261) para participants.rs, com prepare e launch visíveis até activity via pub(in super::super). O chamador é binder_policy.rs:119,160. Manter os pré-controles de fase, o modo de medição, a transferência de decisões e os papéis do layout em ordem. A configuração, a reserva duplicada de LMKD e os pares por ator têm efeitos separados. Não eliminar chamadas repetidas de criação de socket ou entrega de descritor.
+* launch:127–259 reconfere binding, escreve o plano, monta a herança de descritores na ordem de layout, define grants do primeiro serviço, publica o trace antes de spawn, solta o Command, transfere os clientes e então emite PID. Preservar os caminhos de erro com Running desde o spawn, a duração dos clientes até a entrega e o timeout. O submódulo participants pode acessar os tipos privados do pai. Não expor uma nova função pública de montagem.
+* Levar impl Drop for Broker e impl Broker das linhas 280–352 para broker.rs. supervise mantém visibilidade até activity para binder_policy.rs:165. monitor permanece privado. Drop limpa serviços antes do filho. Não reordenar isso ao mover os impls. O monitor refaz interesses após swap_remove, trata interrupção e percorre eventos ao contrário. Preservar o erro do monitor e as junções de compilador, instalador e servidor. Os descritores consultados em canais diferentes não são leituras redundantes.
+* Em direct/mod.rs deixar Session, Participant, Direct, Clients, run, stage, start_allocator, registration_pair, registration e with_manager. Os testes em 363,365,371,379,421 e 451 leem campos, desestruturam clientes e chamam supervise. Transferir o impl Direct (222–345) para direct/participants.rs com prepare e unsafe supervise visíveis só ao pai. Preservar o comentário de segurança, ACL, oito pares com papéis distintos, propriedades, canais silenciosos e a duração do avaliador até depois do join. Se for obrigatório posicionar Clients fisicamente no filho, usar pub(super) em tipo e campos com importação privada no pai. Isso aumenta a superfície da mudança e requer prova adicional. Preferir manter a definição no pai e a construção no filho.
+* As seis folhas artd, grants, services, child_sample, installer e managed podem viajar sem alteração de bytes. Cada uma continua filha direta de binder_domain. Seus imports de super, métodos e limites de visibilidade não ganham um nível lógico. app_worker.rs:4,825,834, regime.rs:479,501–503, boot_files.rs:256 e visual_request/mod.rs:25 dependem desse escopo. O processo hosted mantém o seletor session-broker e o caminho de laboratório permanece separado.
+
+## O que o congelamento prova
+
+[Inventory](../../../tools/architecture/inventory.py) obtém a base por baseline 113 e associa os nomes à origem anterior. blocks 70 registra nome e digest do contexto dos módulos inline mais o corpo com atributos. Não registra o caminho dos módulos externos que incluíram o arquivo nem todos os auxiliares ao redor de cada teste. require_names 125 verifica multiplicidades e check 156–183 exige o multiconjunto histórico, permitindo novos testes. A rotina source 34 recusa caminhos absolutos, travessia e links. Preservar essas condições, inclusive quando a prova vier de um destino autorizado.
+
+destination 147–153 reconhece o caso de uma origem ausente que virou sua própria pasta com mod.rs prevista. Aceita binder_domain.rs → binder_domain/mod.rs para três casos. artd, grants, services, installer, managed e direct não cabem nessa regra. Os 26 casos correspondentes ficariam sem origem reconhecida mesmo com nome lógico e bytes idênticos. child_sample não é origem inline e requer verificação própria de consumidor. Trocar destination para escolher o primeiro destino existente, usar somente basename ou buscar o digest em qualquer arquivo aceitaria um corpo correto fora do escopo ou desconectado da crate.
+
+### Referência adicional de bytes
+
+Digest SHA-256 do sufixo a partir do primeiro #[cfg(test)] até o fim de cada origem em 6ffb8fe2. Para child_sample a referência é o arquivo inteiro. Confrontar também os arquivos inteiros das folhas no instante da transferência. Não regenerar o manifesto congelado.
+
+| Origem | Linha | SHA-256 |
+| --- | ---: | --- |
+| binder_domain | 354 | 11247331ecc0339bbf193af5c232ccd811e1cc7dc7e02ae73858938ee951469f |
+| artd | 188 | 1c9634c35add1f90ac34ca74b6e9824756d357cc0ed882e63a9dd2184a54876d |
+| binder_grants | 336 | 7b5e386d02c55a6e672aa54f6d70dc80be3d8abf35c9b173129a548b805366a7 |
+| binder_services | 249 | 1bcff153b305db9de189a1b19050eb294f5b228a9fab559f8002e2ceec957ca9 |
+| installer | 388 | 1b087353166638935b4740223060a30daf95b7e8112ec22fd24cf975e73f7adf |
+| managed | 471 | a617f1951c43e6b7616bd08fd6d63a70a3eacb1e2762cd715d1b63aa2b578064 |
+| direct_domain | 347 | 5fc97df72be841684fece98d47b79dbc56c889cf762ce399f95297fbdd136f81 |
+| child_sample | arquivo | 59ca992afd77153722c76afa0d696e279d06c8766ffb8ac58bda69158f1af4f4 |
+
+## Prova antes de mover
+
+1. **BD1, identidade da cadeia.** Preparar em TDD uma regra restrita às seis transferências adicionais, com origem exata, destino único que contém o bloco, nome lógico e cadeia de declarações esperada. Vincular à linha de migração e ao digest da origem congelada. Usar representação sintática dos itens externos, preferencialmente syn no instrumento existente. Exigir o caminho desde a raiz da biblioteca, cfg de keystore, nomes e visibilidade de cada declaração e ausência de segundo caminho válido ou alias. Recusar declaração inline substituta, item sob cfg falso, cfg_attr que redirecione, comentário ou string contendo mod, symlink, destino fora da árvore, origem e destino simultâneos, duas origens reclamando o mesmo destino e participante sem ligação ao pai. Não resolver ../ contra a entrada do inventário. Ele só é parte do path Rust conhecido para os vizinhos não movidos. Comparar o arquivo resolvido com caminho normalizado autorizado.
+2. **BD2, bytes e multiplicidade.** Exercitar a regra com uma árvore artificial privada mínima, sem executar o legado. Mesmo nome de teste em dois módulos deve conservar a identidade externa e a contagem individual. Trocar apenas um módulo, mudar o atributo ignore, perder um auxiliar, mudar o corpo, substituir os arquivos de grants e services ou deixar o original órfão deve falhar. Um novo caso com nome distinto pode coexistir. Não alterar a expectativa de checks de outros projetos. O controle de sufixo integral acima protege esta transferência. Para permitir futuros testes novos, não convertê-lo em exigência global permanente sobre o arquivo final.
+3. **BD3, prova do compilador.** Com autorização específica, obter antes e depois a lista da biblioteca com a mesma toolchain e features, via libtest --list --format terse, incluindo marcação de ignorados por listagem --ignored --list. Segundo a [documentação rustc](https://doc.rust-lang.org/rustc/tests/index.html), --list enumera sem executar os testes. Usar recepção bruta com status e identidade do alvo, sem filtros de substring para a comparação. Exigir conjunto não vazio, uma ocorrência de cada nome qualificado dos 29 históricos, dos dez vizinhos e do caso novo de services. Comparar o multiconjunto completo antes e depois para o prefixo, incluindo os ignorados em lista própria, e separar adições autorizadas. Arquivar também os hashes e a revisão de cada árvore e nunca reaproveitar a lista de outro binário. A listagem não substitui prova de execução, cobertura de build alternativo ou integridade de código. Se a listagem não for autorizada, manter a confirmação de libtest pendente e usar o verificador estático com dublê de árvore.
+4. **BD4, sequência e encerramento.** Antes da divisão criar controles isolados para transferência ordenada de clientes, recusa de canal inválido e falha intermediária, serviço ainda pendente, retirada em ordem inversa, liberação antes de autoridade, falha simultânea de monitor e join, e recusa de tela ou manager ausente. Medir operações por papel e não por contagem de expressões semelhantes. Exigir os 13 e 15 lugares conforme perfil e os oito pares diretos, comparando com layout e os consumidores. Não iniciar processos reais nesses pilotos.
+5. **Montagem de pilotos novos.** Sete arquivos em tests/reconstrucao leem as origens atuais. broker_wire.py, BrokerWire.test_handoff lê o seletor e procura o início de launch na linha 177. Mudar a montagem para participants.rs e normalizar apenas a visibilidade nova no extrator. supervision_text.py, SupervisionText.test_supervision_formats_once passa a ler log em mod.rs. worker_domains.py, WorkerDomains.test_cleanup, test_diagnostic e test_mounts usam direct/mod.rs e grants.rs. diagnostic_event.py, DiagnosticEvent.test_samples usa artd.rs e services.rs. gate_trace.py, Trace.test_worker_scope usa grants.rs. managed_drain.py, ManagedDrain.test_shutdown_ack e test_first_residue usam managed.rs. child_sample.py, Sample.test_live_probes e test_one_line_allocation usam child_sample.rs. Conservar todas as asserções e versões de dublês. Verificar também BrokerWire.test_parent_order no caso de alteração de session. Não confundir src/interfaces/cli/installer.rs ou package_installer.rs com a origem deste recorte.
+
+## Ordem e reversão
+
+Primeiro autorizar e demonstrar os pilotos de identidade em árvore privada. Em seguida migrar como unidade o pai gerenciado e seus filhos, incluindo a resolução dos caminhos ainda externos. Separar o domínio direto numa segunda etapa se necessário, mantendo provisoriamente path = "../direct_domain.rs" no pai novo. A declaração no arquivo direto antigo continua resolvendo angle e presenter no diretório inicial. A etapa final elimina o path temporário de direct e ajusta os dois caminhos externos. Conferir as projeções de migração e a origem dos 29 casos antes de registrar qualquer conclusão. Em falha, restaurar as declarações e a localização dos arquivos juntos, com os extratores associados. Não aceitar a mera presença da árvore de diretórios como prova.

@@ -79,7 +79,7 @@ def exercise(case):
             (path / (name + ".hash")).write_text(sha256(data).hexdigest())
         (path / "digest.rs").write_text(digest.replace(
             anchor, anchor + "\ncrate::HASHES.lock().unwrap().push(bytes.len());"))
-        types = parent[parent.index("pub const MAX_ENTRY_SIZE"):parent.index("#[cfg(test)]\nmod tests")]
+        types = parent[parent.index("const MIB:"):parent.index("#[cfg(test)]\nmod tests")]
         types += "\nmod inventory {\n" + function(
             (PACKAGE / "inventory.rs").read_text(), "native_abi") + "\n}"
         stages = linux[linux.index("pub fn admit_package_code("):linux.index("/// What may run of")]
@@ -126,8 +126,8 @@ mod platforms {
     }
 }
 mod android {pub mod package {
-    use crate::{core::constants::units::MIB,shared::codecs::zip::{ZipError,ZipErrorKind}};
-    use std::fmt;
+    #[path="@SRC/subsystems/android/package/diagnostics.rs"] mod diagnostics;
+    pub use diagnostics::{ApkError, ErrorKind};
     @TYPES
     mod inspection {
         use super::{ApkError, ErrorKind, MAX_TOTAL_EXTRACTED};

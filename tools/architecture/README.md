@@ -40,3 +40,12 @@ Keep the scope with each receipt. The report format has no crate identifier. Fil
 ## Migration coverage
 
 Run `python3 -B tools/architecture/migration.py` in the checkout. It compares the current planning tables to one staged Git inventory. Exit 1 means an unresolved physical difference and exit 2 indicates invalid input or failed enumeration. Each row retains the intended action and owner. The report distinguishes proposal, supplement and explicit exclusions. File presence alone cannot establish that a consumer uses its new owner. See the [scope and limitations](../../docs/research/reconstrucao/tdd_migration.md).
+## Manual architecture report
+
+After reconstruction, use a clean checkout and Python 3.11 or newer. Choose a fresh report directory outside the repository. The command builds only the analyzer with its locked dependencies.
+
+```sh
+"$HOME/.local/share/aether-context-tools/bin/evidence-run" python3 -B tools/architecture/governance.py "$report"
+```
+
+Read `results.jsonl` for exit codes and blocked steps. Each producer keeps its own stdout and stderr. The four method queues must be complete. `profiles.json` groups equivalent sets of local features for source analysis. This report cannot establish runtime behavior or compiler coverage. The [manual workflow](../../.github/workflows/architecture.yml) also checks the frozen manifest digest and records tool versions. Leave it idle until validation is authorized.

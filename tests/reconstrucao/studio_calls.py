@@ -176,7 +176,7 @@ fn main(){
 ''')
 
     def test_performance(self):
-        src = (STUDIO / "pages/performance.rs").read_text()
+        src = (STUDIO / "pages/performance/mod.rs").read_text()
         select = src[src.index("}));", src.index("this.view.perf = i;")) + 4:]
         select = select[:select.index("col()\n")]
         pilot(SHARED + r'''

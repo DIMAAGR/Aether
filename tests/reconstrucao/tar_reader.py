@@ -106,7 +106,7 @@ impl Distribution {
         }
         Ok(())
     }
-""" + method("    pub fn copy(", "    /// Everything") + r"""
+""" + method("snapshot", "    pub fn copy(", "    /// Everything") + r"""
 }
 fn main(){
     let part=Component{name:"unit".into(),group:String::new(),compressed:0,entry:String::new()};
@@ -127,10 +127,10 @@ fn main(){
 """)
 
     def test_stamp(self):
-        src = distribution() + method("impl Stamp {", "/// A recognized package") + r"""
+        src = distribution() + method("archive", "impl Stamp {", "impl Distribution {") + r"""
 struct Distribution;
 impl Distribution {
-""" + method("    pub fn open(", "        let zip = ZipFile::open") + r"""
+""" + method("archive", "    pub fn open(", "        let zip = ZipFile::open") + r"""
         let _=stamp;
         Ok(Distribution)
     }
@@ -147,8 +147,8 @@ fn main(){
         pilot(src.replace("file.metadata()?", "{ SAMPLES.fetch_add(1,Relaxed); file.metadata()? }"))
 
 
-def method(first, end):
-    src = (ROOT / "src/subsystems/android/package/gapps/mod.rs").read_text()
+def method(module, first, end):
+    src = (ROOT / f"src/subsystems/android/package/gapps/{module}.rs").read_text()
     return src[src.index(first):src.index(end, src.index(first))]
 
 
@@ -157,4 +157,4 @@ def distribution():
 use std::{io::{self,Read},fs::{self,File},fmt,os::unix::fs::MetadataExt,
           sync::atomic::{AtomicUsize,Ordering::Relaxed}};
 static SAMPLES: AtomicUsize=AtomicUsize::new(0);
-""" + method("#[derive(Clone, Copy, Debug, PartialEq, Eq)]", "impl Stamp {")
+""" + method("mod", "#[derive(Clone, Copy, Debug, PartialEq, Eq)]", "/// A recognized package")

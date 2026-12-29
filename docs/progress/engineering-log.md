@@ -95,6 +95,16 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Package, Studio and source checks](../research/reconstrucao/metodos_3d393b00.md).** 7,744 decisions in four scopes and 990 registered cases. 24 of 130 redistributions have every destination. The migration check still exits 1.
+
+**2026-12-29 · [AET-247](../../tasks/247-admissao-identidade.md) · [Package boundaries](../research/reconstrucao/tdd_package_split.md).** Six focused cases plus two archive and two admission controls passed. The isolated ZIP fixture uses Stored.
+
+**2026-12-29 · [AET-245](../../tasks/245-perfil-controles.md) · [Performance page](../research/reconstrucao/tdd_performance_split.md).** Deferred serialization and borrowed sessions passed focused controls and GPUI compilation.
+
+**2026-12-29 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Binder module identity](../research/reconstrucao/tdd_module_identity.md).** Four synthetic selectors passed. Compiler identity and transfer remain separate.
+
+**2026-12-29 · [AET-242](../../tasks/242-governanca-arquitetural.md) · [Manual architecture report](../research/reconstrucao/tdd_governance.md).** Five synthetic controls and six schema consumer checks passed. No CI dispatch.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Review and integration over 6ffb8fe2](../research/reconstrucao/metodos_6ffb8fe2.md).** The ledger now covers 7,744 bodies. Frozen fingerprints passed. An initial test compilation caught a private method in the netd split. The corrected check passed. Migration still reports missing destinations.
 
 **2026-12-29 · [AET-245](../../tasks/245-perfil-controles.md) · [Studio and allocation reports](../research/reconstrucao/metodos_6ffb8fe2.md).** The Studio check passed with Admin and GPUI. Three groups needed 30 summaries instead of 60. The legacy reader requested 120 symbol addresses instead of 125.

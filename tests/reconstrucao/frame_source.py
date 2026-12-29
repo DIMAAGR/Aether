@@ -181,7 +181,7 @@ class FrameSource(unittest.TestCase):
 
     def test_collector_refresh(self):
         collector = (STUDIO / "collect.rs").read_text().split("#[cfg(test)]\nmod tests {", 1)[0]
-        page = (STUDIO / "pages/performance.rs").read_text()
+        page = (STUDIO / "pages/performance/mod.rs").read_text()
         method = page[page.index("    pub fn frames_of("):page.index("    pub fn performance(")]
         choice = "Some(SessionChoice::FrameChart(None))"
         probe = REFRESH.replace("// FRAMES_OF", method).replace("CHOICE", choice)

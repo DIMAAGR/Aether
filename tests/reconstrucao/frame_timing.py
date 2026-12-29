@@ -4,7 +4,7 @@ import unittest
 from .selecao import ROOT, pilot
 
 ADMIN = ROOT / "interfaces/admin/src/timeline.rs"
-PERF = ROOT / "interfaces/studio/src/pages/performance.rs"
+PERF = ROOT / "interfaces/studio/src/pages/performance/mod.rs"
 
 
 class FrameTiming(unittest.TestCase):
@@ -40,7 +40,7 @@ fn main() {
 """)
 
     def test_bounded_axis(self):
-        source = PERF.read_text()
+        source = PERF.with_name("timeline.rs").read_text()
         scale = source[source.index("let step = ["):source.index("let track =")]
         pilot(r"""
 fn scale(total: f64) -> (f64, usize) {
@@ -61,7 +61,11 @@ fn main() {
 """)
 
     def test_consumer_scope(self):
-        source = PERF.read_text()
+        page = PERF.read_text()
+        # Reconstruct the old method order for the same scope assertions.
+        cut = page.index("    fn resource(")
+        source = "\n".join((page[:cut], PERF.with_name("timeline.rs").read_text(),
+                            page[cut:], PERF.with_name("comparison.rs").read_text()))
         startup = source.split("fn startup(", 1)[1].split("fn resource(", 1)[0]
         compare = source.split("fn compare(", 1)[1]
         resource = source.split("fn resource(", 1)[1].split("fn compare(", 1)[0]

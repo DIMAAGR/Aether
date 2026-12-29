@@ -37,6 +37,7 @@ tests/fixtures/netlink-trunc/probe.c	AET-243	Fixture de truncamento em netlink
 tools/architecture/README.md	AET-242	Análise estrutural e oráculos imutáveis da campanha
 tools/architecture/calls.rs	AET-242	Análise estrutural e oráculos imutáveis da campanha
 tools/architecture/focused.py	AET-242	Análise estrutural e oráculos imutáveis da campanha
+tools/architecture/governance.py	AET-242	Coordenador de evidências estáticas por perfil e interface
 tools/architecture/inventory.py	AET-242	Análise estrutural e oráculos imutáveis da campanha
 tools/architecture/inventory_calls.rs	AET-242	Análise estrutural e oráculos imutáveis da campanha
 tools/architecture/layers.rs	AET-242	Análise estrutural e oráculos imutáveis da campanha
@@ -48,6 +49,8 @@ tools/architecture/metrics.rs	AET-242	Análise estrutural e oráculos imutáveis
 tools/architecture/migration.py	AET-253	Reconciliação da árvore proposta com o índice
 tools/architecture/review.py	AET-242	Análise estrutural e oráculos imutáveis da campanha
 tools/architecture/test_focused.py	AET-242	Análise estrutural e oráculos imutáveis da campanha
+tools/architecture/test_governance.py	AET-242	Controles negativos de governança, escopos e matriz
 tools/architecture/test_inventory.py	AET-242	Análise estrutural e oráculos imutáveis da campanha
 tools/architecture/test_migration.py	AET-253	Contraprovas da contabilidade de migração
+tools/architecture/test_module_identity.py	AET-242	Provas privadas de endereço lógico e físico de testes
 tools/architecture/test_review.py	AET-242	Análise estrutural e oráculos imutáveis da campanha

@@ -1,0 +1,46 @@
+name: Architecture report
+
+# Manual validation after the reconstruction. No push or PR trigger.
+"on":
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
+      CARGO_BUILD_JOBS: "1"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify the historical manifest and prepare the source analyzer
+        run: |
+          echo '39cb97f3b24b4a8d464051051b53abf9fa4620d152e9e99250bc1c6acd15091b  tools/architecture/legacy.json' | sha256sum --check
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          rustc -Vv
+          python3 --version
+      - name: Check library boundaries, frozen tests, migrations and method decisions
+        run: python3 -B tools/architecture/governance.py "$RUNNER_TEMP/architecture"
+      - name: Record the analyzed checkout and host tools
+        if: "!cancelled()"
+        run: |
+          directory="$RUNNER_TEMP/architecture"
+          mkdir -p "$directory"
+          git rev-parse HEAD > "$directory/revision.txt"
+          rustc -Vv > "$directory/rustc.txt"
+          cargo -V > "$directory/cargo.txt"
+          python3 --version > "$directory/python.txt"
+          uname -sm > "$directory/host.txt"
+      - name: Retain the reports including failures
+        if: "!cancelled()"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: architecture
+          path: ${{ runner.temp }}/architecture
+          if-no-files-found: error
+          retention-days: 7

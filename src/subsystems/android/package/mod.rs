@@ -5,56 +5,54 @@
 //! qualquer leitura de conteúdo, e cada extração em memória tem limite
 //! próprio e um orçamento total.
 
-use std::fmt;
-
-use crate::core::constants::units::MIB;
-use crate::shared::codecs::zip::{ZipError, ZipErrorKind};
+mod diagnostics;
+pub use diagnostics::{ApkError, ErrorKind};
 
 mod axml;
 #[cfg(feature = "keystore")]
 mod icon;
 #[cfg(feature = "keystore")]
 pub(crate) use icon::launcher_metadata;
+#[cfg(feature = "keystore")]
+pub(crate) mod contents;
 mod dex;
 mod inspection;
 mod inventory;
 mod resource_table;
-mod theme;
 pub mod signature;
-#[cfg(feature = "keystore")]
-pub(crate) mod contents;
-#[cfg(feature = "keystore")]
-pub(crate) use inspection::{inspect_permissions, outline};
+mod theme;
+pub(crate) use inspection::DigestCheckedApk;
 pub(crate) use inspection::inspect_with_arm64_native_compat_and_digest;
 #[cfg(feature = "keystore")]
 pub(crate) use inspection::{built_for_4k, loadable_library};
-#[cfg(feature = "keystore")]
-pub(crate) use inspection::{platform_manifest_from_file, provided_libraries_from_file};
-pub(crate) use inspection::DigestCheckedApk;
 pub use inspection::{
     extract_native_library, inspect, inspect_file, native_code_images, read_file,
 };
+#[cfg(feature = "keystore")]
+pub(crate) use inspection::{inspect_permissions, outline};
 #[cfg(feature = "keystore")]
 pub(crate) use inspection::{
     platform_manifest, unverified_manifest, unverified_manifest_for_providers,
     unverified_manifest_light,
 };
+#[cfg(feature = "keystore")]
+pub(crate) use inspection::{platform_manifest_from_file, provided_libraries_from_file};
 /// `Build.VERSION.SDK_INT` and `RESOURCES_SDK_INT` of the reference.
 pub(crate) const DEVICE_SDK: i32 = 35;
 
 pub(crate) mod app_info;
+#[cfg_attr(not(feature = "keystore"), allow(dead_code))]
+pub(crate) mod authenticator;
 pub(crate) mod authority;
 #[cfg_attr(not(feature = "keystore"), allow(dead_code))]
 pub(crate) mod dynamic_colors;
-mod intent_filter;
-#[cfg_attr(not(feature = "keystore"), allow(dead_code))]
-pub(crate) mod authenticator;
-#[cfg_attr(not(feature = "keystore"), allow(dead_code))]
-pub(crate) mod locale_config;
 #[cfg(feature = "keystore")]
 pub mod gapps;
-pub mod microg;
+mod intent_filter;
+#[cfg_attr(not(feature = "keystore"), allow(dead_code))]
+pub(crate) mod locale_config;
 mod manifest;
+pub mod microg;
 #[cfg(all(test, feature = "keystore"))]
 pub(crate) use manifest::review_product_apk;
 pub(crate) mod parcel_info;
@@ -236,6 +234,9 @@ pub use dex::DexHeader;
 pub(crate) use manifest::{ACTION_MAIN, CATEGORY_INFO, CATEGORY_LAUNCHER};
 pub use manifest::{ActivityDeclaration, Manifest};
 
+// Inspection budgets apply to every caller, including headless readers.
+const MIB: u64 = 1024 * 1024;
+
 /// Maior APK lido.
 pub const MAX_APK_SIZE: u64 = 256 * MIB;
 /// Maior `AndroidManifest.xml` extraído.
@@ -248,65 +249,6 @@ pub const MAX_TOTAL_EXTRACTED: u64 = 256 * MIB;
 /// Granularidade de alinhamento de bibliotecas no APK, igual à página do
 /// contrato de 16 KiB.
 pub const LIBRARY_ALIGNMENT: u64 = 16 * 1024;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ErrorKind {
-    Read,
-    Archive,
-    Manifest,
-    Dex,
-    Library,
-}
-
-impl ErrorKind {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Read => "leitura",
-            Self::Archive => "zip",
-            Self::Manifest => "manifesto",
-            Self::Dex => "dex",
-            Self::Library => "biblioteca",
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ApkError {
-    pub kind: ErrorKind,
-    pub message: String,
-}
-
-impl ApkError {
-    pub(crate) fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
-        Self {
-            kind,
-            message: message.into(),
-        }
-    }
-}
-
-impl fmt::Display for ApkError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {}", self.kind.label(), self.message)
-    }
-}
-
-impl std::error::Error for ApkError {}
-
-impl From<ZipError> for ApkError {
-    fn from(error: ZipError) -> Self {
-        let detail = match error.kind {
-            ZipErrorKind::Truncated => "truncado",
-            ZipErrorKind::Malformed => "estrutura inválida",
-            ZipErrorKind::Unsupported => "fora do recorte",
-            ZipErrorKind::Duplicate => "entrada duplicada",
-            ZipErrorKind::Path => "caminho inválido",
-            ZipErrorKind::Limit => "limite",
-            ZipErrorKind::Checksum => "integridade",
-        };
-        Self::new(ErrorKind::Archive, format!("{detail}: {}", error.message))
-    }
-}
 
 #[cfg(test)]
 mod tests {

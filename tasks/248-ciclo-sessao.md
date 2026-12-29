@@ -51,3 +51,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/migracao_sessao.md). VD1–3 passaram. Separação do código instalado e da fachada ainda pendente.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_visual_code.md). Contratos de código e dispatch separados com a posse explícita no pai.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_module_identity.md). Os quatro controles sintáticos passaram. A transferência ainda exige conferência pelo compilador.

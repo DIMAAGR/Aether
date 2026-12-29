@@ -154,3 +154,5 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_6c97e75c.md). Quatro raízes Rust com 7.740 decisões e 945 seletores cadastrados. CLI, Settings, ciclos e medições focais. Migração tem 94 origens sem destino presente e 23 parciais.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_6ffb8fe2.md). 7.744 decisões, 972 seletores, 21 redistribuições com destinos presentes, 18 parciais, 91 ausentes. Continuidade da fase 3.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_3d393b00.md). 7.744 decisões e 990 seletores cadastrados. 24 de 130 redistribuições têm todos os endereços. Fase 3 em andamento.

@@ -7,6 +7,7 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 import re
 import sys
 from collections import Counter, defaultdict
@@ -144,6 +145,152 @@ def freeze(root, output):
         json.dump({"files": files, "inline": cases}, stream, sort_keys=True)
 
 
+# Only these external declarations have a reviewed AET-248 route. The
+# migration table describes physical work, not a Rust name or permission to
+# substitute an arbitrary source for an oracle.
+ACTIVITY = "src/core/app/activity/"
+BINDER = ACTIVITY + "binder_domain/"
+DIRECT = ACTIVITY + "direct_domain.rs"
+BINDER_ROUTES = {
+    ACTIVITY + old + ".rs": tuple(BINDER + target for target in targets)
+    for old, targets in {
+        "binder_domain": ("mod.rs", "participants.rs", "broker.rs"),
+        "artd": ("artd.rs",),
+        "binder_grants": ("grants.rs",),
+        "binder_services": ("services.rs",),
+        "child_sample": ("child_sample.rs",),
+        "installer": ("installer.rs",),
+        "managed": ("managed.rs",),
+        "direct_domain": ("direct/mod.rs", "direct/participants.rs"),
+    }.items()
+}
+
+
+def declarations(path, required, *, suite=False, ancestor=False):
+    """Recognize only the reviewed spelling, modulo comments and whitespace.
+
+    An external module must be an item in the declaring file, never an
+    occurrence inside a literal, conditional wrapper or macro argument.
+    Check the whole header so an extra cfg cannot hide a historical suite.
+    """
+    if suite:
+        required = (*required, "#[cfg(test)] mod tests {")
+    headers = [tuple(m[0] for m in tokens(header)) for header in required]
+    expected = {header[-2]: header for header in headers}
+    words = [m[0] for m in tokens(path.read_text(encoding="utf-8"))]
+    seen = set()
+    start = 0
+    stack = []
+    closing = {"{": "}", "(": ")", "[": "]"}
+    for i, word in enumerate(words):
+        if word in ("#", "include", "macro_rules") and words[i + 1:i + 2] == ["!"]:
+            raise ValueError(path)
+        if suite and word == "#" and words[i + 1:i + 4] == ["[", "test", "]"] and stack != ["}"]:
+            raise ValueError(path)
+        if word == "mod":
+            name, end = words[i + 1:i + 3]
+            if name == "r" and end == "#":
+                raise ValueError(path)
+            if name in expected:
+                if stack or name in seen or tuple(words[start:i + 3]) != expected[name]:
+                    raise ValueError(path)
+                seen.add(name)
+            elif end == ";" and (not ancestor or "path" in words[start:i]):
+                raise ValueError(path)
+        if word in closing:
+            stack.append(closing[word])
+        elif word in (")", "]", "}"):
+            if not stack or stack.pop() != word:
+                raise ValueError(path)
+        if not stack and word in (";", "}"):
+            start = i + 1
+    if stack or seen != expected.keys():
+        raise ValueError(path)
+
+
+def present(path):
+    return path.is_symlink() or path.exists()
+
+
+def require_binder_plan(plan, destinations):
+    # Also reject aliases from unrelated rows on case-insensitive volumes.
+    seen = set()
+    reserved = {name.casefold() for name in destinations}
+    for row in plan:
+        old = row["origem"]
+        targets = tuple(row["destinos"].split(","))
+        if old not in BINDER_ROUTES:
+            if any(os.path.normpath(name).casefold() in reserved for name in targets):
+                raise ValueError(old)
+            continue
+        if (old in seen or targets != BINDER_ROUTES[old]
+                or row.get("tarefa") != "AET-248" or row.get("decisão") != "redistribuir"):
+            raise ValueError(old)
+        seen.add(old)
+    if seen != BINDER_ROUTES.keys():
+        raise ValueError(BINDER)
+
+
+def binder_targets(root, plan):
+    """Resolve one coherent snapshot, never independent per-row guesses."""
+    destinations = {target for group in BINDER_ROUTES.values() for target in group}
+    if not any(present(root / name) for name in destinations):
+        # Keep the pre-migration contract. A new table row alone cannot
+        # authorize a different facade for a missing historical module.
+        return {name: name for name in BINDER_ROUTES}
+    require_binder_plan(plan, destinations)
+
+    # Direct can be transferred independently after its parent. In either
+    # state forbid competing Rust default candidates and stale originals.
+    partial = present(root / DIRECT)
+    targets = {old: group[0] for old, group in BINDER_ROUTES.items()}
+    if partial:
+        targets[DIRECT] = DIRECT
+        destinations.difference_update(BINDER_ROUTES[DIRECT])
+    obsolete = BINDER_ROUTES.keys() - set(targets.values())
+    if partial:
+        obsolete.update(BINDER_ROUTES[DIRECT])
+    for name in obsolete:
+        if present(root / name):
+            raise ValueError(name)
+
+    ancestors = {
+        "src/lib.rs": "mod core;",
+        "src/core/mod.rs": "pub(crate) mod app;",
+        "src/core/app/mod.rs": '#[cfg(feature="keystore")] pub mod activity;',
+        "src/core/app/activity.rs": "mod binder_domain;",
+    }
+    active = destinations | set(targets.values())
+    for name in active | ancestors.keys():
+        alternate = (name.removesuffix("/mod.rs") + ".rs" if name.endswith("/mod.rs")
+                     else name.removesuffix(".rs") + "/mod.rs")
+        if present(root / alternate):
+            raise ValueError(alternate)
+    if partial and present(root / (BINDER + "direct.rs")):
+        raise ValueError(DIRECT)
+    for name, header in ancestors.items():
+        declarations(source(root, name), [header], ancestor=True)
+
+    for sibling in ("broker_trace", "broker_layout", "angle", "presenter"):
+        source(root, ACTIVITY + sibling + ".rs")
+    declarations(source(root, ACTIVITY + "session_broker.rs"), ['#[path="broker_trace.rs"] mod trace;'])
+    direct = "pub(super) mod direct;"
+    parent = ["mod artd;", "pub(super) mod child_sample;", "mod installer;", "mod managed;",
+              "mod grants;", "mod services;", "mod participants;", "mod broker;",
+              '#[path="../broker_layout.rs"] mod layout;', '#[path="../session_broker.rs"] mod session;',
+              '#[path="../direct_domain.rs"] ' + direct if partial else direct]
+    prefix = "" if partial else "../../"
+    children = [f'#[path="{prefix}angle.rs"] mod angle;',
+                f'#[path="{prefix}presenter.rs"] pub(in super::super) mod presenter;']
+    if not partial:
+        children.append("mod participants;")
+    modules = {BINDER + "mod.rs": parent, targets[DIRECT]: children}
+    for name in active:
+        declarations(source(root, name), modules.get(name, ()),
+                     suite=name in targets.values() and name != BINDER + "child_sample.rs")
+    return targets
+
+
 def destination(root, name, moves):
     # Moving a Rust file to its own facade preserves the module identity.
     # Other destinations need a separate libtest identity proof.
@@ -162,13 +309,24 @@ def check(root, output):
     for name, names in inline.items():
         require_names(name, saved["inline"][name], names)
     migrations = root / "docs/research/reconstrucao/indices/migracao.tsv"
-    moves = {}
-    if migrations.exists():
-        moves = {r["origem"]: r["destinos"].split(",") for r in rows(migrations)}
+    plan = rows(migrations) if migrations.exists() else []
+    moves = {r["origem"]: r["destinos"].split(",") for r in plan}
+    binder = {}
+    if inline.keys() & BINDER_ROUTES.keys():
+        try:
+            binder = binder_targets(root, plan)
+        except (OSError, ValueError):
+            # Reject the group but still report unrelated regressions.
+            pass
     errors = []
     for name, original in saved["files"].items():
         try:
-            target = destination(root, name, moves) if name in inline else name
+            if name in BINDER_ROUTES and name in inline:
+                if name not in binder:
+                    raise ValueError(name)
+                target = binder[name]
+            else:
+                target = destination(root, name, moves) if name in inline else name
             path = source(root, target)
             if name in inline:
                 wanted = Counter(map(tuple, saved["inline"][name]))
