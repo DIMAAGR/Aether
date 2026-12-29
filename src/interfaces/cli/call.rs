@@ -23,16 +23,19 @@ pub(super) fn supervise(request: &Request) -> i32 {
     // O filho herda um caminho absoluto, porque roda com ambiente vazio.
     let library = std::path::absolute(&request.library).unwrap_or_else(|_| request.library.clone());
     let library = library.display().to_string();
+    // Só uma das formas de argv chega ao supervisor. Ambas podem consumir
+    // o caminho já convertido sem retirar o original do pedido.
     let child_args: Vec<String> = match &request.target {
-        Target::Call { symbol, args } => [RUNNER_MODE, "call", &library, symbol]
-            .into_iter()
-            .map(str::to_owned)
-            .chain(args.iter().map(i64::to_string))
-            .collect(),
-        Target::Probe => [RUNNER_MODE, "probe", &library]
-            .into_iter()
-            .map(str::to_owned)
-            .collect(),
+        Target::Call { symbol, args } => [
+            RUNNER_MODE.to_owned(),
+            "call".to_owned(),
+            library,
+            symbol.clone(),
+        ]
+        .into_iter()
+        .chain(args.iter().map(i64::to_string))
+        .collect(),
+        Target::Probe => vec![RUNNER_MODE.to_owned(), "probe".to_owned(), library],
     };
 
     let outcome = match supervisor::run(&exe, &child_args, request.timeout) {

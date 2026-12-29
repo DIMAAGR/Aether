@@ -20,21 +20,26 @@ pub(in super::super) fn verify_16k_wx_separation(
         _ => None,
     };
     let page_of = |addr: u64| addr / PAGE_SIZE;
-    let mut exec_pages = std::collections::BTreeSet::new();
-    for seg in segments.iter().filter(|s| s.flags.execute) {
-        let p0 = page_of(seg.vaddr);
-        let p1 = page_of(seg.end() - 1);
-        for p in p0..=p1 {
-            exec_pages.insert(p);
-        }
-    }
+    // validate_load_impl delivers disjoint loads in address order. Only
+    // then can a mutable span discard earlier executable pages forever.
+    let ordered = segments
+        .windows(2)
+        .all(|pair| pair[0].end() <= pair[1].vaddr);
+    let executable = || {
+        segments
+            .iter()
+            .filter(|s| s.flags.execute)
+            .map(|s| (page_of(s.vaddr), page_of(s.end() - 1)))
+    };
+    let mut cursor = executable().peekable();
     for seg in segments.iter().filter(|s| s.flags.write) {
         // The linker seals the whole last page of `PT_GNU_RELRO`, which may
         // end past the segment that it protects.
-        let (r_start, r_end) = relro_range.unwrap_or((seg.end(), seg.end()));
+        let limit = seg.end();
+        let (r_start, r_end) = relro_range.unwrap_or((limit, limit));
         let mutable_spans = [
-            (seg.vaddr, seg.end().min(r_start)),
-            (seg.vaddr.max(r_end), seg.end()),
+            (seg.vaddr, limit.min(r_start)),
+            (seg.vaddr.max(r_end), limit),
         ];
         for (start, end) in mutable_spans {
             if start >= end {
@@ -42,18 +47,28 @@ pub(in super::super) fn verify_16k_wx_separation(
             }
             let p0 = page_of(start);
             let p1 = page_of(end - 1);
-            for p in p0..=p1 {
-                if exec_pages.contains(&p) {
-                    return Err(ElfError::new(
-                        ErrorKind::Alignment,
-                        format!(
-                            "conflito W^X na página de 16 KiB {:#x}: código executável e dados mutáveis fora de PT_GNU_RELRO ({:#x}..{:#x}) compartilham a mesma página",
-                            p * PAGE_SIZE,
-                            start,
-                            end
-                        ),
-                    ));
-                }
+            let conflict = if ordered {
+                while cursor.next_if(|&(_, last)| last < p0).is_some() {}
+                cursor
+                    .peek()
+                    .and_then(|&(first, _)| (first <= p1).then_some(first.max(p0)))
+            } else {
+                // Preserve the first conflicting page even for unsorted input.
+                executable()
+                    .filter(|&(first, last)| first <= p1 && last >= p0)
+                    .map(|(first, _)| first.max(p0))
+                    .min()
+            };
+            if let Some(p) = conflict {
+                return Err(ElfError::new(
+                    ErrorKind::Alignment,
+                    format!(
+                        "conflito W^X na página de 16 KiB {:#x}: código executável e dados mutáveis fora de PT_GNU_RELRO ({:#x}..{:#x}) compartilham a mesma página",
+                        p * PAGE_SIZE,
+                        start,
+                        end
+                    ),
+                ));
             }
         }
     }

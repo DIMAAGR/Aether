@@ -38,14 +38,16 @@ enum Level {
 }
 
 impl Level {
-    fn range(self, user: u32, app: u32) -> Option<String> {
-        let app = format!("c{},c{}", app & 0xff, 256 + (app >> 8 & 0xff));
-        let user = format!("c{},c{}", 512 + (user & 0xff), 768 + (user >> 8 & 0xff));
+    fn label(self, data_type: &str, user: u32, app: u32, level: Option<&str>) -> String {
+        let (app_low, app_high) = (app & 0xff, 256 + (app >> 8 & 0xff));
+        let (user_low, user_high) = (512 + (user & 0xff), 768 + (user >> 8 & 0xff));
         match self {
-            Self::None => None,
-            Self::App => Some(format!("s0:{app}")),
-            Self::User => Some(format!("s0:{user}")),
-            Self::All => Some(format!("s0:{app},{user}")),
+            Self::None => format!("u:object_r:{data_type}:{}", level.unwrap_or("s0")),
+            Self::App => format!("u:object_r:{data_type}:s0:c{app_low},c{app_high}"),
+            Self::User => format!("u:object_r:{data_type}:s0:c{user_low},c{user_high}"),
+            Self::All => format!(
+                "u:object_r:{data_type}:s0:c{app_low},c{app_high},c{user_low},c{user_high}"
+            ),
         }
     }
 }
@@ -278,13 +280,10 @@ impl SeappContexts {
         let Some(entry) = found else {
             return Ok(APP_DATA.into());
         };
-        let range = entry
-            .level_from
-            .range(user, app)
-            .or_else(|| entry.level.clone())
-            .unwrap_or_else(|| "s0".into());
         let data_type = entry.data_type.as_deref().unwrap_or_default();
-        Ok(format!("u:object_r:{data_type}:{range}"))
+        Ok(entry
+            .level_from
+            .label(data_type, user, app, entry.level.as_deref()))
     }
 }
 

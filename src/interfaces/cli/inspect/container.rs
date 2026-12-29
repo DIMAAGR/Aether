@@ -27,6 +27,8 @@ pub(super) fn run(path: &Path) -> i32 {
 }
 
 fn render(path: &Path, report: &Report) -> String {
+    use std::fmt::Write as _;
+
     let (manifest, apk) = (&report.manifest, &report.inventory.manifest);
     let list = |values: &[&str]| match values {
         [] => "nenhuma".to_owned(),
@@ -48,17 +50,20 @@ fn render(path: &Path, report: &Report) -> String {
         manifest.base,
         manifest.sha256,
     );
+    // Append declarations to the same CLI report, including large signer lists.
     if let Some(details) = &manifest.details {
-        out.push_str(&format!("instância: {}\n", details.instance));
+        writeln!(out, "instância: {}", details.instance).unwrap();
         for signer in &details.signers {
-            out.push_str(&format!("signatário declarado: {signer}\n"));
+            writeln!(out, "signatário declarado: {signer}").unwrap();
         }
     }
     if !manifest.unknown.is_empty() {
-        out.push_str(&format!(
-            "campos de versão mais nova, não interpretados: {}\n",
+        writeln!(
+            out,
+            "campos de versão mais nova, não interpretados: {}",
             manifest.unknown.join(", ").escape_debug()
-        ));
+        )
+        .unwrap();
     }
     out.push_str("inspeção estática: assinatura não conferida, nenhum código executado\n");
     out

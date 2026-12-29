@@ -366,16 +366,19 @@ impl AppData<'_> {
     ) -> io::Result<Directory> {
         let parent = self.data.walk(parent)?;
         let label = self.contexts.data_label(uid, &args.seinfo, &args.package)?;
-        let existing = open_optional(&parent, &args.package)?.is_some();
         let mode = home_mode(args.target_sdk);
-        let directory = self.prepare(&parent, &args.package, mode, uid, uid)?;
+        let (directory, existing) = self.prepare(&parent, &args.package, mode, uid, uid)?;
         let mut fresh = Vec::new();
         for name in ["cache", "code_cache"] {
             match open_optional(&directory, name)? {
                 Some(cache) => self.repair_cache(&cache, uid)?,
-                None => {
-                    fresh.push(self.prepare(&directory, name, CACHE_MODE, uid, cache_gid(uid))?)
-                }
+                None => fresh.push(self.create_directory(
+                    &directory,
+                    name,
+                    CACHE_MODE,
+                    uid,
+                    cache_gid(uid),
+                )?),
             }
         }
         // Only a changed label costs a walk over the contents.
@@ -389,7 +392,8 @@ impl AppData<'_> {
         Ok(directory)
     }
 
-    /// `fs_prepare_dir_strict`: create the directory, or accept the owner's.
+    /// `fs_prepare_dir_strict`: return the pinned directory and whether
+    /// it already existed. A new directory needs a full relabel pass.
     fn prepare(
         &self,
         parent: &Directory,
@@ -397,14 +401,27 @@ impl AppData<'_> {
         mode: u32,
         uid: u32,
         gid: u32,
-    ) -> io::Result<Directory> {
+    ) -> io::Result<(Directory, bool)> {
         if let Some(existing) = open_optional(parent, name)? {
             let found = existing.identity()?;
             if (found.uid, found.gid) != (uid, gid) {
                 return Err(io::Error::from_raw_os_error(EPERM));
             }
-            return Ok(existing);
+            return Ok((existing, true));
         }
+        Ok((self.create_directory(parent, name, mode, uid, gid)?, false))
+    }
+
+    /// Called after an absent lookup. The exclusive rename still refuses
+    /// a name that has appeared since the lookup, without adopting it.
+    fn create_directory(
+        &self,
+        parent: &Directory,
+        name: &str,
+        mode: u32,
+        uid: u32,
+        gid: u32,
+    ) -> io::Result<Directory> {
         // A new directory takes the label of its parent.
         let label = parent.identity()?.label;
         self.require(&label, ADD_NAME)?;
@@ -474,14 +491,14 @@ impl AppData<'_> {
         };
         let uid = uid(user, app);
         let current = self.data.walk(&format!("misc/profiles/cur/{user}"))?;
-        let current = self.prepare(&current, package, 0o700, uid, uid)?;
+        let (current, _) = self.prepare(&current, package, 0o700, uid, uid)?;
         self.relabel(&current, PROFILE_LABEL)?;
 
         // The reference profile is repaired rather than refused.
         let parent = self.data.walk("misc/profiles/ref")?;
         let Some(reference) = open_optional(&parent, package)? else {
             return self
-                .prepare(&parent, package, 0o770, AID_SYSTEM, shared)
+                .create_directory(&parent, package, 0o770, AID_SYSTEM, shared)
                 .map(|_| ());
         };
         let mut identity = reference.identity()?;

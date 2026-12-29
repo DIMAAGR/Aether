@@ -392,6 +392,9 @@ pub(crate) struct LzipReader<R> {
     input: Input<R>,
     limits: Limits,
     member: Option<Member>,
+    /// Between validated members of one component, reuse the allocation only.
+    /// Each LZMA stream starts with independent probabilities.
+    spare_models: Option<Box<Models>>,
     /// Last bytes produced. Grows with the content up to the dictionary, and
     /// only then starts over.
     window: Vec<u8>,
@@ -407,6 +410,7 @@ impl<R: Read> LzipReader<R> {
             input: Input::new(source),
             limits,
             member: None,
+            spare_models: None,
             window: Vec::new(),
             at: 0,
             copy: 0,
@@ -453,7 +457,13 @@ impl<R: Read> LzipReader<R> {
         self.at = 0;
         self.member = Some(Member {
             coder: RangeDecoder::new(&mut self.input)?,
-            models: Box::new(Models::NEW),
+            models: match self.spare_models.take() {
+                Some(mut models) => {
+                    *models = Models::NEW;
+                    models
+                }
+                None => Box::new(Models::NEW),
+            },
             state: 0,
             repeats: [0; 4],
             dictionary,
@@ -481,6 +491,11 @@ impl<R: Read> LzipReader<R> {
         }
         if long(4) != member.produced || long(12) != self.input.consumed - member.start {
             return Err(corrupt("tamanho declarado não confere"));
+        }
+        // The tar reader may stop here. Don't probe the outer ZIP stream
+        // or keep the box for a member whose bytes aren't buffered yet.
+        if self.input.at < self.input.filled {
+            self.spare_models = Some(member.models);
         }
         Ok(())
     }
@@ -614,6 +629,10 @@ impl<R: Read> Read for LzipReader<R> {
         }
         let result = self.advance(out);
         self.failed = result.is_err();
+        if self.failed {
+            // The next header or the global output budget can still fail.
+            self.spare_models = None;
+        }
         result
     }
 }

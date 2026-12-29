@@ -2,6 +2,7 @@
 //! No package installation, user selection, component parsing or file access.
 use super::*;
 use crate::android::binder::FixturePrincipal;
+use std::io::Write as _;
 use std::{io::Read, os::unix::net::UnixStream};
 #[cfg(feature = "counter-audit")]
 mod fault;
@@ -51,7 +52,11 @@ fn call(
     {
         return Err(BAD.into());
     }
-    eprintln!("shell reply handle={} code={code}", handle.handle());
+    let _ = writeln!(
+        io::stderr(),
+        "shell reply handle={} code={code}",
+        handle.handle()
+    );
     Ok(std::mem::take(&mut reply.bytes))
 }
 fn scalar(bytes: &[u8], expected: i32) -> io::Result<()> {
@@ -63,14 +68,27 @@ fn scalar(bytes: &[u8], expected: i32) -> io::Result<()> {
 }
 
 fn string8(w: &mut Writer, s: &str) {
-    // Only the fixed ASCII strings below are serialized.
-    w.i32(s.len() as i32);
-    w.bytes.extend_from_slice(s.as_bytes());
-    w.bytes.push(0);
-    w.bytes.resize(w.bytes.len().next_multiple_of(4), 0);
+    w.string8(Some(s));
 }
+
+// Catalog package and class names are bounded ASCII. Their byte length is
+// also their UTF-16 unit count. Reserve the length word and padded terminator
+// without encoding them twice. Writer still determines the actual wire bytes.
+fn name_bytes(name: &str) -> usize {
+    4 + (2 * (name.len() + 1)).next_multiple_of(4)
+}
+
+// Fixed sizes include the interface token (88 bytes for PM, 76 for AM).
+// These are allocation hints for this profile, never trusted read lengths.
+fn request(size: usize) -> Writer {
+    Writer {
+        bytes: Vec::with_capacity(size),
+    }
+}
+
 fn start_request(pkg: &str, class: &str) -> Writer {
-    let mut w = Writer::default();
+    // AM token, two null binders, shell identity, Intent and trailing options.
+    let mut w = request(332 + name_bytes(pkg) + name_bytes(class));
     w.interface(AM);
     w.null_binder();
     w.string("com.android.shell").i32(-1).i32(1); // feature null, Intent present
@@ -108,15 +126,19 @@ fn launch(
     input: &mut impl Read,
     mut transaction: impl FnMut(u32, Writer) -> io::Result<Vec<u8>>,
 ) -> io::Result<()> {
+    let package = name_bytes(pkg);
+    let component_size = package + name_bytes(class);
+    // Keep both permission checks across the wait. Only sizing is reusable:
+    // the package may disappear or its signer change while the user unlocks.
     let signature = || {
-        let mut w = Writer::default();
+        let mut w = request(88 + 40 + package);
         w.interface(PM).string(pkg).i32(32);
         w.bytes.extend_from_slice(cert);
         w.i32(1); // CERT_INPUT_SHA256
         w
     };
     let resolve = |flags| {
-        let mut w = Writer::default();
+        let mut w = request(88 + 16 + component_size);
         w.interface(PM)
             .i32(1)
             .string(pkg)
@@ -130,7 +152,7 @@ fn launch(
     println!("direct: signed component waiting for user");
     let start = Instant::now();
     signal(input, 1)?;
-    let mut running = Writer::default();
+    let mut running = request(76 + 8);
     running.interface(AM).i32(0).i32(4);
     scalar(&transaction(114, running)?, 1)?;
     println!(

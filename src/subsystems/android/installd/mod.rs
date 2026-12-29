@@ -55,15 +55,21 @@ pub(crate) struct DataRequest(CreateArgs);
 
 #[cfg(feature = "keystore")]
 impl DataRequest {
+    const STORAGE: i32 = app_data::STORAGE_CE | app_data::STORAGE_DE;
+
+    fn valid_identity(uid: u32, target_sdk: i32) -> bool {
+        target_sdk > 0 && matches!(uid, 1000 | 2000 | 10000..=19999)
+    }
+
     pub(crate) fn new(package: &str, uid: u32, target_sdk: i32, seinfo: &str) -> io::Result<Self> {
-        if target_sdk <= 0 || !matches!(uid, 1000 | 2000 | 10000..=19999) {
+        if !Self::valid_identity(uid, target_sdk) {
             return Err(io::ErrorKind::InvalidData.into());
         }
         Ok(Self(CreateArgs {
             package: package.to_owned(),
             app: uid as i32,
             target_sdk,
-            flags: app_data::STORAGE_CE | app_data::STORAGE_DE,
+            flags: Self::STORAGE,
             seinfo: format!("{seinfo}:complete"),
             ..CreateArgs::default()
         }))
@@ -277,6 +283,20 @@ struct Installed<'a> {
     pending: Option<UnixStream>,
 }
 
+// The supervisor verifies these fields independently. The caller owns
+// the receipt type, eligibility and single-use endpoint.
+fn receipt(tag: &[u8; 4], uid: u32, sdk: i32, ce: u64, de: u64, package: &str) -> Vec<u8> {
+    const HEADER: usize = 4 + 4 + 4 + 8 + 8;
+    let mut record = Vec::with_capacity(HEADER + package.len());
+    record.extend_from_slice(tag);
+    record.extend(uid.to_le_bytes());
+    record.extend(sdk.to_le_bytes());
+    record.extend(ce.to_le_bytes());
+    record.extend(de.to_le_bytes());
+    record.extend_from_slice(package.as_bytes());
+    record
+}
+
 impl Service for Installed<'_> {
     fn answer(&mut self, call: &Call<'_>) -> Parcel {
         // No Binder transaction can produce the private opening receipt.
@@ -304,12 +324,14 @@ impl Service for Installed<'_> {
         }
         let mut stream = self.pending.take().ok_or(io::ErrorKind::NotConnected)?;
         let (ce, de) = self.data.installed_inodes(self.app)?;
-        let mut record = b"OPN1".to_vec();
-        record.extend(FixturePrincipal::VisualProbe(self.app).uid().to_le_bytes());
-        record.extend(i32::from(self.app.target_sdk()).to_le_bytes());
-        record.extend(ce.to_le_bytes());
-        record.extend(de.to_le_bytes());
-        record.extend(self.app.package().as_bytes());
+        let record = receipt(
+            b"OPN1",
+            FixturePrincipal::VisualProbe(self.app).uid(),
+            i32::from(self.app.target_sdk()),
+            ce,
+            de,
+            self.app.package(),
+        );
         stream.write_all(&record)?;
         Ok(None)
     }
@@ -433,10 +455,7 @@ fn answer(
                 .and_then(|index| METHODS.get(index))
                 .copied();
             match dispatch(proof, app_data, method, call) {
-                Ok(value) => {
-                    reply.i32(0);
-                    reply.bytes.extend_from_slice(&value.bytes);
-                }
+                Ok(value) => return value.bytes,
                 Err(failure) => {
                     eprintln!("installd: {} failed: {failure:?}", method.unwrap_or("?"));
                     failure.write(&mut reply);
@@ -471,7 +490,10 @@ fn dispatch(
         ));
     }
     let malformed = |_| Failure::exception(EX_BAD_PARCELABLE, format!("malformed {method}"));
+    // Build the complete success parcel in one writer. Any failure drops
+    // this buffer before answer writes its exception in a fresh parcel.
     let mut output = Writer::default();
+    output.i32(0);
     match method {
         // The session mounts no external storage and has no project quotas, so
         // there is nothing to read again and nothing to enable.
@@ -588,12 +610,14 @@ fn create(
         && created.ce_inode > 0
         && created.de_inode > 0
     {
-        let mut record = b"APP1".to_vec();
-        record.extend(args.app.to_le_bytes());
-        record.extend(args.target_sdk.to_le_bytes());
-        record.extend(created.ce_inode.to_le_bytes());
-        record.extend(created.de_inode.to_le_bytes());
-        record.extend(args.package.as_bytes());
+        let record = receipt(
+            b"APP1",
+            args.app as u32,
+            args.target_sdk,
+            created.ce_inode as u64,
+            created.de_inode as u64,
+            &args.package,
+        );
         if let Err(error) = stream.write_all(&record) {
             eprintln!("installd: launch receipt: {error}");
         }

@@ -229,10 +229,10 @@ impl Permissions {
             let own = definition.package == manifest.package;
             match definition.base() {
                 PROTECTION_NORMAL => {
-                    state.granted.insert(request.name.clone());
                     if request.name == requests::BATTERY_OPTIMIZATIONS {
                         state.battery_optimization = Some(false);
                     }
+                    state.granted.insert(request.name);
                 }
                 PROTECTION_DANGEROUS => {
                     state.runtime.insert(request.name);

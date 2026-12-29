@@ -559,14 +559,21 @@ pub(super) fn publish(socket: Socket, flags: u64) -> i64 {
         .map_or(-24, i64::from)
 }
 
-/// The bytes of an address argument, or the errno.
-fn address_bytes(address: u64, len: u64) -> Result<Result<Vec<u8>, i64>, Pending> {
-    if len > 128 {
+/// Linux sockaddr_storage capacity. Options can supply a narrower buffer.
+const ADDRESS_SIZE: usize = 128;
+
+/// Keep Pending separate from errno even when a stream ignores the address.
+fn address_bytes(
+    address: u64,
+    len: u64,
+    scratch: &mut [u8],
+) -> Result<Result<&[u8], i64>, Pending> {
+    if len > scratch.len() as u64 {
         return Ok(Err(-EINVAL));
     }
-    let mut bytes = vec![0; len as usize];
+    let bytes = &mut scratch[..len as usize];
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    Ok(if read_guest(&space, address as usize, &mut bytes)? {
+    Ok(if read_guest(&space, address as usize, bytes)? {
         Ok(bytes)
     } else {
         Err(-EFAULT)
@@ -577,12 +584,14 @@ pub(super) fn connect(args: [u64; 6]) -> Option<Result<i64, Pending>> {
     let [fd, address, len, ..] = args;
     let (socket, waits) = find(fd)?;
     let network = network()?;
-    Some(address_bytes(address, len).map(
-        |bytes| match bytes.and_then(|bytes| socket.parse(&bytes)) {
-            Ok(to) => socket.connect(&network, to, waits),
-            Err(errno) => errno,
-        },
-    ))
+    Some(
+        address_bytes(address, len, &mut [0; ADDRESS_SIZE]).map(|bytes| {
+            match bytes.and_then(|bytes| socket.parse(bytes)) {
+                Ok(to) => socket.connect(&network, to, waits),
+                Err(errno) => errno,
+            }
+        }),
+    )
 }
 
 /// Inside the process. A connection to elsewhere leaves from a port that the
@@ -590,16 +599,18 @@ pub(super) fn connect(args: [u64; 6]) -> Option<Result<i64, Pending>> {
 pub(super) fn bind(args: [u64; 6]) -> Option<Result<i64, Pending>> {
     let [fd, address, len, ..] = args;
     let (socket, _) = find(fd)?;
-    Some(address_bytes(address, len).map(
-        |bytes| match bytes.and_then(|bytes| socket.parse(&bytes)) {
-            // No multicast group of netlink is open to an app.
-            Ok(_) if socket.family == netlink::FAMILY => -EACCES,
-            Ok(Some(address)) => socket.bind(address),
-            Ok(None) if socket.family == AF_INET => socket.bind(socket.unspecified()),
-            Ok(None) => -EAFNOSUPPORT,
-            Err(errno) => errno,
-        },
-    ))
+    Some(
+        address_bytes(address, len, &mut [0; ADDRESS_SIZE]).map(|bytes| {
+            match bytes.and_then(|bytes| socket.parse(bytes)) {
+                // No multicast group of netlink is open to an app.
+                Ok(_) if socket.family == netlink::FAMILY => -EACCES,
+                Ok(Some(address)) => socket.bind(address),
+                Ok(None) if socket.family == AF_INET => socket.bind(socket.unspecified()),
+                Ok(None) => -EAFNOSUPPORT,
+                Err(errno) => errno,
+            }
+        }),
+    )
 }
 
 pub(super) fn listen(args: [u64; 6]) -> i64 {

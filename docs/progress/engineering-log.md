@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Binder transport, ELF and guest resources](../research/reconstrucao/tdd_binder_bridge.md).** The bridge read a ready 64-offset frame in three Read calls instead of 66. Four frame writes avoided four temporary allocations. Local tests covered partial worker startup, shutdown and failed diagnostics. [Shell](../research/reconstrucao/tdd_launch_wire.md) kept all six checks and removed 30 reallocations in the short fixture. [ELF](../research/reconstrucao/tdd_execution_elf.md) compared 114,696 page separation cases. [Netlink](../research/reconstrucao/tdd_linux_inet.md) separated datagram length from copied bytes. Forty new selectors include two [installd diagnostics](../research/reconstrucao/tdd_installd.md), both open. Offline locked CLI checks passed with warnings with counter-audit, telemetry, keystore, rust-window and alloc-profile and without defaults. Legacy hashes matched. No integrated battery.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Binder receiver and policy frames](../research/reconstrucao/tdd_binder_arena.md).** BA1–4 and COST4 passed. Range map visits fell from 324 to 24 for reservation and 400 to 25 for publication. Policy requests retain independent decisions. Both offline locked CLI checks passed with warnings.
 
 **2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [Property publication](../research/reconstrucao/tdd_properties_area.md).** PRP1–6 passed. Serial prefix reads fell from 131072 to 240 bytes. No transient mappings for offline edits.

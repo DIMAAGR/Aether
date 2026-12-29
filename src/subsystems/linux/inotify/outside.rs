@@ -44,6 +44,25 @@ fn names(directory: &File) -> io::Result<Names> {
         .collect())
 }
 
+// Small batches need no index. In a burst, index only inode numbers:
+// a hard link under any name counts, and event order still comes from Names.
+fn contains_file(names: &Names) -> impl FnMut(u64) -> bool + '_ {
+    let mut scans_left = 4u8;
+    let mut index = None;
+    move |file| {
+        if names.len() <= 8 || scans_left > 0 {
+            scans_left = scans_left.saturating_sub(1);
+            return names.values().any(|&(inode, _)| inode == file);
+        }
+        let index = index.get_or_insert_with(|| {
+            let mut ids: Vec<_> = names.values().map(|&(inode, _)| inode).collect();
+            ids.sort_unstable();
+            ids
+        });
+        index.binary_search(&file).is_ok()
+    }
+}
+
 impl Outside {
     pub(super) fn follow(
         &mut self,
@@ -98,15 +117,19 @@ impl Outside {
                 name: name.clone(),
                 moved,
             };
-            for (name, &(file, kind)) in gone {
-                let moved = now.values().any(|&(now, _)| now == file);
-                let mask = if moved { MOVED_FROM } else { DELETE };
-                found.push(change(name, mask | kind, moved.then_some(file)));
+            // Drop one temporary index before the other can be allocated.
+            {
+                let mut still_here = contains_file(now);
+                for (name, &(file, kind)) in gone {
+                    let moved = still_here(file);
+                    let mask = if moved { MOVED_FROM } else { DELETE };
+                    found.push(change(name, mask | kind, moved.then_some(file)));
+                }
             }
+            let mut was_here = contains_file(&before);
             for (name, &(file, kind)) in new {
                 // Another file under a known name is one moved over it.
-                let moved =
-                    before.contains_key(name) || before.values().any(|&(old, _)| old == file);
+                let moved = before.contains_key(name) || was_here(file);
                 let mask = if moved { MOVED_TO } else { CREATE };
                 found.push(change(name, mask | kind, moved.then_some(file)));
             }

@@ -56,10 +56,15 @@ impl ElfImage<'_> {
     /// O endereço precisa cair dentro dos bytes de arquivo de um segmento
     /// executável.
     pub fn find_function(&self, name: &str) -> Result<Symbol, ElfError> {
-        let index = self
-            .gnu_lookup(name)?
+        let (_, sym) = self
+            .gnu_lookup(name, None)?
             .ok_or_else(|| ElfError::new(ErrorKind::Symbol, format!("`{name}` não é exportado")))?;
-        let sym = self.read_symbol(index)?;
+        self.callable(name, sym)
+    }
+
+    /// A chamada direta e a definição ABS64 exigem as mesmas verificações
+    /// depois de conferir o nome e o índice na imagem emprestada.
+    fn callable(&self, name: &str, sym: RawSymbol) -> Result<Symbol, ElfError> {
         let not_callable = |why: &str| ElfError::new(ErrorKind::Symbol, format!("`{name}` {why}"));
 
         if sym.shndx == SHN_UNDEF {
@@ -106,10 +111,11 @@ impl ElfImage<'_> {
         if sym.shndx == SHN_UNDEF {
             return Ok(RelocationSource::Imported(name.to_owned()));
         }
-        if self.gnu_lookup(name)? != Some(index) {
+        let resolved = self.gnu_lookup(name, Some((index, sym)))?;
+        if resolved.map(|(i, _)| i) != Some(index) {
             return Err(format_err("definição ABS64 inconsistente com DT_GNU_HASH"));
         }
-        Ok(RelocationSource::Defined(self.find_function(name)?))
+        Ok(RelocationSource::Defined(self.callable(name, sym)?))
     }
 
     pub(super) fn read_string(&self, offset: u64) -> Result<String, ElfError> {
@@ -145,9 +151,14 @@ impl ElfImage<'_> {
         })
     }
 
-    /// Busca pela tabela GNU hash, como o linker da Bionic. Retorna o índice
-    /// do símbolo na `.dynsym`.
-    fn gnu_lookup(&self, name: &str) -> Result<Option<u64>, ElfError> {
+    /// Devolve índice e linha da `.dynsym` juntos. ABS64 já leu uma linha
+    /// desta imagem. Só seu índice pode reutilizá-la, e colisões do hash
+    /// ainda exigem comparar o nome completo de cada candidato.
+    fn gnu_lookup(
+        &self,
+        name: &str,
+        known: Option<(u64, RawSymbol)>,
+    ) -> Result<Option<(u64, RawSymbol)>, ElfError> {
         let base = self.tables.gnu_hash;
         let header = self.read_vaddr(base, 16)?;
         let nbuckets = u32_at(header, 0) as u64;
@@ -181,9 +192,12 @@ impl ElfImage<'_> {
             let chain_entry = self.read_vaddr(chain_at + (index - symoffset) * 4, 4)?;
             let chain_hash = u32_at(chain_entry, 0);
             if (chain_hash | 1) == (hash | 1) {
-                let sym = self.read_symbol(index)?;
+                let sym = match known {
+                    Some((i, sym)) if i == index => sym,
+                    _ => self.read_symbol(index)?,
+                };
                 if self.string_at(sym.name as u64)? == name {
-                    return Ok(Some(index));
+                    return Ok(Some((index, sym)));
                 }
             }
             if chain_hash & 1 != 0 {

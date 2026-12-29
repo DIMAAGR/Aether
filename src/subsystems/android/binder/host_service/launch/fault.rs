@@ -56,15 +56,12 @@ impl Fault {
         let bytes = &mut request.bytes;
         let at = match kind {
             // Before the hash type.
-            Kind::Certificate => bytes.len() - 5,
+            Kind::Certificate => bytes.len().checked_sub(5).ok_or(BAD)?,
             // Before the flags.
-            Kind::User => bytes.len() - 8,
+            Kind::User => bytes.len().checked_sub(8).ok_or(BAD)?,
             Kind::Removed | Kind::Start => {
                 // The class is the last name with the "Activity" suffix.
-                let tail: Vec<u8> = "Activity"
-                    .encode_utf16()
-                    .flat_map(u16::to_le_bytes)
-                    .collect();
+                let tail = b"A\0c\0t\0i\0v\0i\0t\0y\0";
                 let start = bytes
                     .windows(tail.len())
                     .rposition(|window| window == tail)
@@ -73,7 +70,7 @@ impl Fault {
             }
         };
         bytes[at] ^= 1;
-        eprintln!("launch-client: fault at code={code}");
+        let _ = writeln!(io::stderr(), "launch-client: fault at code={code}");
         Ok(request)
     }
 }

@@ -122,11 +122,12 @@ impl AddressSpace {
         file: &std::sync::Arc<std::fs::File>,
         offset: usize,
     ) -> bool {
-        self.owned.iter().any(|mapping| {
-            mapping.range.start <= address
-                && address
-                    .checked_add(PAGE_SIZE)
-                    .is_some_and(|end| end <= mapping.range.end)
+        // The page must still fit a single receiver fragment. Adjacent
+        // mappings cannot authorize a range that straddles the boundary.
+        self.mapping_at(address).is_some_and(|mapping| {
+            address
+                .checked_add(PAGE_SIZE)
+                .is_some_and(|end| end <= mapping.range.end)
                 && mapping.backing == Backing::BinderReceiver
                 && mapping.file.as_ref().is_some_and(|view| {
                     matches!(&view.source, mapping::ViewSource::File(source) if std::sync::Arc::ptr_eq(source, file))

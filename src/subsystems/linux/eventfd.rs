@@ -74,9 +74,17 @@ impl Counter {
             }
             value = self.changed.wait(value).unwrap_or_else(|e| e.into_inner());
         }
-        // The lock of the value also orders the markers.
-        for _ in 0..self.markers.swap(0, Relaxed) {
-            host::read_marker(self.read.as_fd()).map_err(errno)?;
+        // The value lock excludes writers. A short read followed by EINTR
+        // must leave the unread markers accounted for until the next take.
+        let mut pending = self.markers.load(Relaxed);
+        let mut bytes = [0; MARKERS];
+        while pending != 0 {
+            let n = host::read_pipe(self.read.as_fd(), &mut bytes[..pending]).map_err(errno)?;
+            if n == 0 {
+                return Err(-EIO);
+            }
+            pending -= n;
+            self.markers.store(pending, Relaxed);
         }
         let taken = std::mem::take(&mut *value);
         self.changed.notify_all();

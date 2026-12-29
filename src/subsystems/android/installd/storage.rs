@@ -32,8 +32,11 @@ impl Directory {
     }
 
     pub(super) fn walk(&self, path: &str) -> io::Result<Self> {
-        let mut directory = Self(self.0.try_clone()?);
-        for name in path.split('/') {
+        // The caller pins the root for the first open. Empty components
+        // still go through the same strict per-component validation.
+        let mut names = path.split('/');
+        let mut directory = self.open(names.next().unwrap_or_default())?;
+        for name in names {
             directory = directory.open(name)?;
         }
         Ok(directory)

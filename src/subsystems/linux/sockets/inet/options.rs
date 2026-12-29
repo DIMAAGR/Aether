@@ -144,14 +144,13 @@ pub(in crate::subsystems::linux::sockets) fn set_option(
     if length < size {
         return Some(Ok(-EINVAL));
     }
-    let bytes = match address_bytes(value, size) {
-        Ok(Ok(mut bytes)) => {
-            bytes.resize(bytes.len().max(4), 0);
-            bytes
-        }
+    // A one-byte IP option is zero-extended when int(0) reads four bytes.
+    let mut bytes = [0; 16];
+    match address_bytes(value, size, &mut bytes) {
+        Ok(Ok(_)) => {}
         Ok(Err(errno)) => return Some(Ok(errno)),
         Err(pending) => return Some(Err(pending)),
-    };
+    }
     let int = |at: usize| i32::from_le_bytes(bytes[at..at + 4].try_into().expect("option"));
     let mut state = socket.state();
     if timeout {

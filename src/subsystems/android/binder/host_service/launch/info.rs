@@ -154,6 +154,10 @@ pub(super) fn check(bytes: &[u8], pkg: &str, version: i64, class: &str) -> io::R
     info.expect(0)?; // readException
     info.expect(1)?; // non-null typed result
     info.activity(pkg, version, class).inspect_err(|_| {
-        eprintln!("ActivityInfo rejected at byte {}", info.0.position());
+        let _ = writeln!(
+            io::stderr(),
+            "ActivityInfo rejected at byte {}",
+            info.0.position()
+        );
     })
 }

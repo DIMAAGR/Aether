@@ -1,0 +1,23 @@
+# Codecs compartilhados · AET-241
+
+Base 9d74936e. Cruzamento de `target/call-review-local.tsv` com `indices/revisoes.tsv` pelo caminho sem src. A fila de 94 funções de produção tem 71 decisões anteriores e 23 pendentes em lzip.rs. Mantêm-se as decisões de [ZIP](revisao_zip.md) (34 de ZIP, três de little_endian e uma de entry_path), [tar](tdd_tar.md) (19) e [JSON](tdd_json_reader.md) (14). As fachadas de codecs e binary só declaram módulos. O binário de referência e o encoder interno pertencem aos testes congelados.
+
+## Leitor de membros lzip
+
+As linhas referem-se a `src/shared/codecs/lzip.rs` antes da edição. O consumidor de produção em `subsystems/android/package/gapps/mod.rs:193–248` chama Distribution::walk para inspeção e cópia. ZipFile::reader → LzipReader → TarReader → callback de cada arquivo rodam no mesmo fluxo. Orçamento de 128 MiB para dicionário, 2 GiB por componente, razão 200 e 4096 registros tar. O componente e a versão da distribuição continuam verificados no subsistema. TarReader::header drena após os dois blocos nulos e exige fim limpo. Assim, a última verificação de trailer continua relevante mesmo quando o visitante já consumiu todo o arquivo desejado. A CLI de distribuição não adquire nova autoridade ou opção de Settings.
+
+### Entrada e modelo
+
+- Preservar `corrupt:41`, `truncated:45` e `over:49`. InvalidData, UnexpectedEof e FileTooLarge distinguem formato, corte e limites, com mensagens específicas.
+- `Input::new:65` aloca 64 KiB por leitor, sem iniciar leitura. `fill:77` só pede bytes com buffer esgotado e repete Interrupted. `byte:90` avança consumed no consumo, não no preenchimento. `slow_byte:101` memoriza o primeiro erro e devolve zero enquanto o decodificador conclui o passo. `check:118` retira o erro uma vez. `array:122` monta comprimento fixo e propaga o erro antes de interpretar. Preservar os seis métodos, inclusive o retorno a byte após fill bem-sucedido.
+- `RangeDecoder::new:135` valida o prefixo e lê o código antes de alocar modelos. `normalize:147` consome entrada se necessário. `bit:155` atualiza intervalo e probabilidade. `direct:171` não usa o mesmo modelo adaptativo. `tree:187` e `reverse:200` percorrem índices com ordens de bits distintas. `LengthModel::decode:226` seleciona uma entre três tabelas pela posição e pelo histórico. Preservar as sete operações, sem memoizar leituras ou probabilidades.
+- `Member::symbol:301` modifica estado, histórico de distâncias, modelos e código. Copy(length) em 357 e 386 representa duas saídas mutuamente exclusivas. Uma reaproveita distância anterior e a outra a introduz. End e Copy(0) continuam distintos. O próximo membro não pode observar modelos adaptados no anterior.
+
+### Ciclo e custo
+
+- `LzipReader::new:405` inicia sem membro e sem dicionário alocado. Proposta de um slot privado inicialmente vazio. `open_member:419` verifica EOF, assinatura, versão, potência, redução fracionária, orçamento e prefixo do codificador. A mesma mensagem de dicionário inválido corresponde a verificações diferentes. Reaproveitar apenas a caixa de modelos de membro validado com bytes seguintes já no buffer. Reescrever todo o valor com Models::NEW. Reiniciar posição, repetições, estado, soma, início e contagem local. Manter orçamento global.
+- `close_member:467` normaliza, verifica código final, trailer, CRC, saída local e tamanho consumido. O sucesso sem membro é uma guarda e não repete o sucesso após validação. Disponibilizar a caixa somente após o último controle, sem sondar o próximo membro, sem antecipar falha, sem retenção no EOF. Uma leitura fragmentada que termine exatamente no trailer pode continuar a alocar na próxima abertura.
+- `produce:491` consome símbolos ou restos de cópia, respeita a distância produzida e o dicionário declarado mesmo quando a janela antiga é maior. As quatro referências a window.len abrangem crescimento potencial. O custo dominante possível é a mudança de tamanho. Adiar a janela para depois de reconhecer End de um primeiro membro vazio exigiria duplicar a validação do símbolo ou testar o caso no laço quente. Preservar crescimento, wrap, cópia sobreposta, CRC incremental e precedência do erro latente.
+- `advance:577` mantém a sonda de um byte além da cota, a razão após 64 MiB, os ciclos de membros vazios e a cópia ao destinatário somente no êxito. `read:608` rejeita chamadas após falha, inclusive vazias. Descartar a caixa temporária também em erro de cota após trailer válido. Não reter memória extra no EOF, erro ou destruição do leitor.
+
+[Controles e TDD](tdd_shared_codecs.md). A hipótese diz respeito ao número de alocações de modelos em membros concatenados no mesmo buffer. Não há amostragem da frequência desse arranjo em distribuições reais ou afirmação de redução de tempo.

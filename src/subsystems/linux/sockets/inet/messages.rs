@@ -5,9 +5,9 @@ use super::super::{
     read_u64,
 };
 use super::{
-    EAFNOSUPPORT, EFAULT, EISCONN, ENETDOWN, EOPNOTSUPP, Found, MSG_DONTWAIT, MSG_PEEK, MSG_TRUNC,
-    MSG_WAITALL, Pending, SPACE, Socket, address_bytes, find, netlink, network, read_guest,
-    socket_address, write_guest, write_sized,
+    ADDRESS_SIZE, EAFNOSUPPORT, EFAULT, EISCONN, ENETDOWN, EOPNOTSUPP, Found, MSG_DONTWAIT,
+    MSG_PEEK, MSG_TRUNC, MSG_WAITALL, Pending, SPACE, Socket, address_bytes, find, netlink,
+    network, read_guest, socket_address, write_guest, write_sized,
 };
 
 const MSG_MORE: u64 = 0x8000;
@@ -47,21 +47,27 @@ fn buffer_of(found: &Found, args: [u64; 5], write: bool) -> Result<i64, Pending>
     }
     if write
         && name != 0
-        && let Err(errno) = destination(socket, address_bytes(name, name_len)?)
+        && let Err(errno) = destination(
+            socket,
+            address_bytes(name, name_len, &mut [0; ADDRESS_SIZE])?,
+        )
     {
         return Ok(errno);
     }
+    if !socket.stream && len > PART as u64 && write {
+        return Ok(-90); // EMSGSIZE
+    }
+    // Only writes can iterate. Each successful read_guest replaces the
+    // entire active prefix before it can reach the transport.
+    let mut storage = vec![0; len.min(PART as u64) as usize];
     let mut total = 0;
     loop {
-        let mut bytes = vec![0; (len - total).min(PART as u64) as usize];
+        let bytes = &mut storage[..(len - total).min(PART as u64) as usize];
         let at = (address + total) as usize;
-        if !socket.stream && len > PART as u64 && write {
-            return Ok(-90); // EMSGSIZE
-        }
         {
             let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
             let mapped = if write {
-                read_guest(&space, at, &mut bytes)?
+                read_guest(&space, at, bytes)?
             } else {
                 bytes.is_empty() || space.accessible(at, bytes.len(), true)?
             };
@@ -72,13 +78,14 @@ fn buffer_of(found: &Found, args: [u64; 5], write: bool) -> Result<i64, Pending>
         if socket.stream && bytes.is_empty() {
             return Ok(total as i64);
         }
-        let count = socket.transfer(&mut bytes, flags, *waits, write);
+        let count = socket.transfer(bytes, flags, *waits, write);
         if count < 0 {
             return Ok(if total > 0 { total as i64 } else { count });
         }
         if !write {
             let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-            if !write_guest(&space, at, &bytes[..count as usize])? {
+            let copied = bytes.len().min(count as usize);
+            if !write_guest(&space, at, &bytes[..copied])? {
                 return Ok(-EFAULT);
             }
         }
@@ -106,11 +113,11 @@ pub(super) fn source(socket: &Socket) -> Vec<u8> {
 
 /// A datagram with its own address. The socket keeps the last destination and
 /// receives only from it.
-fn destination(socket: &Socket, bytes: Result<Vec<u8>, i64>) -> Result<(), i64> {
+fn destination(socket: &Socket, bytes: Result<&[u8], i64>) -> Result<(), i64> {
     if socket.stream || socket.family == netlink::FAMILY {
         return Ok(()); // Linux ignores it, and netlink only has the kernel.
     }
-    let Some(to) = socket.parse(&bytes?)? else {
+    let Some(to) = socket.parse(bytes?)? else {
         return Err(-EAFNOSUPPORT);
     };
     {
@@ -145,9 +152,13 @@ fn message_of(found: &Found, at: usize, flags: u64, receiving: bool) -> Result<i
         return Ok(-EOPNOTSUPP);
     }
     let mut header = [0; MSGHDR_SIZE];
-    let mut ranges = Vec::new();
+    // Snapshot the iovecs before I/O. Even the first output may overwrite
+    // the guest table. Keep short lists on the stack (128 bytes total).
+    const INLINE: usize = 4;
+    let mut small_ranges = [(0, 0); INLINE];
+    let mut large_ranges;
     let mut total = 0usize;
-    {
+    let ranges = {
         let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
         if !read_guest(&space, at, &mut header)? {
             return Ok(-EFAULT);
@@ -156,18 +167,32 @@ fn message_of(found: &Found, at: usize, flags: u64, receiving: bool) -> Result<i
         if count > MAX_IOVECS {
             return Ok(-90); // EMSGSIZE
         }
-        let mut entries = vec![0; count * IOVEC_SIZE];
-        if !read_guest(&space, read_u64(&header, 16) as usize, &mut entries)? {
+        let mut small_entries = [0; INLINE * IOVEC_SIZE];
+        let mut large_entries;
+        let entries = if count <= INLINE {
+            &mut small_entries[..count * IOVEC_SIZE]
+        } else {
+            large_entries = vec![0; count * IOVEC_SIZE];
+            &mut large_entries[..]
+        };
+        if !read_guest(&space, read_u64(&header, 16) as usize, entries)? {
             return Ok(-EFAULT);
         }
-        for entry in entries.chunks_exact(IOVEC_SIZE) {
+        let ranges = if count <= INLINE {
+            &mut small_ranges[..count]
+        } else {
+            large_ranges = vec![(0, 0); count];
+            &mut large_ranges[..]
+        };
+        for (range, entry) in ranges.iter_mut().zip(entries.chunks_exact(IOVEC_SIZE)) {
             let (base, len) = (read_u64(entry, 0) as usize, read_u64(entry, 8) as usize);
             // A stream may move less than asked, and says how much.
             let len = len.min(MAX_PAYLOAD - total);
             total += len;
-            ranges.push((base, len));
+            *range = (base, len);
         }
-    }
+        &*ranges
+    };
     let name = read_u64(&header, 0);
     let name_len = u64::from(u32::from_le_bytes(
         header[8..12].try_into().expect("msg_namelen"),
@@ -175,13 +200,16 @@ fn message_of(found: &Found, at: usize, flags: u64, receiving: bool) -> Result<i
     let mut bytes = vec![0; total];
     if !receiving {
         if name != 0
-            && let Err(errno) = destination(socket, address_bytes(name, name_len)?)
+            && let Err(errno) = destination(
+                socket,
+                address_bytes(name, name_len, &mut [0; ADDRESS_SIZE])?,
+            )
         {
             return Ok(errno);
         }
         let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
         let mut offset = 0;
-        for (base, len) in ranges {
+        for &(base, len) in ranges {
             if !read_guest(&space, base, &mut bytes[offset..offset + len])? {
                 return Ok(-EFAULT);
             }
@@ -190,14 +218,23 @@ fn message_of(found: &Found, at: usize, flags: u64, receiving: bool) -> Result<i
         drop(space);
         return Ok(socket.transfer(&mut bytes, flags, *waits, true));
     }
-    let count = socket.transfer(&mut bytes, flags, *waits, false);
+    // Netlink knows the complete datagram length. Request it internally so
+    // the output flag is independent of the caller's requested return value.
+    let receive_flags = if socket.family == netlink::FAMILY {
+        flags | MSG_TRUNC
+    } else {
+        flags
+    };
+    let count = socket.transfer(&mut bytes, receive_flags, *waits, false);
     if count < 0 {
         return Ok(count);
     }
+    let copied = total.min(count as usize);
+    let output_flags = u32::from(copied < count as usize) * MSG_TRUNC as u32;
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let mut offset = 0;
-    for (base, len) in ranges {
-        let len = len.min(count as usize - offset);
+    for &(base, len) in ranges {
+        let len = len.min(copied - offset);
         if !write_guest(&space, base, &bytes[offset..offset + len])? {
             return Ok(-EFAULT);
         }
@@ -213,9 +250,13 @@ fn message_of(found: &Found, at: usize, flags: u64, receiving: bool) -> Result<i
         if write_guest(&space, name as usize, &source[..written])?
             && write_guest(&space, at + 8, &(source.len() as u32).to_le_bytes())?
             && write_guest(&space, at + 40, &0u64.to_le_bytes())?
-            && write_guest(&space, at + 48, &0u32.to_le_bytes())?
+            && write_guest(&space, at + 48, &output_flags.to_le_bytes())?
         {
-            count
+            if flags & MSG_TRUNC != 0 {
+                count
+            } else {
+                copied as i64
+            }
         } else {
             -EFAULT
         },

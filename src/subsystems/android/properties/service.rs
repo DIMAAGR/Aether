@@ -5,6 +5,7 @@ use super::{
 };
 use crate::platforms::unix_rights;
 use std::{
+    borrow::Cow,
     collections::BTreeMap,
     fs::{File, OpenOptions},
     io::{self, Read, Write},
@@ -30,10 +31,16 @@ const SET_FAILED: u32 = 0x0024;
 const TIMEOUT: Duration = Duration::from_secs(2);
 
 pub(crate) struct SessionAreas {
-    root: PathBuf,
     info: PropertyInfo,
-    contexts: BTreeMap<String, Area>,
+    contexts: Contexts,
     persistent: Option<Persistent>,
+}
+
+// Keep mappings separate from the immutable policy trie so that each
+// authorized publication can borrow its context until a first insertion.
+struct Contexts {
+    root: PathBuf,
+    areas: BTreeMap<String, Area>,
 }
 
 impl SessionAreas {
@@ -44,9 +51,11 @@ impl SessionAreas {
             .take(4 * 1024 * 1024)
             .read_to_end(&mut bytes)?;
         Ok(Self {
-            root,
             info: PropertyInfo::new(bytes)?,
-            contexts: BTreeMap::new(),
+            contexts: Contexts {
+                root,
+                areas: BTreeMap::new(),
+            },
             persistent: None,
         })
     }
@@ -122,7 +131,7 @@ impl SessionAreas {
         if target != expected || !valid_type(kind, value) {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        if self.publish(publisher, target.to_owned(), key, value)? != 0 {
+        if self.contexts.publish(publisher, target, key, value)? != 0 {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
         Ok(())
@@ -145,9 +154,8 @@ impl SessionAreas {
                         && valid_type(kind, value)
                 })
                 .ok_or(io::ErrorKind::InvalidData)?
-                .0
-                .to_owned();
-            if self.publish(publisher, context, name, value)? != 0 {
+                .0;
+            if self.contexts.publish(publisher, context, name, value)? != 0 {
                 return Err(io::ErrorKind::InvalidData.into());
             }
         }
@@ -156,9 +164,8 @@ impl SessionAreas {
             .info
             .resolve(ready)
             .ok_or(io::ErrorKind::InvalidData)?
-            .0
-            .to_owned();
-        if self.publish(publisher, context, ready, "true")? != 0 {
+            .0;
+        if self.contexts.publish(publisher, context, ready, "true")? != 0 {
             return Err(io::ErrorKind::InvalidData.into());
         }
         persistent.complete_boot();
@@ -209,7 +216,7 @@ impl SessionAreas {
         {
             return INVALID_VALUE;
         }
-        match self.publish(publisher, context.to_owned(), name, value) {
+        match self.contexts.publish(publisher, context, name, value) {
             Ok(status) => {
                 // init commits only socket-backed v2 writes after loading
                 // userdata. A disk failure is reported separately from the
@@ -251,7 +258,10 @@ impl SessionAreas {
         let Some(value) = std::str::from_utf8(value).ok().filter(|v| power_request(v)) else {
             return INVALID_VALUE;
         };
-        match self.publish(publisher, context.to_owned(), POWER_CONTROL, value) {
+        match self
+            .contexts
+            .publish(publisher, context, POWER_CONTROL, value)
+        {
             Ok(status) => status,
             Err(error) => {
                 eprintln!("property service: {POWER_CONTROL}: {error}");
@@ -259,20 +269,22 @@ impl SessionAreas {
             }
         }
     }
+}
 
+impl Contexts {
     fn publish(
         &mut self,
         publisher: &Publisher,
-        context: String,
+        context: &str,
         name: &str,
         value: &str,
     ) -> io::Result<u32> {
-        use std::collections::btree_map::Entry;
-        let area = match self.contexts.entry(context) {
-            Entry::Occupied(entry) => entry.into_mut(),
-            Entry::Vacant(entry) => {
-                let file = open(&self.root, entry.key(), true)?;
-                entry.insert(publisher.map_context(&file)?)
+        let area = match self.areas.get(context) {
+            Some(area) => area,
+            None => {
+                let file = open(&self.root, context, true)?;
+                let mapped = publisher.map_context(&file)?;
+                self.areas.entry(context.to_owned()).or_insert(mapped)
             }
         };
         let bytes = area.snapshot();
@@ -429,14 +441,22 @@ fn number(socket: &mut UnixStream, deadline: Instant) -> io::Result<u32> {
     Ok(u32::from_le_bytes(word))
 }
 
-fn text(socket: &mut UnixStream, deadline: Instant) -> io::Result<Vec<u8>> {
+fn text<'a>(
+    socket: &mut UnixStream,
+    deadline: Instant,
+    scratch: &'a mut [u8],
+) -> io::Result<Cow<'a, [u8]>> {
     let length = number(socket, deadline)? as usize;
     if length > 0xffff {
         return Err(io::ErrorKind::InvalidData.into());
     }
+    if let Some(value) = scratch.get_mut(..length) {
+        read(socket, value, deadline)?;
+        return Ok(Cow::Borrowed(value));
+    }
     let mut value = vec![0; length];
     read(socket, &mut value, deadline)?;
-    Ok(value)
+    Ok(Cow::Owned(value))
 }
 
 fn serve(socket: &mut UnixStream, set: &impl Fn(&[u8], &[u8], bool) -> u32) -> io::Result<()> {
@@ -455,12 +475,18 @@ fn serve(socket: &mut UnixStream, set: &impl Fn(&[u8], &[u8], bool) -> u32) -> i
             set(name, value, false);
             return Ok(()); // The legacy command is acknowledged by closing the connection.
         }
-        Ok(SET) => match text(socket, deadline)
-            .and_then(|name| text(socket, deadline).map(|value| (name, value)))
-        {
-            Ok((name, value)) => set(&name, &value, true),
-            Err(_) => READ_DATA,
-        },
+        Ok(SET) => {
+            // Short fields can borrow storage until set returns. Long names
+            // and read-only values still use the same v2 length limit.
+            let mut key = [0; 128];
+            let mut data = [0; VALUE_CAPACITY];
+            match text(socket, deadline, &mut key)
+                .and_then(|name| text(socket, deadline, &mut data).map(|value| (name, value)))
+            {
+                Ok((name, value)) => set(&name, &value, true),
+                Err(_) => READ_DATA,
+            }
+        }
         Ok(_) => INVALID_CMD,
         Err(_) => READ_CMD,
     };
@@ -526,7 +552,9 @@ impl PropertyClient {
         let mut socket = self.connect()?;
         socket.set_read_timeout(Some(TIMEOUT))?;
         socket.set_write_timeout(Some(TIMEOUT))?;
-        let mut request = SET.to_le_bytes().to_vec();
+        // Command and two byte-count prefixes, with no NUL terminators.
+        let mut request = Vec::with_capacity(size_of::<[u32; 3]>() + name.len() + value.len());
+        request.extend_from_slice(&SET.to_le_bytes());
         for text in [name, value] {
             request.extend_from_slice(&(text.len() as u32).to_le_bytes());
             request.extend_from_slice(text.as_bytes());

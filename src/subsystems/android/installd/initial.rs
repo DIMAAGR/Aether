@@ -69,12 +69,18 @@ fn decode(bytes: &[u8], volume: (u64, u64)) -> io::Result<Vec<CreateArgs>> {
     let args = input.list(|r| {
         r.parcelable(|p| {
             let a = create_args(p)?;
-            let seinfo = a.seinfo.strip_suffix(":complete").ok_or(InvalidData)?;
+            // Check the exact profile emitted by DataRequest::new without
+            // constructing a second owned package name and seinfo.
             if !p.is_empty()
                 || !app_data::valid_package(&a.package)
                 || a.package.contains('-')
                 || !names.insert(a.package.clone())
-                || a != DataRequest::new(&a.package, a.app as u32, a.target_sdk, seinfo)?.0
+                || !a.seinfo.ends_with(":complete")
+                || !DataRequest::valid_identity(a.app as u32, a.target_sdk)
+                || a.uuid.is_some()
+                || a.user != 0
+                || a.flags != DataRequest::STORAGE
+                || a.previous_app != 0
             {
                 return Err(InvalidData.into());
             }

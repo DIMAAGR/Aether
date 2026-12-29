@@ -362,17 +362,29 @@ pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
     };
     let at = address as usize;
     Ok(match request as u32 {
-        SET_NAME => match read_name(at)? {
-            Some(name) => region.set_name(&name),
+        SET_NAME => match read_name(at, &mut [0; NAME_LENGTH - 1])? {
+            Some(name) => region.set_name(name),
             None => -EFAULT,
         },
         GET_NAME => {
-            let mut name = region.state().name.clone();
-            if name.is_empty() {
-                name.extend_from_slice(b"dev/ashmem");
+            // All producers leave room for NUL. Snapshot under the region
+            // lock, then release it before write_control acquires SPACE.
+            let mut bytes = [0; NAME_LENGTH];
+            let len = {
+                let state = region.state();
+                let name = if state.name.is_empty() {
+                    b"dev/ashmem".as_slice()
+                } else {
+                    &state.name
+                };
+                bytes[..name.len()].copy_from_slice(name);
+                name.len()
+            };
+            if write(at, &bytes[..=len])? {
+                0
+            } else {
+                -EFAULT
             }
-            name.push(0);
-            if write(at, &name)? { 0 } else { -EFAULT }
         }
         SET_SIZE => region.set_size(address),
         GET_SIZE => region.state().size as i64,
@@ -393,22 +405,22 @@ pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
 }
 
 /// A name that may end right before memory the guest does not have.
-fn read_name(at: usize) -> Result<Option<Vec<u8>>, Pending> {
-    let mut name = Vec::new();
-    while name.len() < NAME_LENGTH - 1 {
-        let Some(next) = at.checked_add(name.len()) else {
+/// Stage one page fragment at a time in the caller's bounded buffer.
+fn read_name(at: usize, name: &mut [u8; NAME_LENGTH - 1]) -> Result<Option<&[u8]>, Pending> {
+    let mut used = 0;
+    while used < name.len() {
+        let Some(next) = at.checked_add(used) else {
             return Ok(None);
         };
-        let length = (PAGE_SIZE - next % PAGE_SIZE).min(NAME_LENGTH - 1 - name.len());
-        let mut block = vec![0; length];
-        if !read(next, &mut block)? {
+        let length = (PAGE_SIZE - next % PAGE_SIZE).min(name.len() - used);
+        let block = &mut name[used..used + length];
+        if !read(next, block)? {
             return Ok(None);
         }
         if let Some(end) = block.iter().position(|byte| *byte == 0) {
-            name.extend_from_slice(&block[..end]);
-            return Ok(Some(name));
+            return Ok(Some(&name[..used + end]));
         }
-        name.extend_from_slice(&block);
+        used += length;
     }
     Ok(Some(name))
 }

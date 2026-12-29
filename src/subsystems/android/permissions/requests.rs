@@ -112,18 +112,19 @@ impl AppState {
         }
     }
 
-    fn members(&self, key: &str) -> Vec<String> {
+    fn members(&self, key: &str) -> Vec<&String> {
         (self.runtime.iter())
             .filter(|name| self.group(name) == key && !background(name))
-            .cloned()
             .collect()
     }
 
-    fn group_granted(&self, key: &str, names: &[&String]) -> bool {
+    fn group_granted(&self, key: &str, names: &[&String], members: &[&String]) -> bool {
         if key == "location" && self.target_sdk >= S && names.iter().any(|name| *name == FINE) {
             return self.granted.contains(FINE);
         }
-        (self.members(key).iter()).any(|name| self.granted.contains(name) && !partial(name))
+        members
+            .iter()
+            .any(|name| self.granted.contains(*name) && !partial(name))
     }
 }
 
@@ -151,11 +152,16 @@ impl Permissions {
             let asked: Vec<&String> = (open.iter().copied())
                 .filter(|other| app.group(other) == key)
                 .collect();
+            // Fixed refusals and existing grants concern the same foreground
+            // members. Own their names only if the storage prompt needs them.
             let members = app.members(key);
-            if (members.iter()).any(|member| app.denied.get(member) == Some(&true)) {
+            if members
+                .iter()
+                .any(|member| app.denied.get(*member) == Some(&true))
+            {
                 continue; // Fixed by the user.
             }
-            if app.group_granted(key, &asked) {
+            if app.group_granted(key, &asked, &members) {
                 app.granted.extend(asked.iter().map(|name| (*name).clone()));
                 for name in asked {
                     app.denied.remove(name);
@@ -181,17 +187,14 @@ impl Permissions {
             if refused || !package_name(name) {
                 continue;
             }
+            // Below T the media permissions come from splitting this one.
+            let covered = if key == "storage" { members } else { asked };
             prompts.push(Prompt {
                 purpose: group(name).map_or_else(
                     || format!("use a permissão {name}"),
                     |(_, purpose)| purpose.to_owned(),
                 ),
-                // Below T the media permissions come from splitting this one.
-                permissions: if key == "storage" {
-                    members
-                } else {
-                    asked.into_iter().cloned().collect()
-                },
+                permissions: covered.into_iter().cloned().collect(),
             });
         }
         (prompts, extended)

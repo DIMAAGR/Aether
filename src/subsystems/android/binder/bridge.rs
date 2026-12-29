@@ -12,13 +12,16 @@
 use super::{
     Delivery, Domain, Parcel, STRONG, WEAK,
     host_service::HostEvent,
-    parcel::{ACCEPT_FDS, FAILED_TRANSACTION, MAX_OFFSETS, MAX_PARCEL, ONE_WAY, ReceivedParcel, STATUS_CODE, TYPE_FD},
+    parcel::{
+        ACCEPT_FDS, FAILED_TRANSACTION, MAX_OFFSETS, MAX_PARCEL, ONE_WAY, ReceivedParcel,
+        STATUS_CODE, TYPE_FD,
+    },
 };
 use crate::platforms::unix_rights;
 use std::{
     collections::BTreeMap,
     fs::File,
-    io::{self, ErrorKind, Read, Write},
+    io::{self, ErrorKind, IoSlice, Read, Write},
     net::Shutdown,
     os::{fd::AsFd, unix::net::UnixStream},
     sync::{
@@ -58,6 +61,8 @@ const REPLY: u8 = 2;
 const TAKEN: u8 = 3;
 const RELEASED: u8 = 4;
 const DIED: u8 = 5;
+
+const HEADER: usize = 22;
 
 struct Frame {
     kind: u8,
@@ -100,22 +105,45 @@ impl Frame {
         })
     }
 
+    /// Each pair has one writer per direction. The control stream instead
+    /// relies on the lock in tell. Keep that ownership across short writes
+    /// so a rights marker can never overtake the last byte of its frame.
     fn write(&self, mut stream: &UnixStream) -> io::Result<()> {
-        let mut head = vec![self.kind, u8::from(self.file.is_some())];
-        for word in [
+        if self.bytes.len() > MAX_PARCEL || self.offsets.len() > MAX_OFFSETS {
+            return Err(ErrorKind::InvalidInput.into());
+        }
+        let mut head = [0; HEADER];
+        head[0] = self.kind;
+        head[1] = u8::from(self.file.is_some());
+        let words = [
             self.target,
             self.code,
             self.flags,
             self.bytes.len() as u32,
             self.offsets.len() as u32,
-        ] {
-            head.extend_from_slice(&word.to_le_bytes());
+        ];
+        for (slot, word) in head[2..].chunks_exact_mut(4).zip(words) {
+            slot.copy_from_slice(&word.to_le_bytes());
         }
-        head.extend_from_slice(&self.bytes);
-        for offset in &self.offsets {
-            head.extend_from_slice(&offset.to_le_bytes());
+        let mut table = [[0; 8]; MAX_OFFSETS];
+        let table = &mut table[..self.offsets.len()];
+        for (slot, offset) in table.iter_mut().zip(&self.offsets) {
+            *slot = offset.to_le_bytes();
         }
-        stream.write_all(&head)?;
+        let mut parts = [
+            IoSlice::new(&head),
+            IoSlice::new(&self.bytes),
+            IoSlice::new(table.as_flattened()),
+        ];
+        let mut remaining = &mut parts[..];
+        while !remaining.is_empty() {
+            match stream.write_vectored(remaining) {
+                Ok(0) => return Err(ErrorKind::WriteZero.into()),
+                Ok(n) => IoSlice::advance_slices(&mut remaining, n),
+                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            }
+        }
         match &self.file {
             Some(file) => unix_rights::send_marked_file(stream.as_fd(), file),
             None => Ok(()),
@@ -123,7 +151,7 @@ impl Frame {
     }
 
     fn read(mut stream: &UnixStream) -> io::Result<Self> {
-        let mut head = [0; 22];
+        let mut head = [0; HEADER];
         stream.read_exact(&mut head)?;
         let word = |at: usize| u32::from_le_bytes(head[at..at + 4].try_into().unwrap());
         let (bytes, offsets) = (word(14) as usize, word(18) as usize);
@@ -136,10 +164,13 @@ impl Frame {
             ..Self::plain(head[0], word(2), word(6))
         };
         stream.read_exact(&mut frame.bytes)?;
-        for _ in 0..offsets {
-            let mut offset = [0; 8];
-            stream.read_exact(&mut offset)?;
-            frame.offsets.push(u64::from_le_bytes(offset));
+        // Read exactly the announced table, without buffering a subsequent
+        // SCM_RIGHTS marker in an ordinary read and losing its descriptor.
+        if offsets != 0 {
+            let mut table = [[0; 8]; MAX_OFFSETS];
+            let table = &mut table[..offsets];
+            stream.read_exact(table.as_flattened_mut())?;
+            frame.offsets = table.iter().copied().map(u64::from_le_bytes).collect();
         }
         if head[1] == 1 {
             let file = unix_rights::receive_marked_descriptor(stream.as_fd())?;
@@ -243,6 +274,8 @@ impl Bridge {
         if !first {
             streams[..2 * PAIRS].rotate_left(PAIRS);
         }
+        // Do not advertise a looper until its cancellation channel exists.
+        let stop = UnixStream::pair()?;
         domain.transport_looper_entered()?;
         Ok(Self {
             domain,
@@ -251,7 +284,7 @@ impl Bridge {
             table: Mutex::default(),
             control: Mutex::default(),
             ended: AtomicBool::new(false),
-            stop: UnixStream::pair()?,
+            stop,
         })
     }
 
@@ -260,7 +293,7 @@ impl Bridge {
         std::thread::scope(|scope| {
             for (index, stream) in self.streams[..2 * PAIRS].iter().enumerate() {
                 let tid = index as i64 + 1;
-                scope.spawn(move || {
+                let worker = std::thread::Builder::new().spawn_scoped(scope, move || {
                     let result = if index < PAIRS {
                         self.start(tid, stream)
                     } else {
@@ -268,6 +301,12 @@ impl Bridge {
                     };
                     self.end(result);
                 });
+                // A scoped join alone cannot wake a thread waiting on the
+                // peer. Signal the partial group before leaving this scope.
+                if let Err(error) = worker {
+                    self.end(Err(error));
+                    return;
+                }
             }
             self.end(self.notices());
         });
@@ -278,6 +317,12 @@ impl Bridge {
         if self.ended.swap(true, Ordering::AcqRel) {
             return;
         }
+        // The diagnostic sink may be closed or slow during session teardown.
+        // Release all readers before attempting to report the first failure.
+        for stream in &self.streams {
+            let _ = stream.shutdown(Shutdown::Both);
+        }
+        let _ = self.stop.0.shutdown(Shutdown::Both);
         if let Err(error) = result
             && !matches!(
                 error.kind(),
@@ -287,12 +332,8 @@ impl Bridge {
                     | ErrorKind::NotConnected
             )
         {
-            eprintln!("binder bridge: {error}");
+            let _ = writeln!(io::stderr(), "binder bridge: {error}");
         }
-        for stream in &self.streams {
-            let _ = stream.shutdown(Shutdown::Both);
-        }
-        let _ = self.stop.0.shutdown(Shutdown::Both);
     }
 
     /// End the bridge from outside. Everything it stood for dies.
@@ -367,7 +408,11 @@ impl Bridge {
     }
 
     /// Write for the other side a parcel that arrived at this participant.
-    fn outgoing(&self, mut frame: Frame, parcel: &Parcel) -> io::Result<Frame> {
+    /// Both callers drop the delivery immediately after translation. Move
+    /// its buffers, leaving references on the original parcel to be released
+    /// before waiting for the peer. Sensitive input stays with Parcel::drop
+    /// for its mandatory wipe, even if object translation fails midway.
+    fn outgoing(&self, mut frame: Frame, parcel: &mut Parcel) -> io::Result<Frame> {
         if parcel.region.is_some()
             || parcel.tube.is_some()
             || parcel.input_channel
@@ -375,11 +420,18 @@ impl Bridge {
         {
             return Err(ErrorKind::PermissionDenied.into());
         }
-        frame.bytes = parcel.bytes.clone();
-        frame.offsets = parcel.offsets.clone();
-        frame.file = parcel.file.clone();
+        frame.bytes = if parcel.clear {
+            parcel.bytes.clone()
+        } else {
+            std::mem::take(&mut parcel.bytes)
+        };
+        frame.offsets = std::mem::take(&mut parcel.offsets);
+        frame.file = parcel.file.take();
+        if frame.offsets.is_empty() {
+            return Ok(frame);
+        }
         let mut table = self.table();
-        for &offset in &parcel.offsets {
+        for &offset in &frame.offsets {
             let object = object(&mut frame.bytes, offset)?;
             let kind = u32::from_le_bytes(object[..4].try_into().unwrap());
             let flags = u32::from_le_bytes(object[4..8].try_into().unwrap());
@@ -592,7 +644,7 @@ impl Bridge {
         call: Option<ReceivedParcel>,
     ) -> io::Result<()> {
         let slot = base + depth;
-        let call = match call {
+        let mut call = match call {
             Some(call) => call,
             None => match self.next(tid, slot)? {
                 Delivery::Parcel(call) if !call.reply => call,
@@ -605,20 +657,23 @@ impl Bridge {
         } else {
             (call.binder.checked_sub(FIRST_NODE)).and_then(|node| u32::try_from(node).ok())
         };
+        let (code, size) = (call.code, call.parcel.bytes.len());
         let frame = target
             .ok_or(ErrorKind::PermissionDenied.into())
             .and_then(|target| {
                 let mut frame = Frame::plain(CALL, target, call.code);
                 frame.flags = call.flags;
-                self.outgoing(frame, &call.parcel)
+                self.outgoing(frame, &mut call.parcel)
             });
-        let (code, size) = (call.code, call.parcel.bytes.len());
         drop(call);
         // The buffer goes back when the other side is done. That keeps the
         // order of one-way calls and the life of an object that goes home.
         let answer = match frame {
             Err(error) => {
-                eprintln!("binder bridge: refused parcel code={code} bytes={size}: {error}");
+                let _ = writeln!(
+                    io::stderr(),
+                    "binder bridge: refused parcel code={code} bytes={size}: {error}"
+                );
                 Frame::status(FAILED_TRANSACTION)
             }
             Ok(frame) => {
@@ -683,7 +738,7 @@ impl Bridge {
         let sent = self.submit(tid, false, call);
         if oneway {
             if let Err(error) = sent {
-                eprintln!("binder bridge: one-way call: {error}");
+                let _ = writeln!(io::stderr(), "binder bridge: one-way call: {error}");
             }
             return Frame::plain(TAKEN, 0, 0).write(stream);
         }
@@ -697,13 +752,13 @@ impl Bridge {
         let slot = base + depth;
         loop {
             match self.next(tid, slot)? {
-                Delivery::Parcel(reply) if reply.reply => {
+                Delivery::Parcel(mut reply) if reply.reply => {
                     let mut frame = Frame::plain(REPLY, 0, 0);
                     frame.flags = reply.flags & STATUS_CODE;
-                    let frame = self.outgoing(frame, &reply.parcel);
+                    let frame = self.outgoing(frame, &mut reply.parcel);
                     drop(reply);
                     let frame = frame.unwrap_or_else(|error| {
-                        eprintln!("binder bridge: refused reply: {error}");
+                        let _ = writeln!(io::stderr(), "binder bridge: refused reply: {error}");
                         Frame::status(FAILED_TRANSACTION)
                     });
                     frame.write(stream)?;

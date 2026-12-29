@@ -8,11 +8,16 @@ use std::io::{IsTerminal, Write};
 const USAGE: &str = "aether gapps inspect [--json] <distribuição.zip>";
 
 pub(super) fn run(args: &[String]) -> i32 {
-    let (json, path) = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["inspect", path] if !path.starts_with('-') => (false, path),
-        ["inspect", "--json", path] | ["inspect", path, "--json"] if !path.starts_with('-') => {
-            (true, path)
-        }
+    // Borrow argv through admission. Invalid tails must never reach File::open.
+    let [command, rest @ ..] = args else {
+        return usage_error(USAGE);
+    };
+    if command != "inspect" {
+        return usage_error(USAGE);
+    }
+    let (json, path) = match rest {
+        [path] if !path.starts_with('-') => (false, path),
+        [flag, path] | [path, flag] if flag == "--json" && !path.starts_with('-') => (true, path),
         _ => return usage_error(USAGE),
     };
     match inspect(path) {
