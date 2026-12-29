@@ -478,33 +478,41 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     pub(super) fn exact_alarms_allowed(&mut self) -> bool {
         let uid = self.start.uid;
-        if self.start.permissions.exact_alarms(uid) == Some(false) {
-            self.refresh_choices();
+        match self.start.permissions.exact_alarms(uid) {
+            Some(false) => {
+                self.refresh_choices();
+                self.start.permissions.exact_alarms(uid) == Some(true)
+            }
+            current => current == Some(true),
         }
-        self.start.permissions.exact_alarms(uid) == Some(true)
     }
 
+    // Unlike exact alarms, a declared source can also lose approval while
+    // the app is running. Refresh even when the current answer is positive.
     pub(super) fn install_packages_allowed(&mut self) -> bool {
         let uid = self.start.uid;
-        if self.start.permissions.install_packages(uid).is_some() {
-            self.refresh_choices();
+        if self.start.permissions.install_packages(uid).is_none() {
+            return false;
         }
+        self.refresh_choices();
         self.start.permissions.install_packages(uid) == Some(true)
     }
 
     pub(super) fn installs_offered(&mut self) -> bool {
         let uid = self.start.uid;
-        if self.start.permissions.may_offer_installs(uid).is_some() {
-            self.refresh_choices();
+        if self.start.permissions.may_offer_installs(uid).is_none() {
+            return false;
         }
+        self.refresh_choices();
         self.start.permissions.may_offer_installs(uid) == Some(true)
     }
 
     pub(super) fn battery_optimization_allowed(&mut self) -> bool {
         let uid = self.start.uid;
-        if self.start.permissions.battery_optimization(uid).is_some() {
-            self.refresh_choices();
+        if self.start.permissions.battery_optimization(uid).is_none() {
+            return false;
         }
+        self.refresh_choices();
         self.start.permissions.battery_optimization(uid) == Some(true)
     }
 

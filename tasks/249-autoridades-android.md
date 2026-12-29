@@ -57,3 +57,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_authority_services.md). SRV1–5 e [AUTH1–3](../docs/research/reconstrucao/tdd_account_authority.md) passaram. Preservados START, reentrega, publicação, tokens e recusa de pedidos inválidos. ACC5 repetido. Sem execução diferencial.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_handoff.md). HOF1–4 passaram. Mantida reavaliação quando o pedido é adiado. HOF5 aguarda cruzamento com documentos e permissões.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_document_grants.md). DGR1–4 e 6–7 passaram. A consulta após falha mantém horário e modos. TAKE misto exige concessão completa. Compilação isolada da fixture sem assinatura, comparação real pendente. DGR5 e HOF5 dependem de revisão das entregas tardias.

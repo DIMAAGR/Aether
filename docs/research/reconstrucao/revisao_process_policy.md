@@ -1,0 +1,48 @@
+# AET-241 — controle do processo e políticas por thread no Darwin
+
+Leitura de [process.rs](../../../src/platforms/macos/process.rs) e [thread_policy.rs](../../../src/platforms/macos/thread_policy.rs) em 78652be7. Não mudar a autoridade, os limites escolhidos pelo Core, a ABI de spawn ou as garantias do estado publicado ao convidado. O [plano focal](tdd_process_policy.md) trata apenas limit_memory e o dono local de seus atributos.
+
+## Limites e execução
+
+Em src/core/app/activity.rs 106 a preparação solicita 2048 descritores. app/activity/app_worker.rs 192–264 prepara comando, canais e ambiente. memory_limit 570 calcula a partir da memória física, com mínimo para o teto de 2048 MB e valor configurado restrito à faixa 256 até o teto. spawn_observed 606–619 chama limit_memory como último preparo antes de spawn. Falha ali impede a tentativa de iniciar o worker. Quando há Record, o intervalo observado começa antes dessa preparação. Worker::explain 1086–1098 só consulta ending depois de NotConnected e usa o pico quando disponível. A atribuição ao limite com tolerância de 16 MB é interpretação do Core, não prova de que um SIGKILL sempre tenha essa origem.
+
+O [contrato de atributos da Apple](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/posix_spawnattr_init.3.html) distingue inicializar e destruir o objeto. A guarda Attributes em process.rs 868–878 é criada em 890 antes do retorno de init em 893. Um erro nesse ponto faz Drop chamar destroy sem garantia de inicialização. É uma divergência do contrato de posse, sem inferir um crash observado. Outra repetição está em 908–912, onde o caminho do programa é convertido duas vezes em CString, uma para path e outra para argv[0]. As duas precisam do mesmo conteúdo e da mesma duração. O programa e todos os argumentos e variáveis devem ser preparados antes do fork, incluindo os ponteiros e sentinelas. Nenhuma tentativa de spawn sem limite ou de interpolação por shell é aceitável.
+
+## process.rs por método
+
+| Métodos e linhas na base | Decisão |
+|---|---|
+| ensure_descriptor_capacity 13 | Manter getrlimit, teto herdado e retorno sem setrlimit se já atende. Não reduzir capacidade anterior, nem elevar o limite rígido. |
+| terminate_child 37, terminate_observed 227, terminate_and_wait 209 | Preservar [decisão de encerramento](tdd_stop.md), distinguir tentativa de sinal bem-sucedida de saída prévia e coleta. terminate_and_wait é fachada de teste. |
+| follow_parent 60 | Preservar [vigilância de origem](tdd_broker_wire.md). Uma fila e checagens que cercam a instalação da assinatura protegem a corrida com a saída do pai. |
+| WaitChild::id, try_wait, wait 112–125, watch_child 132, wait_for_exit 197, watch_and_wait 254 | Preservar [espera POSIX](tdd_posix_watch.md). O contratante é o único coletor. Manter validação antes e depois da instalação de NOTE_EXIT, prazo comum e drenagem dos pipes. A existência de um evento não substitui o status do filho. |
+| signal_exit 347, signal_name 352, pid 367 | Manter informação de core dump, nomes ou fallback e identidade consultada no processo atual. Não fixar o PID em cache através de fork. |
+| process_nice 372 | Manter distinção de retorno -1 legítimo e erro por errno. A função limpa errno da thread antes de consultar prioridade e não restaura valor anterior. scheduling.rs 207 consome o Result. Avaliar contrato de preservação separadamente antes de mudar. |
+| thread_cpu 390 | Manter uma consulta Mach para usuário, sistema e execução sob registro vivo em linux/threads/mod.rs 64. Falha retorna ESRCH. Não transformar uma consulta solicitada em amostragem. O retorno curto de uma resposta bem-sucedida ou tempos não canônicos exigiriam evidência específica. |
+| thread_key 420, signal_thread 427, is_initial_thread 437 | Manter identidade do pthread corrente e erro retornado diretamente por pthread_kill. Em threads/mod.rs 93–100 a vida do alvo e envio ao próprio chamador são tratados pelo dono. O teste de thread inicial participa da distinção de identidade em 212–213. |
+| supervisor_gone 444, exit_worker 449 | Manter detecção observável por getppid no encaminhamento Binder e saída imediata do processo dedicado perante inconsistência fatal. Nenhuma heurística de autorização baseada no PID. |
+| utc_offset 464, inherited_streams 476, arguments 512, entropy 524 | Manter consulta de tempo local, duplicação F_DUPFD_CLOEXEC só de entradas 0–2 válidas, ponteiros do CRT para execution/runner/mod.rs 187 e lotes de até 256 bytes. Não armazenar nem transmitir material de entropia. linux/descriptors/mod.rs 300 consome os streams privados. |
+| mach_scale 535, absolute_to_nanos 545, clock_time 561, clock_ns 583, checked_clock_ns 588 | Preservar escala Mach e domínios distintos de relógio. Conversões e limites já avaliados em [amostra do filho](tdd_child_sample.md) e [observação](revisao_custo_observacao.md). |
+| scheduling 630, sleep_relative 656, thread_precedence 677 | Manter tradução das três políticas conhecidas, rejeição das demais, resto de nanosleep apenas após EINTR e distinção entre leitura e escrita de precedência. A porta é emprestada. Consultas antes e depois de alterações não são intercambiáveis. Diferentemente da leitura de latência, a leitura de precedência não confere novamente count após sucesso. Registrar para futura prova de retorno curto sem presumir ocorrência em Darwin. |
+| ready_to_fork 716, sealed 731 | Manter preparação de libnotify antes do fork. A reserva para 65536 registros por comando é um custo de inicialização. O filho consulta a lista corrente e marca cada fd acima de 2, recusando truncamento. Não substituir por uma fotografia anterior ao fork, nem mover alocação para o filho. |
+| adopt_broker_fds 780, inherit_adapter_endpoint 815, inherit_private_fd 824 | Manter [decisões de posse do broker](tdd_broker_wire.md). Conjunto distinto e válido antes de adotar, controle de append e CLOEXEC, transferência só no filho e após selagem. |
+| limit_memory 863, Attributes::drop 874 | Candidatos PR1 e PR2. Construir o dono após init e conservar a liberação nos erros posteriores. Reutilizar o caminho possuído de argv[0] ou fornecê-lo como prefixo do vetor de ponteiros. Validar argumentos inclusive bytes não UTF-8 e ambiente explícito. Preservar a pré-condição de configuração final do comando. |
+| ending 966, child_usage 1017, current_usage 1031, rusage_for 1036, rusage_with_energy 1064, usage_for 1077 | Manter observação por WNOWAIT com pausa de 5 ms até o limite e consulta do pico apenas para SIGKILL observado. A coleta continua com o dono. Medições de recurso seguem o contrato anterior de amostragem, inclusive falha se o filho já não for observável. |
+
+## Política e custo indireto
+
+src/subsystems/linux/threads/scheduling.rs 81–154,207–269,277–353 é a fronteira de decisão. A via visual autenticada distingue nice próprio de perfis explícitos. A tabela de threads conserva o pthread vivo e a escrita de disco de outra thread fica para a própria destinatária. Denied, Unavailable e Rollback têm consequências diferentes, inclusive descarte do worker no último caso. Os testes existentes de thread_policy.rs 387–769 exercitam pares, herança, mudança e reversão. Nenhum teste desses foi executado neste levantamento.
+
+| Método e linha | Decisão |
+|---|---|
+| DiskPolicy::native 38, LatencyPolicy::native 54, OwnQos::requested 146 | Manter conversões puras de classe e campos originais. Não trocar prioridade de processo como substituto de pedido individual. |
+| OwnQos::acquire 101, require_independent_default 125, default_qos 157 | Manter leitura inicial de classe padrão e relativo zero antes de conceder ou iniciar descendente. Há mais de uma obtenção de pthread_self na aquisição, inclusive no teste de política de disco. Não repassar chave de terceiros à função de concessão para economizar uma consulta. |
+| OwnQos::change 113, confirm 129, revoke 141 | Manter conferência da identidade e estado integral, mesmo quando a classe não muda. Um pedido de mesma classe já não reescreve QoS. Revogar exige confirmar antes de restaurar. |
+| request_qos 169, mach 194, io_result 202 | Manter readback inclusive quando a API falha. Uma divergência demanda tentativa de restauração e nova verificação. Não misturar retorno Mach, código pthread e errno de I/O. |
+| snapshot 214 | Manter precedência, política de disco somente local, latência com uma palavra e classe/relativo. A precedência e a latência obtêm a porta do mesmo pthread separadamente. Compartilhar portas exigiria ampliar a fronteira de empréstimo de process.rs. Não há medição de benefício que justifique essa alteração agora. |
+| apply 253, set_disk 279 | Manter chamadas seletivas por diferença e leitura final completa. Mudança explícita de precedência pode alterar QoS mesmo quando a importância numérica parece igual. Não eliminar a comparação adicional. |
+| DiskRequest::post 290, cancel 294, take 300 | Manter publicação Release e consumo pelo dono, atalho sem escrita atômica se não há pedido e swap Acquire em caso positivo. Reavaliar apenas com prova de concorrência de cancelamento e entrega. |
+| set_importance 313, set 336, install 357 | Manter observação antes da alteração, recusa de IO remoto na via direta, readback e rollback. Nova observação após erro distingue falha anterior à escrita de atualização parcial. Não armazenar snapshot entre operações distintas. |
+| disk 375 | Auxiliar exclusivo de teste. Preservar o mapeamento reverso e o bloco congelado. |
+
+Não ampliar esta mudança à autoridade, escalonamento, limites configuráveis, Settings ou política de diagnóstico. Uma prova futura de cache de consultas nativas precisaria acompanhar concorrência e direitos de uso da porta pelo mesmo período.

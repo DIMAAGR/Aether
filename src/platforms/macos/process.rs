@@ -887,10 +887,13 @@ pub(crate) fn limit_memory(command: &mut std::process::Command, megabytes: u32) 
         0 => Ok(()),
         code => Err(io::Error::from_raw_os_error(code)),
     };
-    let mut attributes = Attributes(std::ptr::null_mut());
-    // SAFETY: attributes is initialized first and outlives each call.
+    let mut raw = std::ptr::null_mut();
+    // SAFETY: init receives writable storage for one opaque handle.
+    unsafe { failed(libc::posix_spawnattr_init(&mut raw))? };
+    // Only successful initialization transfers the obligation to destroy.
+    let mut attributes = Attributes(raw);
+    // SAFETY: attributes is initialized and outlives each call.
     unsafe {
-        failed(libc::posix_spawnattr_init(&mut attributes.0))?;
         failed(libc::posix_spawnattr_setflags(
             &mut attributes.0,
             libc::POSIX_SPAWN_SETEXEC as libc::c_short,
@@ -906,10 +909,7 @@ pub(crate) fn limit_memory(command: &mut std::process::Command, megabytes: u32) 
     }
     let text = |value: &OsStr| CString::new(value.as_bytes()).map_err(io::Error::from);
     let program = text(command.get_program())?;
-    let arguments = std::iter::once(command.get_program())
-        .chain(command.get_args())
-        .map(text)
-        .collect::<io::Result<Vec<_>>>()?;
+    let arguments: Vec<_> = command.get_args().map(text).collect::<io::Result<_>>()?;
     let mut variables = Vec::new();
     for (name, value) in command.get_envs() {
         if let Some(value) = value {
@@ -919,15 +919,19 @@ pub(crate) fn limit_memory(command: &mut std::process::Command, megabytes: u32) 
             variables.push(CString::new(entry)?);
         }
     }
-    let pointers = |list: &[CString]| {
+    let pointers = |first: Option<&CString>, list: &[CString]| {
         Pointers(
-            list.iter()
+            first.into_iter()
+                .chain(list)
                 .map(|s| s.as_ptr().cast_mut())
                 .chain([std::ptr::null_mut()])
                 .collect(),
         )
     };
-    let (argv, envp) = (pointers(&arguments), pointers(&variables));
+    // argv[0] and the executable path share the same read-only buffer.
+    // Moving program into the callback keeps both pointers valid.
+    let argv = pointers(Some(&program), &arguments);
+    let envp = pointers(None, &variables);
     // SAFETY: after fork the closure makes one system call with memory that was
     // built before it. POSIX_SPAWN_SETEXEC replaces the child in place, with
     // the descriptors and directory Command has already set.

@@ -197,7 +197,7 @@ fn parse_run_like(verb: &str, args: &[String]) -> Result<Translation, String> {
             continue;
         }
 
-        match word.to_ascii_lowercase().as_str() {
+        match vocabulary::lower(word).as_ref() {
             "on" => {
                 if st.regime.is_some() {
                     return Err("Duplicate execution regime (`on` specified more than once).".into());
@@ -209,10 +209,10 @@ fn parse_run_like(verb: &str, args: &[String]) -> Result<Translation, String> {
                 i += 2;
             }
             "in" => {
-                let Some(first) = args.get(i + 1).map(|s| s.to_ascii_lowercase()) else {
+                let Some(first) = args.get(i + 1).map(|s| vocabulary::lower(s)) else {
                     return Err("Expected a mode or environment after `in` (e.g. `ephemeral mode`, `automation mode`, `full diagnostic mode`, or `environment <name>`).".into());
                 };
-                match first.as_str() {
+                match first.as_ref() {
                     "ephemeral" => {
                         if st.ephemeral || st.environment.is_some() {
                             return Err("Conflicting or duplicate environment/mode (`in ephemeral`).".into());
@@ -252,7 +252,7 @@ fn parse_run_like(verb: &str, args: &[String]) -> Result<Translation, String> {
                         }
                     }
                     "full" => {
-                        let next = args.get(i + 2).map(|s| s.to_ascii_lowercase());
+                        let next = args.get(i + 2).map(|s| vocabulary::lower(s));
                         if !matches!(next.as_deref(), Some("diagnostic" | "diagnostics")) {
                             return Err("Expected `diagnostic mode` after `in full`.".into());
                         }
@@ -278,10 +278,10 @@ fn parse_run_like(verb: &str, args: &[String]) -> Result<Translation, String> {
                 i = parse_with_clause(verb, target, args, i, &mut st)?;
             }
             "without" => {
-                let Some(next) = args.get(i + 1).map(|s| s.to_ascii_lowercase()) else {
+                let Some(next) = args.get(i + 1).map(|s| vocabulary::lower(s)) else {
                     return Err("Expected an option after `without` (available: `evidence`).".into());
                 };
-                if matches!(next.as_str(), "evidence" | "evidences") {
+                if matches!(next.as_ref(), "evidence" | "evidences") {
                     if st.no_evidence {
                         return Err("Duplicate `without evidence` clause.".into());
                     }
@@ -312,12 +312,12 @@ fn parse_run_like(verb: &str, args: &[String]) -> Result<Translation, String> {
                 }
                 st.repeat = Some(validation::check_repeat(n)?);
                 i += 2;
-                if args.get(i).is_some_and(|w| matches!(w.to_ascii_lowercase().as_str(), "time" | "times")) {
+                if args.get(i).is_some_and(|w| matches!(vocabulary::lower(w).as_ref(), "time" | "times")) {
                     i += 1;
                 }
             }
             "and" => {
-                let Some(next) = args.get(i + 1).map(|s| s.to_ascii_lowercase()) else {
+                let Some(next) = args.get(i + 1).map(|s| vocabulary::lower(s)) else {
                     return Err("Expected an option after `and` (e.g. `export as html`).".into());
                 };
                 if next == "export" {
@@ -453,7 +453,7 @@ fn parse_with_clause(
 ) -> Result<usize, String> {
     let mut pending_focuses: Vec<&'static str> = Vec::new();
     while i < args.len() {
-        let w = args[i].to_ascii_lowercase();
+        let w = vocabulary::lower(&args[i]);
         if w == "and" {
             // Stop before `and export ...` or `and <new clause>`; otherwise keep reading combined focuses/logs.
             if args.get(i + 1).is_some_and(|n| n.eq_ignore_ascii_case("export")) {
@@ -462,7 +462,7 @@ fn parse_with_clause(
             i += 1;
             continue;
         }
-        match w.as_str() {
+        match w.as_ref() {
             "logs" | "log" => {
                 if st.logs {
                     return Err("Duplicate `logs` option.".into());
@@ -478,7 +478,7 @@ fn parse_with_clause(
                 st.logs = true;
                 st.log_err = true;
                 i += 1;
-                if args.get(i).is_some_and(|n| matches!(n.to_ascii_lowercase().as_str(), "log" | "logs")) {
+                if args.get(i).is_some_and(|n| matches!(vocabulary::lower(n).as_ref(), "log" | "logs")) {
                     i += 1;
                 }
                 if args.get(i).is_some_and(|n| n.eq_ignore_ascii_case("only")) {
@@ -489,7 +489,7 @@ fn parse_with_clause(
                 st.logs = true;
                 st.log_warn = true;
                 i += 1;
-                if args.get(i).is_some_and(|n| matches!(n.to_ascii_lowercase().as_str(), "log" | "logs")) {
+                if args.get(i).is_some_and(|n| matches!(vocabulary::lower(n).as_ref(), "log" | "logs")) {
                     i += 1;
                 }
                 if args.get(i).is_some_and(|n| n.eq_ignore_ascii_case("only")) {
@@ -500,7 +500,7 @@ fn parse_with_clause(
                 st.logs = true;
                 st.log_policy = true;
                 i += 1;
-                if args.get(i).is_some_and(|n| matches!(n.to_ascii_lowercase().as_str(), "log" | "logs")) {
+                if args.get(i).is_some_and(|n| matches!(vocabulary::lower(n).as_ref(), "log" | "logs")) {
                     i += 1;
                 }
                 if args.get(i).is_some_and(|n| n.eq_ignore_ascii_case("only")) {
@@ -538,15 +538,16 @@ fn parse_with_clause(
                 pending_focuses.push("memory-mapping");
                 i += 2;
             }
-            other if vocabulary::canonical_focus(other).is_some() => {
-                pending_focuses.push(vocabulary::canonical_focus(other).expect("checked"));
-                i += 1;
-            }
             "on" | "in" | "without" | "for" | "repeat" | "repeated" | "export" => break,
             "with" => {
                 i += 1;
             }
             other => {
+                if let Some(focus) = vocabulary::canonical_focus(other) {
+                    pending_focuses.push(focus);
+                    i += 1;
+                    continue;
+                }
                 let candidates = [
                     "logs", "error", "warning", "policy", "benchmark", "profiling",
                     "full", "memory", "cpu", "startup", "graphics", "binder", "qgk",
@@ -568,7 +569,7 @@ fn parse_with_clause(
 fn parse_log_filter_words(args: &[String], mut i: usize, st: &mut RunState) -> Result<usize, String> {
     let mut matched = false;
     while i < args.len() {
-        match args[i].to_ascii_lowercase().as_str() {
+        match vocabulary::lower(&args[i]).as_ref() {
             "err" | "error" | "errors" => { st.log_err = true; matched = true; i += 1; }
             "warn" | "warning" | "warnings" => { st.log_warn = true; matched = true; i += 1; }
             "policy" | "policies" => { st.log_policy = true; matched = true; i += 1; }
@@ -586,10 +587,10 @@ fn parse_export_clause(args: &[String], mut i: usize, st: &mut RunState) -> Resu
     if args.get(i).is_some_and(|w| w.eq_ignore_ascii_case("as")) {
         i += 1;
     }
-    let Some(fmt) = args.get(i).map(|w| w.to_ascii_lowercase()) else {
+    let Some(fmt) = args.get(i).map(|w| vocabulary::lower(w)) else {
         return Err("Expected an export format after `export as` (`html` or `json`).".into());
     };
-    let canon = match fmt.as_str() {
+    let canon = match fmt.as_ref() {
         "html" => "html",
         "json" => "json",
         other => return Err(suggestions::format_suggestion(other, &["html", "json"], "export as")),
@@ -620,7 +621,7 @@ fn parse_benchmark(args: &[String]) -> Result<Translation, String> {
             rewritten.push("repeated".into());
             rewritten.push(n.to_string());
             i += 1;
-            if args.get(i).is_some_and(|w| matches!(w.to_ascii_lowercase().as_str(), "time" | "times")) {
+            if args.get(i).is_some_and(|w| matches!(vocabulary::lower(w).as_ref(), "time" | "times")) {
                 i += 1;
             }
         } else {
@@ -1082,9 +1083,8 @@ fn parse_activity(args: &[String]) -> Result<Translation, String> {
 }
 
 fn parse_regime(raw: &str) -> Result<&'static str, String> {
-    let lower = raw.to_ascii_lowercase();
     for (name, _) in vocabulary::REGIMES {
-        if lower == *name {
+        if raw.eq_ignore_ascii_case(name) {
             return Ok(name);
         }
     }
@@ -1093,9 +1093,8 @@ fn parse_regime(raw: &str) -> Result<&'static str, String> {
 }
 
 fn consume_duration(raw: &str, unit: Option<&str>) -> Result<(u32, usize), String> {
-    if let Some(secs) = vocabulary::parse_duration_unit(raw, unit) {
-        let consumed = if unit.is_some() { 3 } else { 2 };
-        return Ok((secs, consumed));
+    if let Some(secs) = unit.and_then(|unit| vocabulary::parse_duration_unit(raw, Some(unit))) {
+        return Ok((secs, 3));
     }
     if let Some(secs) = vocabulary::parse_duration_unit(raw, None) {
         return Ok((secs, 2));

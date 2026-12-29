@@ -147,7 +147,9 @@ fn admitted(bytes: &[u8]) -> io::Result<AdmittedApp> {
 }
 
 fn installed(app: AdmittedApp) -> io::Result<PathBuf> {
-    let legacy = laboratory().join(format!("installed-{}", app.package()));
+    // Resolve the bundle root at entry, but name a laboratory installation
+    // only when the container and the audit guard allow that fallback.
+    let legacy_root = laboratory();
     let place = container::path(app)?;
     let runtime = place.join("runtime");
     if app.external() || installation(&runtime)? != Installation::Absent || kept(&place)? {
@@ -159,6 +161,7 @@ fn installed(app: AdmittedApp) -> io::Result<PathBuf> {
     if std::env::var_os("AETHER_AUDIT_OWN_VOLUME").is_some() {
         return Ok(runtime);
     }
+    let legacy = legacy_root.join(format!("installed-{}", app.package()));
     if installation(&legacy)? != Installation::Absent {
         return Ok(legacy);
     }
@@ -1270,6 +1273,9 @@ fn create_admitted(
     let owner = identity(&volume)?;
     private_files::publish(pinned, b"identity", &owner, false)?;
     let entry = catalog::Entry::resolve(pinned, &volume, app, &bytes)?;
+    // A disposable session reopens the published APK under the reservation.
+    // Release its source before that read and the wait for the window to close.
+    drop(bytes);
     if !temporary && fresh.is_some() {
         NativeFreshSettingsProof::publish(pinned, &volume, entry)?;
     }

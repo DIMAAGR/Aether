@@ -178,6 +178,16 @@ pub(crate) const RUN_WITH_SUGGESTIONS: &[(&str, &str)] = &[
     ("full diagnostics", "Deep profiling across all dimensions"),
 ];
 
+/// Borrow already normalized CLI words. Only ASCII case is significant for
+/// matching the vocabulary. Targets and filenames keep their original spelling.
+pub(super) fn lower(raw: &str) -> std::borrow::Cow<'_, str> {
+    if raw.bytes().any(|b| b.is_ascii_uppercase()) {
+        std::borrow::Cow::Owned(raw.to_ascii_lowercase())
+    } else {
+        std::borrow::Cow::Borrowed(raw)
+    }
+}
+
 /// Resolves a readable permission phrase or raw `android.permission.*` string.
 pub(crate) fn resolve_permission(phrase: &str) -> Result<String, String> {
     let trimmed = phrase.trim();
@@ -187,9 +197,8 @@ pub(crate) fn resolve_permission(phrase: &str) -> Result<String, String> {
     if trimmed.starts_with("android.permission.") {
         return Ok(trimmed.to_owned());
     }
-    let lower = trimmed.to_ascii_lowercase();
     for (term, options) in AMBIGUOUS_PERMISSIONS {
-        if lower == *term {
+        if trimmed.eq_ignore_ascii_case(term) {
             return Err(format!(
                 "ambiguous permission `{trimmed}`. Choose explicitly: {}",
                 options.join(" or ")
@@ -197,7 +206,7 @@ pub(crate) fn resolve_permission(phrase: &str) -> Result<String, String> {
         }
     }
     for (alias, official) in PERMISSION_MAP {
-        if lower == *alias {
+        if trimmed.eq_ignore_ascii_case(alias) {
             return Ok((*official).to_owned());
         }
     }
@@ -208,11 +217,13 @@ pub(crate) fn resolve_permission(phrase: &str) -> Result<String, String> {
 pub(crate) fn parse_duration_unit(value: &str, unit: Option<&str>) -> Option<u32> {
     if let Some(u) = unit {
         let n: u32 = value.parse().ok()?;
-        return match u.to_ascii_lowercase().as_str() {
-            "s" | "sec" | "secs" | "second" | "seconds" => Some(n),
-            "m" | "min" | "mins" | "minute" | "minutes" => n.checked_mul(60),
-            _ => None,
-        };
+        if ["s", "sec", "secs", "second", "seconds"].iter().any(|s| u.eq_ignore_ascii_case(s)) {
+            return Some(n);
+        }
+        if ["m", "min", "mins", "minute", "minutes"].iter().any(|s| u.eq_ignore_ascii_case(s)) {
+            return n.checked_mul(60);
+        }
+        return None;
     }
     if let Some(raw) = value.strip_suffix('s') {
         return raw.parse::<u32>().ok();
@@ -224,21 +235,22 @@ pub(crate) fn parse_duration_unit(value: &str, unit: Option<&str>) -> Option<u32
 }
 
 pub(crate) fn canonical_focus(raw: &str) -> Option<&'static str> {
-    match raw.to_ascii_lowercase().as_str() {
-        "all" | "full" => Some("all"),
-        "memory" | "mem" => Some("memory"),
-        "cpu" => Some("cpu"),
-        "startup" => Some("startup"),
-        "graphics" | "gpu" => Some("graphics"),
-        "binder" | "ipc" => Some("binder"),
-        "qgk" => Some("qgk"),
-        "thread" | "threads" => Some("thread"),
-        "allocation" | "allocations" | "alloc" => Some("allocation"),
-        "memory-mapping" | "memory_mapping" | "mapping" | "mappings" | "vmmap" => {
-            Some("memory-mapping")
-        }
-        _ => None,
-    }
+    const FOCUSES: &[(&str, &[&str])] = &[
+        ("all", &["full"]),
+        ("memory", &["mem"]),
+        ("cpu", &[]),
+        ("startup", &[]),
+        ("graphics", &["gpu"]),
+        ("binder", &["ipc"]),
+        ("qgk", &[]),
+        ("thread", &["threads"]),
+        ("allocation", &["allocations", "alloc"]),
+        ("memory-mapping", &["memory_mapping", "mapping", "mappings", "vmmap"]),
+    ];
+    FOCUSES.iter().find_map(|&(name, aliases)| {
+        (raw.eq_ignore_ascii_case(name) || aliases.iter().any(|alias| raw.eq_ignore_ascii_case(alias)))
+            .then_some(name)
+    })
 }
 
 pub(crate) fn canonical_tab(raw: &str) -> Option<&'static str> {

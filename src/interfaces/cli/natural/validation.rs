@@ -65,10 +65,10 @@ pub(crate) fn check_no_control(label: &str, value: &str) -> Result<(), String> {
 
 /// Ensures natural syntax never smuggles `--yes` or silent confirmation flags.
 pub(crate) fn reject_implicit_yes(word: &str) -> Result<(), String> {
-    if matches!(
-        word.to_ascii_lowercase().as_str(),
-        "yes" | "force" | "auto-confirm" | "silent" | "silently" | "unattended"
-    ) {
+    if ["yes", "force", "auto-confirm", "silent", "silently", "unattended"]
+        .iter()
+        .any(|denied| word.eq_ignore_ascii_case(denied))
+    {
         return Err(format!(
             "natural syntax never implies confirmation (`{word}`). Use explicit `--yes` or confirm interactively"
         ));

@@ -43,3 +43,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_managed_drain.md). O controle confirma a drenagem com stderr fechado. A caminhada reteve a contagem e o primeiro caminho e continuou a detectar erros.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_app_worker.md). AW1–2 passaram. Duplicação apenas na entrega ao apresentador, preservados EOF, recusa, confirmação de vida e byte de liberação.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_activity_root.md). AR1–2 e [VI1–2](../docs/research/reconstrucao/tdd_visual.md) passaram. Decisões restritas ao lease. Falha em wait permanece sem confirmação de coleta.

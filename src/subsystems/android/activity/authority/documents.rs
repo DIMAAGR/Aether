@@ -104,13 +104,16 @@ impl Documents {
         let Some(save) = &self.save else {
             return Err(io::ErrorKind::Unsupported.into());
         };
+        use std::fmt::Write as _;
         let mut records = String::new();
         for entry in self.entries.iter().filter(|entry| entry.persisted != 0) {
             let path = entry.path.to_str().ok_or(io::ErrorKind::InvalidData)?;
-            records += &format!(
-                "{}\t{}\t{}\t{path}\n",
+            writeln!(
+                records,
+                "{}\t{}\t{}\t{path}",
                 entry.id, entry.persisted, entry.since
-            );
+            )
+            .expect("writing to a String cannot fail");
         }
         save(records.as_bytes())
     }
@@ -128,16 +131,23 @@ impl Documents {
             entry.persistable |= persistable;
             return Ok(format!("{PREFIX}{}", entry.id));
         }
-        if self.entries.len() == MAX_DOCUMENTS {
+        // Refuse a full persisted table before requesting an id, but keep
+        // the transient grant until its replacement can actually be added.
+        let evict = if self.entries.len() == MAX_DOCUMENTS {
             let old = (self.entries.iter())
                 .position(|entry| entry.persisted == 0)
                 .ok_or(io::ErrorKind::QuotaExceeded)?;
-            self.entries.remove(old);
-        }
+            Some(old)
+        } else {
+            None
+        };
         let mut id = [0; 16];
         crate::platforms::process::entropy(&mut id)?;
         let id = format!("{:032x}", u128::from_ne_bytes(id));
         let uri = format!("{PREFIX}{id}");
+        if let Some(old) = evict {
+            self.entries.remove(old);
+        }
         self.entries.push(Document {
             id,
             path,
@@ -149,9 +159,14 @@ impl Documents {
         Ok(uri)
     }
 
-    fn find(&mut self, uri: &str) -> Option<&mut Document> {
+    fn index_of(&self, uri: &str) -> Option<usize> {
         let id = uri.strip_prefix(PREFIX)?;
-        self.entries.iter_mut().find(|entry| entry.id == id)
+        self.entries.iter().position(|entry| entry.id == id)
+    }
+
+    fn find(&mut self, uri: &str) -> Option<&mut Document> {
+        let at = self.index_of(uri)?;
+        Some(&mut self.entries[at])
     }
 
     fn granted(&mut self, uri: &str, modes: i32) -> Result<&mut Document, Refusal> {
@@ -345,25 +360,29 @@ impl Documents {
                         format!("Requested flags 0x{modes:x}, but only 0x3 are allowed"),
                     ));
                 }
-                let entry = self.find(&uri).ok_or_else(denied_grant)?;
-                let before = entry.persisted;
+                let at = self.index_of(&uri).ok_or_else(denied_grant)?;
+                let entry = &mut self.entries[at];
+                let before = (entry.persisted, entry.since);
                 if call.code == TAKE_PERSISTABLE {
-                    if !entry.persistable || entry.modes & modes == 0 {
+                    // UriGrantsManagerService requires the entire request
+                    // to be covered by one eligible grant before persisting.
+                    if !entry.persistable || entry.modes & modes != modes {
                         return Err(denied_grant());
                     }
-                    entry.persisted |= entry.modes & modes;
+                    entry.persisted |= modes;
                     entry.since = millis();
                 } else {
-                    if before & modes == 0 {
+                    if entry.persisted & modes == 0 {
                         return Err(denied_grant());
                     }
                     entry.persisted &= !modes;
                 }
                 if let Err(error) = self.persist() {
                     eprintln!("documents: grant not saved: {error}");
-                    if let Some(entry) = self.find(&uri) {
-                        entry.persisted = before;
-                    }
+                    // persist only borrows the table. Restore both fields
+                    // reported by GET_PERMISSIONS at the same position.
+                    let entry = &mut self.entries[at];
+                    (entry.persisted, entry.since) = before;
                     return Err(Refusal::Exception(
                         EX_ILLEGAL_STATE,
                         "grant not saved".into(),

@@ -618,10 +618,9 @@ fn session(
     if let Phase::Preview(Some(hold), _) = phase {
         command.arg("--visual-window").arg(hold.argument());
     }
-    let mut decisions = visual_request::Decisions {
-        trace: logging == LaunchLogs::Full,
-        ..Default::default()
-    };
+    // Prepare pins its setup record before staging. The diagnostic adapter
+    // has no hosted evaluator and needs none of its shared decision slots.
+    let mut setup_grant = None;
     let admission = if phase == Phase::Install {
         if !hosted && store.try_exists()? {
             return Err(io::ErrorKind::AlreadyExists.into());
@@ -659,7 +658,7 @@ fn session(
             if hosted {
                 let volume = package_cache::directory(store)?;
                 let (record, setup) = catalog::Entry::preparation(&volume, digest)?;
-                decisions.setup = Some(std::sync::Arc::new(setup));
+                setup_grant = Some(std::sync::Arc::new(setup));
                 let fd: std::os::fd::OwnedFd = record.into();
                 command.stdin(Stdio::from(fd));
             }
@@ -713,17 +712,22 @@ fn session(
     }
     let mut projection = None;
     let evaluator = if let Some(lease) = lease {
+        let decisions = visual_request::Decisions {
+            trace: logging == LaunchLogs::Full,
+            setup: setup_grant,
+            ..Default::default()
+        };
         snapshot::create(session_logs, snapshot::Role::System)?;
         let defer = matches!(phase, Phase::Prepare | Phase::Preview(_, Some(_)));
         let deferred = reuse::measure(decisions.trace, session_logs, "system", || {
             system_profile::stage(session_logs, defer)
         })?;
-        projection = Some(reuse::measure(
+        let apex = reuse::measure(
             decisions.trace,
             session_logs,
             "apex",
             || role_apex::stage(session_logs),
-        )?);
+        )?;
         let manifest = boot_files::stage(session_logs, &phase)?;
         if defer {
             decisions.bind_packages(package_cache::Pending::new(
@@ -732,17 +736,17 @@ fn session(
                 manifest,
             )?)?;
         }
-        Some((
-            lease.binding,
-            binder_policy::Evaluator::prepare(
-                &phase,
-                scratch.as_ref(),
-                &command,
-                client,
-                digest,
-                decisions.clone(),
-            )?,
-        ))
+        let evaluator = binder_policy::Evaluator::prepare(
+            &phase,
+            scratch.as_ref(),
+            &command,
+            client,
+            digest,
+            decisions.clone(),
+        )?;
+        // Visual admission must see the same grants as the Binder evaluator.
+        projection = Some((apex, decisions));
+        Some((lease.binding, evaluator))
     } else {
         None
     };
@@ -782,11 +786,11 @@ fn session(
                         &id,
                         projection
                             .as_ref()
-                            .map(|projection| visual_request::Hosted {
+                            .map(|(projection, decisions)| visual_request::Hosted {
                                 record,
                                 projection,
                                 logs: session_logs,
-                                decisions: &decisions,
+                                decisions,
                                 counter_text: audit
                                     && std::env::var("AETHER_COUNTER_TEXT").as_deref() == Ok("1"),
                             }),
@@ -799,14 +803,23 @@ fn session(
     } else {
         Ok(visual_request::VisualOutcome::Complete)
     };
-    if hosted {
+    // A manifest write failure must not detach the monitors or retire their
+    // scratch directory while the adapter is still winding down.
+    let published = if hosted {
         let manifest = match phase {
             Phase::Preview(_, Some(launch)) => regime.visual_manifest(launch.entry.app),
             _ => regime.manifest(),
         };
-        fs::write(session_logs.join("regime.json"), manifest)?;
-    }
-    let result = worker.wait()?;
+        fs::write(session_logs.join("regime.json"), manifest)
+    } else {
+        Ok(())
+    };
+    let result = match worker.wait() {
+        Ok(status) => status,
+        // Without an exit status the channels may still be open. Do not
+        // claim collection or hide the earlier publication error.
+        Err(error) => return Err(published.err().unwrap_or(error)),
+    };
     let mut observed = Ok(());
     for monitor in monitors {
         let outcome = monitor
@@ -816,13 +829,16 @@ fn session(
     }
     // A failed adapter leaves cleanup to the Core guards. Every monitor has
     // joined and reaped its children, so the Core states the terminal event.
-    if hosted
+    let terminal = if hosted
         && logging == LaunchLogs::Full
-        && !(result.success() && observed.is_ok() && authorized.is_ok())
+        && !(result.success() && observed.is_ok() && authorized.is_ok() && published.is_ok())
         && session_logs.join("activation.jsonl").is_file()
     {
-        binder_domain::child_sample::mark(session_logs, "session.core.collected")?;
-    }
+        binder_domain::child_sample::mark(session_logs, "session.core.collected")
+    } else {
+        Ok(())
+    };
+    published.and(terminal)?;
     // The Core's own proof of PackageManager's record of the admitted app,
     // after every writer exited and before the session logs are retired.
     let recorded = match AdmittedApp::from_digest(digest) {

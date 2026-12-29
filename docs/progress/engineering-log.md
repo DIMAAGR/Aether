@@ -95,6 +95,12 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Natural CLI costs and Darwin launch ownership](../research/reconstrucao/tdd_natural.md).** CLI1–4 passed across 7,225 distance pairs. Long unmatched input took zero allocations in the probe. [PR1–2](../research/reconstrucao/tdd_process_policy.md) preserved spawn ownership. Both CLI checks passed with warnings. Legacy hashes matched.
+
+**2026-12-28 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Hosted session cleanup and input lifetime](../research/reconstrucao/tdd_activity_root.md).** AR1–2 passed. A failed manifest write still reaches wait and monitor joins when status is available. [VI1–2](../research/reconstrucao/tdd_visual.md) dropped the source APK before the session.
+
+**2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Document grant rollback and complete mode checks](../research/reconstrucao/tdd_document_grants.md).** DGR1–4, DGR6 and DGR7 passed. TAKE now rejects a partial match without mutation. The unsigned probe compiled and the comparator rejected nine synthetic failure cases. No device run.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Read queues and signal rollback](../research/reconstrucao/tdd_fd_events.md).** KQ1 and SIG1 passed. Small waits saved one scratch allocation and six injected setup failures restored signal handlers. Both CLI checks passed with warnings. Legacy hashes matched.
 
 **2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Activity handoff](../research/reconstrucao/tdd_handoff.md).** HOF1–4 passed with one immediate reuse decision and no extra Launch clone during size validation. HOF5 remains an open diagnostic.
