@@ -60,8 +60,17 @@ fn bundle(reader: &mut Reader<'_>) -> io::Result<()> {
     Ok(())
 }
 
-impl Clip {
-    fn read(bytes: &[u8], now: i64) -> io::Result<Self> {
+/// Keep validation ahead of the context check, but retain no caller bytes
+/// until the context has been admitted.
+struct ClipFields<'a> {
+    bytes: &'a [u8],
+    timestamp: usize,
+    description: usize,
+    has_text: bool,
+}
+
+impl<'a> ClipFields<'a> {
+    fn read(bytes: &'a [u8]) -> io::Result<Self> {
         let unsupported = || io::Error::from(io::ErrorKind::Unsupported);
         let mut reader = Reader::new(bytes);
         if text(&mut reader)?.1 {
@@ -84,14 +93,26 @@ impl Clip {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let has_text = text(&mut reader)?.0;
-        let mut data = bytes.to_vec();
-        // setPrimaryClipInternalLocked stamps the description.
-        data[timestamp..timestamp + 8].copy_from_slice(&now.to_le_bytes());
         Ok(Self {
-            data,
+            bytes,
+            timestamp,
             description,
             has_text,
         })
+    }
+
+    fn store(self) -> Clip {
+        // setPrimaryClipInternalLocked stamps the accepted description.
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |time| time.as_millis() as i64);
+        let mut data = self.bytes.to_vec();
+        data[self.timestamp..self.timestamp + 8].copy_from_slice(&now.to_le_bytes());
+        Clip {
+            data,
+            description: self.description,
+            has_text: self.has_text,
+        }
     }
 }
 
@@ -126,14 +147,12 @@ impl Clipboard {
                 1 => (),
                 _ => return Err(invalid()),
             }
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |time| time.as_millis() as i64);
-            clip = Some(Clip::read(data, now).map_err(|error| match error.kind() {
+            let fields = ClipFields::read(data).map_err(|error| match error.kind() {
                 io::ErrorKind::InvalidInput => empty(),
                 io::ErrorKind::Unsupported => unanswered("clip with an icon or a styled label"),
                 _ => malformed(error),
-            })?);
+            })?;
+            clip = Some(fields);
         } else {
             if matches!(call.code, ADD_LISTENER | REMOVE_LISTENER) {
                 let offset = request.position();
@@ -165,7 +184,7 @@ impl Clipboard {
             SET | CLEAR => {
                 // r1 leaves an empty clipboard alone when it is cleared.
                 if clip.is_some() || current.is_some() {
-                    self.clip = clip;
+                    self.clip = clip.map(ClipFields::store);
                     self.changed(app);
                 }
             }
@@ -213,14 +232,22 @@ impl Clipboard {
     }
 
     fn changed<A: App>(&self, app: &A) {
-        for &handle in &self.listeners {
-            let mut request = Writer::default();
-            request.interface(LISTENER);
-            let parcel = Parcel::new(request.bytes, Vec::new());
+        let Some((&last, first)) = self.listeners.split_last() else {
+            return;
+        };
+        let mut request = Writer::default();
+        request.interface(LISTENER);
+        let send = |handle, bytes| {
+            let parcel = Parcel::new(bytes, Vec::new());
             if let Err(error) = app.send(handle, DISPATCH_CHANGED, parcel) {
                 eprintln!("facades: clipboard listener failed: {error}");
             }
+        };
+        // Each send owns its bytes. Move the template into the final delivery.
+        for &handle in first {
+            send(handle, request.bytes.clone());
         }
+        send(last, request.bytes);
     }
 
     /// Whether the dead binder was one of the listeners.

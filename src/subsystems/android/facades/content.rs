@@ -49,9 +49,13 @@ fn uri(request: &mut Reader<'_>) -> io::Result<String> {
 
 impl Notice {
     pub(crate) fn read(call: &Call<'_>) -> io::Result<Self> {
-        let invalid = || io::Error::from(io::ErrorKind::InvalidData);
         let mut request = Reader::with_objects(call.parcel, call.objects);
         request.interface(DESCRIPTOR)?;
+        Self::body(&mut request)
+    }
+
+    fn body(request: &mut Reader<'_>) -> io::Result<Self> {
+        let invalid = || io::Error::from(io::ErrorKind::InvalidData);
         let count = usize::try_from(request.i32()?).map_err(|_| invalid())?;
         if count > MAX_CHANGES {
             return Err(invalid());
@@ -61,7 +65,7 @@ impl Notice {
             if request.i32()? != 1 {
                 return Err(invalid());
             }
-            uris.push(uri(&mut request)?);
+            uris.push(uri(request)?);
         }
         let observer = request.nullable_handle()?;
         let wants_self = request.i32()? != 0;
@@ -149,21 +153,26 @@ impl<A: App> Facades<'_, A> {
                 if own && from.is_some_and(|(_, wants)| !wants) {
                     continue;
                 }
-                let heard: Vec<_> = batch
+                let mut heard = batch
                     .iter()
                     .filter(|uri| observer.hears(uri, flags))
-                    .collect();
-                if heard.is_empty() {
+                    .peekable();
+                if heard.peek().is_none() {
                     continue;
                 }
                 let mut news = Writer::default();
                 news.interface("android.database.IContentObserver")
-                    .i32(own.into())
-                    .i32(heard.len() as i32);
+                    .i32(own.into());
+                // The batch bounds the count. Keep its index across growth
+                // of the parcel and fill it after the single filtering pass.
+                let at = news.bytes.len();
+                news.i32(0);
+                let mut count = 0_i32;
                 for uri in heard {
-                    // A present typed object, then android.net.Uri.StringUri.
                     news.i32(1).i32(1).string8(Some(uri));
+                    count += 1;
                 }
+                news.bytes[at..at + 4].copy_from_slice(&count.to_le_bytes());
                 news.i32(flags).i32(0);
                 let parcel = Parcel::new(news.bytes, Vec::new());
                 if let Err(error) = self.app.send(observer.handle, ON_CHANGE_ETC, parcel) {
@@ -184,7 +193,11 @@ impl<A: App> Facades<'_, A> {
     }
 
     /// `ContentService.notifyChange`. No adapter syncs here.
-    pub(super) fn notify(&mut self, call: &Call<'_>) -> Result<(), Refusal> {
+    pub(super) fn notify(
+        &mut self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+    ) -> Result<(), Refusal> {
         if !crate::android::binder::FixturePrincipal::matches_visual_context(call.security_context)
         {
             return Err(Refusal::Exception(
@@ -192,7 +205,7 @@ impl<A: App> Facades<'_, A> {
                 "notice outside session".into(),
             ));
         }
-        let notice = Notice::read(call).map_err(malformed)?;
+        let notice = Notice::body(request).map_err(malformed)?;
         if let Some(uri) = (notice.uris.iter()).find(|uri| !self.knows_authority(uri)) {
             return Err(no_provider(uri));
         }
@@ -272,6 +285,11 @@ impl<A: App> Facades<'_, A> {
         }
         finish(request)?;
         if register {
+            // Immutable settings occupy no URI slot. For a mutable URI,
+            // reject before installing a watch that nobody would own.
+            if observed.is_some() && self.uri_observers.len() == MAX_URI_OBSERVERS {
+                return Err(unanswered("too many content observers"));
+            }
             if !self.observers.contains(&handle) {
                 self.app
                     .watch(handle)
@@ -279,9 +297,6 @@ impl<A: App> Facades<'_, A> {
                 self.observers.insert(handle);
             }
             if let Some((uri, descendants)) = observed {
-                if self.uri_observers.len() == MAX_URI_OBSERVERS {
-                    return Err(unanswered("too many content observers"));
-                }
                 self.uri_observers.push(UriObserver {
                     handle,
                     uri,

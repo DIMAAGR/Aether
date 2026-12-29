@@ -59,3 +59,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_visual_inputs.md). [AD1–3](../docs/research/reconstrucao/tdd_administration.md), VIN1–4 e [DC1–4](../docs/research/reconstrucao/tdd_display_catalog.md) passaram. Conferir diretórios e base regular antes da remoção de alternativas não prova validade do APK. A revisão de permission_equivalence complementa [a anterior](../docs/research/reconstrucao/tdd_custo_imagem.md).
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_worker_domains.md). WD1–4 passaram. A limpeza do áudio ocorre antes de aguardar os serviços. Montagens conservam gramática estrita. Validar a identidade inicial não dispensa a reabertura do diretório ao final.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_proof_inputs.md). PI1–4 passaram, com controle separado do custo do lock. Gramática e prazos preservados.

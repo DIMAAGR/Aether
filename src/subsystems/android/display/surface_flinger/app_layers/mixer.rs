@@ -48,6 +48,15 @@ impl Mixing {
         }
     }
 
+    /// The opener is no longer responsible for this attempt when spawning
+    /// or joining it fails. Restore the policy before propagating the error.
+    fn opening_result<T>(&mut self, outcome: io::Result<T>) -> io::Result<T> {
+        if outcome.is_err() {
+            self.policy.opening_failed()?;
+        }
+        outcome
+    }
+
     /// The items as one picture, or nothing if the CPU has to mix this frame.
     pub(super) fn mix(
         &mut self,
@@ -57,10 +66,12 @@ impl Mixing {
         if self.opening.as_ref().is_some_and(JoinHandle::is_finished)
             && let Some(opening) = self.opening.take()
         {
-            let (prepared, took) =
-                (opening.join()).map_err(|_| io::Error::other("opening panicked"))??;
-            self.prepared = Some(prepared);
+            let result = opening
+                .join()
+                .unwrap_or_else(|_| Err(io::Error::other("opening panicked")));
+            let (prepared, took) = self.opening_result(result)?;
             self.policy.opened(took)?;
+            self.prepared = Some(prepared);
         }
         let start = Instant::now();
         match self.policy.choose(start, current_pressure())? {
@@ -70,10 +81,11 @@ impl Mixing {
             }
             Path::Open => {
                 let open = thread::Builder::new().name("zephyr-open".into());
-                self.opening = Some(open.spawn(|| {
+                let worker = open.spawn(|| {
                     let start = Instant::now();
                     Ok((Gpu::prepare()?, start.elapsed()))
-                })?);
+                });
+                self.opening = Some(self.opening_result(worker)?);
                 Ok(None)
             }
             Path::Gpu => {

@@ -31,3 +31,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_window_packet.md). W2–5 passaram, incluindo [recibos](../docs/research/reconstrucao/tdd_window_state.md). A proposta W6 não entrou no produto por poder mudar o momento de recusa de pacotes inválidos.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_window_inputs.md). W7–8 passaram na implementação Rust isolada. A divergência de autorização Swift e Rust para instalação segue registrada para prova própria.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_zephyr_session.md). ZS1–6 passaram. Retirada antes da demanda dispensa consulta de pressão e apresentador. Encerramento terminal e recuperação da abertura cobertos em isolamento, sem afirmar liberação física de Metal.

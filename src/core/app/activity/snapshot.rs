@@ -39,7 +39,11 @@ pub(super) fn set_time_zone(logs: &Path) -> io::Result<()> {
         .ok()
         .and_then(|target| host_zone(&target))
     else {
-        eprintln!("activity: host time zone unknown, the app stays in GMT");
+        // A closed diagnostics stream must still allow the GMT fallback.
+        let _ = writeln!(
+            io::stderr(),
+            "activity: host time zone unknown, the app stays in GMT"
+        );
         return Ok(());
     };
     let root = private_files::open_directory(&package_cache::directory(logs)?, b"app-session")?;
@@ -49,18 +53,24 @@ pub(super) fn set_time_zone(logs: &Path) -> io::Result<()> {
     let mut manifest = String::new();
     app_snapshot::source(&root, "/manifest.txt")?.read_to_string(&mut manifest)?;
     let prefix = format!("file /dev/__properties__/{ZONE} ");
-    if manifest.lines().filter(|r| r.starts_with(&prefix)).count() != 1 {
-        return Err(io::ErrorKind::InvalidData.into());
+    // Remember the insertion boundary in LF-normalized bytes. Hash only
+    // after proving there is exactly one row for the property area.
+    const ALIAS: &str = "alias /apex/com.android.tzdata/etc/tz/versioned/8/tzdata /apex/com.android.tzdata/etc/tz/tzdata\n";
+    let mut rows = String::with_capacity(manifest.len() + ALIAS.len() + 1);
+    let mut position = None;
+    for row in manifest.lines() {
+        if row.starts_with(&prefix) {
+            if position.replace(rows.len()).is_some() {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+        } else {
+            rows.push_str(row);
+            rows.push('\n');
+        }
     }
-    let mut rows: String = manifest
-        .lines()
-        .map(|row| match row.starts_with(&prefix) {
-            true => format!("{prefix}{} 0 0\n", sha256_hex(&area)),
-            false => format!("{row}\n"),
-        })
-        .collect();
-    let data = "/apex/com.android.tzdata/etc/tz";
-    rows.push_str(&format!("alias {data}/versioned/8/tzdata {data}/tzdata\n"));
+    let position = position.ok_or(io::ErrorKind::InvalidData)?;
+    rows.insert_str(position, &format!("{prefix}{} 0 0\n", sha256_hex(&area)));
+    rows.push_str(ALIAS);
     private_files::publish(&dir, ZONE.as_bytes(), &area, true)?;
     private_files::publish(&root, b"manifest.txt", rows.as_bytes(), true)?;
     Ok(())

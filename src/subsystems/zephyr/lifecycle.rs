@@ -198,20 +198,25 @@ impl InitGate {
         } else {
             LifecycleState::Dormant
         };
-        let current = LifecycleState::from_u8(self.state.load(Ordering::Acquire))
-            .unwrap_or(LifecycleState::Released);
-        if !current.can_transition_to(target) {
-            return Err(TransitionError {
-                from: current,
+        // A concurrent release is terminal. A separate load and store
+        // would let a late completion resurrect the component.
+        self.state
+            .compare_exchange(
+                LifecycleState::Initializing as u8,
+                target as u8,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .map(|_| ())
+            .map_err(|observed| TransitionError {
+                from: LifecycleState::from_u8(observed).unwrap_or(LifecycleState::Released),
                 to: target,
-            });
-        }
-        self.state.store(target as u8, Ordering::Release);
-        Ok(())
+            })
     }
 
     pub fn release(&self) {
-        self.state.store(LifecycleState::Released as u8, Ordering::Release);
+        self.state
+            .store(LifecycleState::Released as u8, Ordering::Release);
     }
 }
 

@@ -86,9 +86,11 @@ impl Grant {
             .take()
             .ok_or(DENIED)?;
         let data = data_id(volume)?;
-        let mut expected = b"ICE1".to_vec();
-        expected.extend(data.0.to_le_bytes());
-        expected.extend(data.1.to_le_bytes());
+        // installd sends ICE1, dev and ino. Never read into a queued APP1.
+        let mut expected = [0; 20];
+        expected[..4].copy_from_slice(b"ICE1");
+        expected[4..12].copy_from_slice(&data.0.to_le_bytes());
+        expected[12..].copy_from_slice(&data.1.to_le_bytes());
         expect(&mut reader, &expected, false, Duration::from_secs(12))?;
         if data_id(volume)? != data {
             return Err(DENIED.into());
@@ -130,14 +132,19 @@ impl Registered {
         ce: u64,
         de: u64,
     ) -> io::Result<()> {
-        let mut expected = tag.to_vec();
+        // Size the wire record from admission, never from the peer.
+        // The fixed part is tag, uid, target SDK and two 64-bit inodes.
+        const HEADER: usize = 4 + 4 + 4 + 8 + 8;
+        let package = app.package().as_bytes();
+        let mut expected = Vec::with_capacity(HEADER + package.len());
+        expected.extend_from_slice(tag);
         let uid = crate::android::binder::FixturePrincipal::VisualProbe(app).uid();
         expected.extend(uid.to_le_bytes());
         // Both operations bind the manifest targetSdkVersion.
         expected.extend(i32::from(app.target_sdk()).to_le_bytes());
         expected.extend(ce.to_le_bytes());
         expected.extend(de.to_le_bytes());
-        expected.extend(app.package().as_bytes());
+        expected.extend_from_slice(package);
         expect(&mut self.reader, &expected, true, Duration::from_secs(1))?;
         if data_id(volume)? != self.data {
             return Err(DENIED.into());

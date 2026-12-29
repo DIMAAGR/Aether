@@ -5,9 +5,15 @@ use std::io;
 use super::{ObservedProtection, Region};
 
 pub(super) fn query(base: usize, len: usize) -> io::Result<Vec<Region>> {
-    let start = base as u64;
-    let end = start + len as u64;
     let mut regions = Vec::new();
+    visit(base, len, |region| regions.push(region))?;
+    Ok(regions)
+}
+
+/// O consumidor deve descartar o resultado parcial se a consulta falhar.
+pub(super) fn visit(base: usize, len: usize, mut emit: impl FnMut(Region)) -> io::Result<()> {
+    let start = base as u64;
+    let end = base.checked_add(len).ok_or(io::ErrorKind::InvalidInput)? as u64;
     let mut address = start;
 
     while address < end {
@@ -46,7 +52,14 @@ pub(super) fn query(base: usize, len: usize) -> io::Result<Vec<Region>> {
             break;
         }
         let from = region_address.max(start);
-        let to = (region_address + size).min(end);
+        let to = region_address
+            .checked_add(size)
+            .ok_or(io::ErrorKind::InvalidData)?
+            .min(end);
+        // O início pode anteceder o endereço pedido, mas o fim precisa avançar.
+        if size == 0 || to <= address {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
         let protection = info.protection;
         let rwx = libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC;
         // `protection` é o que o kernel reporta, sem interpretação. A marca
@@ -54,7 +67,7 @@ pub(super) fn query(base: usize, len: usize) -> io::Result<Vec<Region>> {
         // prova W^X. A proteção efetiva por thread é derivada em
         // [`Region::effective_protection`].
         let jit = protection == rwx && published_jit(region_address)?;
-        regions.push(Region {
+        emit(Region {
             range: (from - start) as usize..(to - start) as usize,
             protection: ObservedProtection {
                 read: protection & libc::PROT_READ != 0,
@@ -65,7 +78,7 @@ pub(super) fn query(base: usize, len: usize) -> io::Result<Vec<Region>> {
         });
         address = to;
     }
-    Ok(regions)
+    Ok(())
 }
 
 /// Indica se a região em `address` carrega a marca da publicação por

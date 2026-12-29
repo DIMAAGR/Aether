@@ -162,21 +162,29 @@ pub(crate) fn installed_icon(package: &str, hint: Option<String>) -> Option<Path
     (metadata.is_file() && metadata.len() <= (8 << 20) + 16).then_some(file)
 }
 
-fn identifier(package: &str) -> String {
-    format!("dev.aether.launcher.{}", sha256_hex(package.as_bytes()))
+fn identifier(digest: &str) -> String {
+    format!("dev.aether.launcher.{digest}")
 }
 
 /// Whether macOS refuses the notifications of an app, as its launcher last saw.
 pub(crate) fn notices_blocked(package: &str) -> bool {
-    core_foundation::preference(c"AetherNoticesBlocked", &identifier(package)).unwrap_or(false)
+    let id = identifier(&sha256_hex(package.as_bytes()));
+    core_foundation::preference(c"AetherNoticesBlocked", &id).unwrap_or(false)
 }
 
 fn staging(name: &[u8]) -> bool {
     private_files::staged(name, ".aether-", ".app")
 }
 
+fn markers(package: &str, id: &str) -> [String; 2] {
+    [
+        format!("<key>CFBundleIdentifier</key><string>{id}</string>"),
+        format!("<key>AetherPackage</key><string>{package}</string>"),
+    ]
+}
+
 /// Only the identifier and the package that `publish` wrote make a bundle ours.
-fn ours(bundle: &File, package: &str) -> io::Result<bool> {
+fn ours(bundle: &File, markers: &[String; 2]) -> io::Result<bool> {
     use io::Read;
     let contents = private_files::open_directory(bundle, b"Contents")?;
     let file = private_files::open(&contents, b"Info.plist", true, false, false)?;
@@ -185,12 +193,7 @@ fn ours(bundle: &File, package: &str) -> io::Result<bool> {
     }
     let mut text = String::new();
     file.take(64 * 1024).read_to_string(&mut text)?;
-    Ok(text.contains(&format!(
-        "<key>CFBundleIdentifier</key><string>{}</string>",
-        identifier(package)
-    )) && text.contains(&format!(
-        "<key>AetherPackage</key><string>{package}</string>"
-    )))
+    Ok(markers.iter().all(|marker| text.contains(marker)))
 }
 
 fn folder(applications: &Path) -> io::Result<Option<File>> {
@@ -206,21 +209,24 @@ fn folder(applications: &Path) -> io::Result<Option<File>> {
 
 /// The launchers of one package, under any name the user gave them. A bundle
 /// that is not a private directory of this user is left out.
-fn bundles(parent: &File, package: &str) -> io::Result<Vec<(Vec<u8>, File)>> {
-    let mut found = Vec::new();
-    for (name, is_directory) in private_files::entries(parent)? {
-        if !is_directory || !name.ends_with(b".app") {
-            continue;
-        }
-        // Another application's bundle may be unreadable, and is not ours.
-        let Ok(bundle) = private_files::open_directory(parent, &name) else {
-            continue;
-        };
-        if !staging(&name) && ours(&bundle, package).unwrap_or(false) {
-            found.push((name, bundle));
-        }
-    }
-    Ok(found)
+fn bundles(parent: &File, package: &str) -> io::Result<impl Iterator<Item = (Vec<u8>, File)>> {
+    let mut expected = None;
+    Ok(private_files::entries(parent)?
+        .into_iter()
+        .filter_map(move |(name, is_directory)| {
+            if !is_directory || !name.ends_with(b".app") || staging(&name) {
+                return None;
+            }
+            // Another application's bundle may be unreadable, and is not ours.
+            let bundle = private_files::open_directory(parent, &name).ok()?;
+            let keys = expected.get_or_insert_with(|| {
+                let digest = sha256_hex(package.as_bytes());
+                markers(package, &identifier(&digest))
+            });
+            ours(&bundle, keys)
+                .unwrap_or(false)
+                .then_some((name, bundle))
+        }))
 }
 
 /// Where the launcher of a package is, for an interface that opens the app.
@@ -228,14 +234,9 @@ pub(crate) fn find(applications: &Path, package: &str) -> io::Result<Option<Path
     let Some(parent) = folder(applications)? else {
         return Ok(None);
     };
-    let mut names: Vec<_> = bundles(&parent, package)?
-        .into_iter()
+    Ok(bundles(&parent, package)?
         .map(|(name, _)| name)
-        .collect();
-    names.sort_unstable();
-    Ok(names
-        .into_iter()
-        .next()
+        .min()
         .map(|name| applications.join(std::ffi::OsString::from_vec(name))))
 }
 
@@ -245,7 +246,9 @@ pub(crate) fn remove(applications: &Path, package: &str) -> io::Result<usize> {
         return Ok(0);
     };
     private_files::reclaim(&parent, staging)?;
-    let found = bundles(&parent, package)?;
+    // Pin every match before changing the directory. remove_tree checks each
+    // name against that same open directory, even after a concurrent rename.
+    let found: Vec<_> = bundles(&parent, package)?.collect();
     for (name, bundle) in &found {
         private_files::remove_tree(&parent, name, bundle)?;
     }
@@ -281,7 +284,7 @@ pub(crate) fn publish(
         || bundle_name(package, &digest),
         |s| format!("{s} ({}).app", &digest[..12]),
     );
-    let identifier = identifier(package);
+    let identifier = identifier(&digest);
     let plist = info(package, label.unwrap_or(package), &cli, &identifier)?;
     match fs::DirBuilder::new().mode(0o700).create(applications) {
         Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
@@ -337,7 +340,7 @@ pub(crate) fn publish(
                             return Ok(false);
                         }
                         // An earlier version, or a CLI that has moved.
-                        if ours(&dir, package).unwrap_or(false) {
+                        if ours(&dir, &markers(package, &identifier)).unwrap_or(false) {
                             private_files::remove_tree(&parent, name.as_bytes(), &dir)?;
                             continue;
                         }

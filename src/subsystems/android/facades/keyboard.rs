@@ -40,10 +40,9 @@ pub(super) fn query(
         if !(0..=KEYS_LIMIT).contains(&count) {
             return Err(malformed(io::ErrorKind::InvalidData.into()));
         }
-        let asked = (0..count)
-            .map(|_| request.i32())
-            .collect::<io::Result<Vec<_>>>()
-            .map_err(malformed)?;
+        // The bounded, inline int array is opaque until the output count
+        // and the end of the call have both been validated.
+        let asked = request.take(count as usize * 4).map_err(malformed)?;
         // The array of the answer, as long as that of the question.
         if request.i32().map_err(malformed)? != count {
             return Err(malformed(io::ErrorKind::InvalidData.into()));
@@ -51,11 +50,15 @@ pub(super) fn query(
         finish(request)?;
         // sourcesMatchMask compares without the class of the source.
         let known = id < 0 && SOURCES & mask & !0xff != 0;
-        let found: Vec<bool> = asked.iter().map(|key| known && sent(*key)).collect();
-        reply.i32(found.contains(&true).into()).i32(count);
-        for one in found {
-            reply.i32(one.into());
+        let at = reply.bytes.len();
+        reply.i32(0).i32(count);
+        let mut any = false;
+        for key in asked.chunks_exact(4) {
+            let found = known && sent(i32::from_le_bytes(key.try_into().expect("word")));
+            reply.i32(found.into());
+            any |= found;
         }
+        reply.bytes[at..at + 4].copy_from_slice(&i32::from(any).to_le_bytes());
     } else {
         let id = request.i32().map_err(malformed)?;
         finish(request)?;

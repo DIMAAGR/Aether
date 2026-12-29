@@ -59,7 +59,12 @@ fn op(code: i32) -> Result<Op, Refusal> {
 
 /// `checkOperationUnchecked` without a stored mode.
 fn mode(code: i32) -> Result<i32, Refusal> {
-    let effective = op(op(code)?.switch)?;
+    let current = op(code)?;
+    let effective = if current.switch == code {
+        current
+    } else {
+        op(current.switch)?
+    };
     Ok(if effective.runtime {
         MODE_IGNORED
     } else {

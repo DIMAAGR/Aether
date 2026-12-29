@@ -73,16 +73,20 @@ impl Profile {
     }
 
     fn rule(&mut self, rule: &str, filter: &str, path: &Path) -> io::Result<&mut Self> {
+        use std::fmt::Write;
         let quoted = literal(path)?;
-        self.0.push_str(&format!("({rule} ({filter} {quoted}))\n"));
+        writeln!(self.0, "({rule} ({filter} {quoted}))").expect("writing to String");
         if rule.starts_with("allow") {
+            let mut line = String::new();
             // Path resolution and getcwd read the metadata of each ancestor.
+            // Each is a complete component prefix of the absolute, normalized
+            // UTF-8 path checked by literal above, with no added characters.
             for ancestor in path.ancestors().skip(1) {
                 if ancestor != Path::new("/") {
-                    let line = format!(
-                        "(allow file-read-metadata (literal {}))\n",
-                        literal(ancestor)?
-                    );
+                    let ancestor = ancestor.to_str().ok_or(io::ErrorKind::InvalidInput)?;
+                    line.clear();
+                    writeln!(line, "(allow file-read-metadata (literal \"{ancestor}\"))")
+                        .expect("writing to String");
                     if !self.0.contains(&line) {
                         self.0.push_str(&line);
                     }

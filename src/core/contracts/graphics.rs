@@ -31,10 +31,14 @@ impl GraphicsEngine {
 
     #[must_use]
     pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "legacy" => Some(Self::Legacy),
-            "zephyr" => Some(Self::Zephyr),
-            _ => None,
+        // The CLI and stored setting share Unicode padding and ASCII names.
+        let raw = raw.trim();
+        if raw.eq_ignore_ascii_case(Self::Legacy.as_str()) {
+            Some(Self::Legacy)
+        } else if raw.eq_ignore_ascii_case(Self::Zephyr.as_str()) {
+            Some(Self::Zephyr)
+        } else {
+            None
         }
     }
 }

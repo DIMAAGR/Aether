@@ -117,9 +117,13 @@ pub fn page_size() -> usize {
 /// (ver [`Region::effective_protection`]).
 pub fn protection_at(address: usize) -> io::Result<Option<ObservedProtection>> {
     let page = page_size();
-    let regions = regions::query(address & !(page - 1), page)?;
-    Ok(regions
-        .first()
+    // Manter só a primeira região, mas propagar erros de toda a consulta.
+    let mut first = None;
+    regions::visit(address & !(page - 1), page, |region| {
+        first.get_or_insert(region);
+    })?;
+    Ok(first
+        .as_ref()
         .filter(|r| r.range.start == 0)
         .map(Region::effective_protection))
 }

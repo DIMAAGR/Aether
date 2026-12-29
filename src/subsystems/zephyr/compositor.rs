@@ -155,9 +155,26 @@ impl Compositor {
     /// # Errors
     /// If nothing was opening.
     pub fn opened(&mut self, took: Duration) -> Result<(), TransitionError> {
+        // Resumption from Suspended is a decision of choose, not a second
+        // completion of the original worker.
+        if self.state() != LifecycleState::Initializing {
+            return Err(TransitionError {
+                from: self.state(),
+                to: LifecycleState::Active,
+            });
+        }
+        self.life.activate()?;
         self.prices.opening = took;
         self.drawn = 0;
-        self.life.activate()
+        Ok(())
+    }
+
+    /// No worker remains after a failed spawn, preparation or join. Require
+    /// fresh CPU work before trying again so a failure cannot spin per frame.
+    pub(crate) fn opening_failed(&mut self) -> Result<(), TransitionError> {
+        self.life.transition_to(LifecycleState::Dormant)?;
+        self.spent = Duration::ZERO;
+        Ok(())
     }
 
     /// When the memory goes back if no other frame comes.

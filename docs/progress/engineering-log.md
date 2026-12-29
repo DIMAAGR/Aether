@@ -95,6 +95,16 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-250](../../tasks/250-apresentacao-controle.md) · [Graphics demand and recovery](../research/reconstrucao/tdd_zephyr_session.md).** ZS1–6 passed. No pressure or presenter query on EOF. Failed spawn, join and preparation allow retry after new work. Offline locked CLI checks with and without defaults passed with warnings. No GPU run.
+
+**2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [QuickCore observers](../research/reconstrucao/tdd_facades.md).** FAC1–7 and FAC9 passed in isolation. FAC8 and FAC10 reproduced identity and late delivery questions pending Binder validation.
+
+**2026-12-29 · [AET-247](../../tasks/247-admissao-identidade.md) · [Worker input costs](../research/reconstrucao/tdd_proof_inputs.md).** PI1–4 passed. Calibrated receipt allocations fell from 3 and 5 to 0 and 1. The time zone manifest takes one pass.
+
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Host launcher discovery](../research/reconstrucao/tdd_launcher_host.md).** LH1–2 passed in isolation. One digest per scan and a reused buffer for metadata rules. No personal installation was opened.
+
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Mach region boundaries](../research/reconstrucao/revisao_memory_details.md).** MAP3–4 passed with controlled responses. One-page queries use no result vector and reject overflow and stalled walks.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [SQLite authorization and result limits](../research/reconstrucao/tdd_host_queries.md).** HQ1–2 passed against an in-memory database. Denied authorizer setup stopped preparation. Rejected results stopped after 0, 1, 4 and 2 cells instead of 5, 3, 6 and 3. Serial offline CLI checks with profiling and without defaults passed with warnings. Frozen hashes match.
 
 **2026-12-29 · [AET-247](../../tasks/247-admissao-identidade.md) · [Direct session shutdown](../research/reconstrucao/tdd_worker_domains.md).** WD1–4 passed. Closed both audio channels on launch failure and unwind. Kept the original launch result on a broken diagnostic pipe. Stream tests used local private peers.

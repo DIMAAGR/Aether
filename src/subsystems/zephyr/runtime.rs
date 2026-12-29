@@ -122,10 +122,15 @@ impl GraphicsSession {
         presenter: PresenterBackend,
         budget: ResourceBudget,
     ) -> Self {
-        let capabilities = match backend {
+        let mut capabilities = match backend {
             GraphicsBackend::AngleMetal => angle_metal_capabilities(budget.shader_cache_bytes),
             GraphicsBackend::Software => software_capabilities(),
         };
+        // A smaller session ceiling constrains the backend. A larger
+        // budget does not prove support for a larger individual buffer.
+        if budget.max_buffer_bytes < capabilities.max_buffer_bytes {
+            capabilities.max_buffer_bytes = budget.max_buffer_bytes;
+        }
         Self {
             descriptor: GraphicsSessionDescriptor {
                 backend,
@@ -166,8 +171,14 @@ impl GraphicsSession {
     pub fn release(&mut self) -> Result<(), TransitionError> {
         self.lifecycle.release()?;
         for component in GraphicsComponent::ALL {
-            if self.component_state(component) != LifecycleState::Dormant {
-                self.transition_component(component, LifecycleState::Released)?;
+            // A component may have finished before its session. Neither it
+            // nor a never-requested component needs another transition.
+            if !matches!(
+                self.component_state(component),
+                LifecycleState::Dormant | LifecycleState::Released
+            ) {
+                self.components
+                    .transition(component, LifecycleState::Released)?;
             }
         }
         Ok(())
@@ -178,6 +189,12 @@ impl GraphicsSession {
         component: GraphicsComponent,
         next: LifecycleState,
     ) -> Result<(), TransitionError> {
+        if self.state() == LifecycleState::Released {
+            return Err(TransitionError {
+                from: LifecycleState::Released,
+                to: next,
+            });
+        }
         self.components.transition(component, next)
     }
 

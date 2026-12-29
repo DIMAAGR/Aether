@@ -69,12 +69,14 @@ pub(super) fn acquire(
     iosurface_port: Option<u32>,
 ) -> io::Result<Option<Provider>> {
     let want_angle = requested(&socket)?;
-    let mut session = crate::core::app::graphics::session_for_current_pressure(
-        crate::core::app::graphics::backend_for_angle_request(want_angle),
-    );
+    // A producer may close without asking for EGL. Pressure and presenter
+    // selection belong to an admitted display request, not to the socket.
     if !want_angle {
         return Ok(None);
     }
+    let mut session = crate::core::app::graphics::session_for_current_pressure(
+        crate::core::app::graphics::backend_for_angle_request(want_angle),
+    );
     let cache_enabled = session.descriptor().capabilities.shader_cache_bytes_limit > 0;
     let components = [
         Some(GraphicsComponent::AngleProvider),

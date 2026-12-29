@@ -242,22 +242,21 @@ pub(super) fn descriptor(node: u64) -> Option<&'static str> {
     service(node).map(|service| service.descriptor)
 }
 
-fn words(node: u64, code: u32) -> Option<&'static [i32]> {
-    let answers = service(node)?.answers;
-    answers
+fn words(service: &Absent, code: u32) -> Option<&'static [i32]> {
+    service
+        .answers
         .iter()
         .find(|(known, _)| *known == code)
         .map(|(_, words)| *words)
 }
 
 pub(super) fn known(node: u64, code: u32) -> bool {
-    words(node, code).is_some()
+    service(node).and_then(|entry| words(entry, code)).is_some()
 }
 
 /// `WifiServiceImpl` asks for the same permission as a wake lock.
-fn needs_wake_lock(call: &Call<'_>) -> bool {
-    service(call.node).is_some_and(|service| service.name == "wifi")
-        && matches!(call.code, ACQUIRE_WIFI_LOCK | RELEASE_WIFI_LOCK)
+fn needs_wake_lock(service: &Absent, code: u32) -> bool {
+    service.name == "wifi" && matches!(code, ACQUIRE_WIFI_LOCK | RELEASE_WIFI_LOCK)
 }
 
 /// `RollbackManagerServiceImpl.enforceManageRollbacks`. r1 grants these
@@ -268,21 +267,28 @@ const ROLLBACK_CALLS: [&str; 3] = [
     "commitRollback",
 ];
 
-fn rollback_call(call: &Call<'_>) -> Option<&'static str> {
-    service(call.node).filter(|service| service.name == "rollback")?;
-    let index = usize::try_from(call.code.checked_sub(1)?).ok()?;
+fn rollback_call(service: &Absent, code: u32) -> Option<&'static str> {
+    if service.name != "rollback" {
+        return None;
+    }
+    let index = usize::try_from(code.checked_sub(1)?).ok()?;
     ROLLBACK_CALLS.get(index).copied()
 }
 
 /// The arguments cannot change a constant, so they are not read.
 pub(super) fn answer(wake_lock: bool, call: &Call<'_>, reply: &mut Writer) -> Result<(), Refusal> {
-    if needs_wake_lock(call) && !wake_lock {
+    // Transaction codes overlap. Check permissions and choose the reply
+    // against the same entry, already recognized by the facade dispatcher.
+    let Some(entry) = service(call.node) else {
+        return Ok(());
+    };
+    if needs_wake_lock(entry, call.code) && !wake_lock {
         return Err(Refusal::Exception(
             EX_SECURITY,
             "Neither user nor process has WAKE_LOCK.".into(),
         ));
     }
-    if let Some(name) = rollback_call(call) {
+    if let Some(name) = rollback_call(entry, call.code) {
         return Err(Refusal::Exception(
             EX_SECURITY,
             format!(
@@ -291,10 +297,10 @@ pub(super) fn answer(wake_lock: bool, call: &Call<'_>, reply: &mut Writer) -> Re
             ),
         ));
     }
-    for word in words(call.node, call.code).unwrap_or_default() {
+    for word in words(entry, call.code).unwrap_or_default() {
         reply.i32(*word);
     }
-    if call.code == WIFI_INFO && service(call.node).is_some_and(|known| known.name == "wifi") {
+    if call.code == WIFI_INFO && entry.name == "wifi" {
         no_connection(reply);
     }
     Ok(())

@@ -102,3 +102,7 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_memory_maps.md). [NET1](../docs/research/reconstrucao/tdd_inet_stream.md) e MAP1–2 passaram com adaptadores de teste. CLI offline -j1 com alloc-profile e sem defaults passou com avisos. Hashes dos legados preservados. Inventário de 2654 decisões entre 7501 métodos ativos. Sem bateria ou M00.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_host_queries.md). HQ1–2 passaram com falha de instalação simulada. CLI em série com recursos e sem defaults passou com avisos. Verificação de hashes congelados e conferência do inventário aprovadas, 2825 de 7507 métodos ativos. Sem bateria ou baseline.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/revisao_memory_details.md). MAP3–4 passaram em consultas simuladas. Sem vetor na consulta pontual. Recusa de estouro e falta de avanço.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_launcher_host.md). LH1–2 passaram com entradas próprias. Um digest por busca e buffer reaproveitado para ancestrais validados.

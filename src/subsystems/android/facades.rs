@@ -609,7 +609,7 @@ impl<'a, A: App> Facades<'a, A> {
         self.channels.answered(reply)
     }
 
-    /// The user allowed `SCHEDULE_EXACT_ALARM`.
+    /// The user allowed `MANAGE_EXTERNAL_STORAGE`.
     pub(crate) fn allow_all_files(&mut self) {
         self.all_files = true;
     }
@@ -815,11 +815,10 @@ impl<'a, A: App> Facades<'a, A> {
                 self.discovery.answer(self.app, call, &mut request)?;
             }
             (ACCOUNT_NODE, _) => {
-                let types = self.account_types.clone();
                 accounts::answer(
                     &mut self.accounts,
                     &mut self.account_listeners,
-                    &types,
+                    &self.account_types,
                     call,
                     package,
                     &mut request,
@@ -869,7 +868,7 @@ impl<'a, A: App> Facades<'a, A> {
             (CONTENT_NODE, content::REGISTER | content::UNREGISTER) => {
                 self.observer(settings, call, &mut request)?
             }
-            (CONTENT_NODE, content::NOTIFY) => self.notify(call)?,
+            (CONTENT_NODE, content::NOTIFY) => self.notify(call, &mut request)?,
             (INPUT_NODE, REGISTER_INPUT_DEVICES_CHANGED_LISTENER) => {
                 self.register_device_listener(call, &mut request)?;
             }
