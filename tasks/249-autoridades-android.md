@@ -99,3 +99,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/revisao_grants_74d1.md). Observador e entrega de escolhas protegidos antes dos efeitos. FAC10 continua em diagnóstico.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_zygote_dispatch.md). O socket drena antes do descarte do slot. Perfil compartilha sequência e preserva tupla, escolha do primeiro par pacote e SDK e exclusão da sessão externa.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_installer_result.md). Quatro recusas compartilham estado e entrega. Nomes prontos exigem uma alocação para o caminho e colisão não substitui split validado.

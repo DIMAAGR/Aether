@@ -20,7 +20,7 @@ use crate::shared::algorithms::digest::sha256_stream_hex;
 use std::{
     collections::BTreeMap,
     fs::{DirBuilder, OpenOptions, Permissions},
-    io::Seek,
+    io::{Seek, Write as _},
     os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
@@ -240,6 +240,61 @@ impl Session {
         })
     }
 
+    /// The installer scans .apk files. Preserve the exact spelling of
+    /// ready names and never replace a file whose digest was already checked.
+    /// A split set is handed off as a directory, a single APK as a file.
+    fn staged_path(&self, single: Option<&str>) -> Result<PathBuf, Refusal> {
+        use crate::platforms::private_files;
+        use std::borrow::Cow;
+        let mut pending = Vec::new();
+        for name in self.splits.keys() {
+            if name
+                .as_bytes()
+                .last_chunk::<4>()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case(b".apk"))
+            {
+                continue;
+            }
+            let target = if single.is_some() {
+                Cow::Borrowed("package.apk")
+            } else {
+                Cow::Owned(format!("{name}.apk"))
+            };
+            pending.push((name, target));
+        }
+        if !pending.is_empty() {
+            let dir = File::open(&self.staging).map_err(|_| unanswered("open staging directory"))?;
+            // Check every destination before moving the first file. A
+            // dangling link also counts as occupied. Exclusive rename still
+            // enforces the condition if an entry appears after this check.
+            for (_, target) in &pending {
+                match private_files::status_of(&dir, target.as_bytes()) {
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    _ => return Err(unanswered("unavailable staged APK destination")),
+                }
+            }
+            for (name, target) in &pending {
+                private_files::rename(&dir, name.as_bytes(), &dir, target.as_bytes(), false)
+                    .map_err(|_| unanswered("rename staged apk"))?;
+            }
+        }
+        Ok(match single {
+            Some(name) => {
+                let ready = pending.first().map_or(name, |(_, target)| target.as_ref());
+                self.staging.join(ready)
+            }
+            None => self.staging.clone(),
+        })
+    }
+
+    /// Preserve a missing receiver separately from failure to encode its
+    /// Intent. In the former case there is no payload to build or send.
+    fn delivery(&self, status: i32, message: Option<&str>) -> Option<(u64, Option<Intent>)> {
+        let receiver = self.status_receiver?;
+        let pkg = self.params.app_package_name.as_deref();
+        Some((receiver, status_fill_intent(self.id, status, message, pkg, None)))
+    }
+
     fn write_info(&self, reply: &mut Writer) {
         // Exact field order of PackageInstaller.SessionInfo.writeToParcel (android-15.0.0_r1).
         reply.i32(self.id).i32(0); // sessionId, userId
@@ -319,23 +374,34 @@ impl Drop for Session {
     }
 }
 
-/// Outcome of `IPackageInstallerSession.commit` for the authority to wire to
-/// Aether Installer / Aether Settings.
+/// The Binder reply acknowledges dispatch. The status receiver and session
+/// carry the private details, so no second owner of their strings is needed.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum CommitOutcome {
-    /// Target was already installed by this installer/update owner with compatible
-    /// signature and met all Android 15 `UPDATE_PACKAGES_WITHOUT_USER_ACTION` rules.
-    UpdatedSilently { id: i32, package: String },
-    /// Ready for Aether Installer review (`staging` directory path, kept on success).
-    OpenInstaller { id: i32 },
-    /// The app has the intent that opens the question.
-    NeedsUser { id: i32 },
-    /// Terminal failure before leaving the authority.
-    Failed {
-        id: i32,
-        status: i32,
-        message: String,
-    },
+enum CommitOutcome {
+    UpdatedSilently,
+    OpenInstaller,
+    NeedsUser,
+    Failed(i32),
+}
+
+impl CommitOutcome {
+    fn report(self) {
+        // Only closed labels and Android status numbers may reach stderr.
+        // A failed write must not turn a completed commit into a lost reply.
+        let result = match self {
+            Self::UpdatedSilently => "updated",
+            Self::OpenInstaller => "installer",
+            Self::NeedsUser => "question",
+            Self::Failed(status) => {
+                let _ = writeln!(
+                    io::stderr(),
+                    "level=INFO event=installer.commit result=failed status={status}"
+                );
+                return;
+            }
+        };
+        let _ = writeln!(io::stderr(), "level=INFO event=installer.commit result={result}");
+    }
 }
 
 #[derive(Default)]
@@ -693,7 +759,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 }
                 self.own_session_mut(id)?.status_receiver = status_receiver;
                 let outcome = self.commit_session(id)?;
-                eprintln!("package-installer: commit outcome={outcome:?}");
+                outcome.report();
                 reply.i32(0);
             }
             // The Aether Installer asks once, with the files in hand. Android
@@ -793,18 +859,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             names.push((name.clone(), *recorded));
         }
         if names.is_empty() {
-            session.failed = true;
-            session.error_code = STATUS_FAILURE_INVALID;
-            session.error_message = Some("No APK files staged".into());
-            self.installer.notify(self.app, ON_SESSION_FINISHED, |w| {
-                w.i32(id).i32(0);
-            });
-            self.deliver_status(id, STATUS_FAILURE_INVALID, Some("No APK files staged"));
-            return Ok(CommitOutcome::Failed {
-                id,
-                status: STATUS_FAILURE_INVALID,
-                message: "No APK files staged".into(),
-            });
+            return self.reject_commit(id, STATUS_FAILURE_INVALID, "No APK files staged".into());
         }
         for (name, size) in &names {
             let path = session.staging.join(name);
@@ -814,45 +869,43 @@ impl<A: App> ActivityAuthority<'_, A> {
                     .unwrap_or(false);
             if !valid {
                 let message = format!("Invalid APK archive: {name}");
-                session.failed = true;
-                session.error_code = STATUS_FAILURE_INVALID;
-                session.error_message = Some(message.clone());
-                self.installer.notify(self.app, ON_SESSION_FINISHED, |w| {
-                    w.i32(id).i32(0);
-                });
-                self.deliver_status(id, STATUS_FAILURE_INVALID, Some(&message));
-                return Ok(CommitOutcome::Failed {
-                    id,
-                    status: STATUS_FAILURE_INVALID,
-                    message,
-                });
+                return self.reject_commit(id, STATUS_FAILURE_INVALID, message);
             }
         }
         if names.len() > 1 {
-            let staging = self.own_session(id)?.staging.clone();
-            let message = match validate_split_set(&staging, &names) {
-                Err(reason) => reason,
-                Ok(digest) => return self.install_staged(id, None, digest),
+            return match validate_split_set(&session.staging, &names) {
+                Err(reason) => self.reject_commit(id, STATUS_FAILURE_INCOMPATIBLE, reason),
+                Ok(digest) => self.install_staged(id, None, digest),
             };
-            let session = self.own_session_mut(id)?;
-            session.failed = true;
-            session.error_code = STATUS_FAILURE_INCOMPATIBLE;
-            session.error_message = Some(message.clone());
-            self.installer.notify(self.app, ON_SESSION_FINISHED, |w| {
-                w.i32(id).i32(0);
-            });
-            self.deliver_status(id, STATUS_FAILURE_INCOMPATIBLE, Some(&message));
-            return Ok(CommitOutcome::Failed {
-                id,
-                status: STATUS_FAILURE_INCOMPATIBLE,
-                message,
-            });
         }
         let (single, _) = &names[0];
-        let digest = File::open(self.own_session(id)?.staging.join(single))
+        let digest = File::open(session.staging.join(single))
             .and_then(|file| sha256_stream_hex(&file, MAX_SPLIT_BYTES))
             .map_err(|e| unanswered(format!("digest of the staged apk: {e}")))?;
         self.install_staged(id, Some(single), digest)
+    }
+
+    /// A rejected archive stays queryable. All four validation failures
+    /// publish the failed session before notifying its status receiver.
+    /// end_session has a different contract and removes the session.
+    fn reject_commit(
+        &mut self,
+        id: i32,
+        status: i32,
+        message: String,
+    ) -> Result<CommitOutcome, Refusal> {
+        let session = self.own_session_mut(id)?;
+        session.failed = true;
+        session.error_code = status;
+        session.error_message = Some(message);
+        let delivery = session.delivery(status, session.error_message.as_deref());
+        self.installer.notify(self.app, ON_SESSION_FINISHED, |w| {
+            w.i32(id).i32(0);
+        });
+        if let Some((receiver, fill)) = delivery {
+            self.send_status(Some(receiver), fill);
+        }
+        Ok(CommitOutcome::Failed(status))
     }
 
     /// Updates the app when no question is needed, or gives the files to the
@@ -869,25 +922,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         let source = self.install_packages_allowed();
         let (staging, apk_path, installer_pkg, require_user_action, package_source) = {
             let session = self.own_session_mut(id)?;
-            // An installation reads the files with this extension.
-            for name in session.splits.keys() {
-                if name.to_ascii_lowercase().ends_with(".apk") {
-                    continue;
-                }
-                let named = match single {
-                    Some(_) => "package.apk".to_owned(),
-                    None => format!("{name}.apk"),
-                };
-                std::fs::rename(session.staging.join(name), session.staging.join(named))
-                    .map_err(|e| unanswered(format!("rename staged apk: {e}")))?;
-            }
-            let apk_path = match single {
-                Some(name) if name.to_ascii_lowercase().ends_with(".apk") => {
-                    session.staging.join(name)
-                }
-                Some(_) => session.staging.join("package.apk"),
-                None => session.staging.clone(),
-            };
+            let apk_path = session.staged_path(single)?;
             session
                 .read_only()
                 .map_err(|e| unanswered(format!("chmod staged apk: {e}")))?;
@@ -922,47 +957,40 @@ impl<A: App> ActivityAuthority<'_, A> {
                     {
                         let session = self.own_session_mut(id)?;
                         session.committed = true;
-                        session.params.app_package_name = Some(package.clone());
+                        session.params.app_package_name = Some(package);
                     }
                     self.installer.notify(self.app, ON_SESSION_FINISHED, |w| {
                         w.i32(id).i32(1);
                     });
                     self.deliver_status(id, STATUS_SUCCESS, None);
-                    return Ok(CommitOutcome::UpdatedSilently { id, package });
+                    return Ok(CommitOutcome::UpdatedSilently);
                 }
                 Ok(SilentUpdateOutcome::Incompatible(reason)) => {
-                    let session = self.own_session_mut(id)?;
-                    session.failed = true;
-                    session.error_code = STATUS_FAILURE_INCOMPATIBLE;
-                    session.error_message = Some(reason.clone());
-                    self.installer.notify(self.app, ON_SESSION_FINISHED, |w| {
-                        w.i32(id).i32(0);
-                    });
-                    self.deliver_status(id, STATUS_FAILURE_INCOMPATIBLE, Some(&reason));
-                    return Ok(CommitOutcome::Failed {
-                        id,
-                        status: STATUS_FAILURE_INCOMPATIBLE,
-                        message: reason,
-                    });
+                    return self.reject_commit(id, STATUS_FAILURE_INCOMPATIBLE, reason);
                 }
                 Ok(SilentUpdateOutcome::NeedsUserAction) => {}
                 Err(error) => {
-                    eprintln!("package-installer: silent update check failed: {error}");
+                    let _ = writeln!(
+                        io::stderr(),
+                        "level=WARN event=installer.update_failed kind={:?}",
+                        error.kind()
+                    );
                 }
             }
         }
         let _ = write_source_metadata(&staging, &installer_pkg, package_source);
+        let store = self.start.permissions.store(uid);
         let session = self.own_session_mut(id)?;
         session.committed = true;
         session.digest = Some(digest);
         // A store that r1 trusts never has to show the question, so it hears
         // only of the end. Another one shows it when it sees fit.
-        if self.start.permissions.store(uid) {
+        if store {
             return self.hand_to_installer(id);
         }
-        self.own_session_mut(id)?.asked = true;
+        session.asked = true;
         self.deliver_question(id);
-        Ok(CommitOutcome::NeedsUser { id })
+        Ok(CommitOutcome::NeedsUser)
     }
 
     /// The session whose question `intent` opens (`ACTION_CONFIRM_INSTALL`).
@@ -990,7 +1018,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     ) -> Result<i32, Refusal> {
         let token = self.token();
         if !self.installer.sessions.get(&id).is_some_and(|session| session.asked) {
-            eprintln!("package-installer: session {id} has no question");
+            let _ = writeln!(io::stderr(), "level=WARN event=installer.question_missing");
             if let Some(request) = wanted {
                 self.deliver(token, request, 0, None)?;
             }
@@ -1026,8 +1054,11 @@ impl<A: App> ActivityAuthority<'_, A> {
             return;
         }
         if self.installs_offered() {
-            if let Err(Refusal::Exception(_, reason)) = self.hand_to_installer(id) {
-                eprintln!("package-installer: {reason}");
+            if let Err(Refusal::Exception(exception, _)) = self.hand_to_installer(id) {
+                let _ = writeln!(
+                    io::stderr(),
+                    "level=WARN event=installer.handoff_failed exception={exception}"
+                );
             }
         } else {
             self.end_session(id, STATUS_FAILURE_ABORTED, Some(REJECTED));
@@ -1047,7 +1078,9 @@ impl<A: App> ActivityAuthority<'_, A> {
         let handed = handed | {
             let kept = std::env::var_os("AETHER_AUDIT_INSTALL").is_some();
             if kept {
-                eprintln!("package-installer: staged in {}", staging.display());
+                // Keep the audit session number. Neither the host temp
+                // directory nor the random suffix belongs in diagnostics.
+                let _ = writeln!(io::stderr(), "level=INFO event=installer.staged session={id}");
             }
             kept
         };
@@ -1055,19 +1088,15 @@ impl<A: App> ActivityAuthority<'_, A> {
         session.asked = false;
         if handed {
             session.kept = true;
-            return Ok(CommitOutcome::OpenInstaller { id });
+            return Ok(CommitOutcome::OpenInstaller);
         }
         let message = "Aether Installer handoff aborted";
         self.end_session(id, STATUS_FAILURE_ABORTED, Some(message));
-        Ok(CommitOutcome::Failed {
-            id,
-            status: STATUS_FAILURE_ABORTED,
-            message: message.into(),
-        })
+        Ok(CommitOutcome::Failed(STATUS_FAILURE_ABORTED))
     }
 
     fn end_session(&mut self, id: i32, status: i32, message: Option<&str>) {
-        eprintln!("package-installer: session {id} ended status={status}");
+        let _ = writeln!(io::stderr(), "level=INFO event=installer.ended status={status}");
         self.deliver_status(id, status, message);
         if let Some(mut session) = self.installer.sessions.remove(&id) {
             session.kept = false;
@@ -1097,22 +1126,28 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     fn deliver_status(&mut self, id: i32, status: i32, message: Option<&str>) {
-        let Some((receiver, pkg)) = self.installer.sessions.get(&id).and_then(|s| {
-            Some((s.status_receiver?, s.params.app_package_name.as_deref()))
-        }) else {
-            return;
-        };
-        let fill = status_fill_intent(id, status, message, pkg, None);
-        self.send_status(Some(receiver), fill);
+        if let Some((receiver, fill)) = self
+            .installer
+            .sessions
+            .get(&id)
+            .and_then(|session| session.delivery(status, message))
+        {
+            self.send_status(Some(receiver), fill);
+        }
     }
 
     fn send_status(&mut self, receiver: Option<u64>, fill: Option<Intent>) {
         let (Some(receiver), Some(fill)) = (receiver, fill) else {
-            eprintln!("package-installer: a status has no receiver or no extras");
+            let _ = writeln!(io::stderr(), "level=WARN event=installer.status_missing");
             return;
         };
-        if let Err(refusal) = self.send_pending(Some(receiver), Some(fill), None) {
-            eprintln!("package-installer: status not delivered: {refusal:?}");
+        if let Err(Refusal::Exception(exception, _)) =
+            self.send_pending(Some(receiver), Some(fill), None)
+        {
+            let _ = writeln!(
+                io::stderr(),
+                "level=WARN event=installer.delivery_failed exception={exception}"
+            );
         }
     }
 }

@@ -1,0 +1,39 @@
+# Auditoria local da coleta Health
+
+## Plano antes do corte · f8e8c0ad
+
+O [dimensionamento](prontidao_bench_4dcc.md) distingue capacidade de leitura de quota. Reusar o projeto e a intenção imutável de BEN20–24. Manter `collect`, `seal`, `verify` e todos os contratos de recibo. Somente leitura em volume privado quiescente. Não executar o produtor nem criar relatório persistente. Testar em pastas temporárias privadas, com bytes inertes para os executáveis e agenda sintética de 30 blocos. Reaproveitar geração de amostras de BEN13 e comparação pelo dono, sem inventar outra semântica de journal.
+
+* R253-BEN25 test_capacity exige teto por plano, margem explícita do operador, folga de arredondamento por unidade de alocação, reserva de diretórios e recusa com um byte a menos. Conferir referência, configuração e diretório antes do uso. Nenhuma rotação automática.
+* R253-BEN26 test_replay reconstrói a série de três pistas com 360 réplicas sintéticas em diretório fechado. Exigir seleção original, mesma configuração e builds, confirmação de PID, retorno e bytes de cada recibo sem chamar `collect`. Preservar originais, sem renovar selo.
+* R253-BEN27 test_rejection testa corrupção isolada do bruto mesmo com série selada válida, troca de posição, omissões, estado de saída, arquivos extras e intenções incompatíveis. Não aceitar amostra parcial.
+* R253-BEN28 test_paths recusa links, caminhos com salto, permissões de diretório abertas e arquivos não regulares. Usar aberturas relativas pelos descritores e limites existentes. Não prometer snapshot transacional contra escritor simultâneo.
+
+Executar cada seletor isolado de `tests.reconstrucao.health_audit_contract.HealthAuditContract` em Python por evidence-run. A única validação integrada é uma série de números inventados. Reversão por retirada dos dois módulos novos, sem efeitos sobre a coleta. Não aprovar custos ou ativar benchmark.
+
+## Integração em leitura
+
+Importar `tests.reconstrucao.health_audit` a partir da revisão correspondente à série, no mesmo contexto de confiança de health_capture. Passar raiz privada como Path sem componentes de retorno ou links, PIN e hash do ambiente fixados fora da série. A coleta futura segue dependente de aprovação em F4. Nenhuma dessas consultas lança o worker.
+
+1. Depois de preparar project e a intenção em series usar `preflight(root, pin, environment, reserve=folga_em_bytes)`. A função reabre as fontes e binários locais, exige uma única série em volume compatível ainda sem raw, reconstitui o plano e consulta fstatvfs. O objeto Estimate é retorno em memória para inspeção. Estima o volume lógico conservador aceito pelos leitores, acrescenta até uma unidade de alocação menos um byte por arquivo e uma unidade por diretório novo. No plano de 30 blocos e O2 com unidade fictícia de 4096 bytes, 529.601.752 bytes lógicos, 3.006 arquivos e 361 diretórios novos. O1 reserva 483.840 bytes lógicos a menos. O3 tem a mesma reserva de O2. Não descontar trabalho futuro de rotação. A folga explícita deve cobrir metadados adicionais, concorrência, falhas e saídas excessivas. A conferência de disponibilidade não reserva disco nem verifica quota de inodes. Os binários já existem e já foram descontados pelo sistema. Incluir espaço extra para os logs externos. Recusar se faltar um byte.
+2. Somente para uma árvore fechada chamar `replay(root, pin, environment)`. Conferir build e fontes da intenção original, revalidar o manifesto pela rotina de BEN9–12, religar configuração canônica e hash do plano à intenção externa. Usar identificadores vindos das tabelas verificadas, uma vez cada, e não da ordem do diretório. Reaplicar health.job e health.complete à saída bruta, posição, PID canônico e status. Comparar byte por byte .out, .err e .exit. O número retornado identifica apenas quantas posições foram conferidas. Ausência, corrupção, série incompleta ou artefato estranho em series, raw ou numa posição impedem o retorno. Não continuar com resultados parciais após exceção.
+3. A verificação passa pelos diretórios sem seguir links e usa leitura limitada de arquivos regulares sem hardlinks. Reaproveita o descritor de raw nas aberturas de réplicas e limita a enumeração de cada conjunto pelo plano. Confere dono, permissões e versão dos diretórios raiz, série, projeto e réplicas abrangidos pelas guardas. A versão de cada arquivo é conferida em sua leitura. Isso não constitui bloqueio de escritor. Não auditar árvore em produção ativa, não confiar em arquivos controlados por terceiros nem distribuir os originais. O compromisso de BEN13 é com objetos canônicos e métricas selecionadas. Reescrever um JSON de forma semanticamente idêntica ou alterar detalhes internos do alocador sem afetar os endpoints pode não ser distinguível. A preservação externa dos originais segue necessária.
+
+### Controle de encarnação
+
+Antes do ajuste adicional BEN27, distinguir reciclagem de PID (permitida com nascimento novo) de reutilização do processo. Um slot exige processo novo inclusive entre pistas. Gerar uma série validada pelo selo com o último par pid e start_ticks igual ao primeiro e todo o restante válido. Exigir recusa, mantendo o controle BEN26 com mesmo PID e nascimento variado.
+
+BEN27 reproduziu a aceitação equivocada na auditoria inicial (070828.WXh9UWrr). A versão corrigida preserva a validação de campos e das duas amostras por complete, extrai o nascimento dos mesmos bytes validados e retém um conjunto de pares para toda a série. Isso custa uma segunda decodificação em memória de até 65.536 bytes por réplica fora de qualquer coleta, sem segunda abertura do arquivo. A unicidade custa espaço proporcional ao número de processos. Não pressupõe unicidade de PID ou de tick isolados. As demais contraprovas usam outra raiz com uma série sem repetição de processo para evitar aprovação por erro alheio. Passaram BEN27 070842.FkSchrCg e BEN26 070844.lCoztwQg.
+
+## Registros focais
+
+Python 3.11.6, macOS 27.0. Para cada método usar isoladamente `~/.local/share/aether-context-tools/bin/evidence-run nice -n 15 python3 -B -m unittest tests.reconstrucao.health_audit_contract.HealthAuditContract.METODO` com umask privado no subprocesso. IDs locais com prefixo `run-20261229-`. Greens e repetições com status zero. Reds com status 1, inicialmente módulo inexistente, depois controles de limite e encarnação. O Refactor passou a usar o descritor fixado de raw e limite explícito de entradas em vez de materializar diretórios sem limite, preservando a conferência do nome ao fechar. Não houve execução de carga, Rust, Cargo ou bateria.
+
+| Caso e método | Red | Green | Repasse com limites | Final com encarnação |
+|---|---|---|---|---|
+| BEN25 test_capacity | 070552.00repusr | 070635.LQxO2PzF | 070724.0ub8dIlA | 070855.aMY84lPY |
+| BEN26 test_replay | 070552.x97BuWUL | 070635.BldZaQba | 070724.ASuNv94W | 070855.BoUMGVFT |
+| BEN27 test_rejection | 070552.h18eqRAk | 070636.wBzC5PAG | 070725.K28UxcI4 | 070856.RV2iFoje |
+| BEN28 test_paths | 070552.M6EJo08R | 070638.cYJDUzpL | 070726.GkoABErn | 070858.9miMca2s |
+
+BEN25 conferiu ainda os dois outros modos de capacidade em 070706.NjHOk8Fg. A exigência de limite de enumeração de BEN28 falhou pela ausência de _entries em 070706.XHw7w9uJ antes da refatoração. O teste de capacidade simula fstatvfs, sem assumir espaço real do Mac. BEN26 conferiu preservação de nomes, tamanhos e datas de modificação no conjunto temporário, sem início de subprocesso. BEN27 recusa mudanças de endpoint, troca entre slots, PID, saída, callbacks, journal e perfil divergentes, build trocada, nomes extras e PID ausente. BEN28 inclui diretório de réplica aberto a outros, retorno em caminho, symlinks de diretórios e arquivos, hardlink e FIFO. Arquivos de teste são descartados somente nas raízes privadas da própria montagem. Os logs de evidence-run ficam fora delas.

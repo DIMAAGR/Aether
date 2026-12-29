@@ -95,6 +95,18 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Staging and evidence](../research/reconstrucao/metodos_f8e8c0ad.md).** Local and staged library and test compilation checks passed with warnings. The method ledger covers 7,797 entries and the static catalog contains 1,388 selectors.
+
+**2026-12-29 · [AET-253](../../tasks/253-preservacao-isolamento.md) · [Health replay checks](../research/reconstrucao/tdd_health_audit.md).** BEN25–28 passed on synthetic receipts. The verifier rejects repeated process identities and compares raw data with sealed series.
+
+**2026-12-29 · [AET-252](../../tasks/252-adaptadores-comuns.md) · [Creation evidence coverage](../research/reconstrucao/tdd_create_proof.md).** Six controlled cases passed. Seven missing or partial records across two pilots now fail even with a complete directory inventory.
+
+**2026-12-29 · [AET-251](../../tasks/251-recursos-host.md) · [Ownership validator reads](../research/reconstrucao/tdd_host_reads.md).** HR1–2 and all six directly affected pilots passed. The checker reads each facade once per invocation.
+
+**2026-12-29 · [AET-245](../../tasks/245-perfil-controles.md) · [Installer and creation evidence](../research/reconstrucao/metodos_f8e8c0ad.md).** Package, reason and temporary paths no longer appear in installer commit logs. Missing creation records now fail boot validation. Real session execution remains pending.
+
+**2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [Package installer commitments](../research/reconstrucao/tdd_installer_result.md).** Six pilots passed. Failed commits share delivery and keep the original status message. Exclusive rename preserved both files in the collision control.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Zygote and refusal paths](../research/reconstrucao/metodos_4dcc1f15.md).** The index accounts for 7,793 methods. The offline library and test check passed with warnings. Frozen legacy hashes were checked without execution.
 
 **2026-12-29 · [AET-165](../../tasks/165-contrato-gates.md) · [Observation controls](../research/reconstrucao/plano_coleta_health.md).** Prepared isolated Health collection for three observation modes. R165-09 remains unmeasured.

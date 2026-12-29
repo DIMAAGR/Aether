@@ -2266,6 +2266,10 @@ def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, 
         apps[probe] = probe_uid
     if HOME_PROFILE:
         apps[HOME] = activity_uid(service, 1 if installing else 3, HOME)
+    # Existing directories alone cannot witness their owners. Include the
+    # locked user's DE-only creation above before checking coverage.
+    if not packages <= apps.keys():
+        raise RuntimeError("incomplete installd creation evidence")
     for package, app in apps.items():
         app = int(app)
         cache = app + 10000 if app >= 10000 else app

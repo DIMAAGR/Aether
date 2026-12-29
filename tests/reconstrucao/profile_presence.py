@@ -45,6 +45,10 @@ fn main() -> io::Result<()> {
     fs::create_dir("runtime")?;
     fs::write("runtime/profile.once",b"unrelated")?;
 """ + case + "\nOk(())\n}\n"
+    native_pilot(source)
+
+
+def native_pilot(source):
     # Link the locally available crate selected by Cargo.lock. No network or Cargo.
     version = re.search(r'(?m)^name = "libc"\nversion = "([^"]+)"',
                         (ROOT / "Cargo.lock").read_text()).group(1)

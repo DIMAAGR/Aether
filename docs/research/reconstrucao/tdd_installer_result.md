@@ -1,0 +1,36 @@
+# AET-245 e AET-249 · Resultado de commit do instalador
+
+Base f8e8c0ad, [triagem](triagem_logs_ea1c.md). `answer_session` lê a operação COMMIT, filtra o receptor local e veta transferência. `commit_session` verifica permissão, titular e selo antes da validação de arquivos. `install_staged` só substitui sem apresentação quando as condições da autoridade e do catálogo o permitem. `hand_to_installer` separa retenção e aborto. `end_session` entrega o status antes de remover a sessão e notificar. Essa ordem não é a dos quatro ramos de falha de validação, que mantêm a sessão, dão `ON_SESSION_FINISHED` e entregam o status em seguida. Não unificar esses dois ciclos.
+
+`CommitOutcome` só transita entre métodos privados. A única leitura de seu conteúdo é o Debug no COMMIT. Não há consumidor do pacote, da mensagem ou do id nesse enum após a atribuição à sessão e a entrega. Os quatro ramos de falha repetem atualização do estado, cópia da mensagem, notificação e montagem de Intent. Consolidar sem duplicar autorização ou leitura de sessão para o receptor. Preservar texto de decisão apenas no estado e nos extras ao receptor. Reutilizar o valor devolvido por silent_update no sucesso. Preservar os caminhos de ausência de receptor e falha de serialização. Os diagnósticos normais de confirmação, oferta, conclusão e envio não precisam de caminho, id, pacote ou texto. No modo opcional counter-audit com AETHER_AUDIT_INSTALL, comprovar retenção sem reproduzir a raiz de temp_dir. A operação não introduz preferência nova em Settings.
+
+* R245-PIR1 controla as quatro classes em COMMIT, inclusive pacote e mensagem privados, stderr indisponível e resposta i32 intacta.
+* R249-PIR2 passa pela validação real de lista vazia, nome de arquivo inválido e erro de splits em diretório temporário, com observador de ordem, referência da mensagem e ausência de receptor. Não abrir APK real. Sem clonar o erro de splits, preservar o próprio buffer como mensagem da sessão. Manter INS3 e INS4.
+* R245-PIR3 exerce entrega ausente e falha de PendingIntent, garantindo supressão de motivo e continuidade mesmo em falha da escrita. Incluir retenção sob a chave explícita e aborto sem ela.
+* R249-PIR4 verifica atualização, incompatibilidade e recuo para pergunta em dublê de autorização e catálogo. Controlar posse do pacote, contagens e ordem. A prova não confere a assinatura nem modifica instalação.
+* Comparar saída preparada e saída local reaplicando os hunks originais antes de intervir no arquivo misto. Reverter as duas edições da autoridade e a adaptação dos pilotos novos se houver divergência. Preservar a rastreabilidade da prova de auditoria e a filtragem dos logs.
+## Nomes do staging
+
+PIR5 e PIR6. Depois de validar os APKs, `install_staged` formata uma cópia minúscula de cada nome apenas para conferir a extensão, inclusive duas vezes para o arquivo único. A instalação precisa de arquivo .apk ou diretório, com os mesmos bytes já validados. Medir alocações frescas para um arquivo com caixa mista e 64 nomes já prontos. Medir o caminho completo dessa seleção, com limite de uma alocação fresca para o caminho devolvido. Provar também a escolha `package.apk` para um arquivo sem extensão e extensão adicional em cada split.
+
+Uma colisão de origens como `base` e `base.apk` pode substituir um arquivo já validado ao renomear. Verificar em diretório privado descartável com conteúdos distintos, sem APK executável e sem tocar instalações. Preservar os originais na recusa, inclusive de uma transformação anterior em outro nome. Escopo sob o diretório privado criado pela autoridade, após selo. Não afirmar proteção contra modificações simultâneas por outro escritor com acesso ao diretório.
+## Decisão e evidência de 29/12/2026
+
+Recibos locais com prefixo `run-20261229-`, macOS 27.0 ARM64, rustc 1.100.1 e Python 3.11.6. A montagem inclui os corpos dos métodos sob controle, dublês de Binder, status, catálogo e validação criptográfica, nomes e arquivos inertes em diretório temporário. Nos primeiros quatro casos o caminho de arquivo pronto é simulado após a extração. PIR5 e PIR6 usam a implementação de produção e os métodos Darwin de private_files, com a versão local de libc do lockfile. A primeira montagem de PIR5 e PIR6 em 070953 teve erro de indentação e não conta como Red.
+
+| Piloto | Red | Green | Refactor |
+|---|---|---|---|
+| PIR1 | 070706.j9kFHZ0o | 070829.co6QVdOt | 071204.76rzcJDv |
+| PIR2 | 070708.Auy4jDT5 | 070832.GHNiXJ9Y | 071206.ZozJABUC |
+| PIR3 | 070708.nDqoOXey | 070833.bV5HePMP | 071207.kypib3ac |
+| PIR4 | 070709.pTfLpBzk | 070833.L9FPdes4 | 071208.FvuLT89s |
+| PIR5 | 071010.F6XHNABK | 071127.fAAlZg8z | 071208.tZViGqbU |
+| PIR6 | 071014.M3X7svpQ | 071129.VVdxMTqL | 071209.X4NyeX9v |
+
+**Entrega.** PIR1 e PIR3 saíam com 101 no pipe sem leitor. A resposta de COMMIT volta com zero no Writer e o cliente continua recebendo o motivo privado. `CommitOutcome` é interno, restrito à classe e eventual status. `reject_commit` prepara o envio dentro do empréstimo da sessão, entrega após o callback e não remove a sessão. O preparo da mensagem ficou antes do callback e a emissão ficou depois. A mensagem de splits, motivo de incompatibilidade e pacote de atualização conservam o próprio buffer. O piloto verifica até duas consultas explícitas de titularidade nas falhas de validação e três na seleção de atualização, sem contar buscas internas nos dublês. No caminho normal de confirmação e no retorno de Settings a troca da mensagem foi conferida por código e compilação. Não houve interação gráfica.
+
+**Mudança no diagnóstico de laboratório.** Com counter-audit e AETHER_AUDIT_INSTALL, o diretório continua retido. Agora se escreve `event=installer.staged session=N`. A raiz e o sufixo aleatório não são emitidos. O padrão do diretório no temporário próprio continua `aether-pi-N-` seguido de 24 algarismos hexadecimais. O número é local à autoridade e não identifica um diretório de forma global. Não há leitor textual desse caminho no repositório. Scripts externos que extraíam um caminho absoluto da linha antiga precisarão de adaptação. A prova PIR3 exerce os dois valores da condição de ambiente com o ramo compilado na montagem. Não usar um diretório de outra sessão por coincidência de prefixo.
+
+**Arquivo.** Antes, o nome misto pronto causava três alocações frescas, agora uma nos casos de 1 e 64 arquivos prontos. O contador não mede realocações. PIR6 mostrou troca dos quatro bytes do destino. O novo método prepara só os nomes que precisam da extensão e verifica todos os destinos antes da primeira mudança. `status_of` não segue links e `rename` recusa substituição no mesmo diretório aberto. A contraprova final reteve também um link pendente e verificou a recusa da primitiva exclusiva. Uma falha de I/O após a primeira mudança não garante transação de grupo. A instalação é interrompida, sem substituir destino existente. Rever caso se introduza retomada de uma sessão parcialmente renomeada.
+
+Os controles impactados INS3 e INS4 passaram em 071210.wxONA8sD e 071210.otMW0YF9. A compilação de libc foi reaproveitada como procedimento em profile_presence e PRES1 e PRES2 passaram em 071211.D4VNc4gg e 071212.aTC7MDA6. Projeções 070829.Zo6E8nbi, 071115.91R52Du4 e 071203.aQYelDOk verificaram separadamente os dez trechos locais do arquivo. [Consolidação das duas árvores](metodos_f8e8c0ad.md).

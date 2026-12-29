@@ -29,12 +29,12 @@ const INTERFACE_HEADER:u32=0x5359_5354;
 SESSIONS = r'''
 use std::collections::BTreeMap;
 struct Params{app_package_name:Option<String>}
-struct Session{params:Params,status_receiver:Option<u64>}
+struct Session{id:i32,params:Params,status_receiver:Option<u64>}
 struct Installer{sessions:BTreeMap<i32,Session>}
 struct Authority{installer:Installer, sent:Vec<(Option<u64>,Option<Intent>)>}
 fn example(receiver:Option<u64>,pkg:Option<&str>)->Authority{
  let params=Params{app_package_name:pkg.map(String::from)};
- let session=Session{params,status_receiver:receiver};
+ let session=Session{id:31,params,status_receiver:receiver};
  Authority{installer:Installer{sessions:BTreeMap::from([(31,session)])},sent:Vec::with_capacity(4)}
 }
 impl Authority{
@@ -146,7 +146,7 @@ fn status_fill_intent(id:i32,status:i32,msg:Option<&str>,pkg:Option<&str>,pre:Op
  assert_eq!(pkg,if status==1{None}else{Some("caller")});
  (status!=3).then_some(Intent(status))
 }
-''' + SESSIONS + method(SRC,"deliver_status") + r'''
+''' + "impl Session{\n" + method(SRC,"delivery") + "\n}" + SESSIONS + method(SRC,"deliver_status") + r'''
 }
 fn main(){
  let mut cost=0;

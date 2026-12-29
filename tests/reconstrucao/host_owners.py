@@ -216,13 +216,18 @@ assert_eq!(CALLS.load(Relaxed),4);
 
 
     def owners(self, base, table, frozen):
-        for marker, count, sha in frozen:
-            parent = read(base).encode()
-            offset = parent.index(('#[cfg(test)]\nmod ' + marker + ' {').encode())
-            self.assertEqual(hashlib.sha256(parent[offset:offset+count]).hexdigest(), sha)
+        # Keep digest failures before the obsolete-path check. Without a
+        # frozen block, a stale path must still fail before opening any file.
+        root = read(base) if frozen else None
+        if root is not None:
+            parent = root.encode()
+            for marker, count, sha in frozen:
+                offset = parent.index(('#[cfg(test)]\nmod ' + marker + ' {').encode())
+                self.assertEqual(hashlib.sha256(parent[offset:offset+count]).hexdigest(), sha)
         self.assertFalse(base.with_suffix('.rs').exists(), base)
-        root = read(base)
-        contents = {name: read(base,name) for name in table}
+        if root is None:
+            root = read(base)
+        contents = {name: root if name == 'mod' else read(base, name) for name in table}
         for name, methods in table.items():
             if name != 'mod':
                 self.assertEqual(root.count('mod ' + name + ';'), 1)

@@ -184,3 +184,5 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_ea1c5ca1.md). 7.790 revisões e 1.341 seletores. Preservação dos registros de usuário e dos testes congelados confirmada.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_4dcc1f15.md). Fase 3. Revisados 13 corpos alterados em sete arquivos de src, 7.793 métodos no índice. Controles focais e preparação de Health. Validação por lote pendente.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_f8e8c0ad.md). A seleção de nomes do instalador preserva destinos. Inventário atualizado nas duas variantes, 7.797 métodos e 1.388 seletores.
