@@ -25,7 +25,7 @@ class Governance(unittest.TestCase):
         with self.assertRaises(ValueError):
             governance.profiles({"client": ["typo"], "telemetry": []})
 
-    def reports(self, *, build=0, failures=False):
+    def reports(self, *, build=0, failures=False, consumers=0):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
@@ -43,6 +43,9 @@ class Governance(unittest.TestCase):
             data = b"call-file\tfile.rs\t4\n"
             if cmd[0] == "cargo":
                 result = build
+            elif any(str(x).endswith("consumers.py") for x in cmd):
+                self.assertEqual(cmd[-1], "check")
+                result = consumers
             elif "check" in cmd:
                 data = b""
             elif any(str(x).endswith("migration.py") for x in cmd):
@@ -89,6 +92,17 @@ class Governance(unittest.TestCase):
         for data in (b"", ROW.splitlines(keepends=True)[0], ROW.replace(b"kept", b"recheck"),
                      ROW.replace(b"kept", b"unknown"), ROW.replace(b"note.md", b"")):
             self.assertFalse(governance.complete(data))
+
+    def test_frozen_inputs(self):
+        # Preserving the frozen bytes alone cannot detect a changed include.
+        status, rows, out, _ = self.reports(consumers=1)
+        self.assertNotEqual(status, 0)
+        self.assertEqual(rows["legacy"]["status"], "passed")
+        self.assertEqual(rows["consumers"]["code"], 1)
+        self.assertEqual(rows["review-core"]["status"], "passed")
+        self.assertEqual((out / "consumers.stderr").read_bytes(), b"diagnostic\xff\n")
+        status, rows, _, _ = self.reports(build=9)
+        self.assertEqual(rows["consumers"]["status"], "passed")
 
     def test_workflow(self):
         # Parse as YAML with the system Ruby on macOS. No service or action runs.

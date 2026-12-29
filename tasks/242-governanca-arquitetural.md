@@ -45,3 +45,5 @@ R242-HEADLESS isolou sete definições necessárias com e sem keystore. [Compila
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_governance.md). Relatório manual preparado, cinco controles focais aprovados. Execução integrada pendente.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_target_catalog.md). Alvo manual, seleção exata e conferência do catálogo independente do legado.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_consumer_links.md). CI6 controla falha isolada do vínculo e independência da compilação.

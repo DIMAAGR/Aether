@@ -40,6 +40,18 @@ Keep the scope with each receipt. The report format has no crate identifier. Fil
 ## Migration coverage
 
 Run `python3 -B tools/architecture/migration.py` in the checkout. It compares the current planning tables to one staged Git inventory. Exit 1 means an unresolved physical difference and exit 2 indicates invalid input or failed enumeration. Each row retains the intended action and owner. The report distinguishes proposal, supplement and explicit exclusions. File presence alone cannot establish that a consumer uses its new owner. See the [scope and limitations](../../docs/research/reconstrucao/tdd_migration.md).
+
+## Frozen inputs
+
+Run `python3 -B tools/architecture/consumers.py check` against the Git index.
+It binds each literal include or module path to its Rust consumer, operation,
+ordinal and frozen input digest. A changed binding fails even when both
+files are intact. Exit 1 reports drift and exit 2 means the scan could not
+establish a result. Use `snapshot` to inspect candidates before reviewing
+changes to the [ledger](../../docs/research/reconstrucao/indices/consumidores.tsv).
+Generated and mutable entries provide context. Only frozen bindings gate
+the report. See [scope and examples](../../docs/research/reconstrucao/tdd_consumer_links.md).
+
 ## Manual architecture report
 
 After reconstruction, use a clean checkout and Python 3.11 or newer. Choose a fresh report directory outside the repository. The command builds only the analyzer with its locked dependencies.

@@ -105,7 +105,10 @@ impl Generations {
             match create() {
                 Ok(backing) => self.backing = Some(backing),
                 Err(error) => {
-                    eprintln!("settings-authority: generation tracker unavailable: {error}");
+                    eprintln!(
+                        "settings-authority: generation tracker unavailable kind={:?}",
+                        error.kind()
+                    );
                     return None;
                 }
             }

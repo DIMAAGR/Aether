@@ -44,6 +44,11 @@ static ENTRY_GROW:AtomicUsize=AtomicUsize::new(0);
 
 
 def exercise(case):
+    pilot(provider_source(case))
+
+
+def provider_source(case, *, dispatch=False, generation_probe=""):
+    # Fold the service boundary only for tests that exercise Binder replies.
     binder = SETTINGS.parent / "binder"
     limit = next(l for l in (binder / "parcel/mod.rs").read_text().splitlines() if "const MAX_PARCEL:" in l)
     mod = (SETTINGS / "mod.rs").read_text()
@@ -56,6 +61,9 @@ def exercise(case):
     # Fold just the provider pieces used by this standalone fixture.
     retained = (SETTINGS / "retained.rs").read_text().replace("pub(super) fn ", "fn ")
     request = (SETTINGS / "request.rs").read_text().replace("pub(in super::super)", "pub(super)")
+    # Private fixture types and these helpers share one module here.
+    request = request.replace("pub(super) fn unanswered(", "fn unanswered(")
+    request = request.replace("pub(super) fn reply(", "fn reply(")
     owner = (part(mod, "use bundle::Reply;", "#[cfg(test)]\nmod tests;")
              + part(retained, "impl Kept {", "    /// Single ordinary process")
              + retained[retained.index("    fn keys(&self"):]
@@ -63,7 +71,9 @@ def exercise(case):
     owner = owner.replace("let offsets = bundle::write(&mut reply, entries);",
                           "crate::ENTRY_GROW.store(crate::GROW.load(Relaxed),Relaxed);"
                           "let offsets = bundle::write(&mut reply, entries);")
-    pilot(HARNESS.split("const VALUES:")[0] + COUNTERS + limit + "\n"
+    if dispatch:
+        owner += request[request.index("impl Service for SettingsAuthority"):]
+    return (HARNESS.split("const VALUES:")[0] + COUNTERS + limit + "\n"
           + f'#[path="{binder}/wire.rs"] pub(crate) mod wire;\n'
           + f'#[path="{binder}/kept.rs"] mod kept;\n'
           + f'#[allow(unfulfilled_lint_expectations)] #[path="{binder}/bundle/mod.rs"] pub(crate) mod bundle;\n'
@@ -76,14 +86,21 @@ pub mod activity{pub mod bind{
 pub mod binder{pub(crate) use crate::{bundle,wire};}
 pub mod settings{
 use crate::{Reader,Writer,bundle,LOOKUPS,CREATES,Relaxed,measured};
-struct Call<'a>{uid:u32,parcel:&'a [u8],objects:&'a [u64]}
+const NODE:u64=1;
+const STATUS_CODE:u32=8;
+trait Service{
+    fn answer(&mut self,call:&Call<'_>)->Parcel;
+    fn oneway(&mut self,call:&Call<'_>);
+    fn reply_flags(&self,node:u64,code:u32)->u32;
+}
+struct Call<'a>{uid:u32,node:u64,code:u32,parcel:&'a [u8],objects:&'a [u64]}
 enum SharedRegion{Settings([u8;36])}
 struct Parcel{bytes:Vec<u8>, offsets:Vec<u64>,region:Option<SharedRegion>,file:Option<std::sync::Arc<std::fs::File>>}
 impl Parcel{
     fn new(bytes:Vec<u8>,offsets:Vec<u64>)->Self{Self{bytes,offsets,file:None,region:None}}
 }
 """
-          + "mod generation{\n" + generation() + "}\nmod table{\n" + table + "}\n"
+          + "mod generation{\n" + generation() + generation_probe + "}\nmod table{\n" + table + "}\n"
           + "mod core_settings{\n" + core + "}\n" + owner
           + r"""
 fn owner()->SettingsAuthority{
@@ -96,7 +113,7 @@ fn get(a:&mut SettingsAuthority,uid:u32,method:&str,key:&str,tracked:bool)->Resu
     let mut extras=vec![];
     if tracked{extras.push((TRACK_GENERATION,Reply::String(None)));}
     bundle::write(&mut w,extras);
-    a.call(&Call{uid,parcel:&w.bytes,objects:&[]})
+    a.call(&Call{uid,node:NODE,code:CALL,parcel:&w.bytes,objects:&[]})
 }
 """ + case + "\n}}}\nfn main(){android::settings::run()}")
 

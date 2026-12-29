@@ -146,8 +146,6 @@ impl SettingsAuthority {
         // `mutateGlobalSetting` and `mutateSecureSetting` ask this first. No app
         // here holds a permission that r1 keeps for the system.
         if matches!(method.as_str(), "PUT_global" | "PUT_secure") {
-            #[cfg(feature = "counter-audit")]
-            eprintln!("settings-authority: refused {method} of {name:?}");
             return Err(Refusal::Exception(
                 EX_SECURITY,
                 "Permission denial, must have one of: \
@@ -182,7 +180,7 @@ impl SettingsAuthority {
         if identity && value.is_none() {
             return Err(unanswered("android_id needs a per-app identity"));
         }
-        // The caller chose the name, so only a declared key is logged.
+        // Only identify declared keys in the response to the caller.
         if !covered {
             return Err(unanswered(match self.keys(table).get(name) {
                 Some(_) => format!("unmodelled initial {table:?} setting {name}"),
@@ -251,6 +249,9 @@ impl Service for SettingsAuthority {
             )),
             code => Some(unanswered(format!("code {code}"))),
         };
+        // Emit a refusal once, at the Binder boundary. The Android reply may
+        // include caller-supplied method or key text. Keep it out of host logs,
+        // even when counter-audit is enabled.
         match refusal {
             None => {}
             Some(Refusal::Exception(exception, reason)) => {
@@ -262,7 +263,7 @@ impl Service for SettingsAuthority {
             }
             Some(Refusal::Database(code, reason)) => {
                 eprintln!(
-                    "settings-authority: unanswered code={} uid={} reason={reason:?}",
+                    "settings-authority: unanswered code={} uid={} database={code}",
                     call.code, call.uid
                 );
                 reply.i32(code).string(&reason);

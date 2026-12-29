@@ -29,3 +29,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_manual_evidence.md). Dois controles da comparação e oito de mensuração sintética. Coleta real pendente.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_web_page.md). Resposta de outra página recusada em WP3. Desenho Android real ainda pendente.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_consumer_links.md). Sete controles e verificação estática do índice. Entradas geradas e mutáveis são informativas.

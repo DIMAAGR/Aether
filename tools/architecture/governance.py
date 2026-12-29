@@ -94,6 +94,9 @@ def collect(root, out, run=subprocess.run):
         return ok
 
     step("legacy", [*python, tools / "inventory.py", "check", tools / "legacy.json"])
+    # A consumer can switch to a different frozen input without changing
+    # either file's hash. This independent check does not require a build.
+    step("consumers", [*python, tools / "consumers.py", "check"])
     step("migration", [*python, tools / "migration.py"])
     built = step("build", ["cargo", "build", "--locked", "--manifest-path", tools / "Cargo.toml",
                            "--target-dir", tools / "target", "--bin", "architecture"])

@@ -215,6 +215,11 @@ impl Session {
         if queue.len() > count || (queue.len() == more && queue.len() < count) {
             return Err(invalid());
         }
+        // The queue node outlives the player. Validate late deliveries for
+        // the normal Binder reply, but keep end()'s empty state terminal.
+        if self.ended {
+            return Ok(());
+        }
         if queue.len() < count {
             // The word that ends a part belongs to no item.
             if let Some(last) = queue.last_mut() {

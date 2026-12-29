@@ -170,3 +170,5 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_e8b1e115.md). 114 redistribuições, 7.765 métodos e 1.203 seletores. Sem execução do legado.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_08662da8.md). 7.766 métodos conferidos. Compilação limpa revelou import exclusivo de teste em caminho de produção. Correção conferida nas duas versões. Três redistribuições parciais.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_74d13878.md). 7.766 revisões, 1.256 seletores e 102 vínculos congelados. Compilação limpa com avisos. Fase 3 em curso.

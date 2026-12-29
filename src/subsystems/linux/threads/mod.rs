@@ -122,12 +122,19 @@ impl Drop for Attachment {
         super::signals::detach();
         let thread = THREAD.take().expect("thread anexada");
         super::binder::detach(i64::from(thread.tid));
+        // A leitura de task/stat toma SPACE → FILES → THREADS para manter
+        // a pthread viva durante cpu_ticks. Nunca esperar SPACE com o registro.
+        // Só os dados locais antecipam a reserva, não a contagem de threads.
+        let at = thread.clear_child_tid;
+        let space = (self.stack.is_some() || at != 0)
+            .then(|| SPACE.lock().unwrap_or_else(|e| e.into_inner()));
         let mut threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(entry) = threads.attached.get_mut(&thread.tid) {
             scheduling::retire(entry);
         }
-        if self.stack.is_some() || threads.attached.len() > 1 {
-            let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(mut space) = space
+            && (self.stack.is_some() || threads.attached.len() > 1)
+        {
             if let Some(stack) = &self.stack {
                 space.unpin_thread_mapping(stack);
                 if let Some((start, len)) = clone::TEARDOWN.take() {
@@ -143,7 +150,6 @@ impl Drop for Attachment {
                     }
                 }
             }
-            let at = thread.clear_child_tid;
             if at != 0 && space.atomic_word(at, true).unwrap_or(false) {
                 // SAFETY: palavra alinhada, RW e anônima, protegida pelo lock.
                 unsafe { AtomicU32::from_ptr(at as *mut u32) }.store(0, Ordering::Release);
@@ -176,6 +182,9 @@ fn attach(
 ) -> Result<Attachment, i64> {
     let mut threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
     if let Err(error) = scheduling::inherit(scheduling, independent_default) {
+        // O TID ainda não foi publicado. A reserva continua presa até o
+        // unpin e a falha só volta ao pai depois de concluída a limpeza.
+        drop(threads);
         if let Some(stack) = &stack {
             SPACE
                 .lock()

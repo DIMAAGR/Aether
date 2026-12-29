@@ -95,6 +95,20 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Thread exit, late media and consumer identities](../research/reconstrucao/metodos_74d13878.md).** Staged source passed the combined feature check. Registered 19 more selectors for a total of 1,256.
+
+**2026-12-29 · [AET-251](../../tasks/251-recursos-host.md) · [Thread exit lock order](../research/reconstrucao/tdd_procfs_locks.md).** Five barrier and cleanup pilots passed for thread exit, rollback and wake-up.
+
+**2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [Late media deliveries](../research/reconstrucao/tdd_media_end.md).** Three focused cases passed. Queue fragments no longer survive terminal release.
+
+**2026-12-29 · [AET-245](../../tasks/245-perfil-controles.md) · [Settings refusal output](../research/reconstrucao/tdd_settings_output.md).** Three synthetic disclosures removed from host diagnostics with exact reply checks.
+
+**2026-12-29 · [AET-252](../../tasks/252-adaptadores-comuns.md) · [Candidate groups by content](../research/reconstrucao/tdd_copy_audit.md).** Eleven of 17 selected groups delegate shared work. Six require further changes.
+
+**2026-12-29 · [AET-253](../../tasks/253-preservacao-isolamento.md) · [Frozen compile-time inputs](../research/reconstrucao/tdd_consumer_links.md).** Verified 102 frozen bindings across 258 input operations in the staged snapshot.
+
+**2026-12-29 · [AET-242](../../tasks/242-governanca-arquitetural.md) · [Independent consumer verification](../research/reconstrucao/tdd_consumer_links.md).** A synthetic binding failure now fails the report even when legacy files are intact.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Method inventory and two independent build views](../research/reconstrucao/metodos_08662da8.md).** Reconciled 7,766 methods and registered 1,237 selectors. Both feature checks and four public pilots passed. Three of 130 redistributions remain partial.
 
 **2026-12-29 · [AET-251](../../tasks/251-recursos-host.md) · [Descriptor operations](../research/reconstrucao/tdd_descriptor_owners.md).** Preserved both variants of descriptor opening. The public contract pilot passed.

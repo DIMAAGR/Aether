@@ -41,3 +41,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_host_owners.md). Seis origens e dezesseis controles, incluindo a escrita efetiva em temporário privado.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_descriptor_owners.md). Abertura e leitura com variantes distintas. Investigar ordem de travas na saída de threads.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_procfs_locks.md). PL1–5 passaram. Confirmar progresso e custo integrados com worker real em fase 4.
