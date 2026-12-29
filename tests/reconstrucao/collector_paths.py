@@ -19,6 +19,10 @@ def exercise(check):
     pump = STUDIO.read_text()
     journal = (ROOT / "interfaces/admin/src/journal.rs").read_text()
     plan = section(src, "const RECENT:", "impl Collector")
+    if "const FOCUS_FILES:" not in plan:
+        admin = ROOT / "interfaces/admin/src"
+        plan += section((admin / "sessions.rs").read_text(), "pub(crate) const BROKER_LOGS:", "\n")
+        plan += section((admin / "services.rs").read_text(), "pub const FOCUS_FILES:", "impl FocusVersion")
     methods = section(src, "    fn logs(", "    /// Bench logs")
     # The old path vector reports no omissions and has no recovery timer.
     get = "c.watched(w)"
@@ -56,7 +60,7 @@ impl Agents {
 }
 #[derive(Default)]
 struct Collector {
-    sessions:Sessions,run:Run,names:Vec<String>,agents:Agents,focus:(u64,Arc<Session>)
+    sessions:Sessions,run:Run,names:Vec<String>,agents:Agents,focus:(Option<()>,Arc<Session>)
 }
 type Change=Box<dyn FnOnce(&mut Data)>;
 #[derive(Default)]

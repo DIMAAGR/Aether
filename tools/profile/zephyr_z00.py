@@ -18,13 +18,15 @@ import re
 import shutil
 import statistics
 import subprocess
-import sys
 import time
 from pathlib import Path
 
-ROOT = Path("/Users/italomatos/developer/miscelaneous/aether")
-sys.path.insert(0, str(ROOT / "tools/profile"))
-import collect  # noqa: E402
+if __package__:
+    from . import collect
+else:
+    import collect
+
+ROOT = Path(__file__).resolve().parents[2]
 
 BASELINE_BIN = ROOT / "target/release/aether"
 ANDROID_HOME = "/Users/italomatos/Library/Android/sdk"
@@ -231,16 +233,14 @@ def run_one_app(spec: tuple, lab_home: Path, runs_override: int | None) -> dict:
                 text=True,
                 timeout=120,
             )
-            combined = r.stdout + "\n" + r.stderr
-            b = collect.parse_bench(combined)
-            b["rc"] = r.returncode
+            b = collect.bench_record(r.stdout, r.stderr, r.returncode)
             b["wall_s"] = round(time.monotonic() - t_wall, 3)
             b["run_index"] = idx
             b["temp_kind"] = "cold" if (home_kind == "lab" and idx == 1) else "warm"
             b["frame_events"] = parse_frame_events(b.get("evidence_dir"))
             b["roles"] = role_footprint_map(b)
-            if r.returncode != 0 or "startup_ms" not in b:
-                b["error_tail"] = combined.strip()[-320:]
+            if not b["valid"]:
+                b["error_tail"] = b["reason"]
                 print(f"  run {idx}/{runs} [{b['temp_kind']}] FAIL rc={r.returncode}: {b['error_tail'][:180]}", flush=True)
             else:
                 ang = b["roles"].get("angle_display", {}).get("idle_mib", 0.0)
@@ -254,11 +254,11 @@ def run_one_app(spec: tuple, lab_home: Path, runs_override: int | None) -> dict:
             samples.append(b)
         except subprocess.TimeoutExpired:
             print(f"  run {idx}/{runs} TIMEOUT 120s", flush=True)
-            samples.append({"run_index": idx, "rc": -1, "error_tail": "TIMEOUT 120s", "temp_kind": "cold" if (home_kind == "lab" and idx == 1) else "warm"})
+            samples.append({"run_index": idx, "rc": -1, "valid": False, "reason": "timeout", "error_tail": "TIMEOUT 120s", "temp_kind": "cold" if (home_kind == "lab" and idx == 1) else "warm"})
         time.sleep(0.5)
 
     cache_after = shader_cache_stats(home, pkg)
-    valid = [s for s in samples if s.get("rc") == 0 and "startup_ms" in s]
+    valid = [s for s in samples if s.get("valid")]
     warm = [s for s in valid if s["temp_kind"] == "warm"]
     cold = [s for s in valid if s["temp_kind"] == "cold"]
 
@@ -284,7 +284,7 @@ def run_one_app(spec: tuple, lab_home: Path, runs_override: int | None) -> dict:
             "shutdown_ms": stats_of([g["shutdown_ms"] for g in group if "shutdown_ms" in g]),
             "peak_mib": stats_of([g["peak_mib"] for g in group if "peak_mib" in g]),
             "idle_mib": stats_of([g["idle_mib"] for g in group if "idle_mib" in g]),
-            "shared_idle_mib": stats_of([g["shared_idle_mib"] for g in group if "shared_idle_mib" in g]),
+            "shared_idle_mib": stats_of([g["shared_idle_mib"] for g in group if g.get("shared_idle_mib") is not None]),
             "idle_procs": stats_of([float(g["idle_procs"]) for g in group if "idle_procs" in g]),
             "phases_ms": phases,
             "roles": roles,
@@ -311,6 +311,8 @@ def run_one_app(spec: tuple, lab_home: Path, runs_override: int | None) -> dict:
                 "run_index": s.get("run_index"),
                 "temp_kind": s.get("temp_kind"),
                 "rc": s.get("rc"),
+                "valid": s.get("valid", False),
+                "reason": s.get("reason"),
                 "startup_ms": s.get("startup_ms"),
                 "shutdown_ms": s.get("shutdown_ms"),
                 "peak_mib": s.get("peak_mib"),
@@ -633,7 +635,7 @@ function renderCompare() {{
       <td class="num">${{fmt(s.peak_mib)}}</td><td class="num">${{fmt(s.idle_mib)}}</td>
       <td class="num">${{fmt(s.roles?.["angle_display"]?.idle_mib)}}</td>
       <td class="num">${{fmt(s.roles?.["aether-window"]?.idle_mib)}}</td>
-      <td>${{s.rc === 0 ? esc(s.pressure || "?") : "ERR"}}</td></tr>`).join("");
+      <td>${{(s.valid ?? s.rc === 0) ? esc(s.pressure || "?") : "ERR"}}</td></tr>`).join("");
     return `<div><h3 style="margin:0 0 6px;font-size:13px">${{esc(a.label)}} <span class="small">(${{esc(a.pkg)}})</span></h3>
       <table><thead><tr><th>Run</th><th class="num">T0→T8</th><th class="num">Pico</th><th class="num">Repouso</th><th class="num">ANGLE</th><th class="num">Window</th><th>Status</th></tr></thead>
       <tbody>${{rows}}</tbody></table></div>`;

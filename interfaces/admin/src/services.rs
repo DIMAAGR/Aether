@@ -4,16 +4,105 @@
 //! first transaction of each code per client (`binder-offer`,
 //! `binder-interest` and `binder-first`). They prove use, not volume: later
 //! calls of the same code are not recorded (see AET-165).
-use crate::{journal::clean, sessions::Session};
+use crate::{
+    journal::clean,
+    sessions::{BROKER_LOGS, FileVersion, Session, broker_lines},
+    windows::{self, Presentation, Scene},
+};
 use std::{
     fs::File,
-    io::{BufRead, BufReader, Read},
-    path::Path,
+    io::{self, Read},
+    path::{Path, PathBuf},
 };
 
-/// Files where the broker of each regime writes.
-const FILES: [&str; 2] = ["authority.stderr", "manager.stderr"];
-const LIMIT: u64 = 32 << 20;
+/// What one session recorded beyond its journal.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Focus {
+    pub id: String,
+    pub path: PathBuf,
+    pub services: Services,
+    pub ownership: Option<Ownership>,
+    /// Absent when no compositor narrated the session.
+    pub scene: Option<Scene>,
+    pub presentation: Option<Presentation>,
+    pub lifecycle: Vec<(String, String)>,
+}
+
+/// Identity of every optional input, independent of the journal's size limit.
+/// Absence is cacheable, unlike a refused file or a failed observation.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct FocusVersion([Option<FileVersion>; FOCUS_FILES.len()]);
+
+/// Watch even absent names so new files invalidate the same observation.
+pub const FOCUS_FILES: [&str; 5] = [
+    BROKER_LOGS[0],
+    BROKER_LOGS[1],
+    "preview.stdout",
+    "activity-probe.stdout",
+    "regime.json",
+];
+
+impl FocusVersion {
+    pub fn probe(session: &Session) -> io::Result<Self> {
+        let dir = &session.path;
+        if !dir.starts_with(crate::journal::ROOT)
+            || dir.canonicalize()? != std::env::current_dir()?.join(dir)
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let mut versions = [None; FOCUS_FILES.len()];
+        for (slot, name) in versions.iter_mut().zip(FOCUS_FILES) {
+            match dir.join(name).symlink_metadata() {
+                Ok(m) if m.is_file() => *slot = Some(FileVersion::of(&m)),
+                Ok(_) => return Err(io::ErrorKind::InvalidData.into()),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(Self(versions))
+    }
+
+    /// Never publish a replacement discovered between probing and opening.
+    /// A final sweep also catches appends and renames during another read.
+    pub fn read(self, session: &Session) -> io::Result<Focus> {
+        let mut result = Focus {
+            id: session.id.clone(),
+            path: session.path.clone(),
+            ..Focus::default()
+        };
+        let mut scene = Scene::default();
+        for (name, version) in FOCUS_FILES.into_iter().zip(self.0) {
+            let Some(version) = version else { continue };
+            let path = session.path.join(name);
+            let (file, _) = version.open(&path)?;
+            match name {
+                "preview.stdout" => result.presentation = Presentation::from_file(file)?,
+                "activity-probe.stdout" => {
+                    let (steps, status) = windows::lifecycle_file(file);
+                    status?;
+                    result.lifecycle = steps;
+                }
+                "regime.json" => {
+                    let mut bytes = Vec::new();
+                    file.take(2_000_000).read_to_end(&mut bytes)?;
+                    result.ownership = serde_json::from_slice(&bytes)
+                        .ok()
+                        .as_ref()
+                        .and_then(Ownership::from_json);
+                }
+                _ => broker_lines(file, |line| {
+                    result.services.record(line);
+                    scene.record(line);
+                })?,
+            }
+        }
+        if Self::probe(session)? != self {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        result.scene = (!scene.layers.is_empty()).then_some(scene);
+        Ok(result)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Client {
@@ -91,7 +180,7 @@ impl Services {
     }
     pub fn read(session: &Session) -> Self {
         let mut all = Self::default();
-        for file in FILES {
+        for file in crate::sessions::BROKER_LOGS {
             all.file(&session.path.join(file));
         }
         all
@@ -101,13 +190,11 @@ impl Services {
             return;
         }
         let Ok(file) = File::open(path) else { return };
-        let mut input = BufReader::new(file.take(LIMIT));
-        let mut line = Vec::new();
-        while input.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
-            if line.starts_with(b"binder-") {
-                self.line(&String::from_utf8_lossy(&line));
-            }
-            line.clear();
+        let _ = crate::sessions::broker_lines(file, |line| self.record(line));
+    }
+    pub(crate) fn record(&mut self, line: &[u8]) {
+        if line.starts_with(b"binder-") {
+            self.line(&String::from_utf8_lossy(line));
         }
     }
     pub fn parse(text: &str) -> Self {
@@ -195,7 +282,9 @@ pub struct Ownership {
 }
 impl Ownership {
     pub fn read(session: &Session) -> Option<Self> {
-        let v = crate::journal::json(&session.path.join("regime.json"));
+        Self::from_json(&crate::journal::json(&session.path.join("regime.json")))
+    }
+    fn from_json(v: &serde_json::Value) -> Option<Self> {
         v["regime"].as_str()?;
         let list = |key: &str| -> Vec<String> {
             v[key]

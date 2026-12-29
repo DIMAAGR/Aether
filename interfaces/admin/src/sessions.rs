@@ -282,10 +282,25 @@ pub fn parse(text: &str) -> (Vec<Event>, Vec<Worker>) {
     (events, workers)
 }
 
+/// Both Binder and the compositor share these two streams. Keep the
+/// per-file cap and the final unterminated line for either consumer.
+pub(crate) const BROKER_LOGS: [&str; 2] = ["authority.stderr", "manager.stderr"];
+
+pub(crate) fn broker_lines(file: File, mut visit: impl FnMut(&[u8])) -> io::Result<()> {
+    use std::io::{BufRead, BufReader};
+    let mut input = BufReader::new(file.take(32 << 20));
+    let mut line = Vec::new();
+    while input.read_until(b'\n', &mut line)? != 0 {
+        visit(&line);
+        line.clear();
+    }
+    Ok(())
+}
+
 // A rename can preserve both length and modification time. Device and
 // inode detect replacement, while change time also covers in-place edits.
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct FileVersion {
+pub(crate) struct FileVersion {
     device: u64,
     inode: u64,
     length: u64,
@@ -304,7 +319,7 @@ impl FileVersion {
 
     // Traces can read the tail of logs larger than the journal limit.
     // Share the identity check without imposing the journal's size policy.
-    fn of(meta: &fs::Metadata) -> Self {
+    pub(crate) fn of(meta: &fs::Metadata) -> Self {
         Self {
             device: meta.dev(),
             inode: meta.ino(),
@@ -320,6 +335,22 @@ struct Journal {
     version: FileVersion,
 }
 
+impl FileVersion {
+    /// Probe and read are separate operations. Require an opened regular
+    /// file with the expected identity before consuming even the first byte.
+    pub(crate) fn open(self, path: &Path) -> io::Result<(File, fs::Metadata)> {
+        let file = File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)?;
+        let meta = file.metadata()?;
+        if !meta.is_file() || Self::of(&meta) != self {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok((file, meta))
+    }
+}
+
 impl Journal {
     fn probe(dir: &Path) -> Option<Self> {
         let path = dir.join(JOURNAL);
@@ -331,15 +362,8 @@ impl Journal {
         // A link or FIFO can replace the candidate after discovery. Check
         // the opened file before reading, then the name while still pinned.
         // A concurrent append or rename will be picked up on the next beat.
-        let file = File::options()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&self.path)
-            .ok()?;
-        let meta = file.metadata().ok()?;
-        if FileVersion::journal(&meta)? != self.version {
-            return None;
-        }
+        // The expected length already passed the journal cap at probe.
+        let (file, meta) = self.version.open(&self.path).ok()?;
         let limit = self.version.length + 1;
         let mut text = String::with_capacity(limit as usize);
         (&file).take(limit).read_to_string(&mut text).ok()?;

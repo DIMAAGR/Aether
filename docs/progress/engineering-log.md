@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Focus file identity](../research/reconstrucao/tdd_focus_version.md).** Five new pilots and 18 targeted controls passed. Binder and compositor analysis now share one pass over each broker log. Studio and both CLI checks passed.
+
+**2026-12-28 · [AET-245](../../tasks/245-perfil-controles.md) · [Profile evidence validation](../research/reconstrucao/tdd_lab_evidence.md).** Seven synthetic pilots passed. The collector rejected 18 invalid pairs, kept missing memory separate from zero, and classified four processes four times instead of eight. Raw files are isolated per attempt. No benchmark ran.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Bounded Studio subscriptions](../research/reconstrucao/tdd_collector_paths.md).** Six pilots passed. Two overlapping sets of 96 subscriptions reached 197 descriptors including three baseline handles and returned to three. The Studio check and navigation pilots also passed.
 
 **2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [Gate accounting controls](../research/reconstrucao/tdd_observation_controls.md).** Reactivation released callback capacity in both cycles. Eight suspension commands produced twelve policy queries and eight writes in the fixture. Both negative probes caught the added work. Timing remains open.

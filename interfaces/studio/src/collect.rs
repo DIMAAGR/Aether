@@ -17,9 +17,8 @@ use aether_admin::{
     records::{self, Record},
     runs,
     series::{self, Series},
-    services::{Methods, Ownership, Services},
+    services::{FOCUS_FILES, FocusVersion, Methods},
     sessions::{self, Session, Sessions},
-    windows::{self, Presentation, Scene},
     workspace::{self, Build, Commit, Release},
 };
 use std::{
@@ -346,17 +345,7 @@ pub fn inspector<'a>(all: &'a [Session], chosen: Option<&SessionChoice>) -> Opti
 }
 
 /// What one session recorded beyond its journal.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Focus {
-    pub id: String,
-    pub path: PathBuf,
-    pub services: Services,
-    pub ownership: Option<Ownership>,
-    /// Absent when no compositor narrated the session.
-    pub scene: Option<Scene>,
-    pub presentation: Option<Presentation>,
-    pub lifecycle: Vec<(String, String)>,
-}
+pub use aether_admin::services::Focus;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Own {
@@ -508,8 +497,8 @@ pub struct Collector {
     methods: Option<Arc<Methods>>,
     /// State of the checkout when the applications were read, and the moment.
     installed: Option<(Installed, Instant)>,
-    /// Session on focus with the size of its logs when they were read.
-    focus: (u64, Arc<Focus>),
+    /// Explicit refresh and any changed input invalidate the published sample.
+    focus: (Option<(u64, FocusVersion)>, Arc<Focus>),
     art: (u64, Arc<(String, Vec<art::Runtime>)>),
     /// Epoch in which each slow feed was read last, and when.
     done: HashMap<Feed, (u64, Instant)>,
@@ -523,13 +512,6 @@ const RECENT: usize = 48;
 // Each subscribes to at most 96 names plus its kqueue. EMFILE is still
 // handled by the pump, since the rest of the process also owns descriptors.
 const WATCH_LIMIT: usize = 96;
-const FOCUS_FILES: [&str; 4] = [
-    "authority.stderr",
-    "manager.stderr",
-    "preview.stdout",
-    "activity-probe.stdout",
-];
-
 #[derive(Default)]
 struct WatchPlan {
     paths: std::collections::BTreeSet<PathBuf>,
@@ -786,28 +768,23 @@ impl Collector {
             self.focus = Default::default();
             return Some(Box::new(|d: &mut Data| d.focus = Arc::default()));
         };
-        // The logs only grow, so their size tells whether to read them again.
-        let size = FOCUS_FILES
-            .iter()
-            .filter_map(|f| Some(s.path.join(f).metadata().ok()?.len()))
-            .sum();
-        let same = self.focus.0 == size && self.focus.1.id == s.id && self.focus.1.path == s.path;
+        let version = FocusVersion::probe(s).ok();
+        let same = version.is_some()
+            && self.focus.0 == version.map(|v| (want.epoch, v))
+            && self.focus.1.id == s.id
+            && self.focus.1.path == s.path;
         if same && !first {
             return None;
         }
         if !same {
-            self.focus = (
-                size,
-                Arc::new(Focus {
-                    id: s.id.clone(),
-                    path: s.path.clone(),
-                    services: Services::read(s),
-                    ownership: Ownership::read(s),
-                    scene: Scene::read(s),
-                    presentation: Presentation::read(s),
-                    lifecycle: windows::lifecycle(s),
-                }),
-            );
+            let loaded = version.and_then(|v| v.read(s).ok().map(|value| (v, value)));
+            let Some((stamp, value)) = loaded else {
+                // A refused or unstable sample cannot authorize stale data.
+                // watched() requests a bounded retry even for an ended session.
+                self.focus = Default::default();
+                return Some(Box::new(|d| d.focus = Arc::default()));
+            };
+            self.focus = (Some((want.epoch, stamp)), Arc::new(value));
         }
         let methods = self
             .methods
@@ -997,6 +974,7 @@ impl Collector {
             });
         } else if feeds.contains(&Feed::Focus) && let Some(s) = self.focus_session(want) {
             plan.session(s);
+            plan.incomplete |= self.focus.0.is_none();
             for name in FOCUS_FILES {
                 plan.add(s.path.join(name));
             }

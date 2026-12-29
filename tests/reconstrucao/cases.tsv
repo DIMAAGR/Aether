@@ -352,3 +352,17 @@ R241-PATH4	python	tests.reconstrucao.collector_paths.CollectorPaths.test_replace
 R241-PATH5	python	tests.reconstrucao.collector_paths.CollectorPaths.test_budget	-
 R241-PATH6	python	tests.reconstrucao.collector_paths.CollectorPaths.test_refresh_cost	-
 R247-NI5	python	tests.reconstrucao.neighbor_identity.NeighborIdentity.test_provider_scan	-
+R245-LAB1	python	tests.reconstrucao.lab_evidence.LabEvidence.test_invalid_pair	-
+R245-LAB2	python	tests.reconstrucao.lab_evidence.LabEvidence.test_optional_memory	-
+R245-LAB3	python	tests.reconstrucao.lab_evidence.LabEvidence.test_provenance	-
+R245-LAB4	python	tests.reconstrucao.lab_evidence.LabEvidence.test_partial_bundle	-
+R245-ARGV1	python	tests.reconstrucao.bench_argv.BenchArgv.test_borrow_when_unchanged	-
+R245-ARGV2	python	tests.reconstrucao.bench_argv.BenchArgv.test_filter_and_errors	-
+R245-LAB5	python	tests.reconstrucao.lab_evidence.LabEvidence.test_private_home	-
+R245-LAB6	python	tests.reconstrucao.lab_evidence.LabEvidence.test_roles	-
+R245-LAB7	python	tests.reconstrucao.lab_evidence.LabEvidence.test_indirect_summary	-
+R241-FOC1	python	tests.reconstrucao.focus_version.FocusVersion.test_replacement	-
+R241-FOC2	python	tests.reconstrucao.focus_version.FocusVersion.test_balanced	-
+R241-FOC3	python	tests.reconstrucao.focus_version.FocusVersion.test_ownership	-
+R241-FOC4	python	tests.reconstrucao.focus_version.FocusVersion.test_refusal	-
+R241-FOC5	python	tests.reconstrucao.focus_version.FocusVersion.test_delivery	-

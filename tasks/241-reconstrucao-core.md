@@ -74,3 +74,5 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_studio_watch.md). Monitor não anuncia cobertura parcial e aguarda recuperação em falha. A janela de leitura preserva a linha na fronteira e evita fragmentos. Pendentes os interesses do Collector e arquivos auxiliares tardios.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_collector_paths.md). Limite por fila e retorno à linha de base de descritores. A atualização completa deixou de repetir a coleta de agentes na mesma passagem.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_focus_version.md). Focus detecta renomeações, substituições de mesmo tamanho e mudanças isoladas em regime.json. Ainda relê o grupo após alteração confirmada. A atualização de Frames e dados derivados de sessões segue aberta.

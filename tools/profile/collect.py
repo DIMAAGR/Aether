@@ -15,15 +15,15 @@ import argparse
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections import defaultdict
 from pathlib import Path
 
-ROOT = Path("/Users/italomatos/developer/miscelaneous/aether")
+ROOT = Path(__file__).resolve().parents[2]
 BASELINE_BIN = ROOT / "target/release/aether"
 PROFILE_BIN = ROOT / "target/profile-build/release/aether"
 ANDROID_HOME = "/Users/italomatos/Library/Android/sdk"
@@ -111,25 +111,40 @@ def host_snapshot():
     }
 
 
-def parse_bench(text: str) -> dict:
+_TIMES = r"^bench startup_ns=([0-9]{1,19}) shutdown_ns=([0-9]{1,19})"
+_TERMINAL = re.compile(_TIMES + r"\r?\n?\Z", re.MULTILINE)
+_EMBEDDED = re.compile(_TIMES + r"\r?$", re.MULTILINE)
+
+
+def parse_bench(text: str, *, terminal=False) -> dict:
+    # zephyr_z00 passes merged streams. For comparisons the caller passes
+    # stdout alone and requires the closing record, even after other logs.
     res = {}
-    m = re.search(r"bench startup_ns=(\d+) shutdown_ns=(\d+)", text)
+    m = (_TERMINAL if terminal else _EMBEDDED).search(text)
     if m:
-        res["startup_ms"] = int(m.group(1)) / 1e6
-        res["shutdown_ms"] = int(m.group(2)) / 1e6
+        startup, shutdown = map(int, m.groups())
+        if 0 < startup < 2**63 and shutdown < 2**63:
+            res["startup_ms"] = startup / 1e6
+            res["shutdown_ms"] = shutdown / 1e6
     m = re.search(r"bench phases_ns (.+)", text)
     if m:
-        vals = [int(x) / 1e6 for x in m.group(1).split()]
+        fields = m.group(1).split()
+        if len(fields) != 9:
+            raise ValueError("invalid bench phases")
+        vals = [int(x) / 1e6 for x in fields]
         keys = ["prep", "svcs", "spawn", "art", "attach", "finA", "fin2act", "a2fr", "f2mt"]
         res["phases_ms"] = dict(zip(keys, vals))
     m = re.search(r"bench memory (.+)", text)
     if m:
-        vals = [int(x) for x in m.group(1).split()]
+        fields = m.group(1).split()
+        if len(fields) != 7:
+            raise ValueError("invalid bench memory")
+        vals = [None if i == 2 and x == "na" else int(x) for i, x in enumerate(fields)]
         res.update(
             {
                 "peak_mib": vals[0] / (1024 * 1024),
                 "idle_mib": vals[1] / (1024 * 1024),
-                "shared_idle_mib": vals[2] / (1024 * 1024),
+                "shared_idle_mib": None if vals[2] is None else vals[2] / (1024 * 1024),
                 "peak_procs": vals[3],
                 "peak_threads": vals[4],
                 "idle_procs": vals[5],
@@ -602,8 +617,36 @@ def parse_binder_and_qgk(ev_dir: Path | None, combined_stderr: str) -> dict:
     return {"regime": regime, "binder_events": events[:250], "service_log_tail": sf_events[:100]}
 
 
+# These are disqualifiers, never content to copy into the public summary.
+# The host's diagnostic stream can report a fatal guest exit even at rc 0.
+_FATAL = re.compile(
+    r"SIGABRT|Fatal signal |JNI DETECTED ERROR|JNI FATAL|Runtime aborting|FATAL EXCEPTION"
+    r"|^Exception in thread |^linux: syscall pendente |fora do perfil"
+    r"|^\s*\d\d-\d\d\s+\S+:\S+\s+\d+\s+\d+\s+F\s", re.MULTILINE
+)
+
+
+def bench_record(stdout: str, stderr: str, rc: int) -> dict:
+    """Only the final stdout record is authoritative, as in cli/bench.rs."""
+    try:
+        result = parse_bench(stdout, terminal=True)
+    except (ValueError, OverflowError):
+        return {"rc": rc, "valid": False, "reason": "malformed_metrics"}
+    result["rc"] = rc
+    if rc:
+        result["reason"] = "exit_status"
+    elif _FATAL.search(stdout) or _FATAL.search(stderr):
+        result["reason"] = "fatal_log"
+    elif "startup_ms" not in result:
+        result["reason"] = "invalid_terminal_record"
+    result["valid"] = "reason" not in result
+    return result
+
+
 def profile_app(app_key: str, out_dir: Path, lab_home: Path | None) -> dict:
     pkg, home_kind, bt_min = APP_MAP[app_key]
+    # A failed or skipped sampler must never inherit a previous run's files.
+    out_dir = Path(tempfile.mkdtemp(prefix=f"{app_key}-", dir=out_dir))
     home = lab_home if home_kind == "lab" else PERSONAL_HOME
     env = os.environ.copy()
     env["HOME"] = str(home)
@@ -617,8 +660,7 @@ def profile_app(app_key: str, out_dir: Path, lab_home: Path | None) -> dict:
         capture_output=True,
         text=True,
     )
-    base_bench = parse_bench(p_base.stdout + "\n" + p_base.stderr)
-    base_bench["rc"] = p_base.returncode
+    base_bench = bench_record(p_base.stdout, p_base.stderr, p_base.returncode)
     print(
         f"  baseline: rc={p_base.returncode} T0->T8={base_bench.get('startup_ms', -1):.1f} ms "
         f"peak={base_bench.get('peak_mib', -1):.1f} idle={base_bench.get('idle_mib', -1):.1f} "
@@ -649,7 +691,8 @@ def profile_app(app_key: str, out_dir: Path, lab_home: Path | None) -> dict:
     )
     cli_pid = proc.pid
     snapshots = {}
-    sample_threads = []
+    sample_threads = {}
+    completed = set()
 
     def run_sample(pid: int, dur: int, dest: Path):
         r = subprocess.run(
@@ -657,14 +700,22 @@ def profile_app(app_key: str, out_dir: Path, lab_home: Path | None) -> dict:
             capture_output=True,
             text=True,
         )
-        if not dest.is_file():
+        if r.returncode == 0 and dest.is_file():
+            completed.add(dest)
+        else:
             print(f"  [sample pid={pid} -> {dest.name}] rc={r.returncode} err={r.stderr.strip()[:200]}", flush=True)
+
+    def start_sample(pid, duration, dest):
+        # Reserve the role before starting its thread. File creation is
+        # asynchronous and two workers can have the same label.
+        if dest not in sample_threads:
+            thread = threading.Thread(target=run_sample, args=(pid, duration, dest))
+            sample_threads[dest] = thread
+            thread.start()
 
     # Sample CLI during startup (first 4–8 seconds depending on app).
     cli_dur = 4 if app_key in ("counter", "math", "notes") else 8
-    t_cli = threading.Thread(target=run_sample, args=(cli_pid, cli_dur, cli_sample))
-    t_cli.start()
-    sample_threads.append(t_cli)
+    start_sample(cli_pid, cli_dur, cli_sample)
 
     # Wait until the app worker and angle_display are alive and settled in idle.
     wait_s = (
@@ -675,22 +726,19 @@ def profile_app(app_key: str, out_dir: Path, lab_home: Path | None) -> dict:
     time.sleep(wait_s)
     if proc.poll() is None:
         from concurrent.futures import ThreadPoolExecutor
-        tree = get_descendants(cli_pid)
+        tree = [
+            (pid, parent, command, label_process(pid, cli_pid, command))
+            for pid, parent, command in get_descendants(cli_pid)
+        ]
         # Kick off ART and angle_display CPU sampling BEFORE running vmmap/footprint/heap across 8 PIDs.
-        for pid, ppid, cmd in tree:
-            role = label_process(pid, cli_pid, cmd)
-            if role == "aether (app/ART)" and not art_sample.exists():
-                t = threading.Thread(target=run_sample, args=(pid, 2, art_sample))
-                t.start()
-                sample_threads.append(t)
-            elif role == "angle_display" and not angle_sample.exists():
-                t = threading.Thread(target=run_sample, args=(pid, 2, angle_sample))
-                t.start()
-                sample_threads.append(t)
+        for pid, _, _, role in tree:
+            if role == "aether (app/ART)":
+                start_sample(pid, 2, art_sample)
+            elif role == "angle_display":
+                start_sample(pid, 2, angle_sample)
 
         def snap_one(item):
-            pid, ppid, cmd = item
-            role = label_process(pid, cli_pid, cmd)
+            pid, ppid, cmd, role = item
             vm_txt = subprocess.run(["vmmap", "-wide", "-summary", str(pid)], capture_output=True, text=True).stdout
             fp_txt = subprocess.run(["footprint", "-f", "bytes", str(pid)], capture_output=True, text=True).stdout
             hp_txt = subprocess.run(["heap", "-s", str(pid)], capture_output=True, text=True).stdout
@@ -710,12 +758,16 @@ def profile_app(app_key: str, out_dir: Path, lab_home: Path | None) -> dict:
                 snapshots[k] = v
 
     stdout_txt, stderr_txt = proc.communicate(timeout=180)
-    for t in sample_threads:
+    for t in sample_threads.values():
         t.join(timeout=15)
 
+    def sample(path):
+        if path in completed:
+            return parse_sample_file(path)
+        return {"total_samples": 0, "folded": [], "top_self": []}
+
     combined = stdout_txt + "\n" + stderr_txt
-    prof_bench = parse_bench(combined)
-    prof_bench["rc"] = proc.returncode
+    prof_bench = bench_record(stdout_txt, stderr_txt, proc.returncode)
     ev_dir = Path(prof_bench["evidence_dir"]) if prof_bench.get("evidence_dir") else None
     binder_qgk = parse_binder_and_qgk(ev_dir, combined)
 
@@ -729,32 +781,31 @@ def profile_app(app_key: str, out_dir: Path, lab_home: Path | None) -> dict:
         print(f"  instrumented stderr: {(stderr_txt or stdout_txt).strip()[-400:]}", flush=True)
 
     alloc_data = parse_alloc_jsonl(alloc_path)
-    # Remove huge raw jsonl only? No, keep it in out_dir as raw evidence!
+    # Keep the raw attempt intact even when a pair is ineligible.
     return {
         "app": app_key,
+        "raw_dir": out_dir.name,
         "pkg": pkg,
         "home_kind": home_kind,
         "bt_min": bt_min,
         "baseline": base_bench,
         "instrumented": prof_bench,
         "overhead_ms": (
-            prof_bench.get("startup_ms", 0) - base_bench.get("startup_ms", 0)
-            if "startup_ms" in prof_bench and "startup_ms" in base_bench
+            prof_bench["startup_ms"] - base_bench["startup_ms"]
+            if prof_bench["valid"] and base_bench["valid"]
             else None
         ),
         "alloc": alloc_data,
         "snapshots": list(snapshots.values()),
-        "cpu_cli": parse_sample_file(cli_sample),
-        "cpu_art": parse_sample_file(art_sample),
-        "cpu_angle": parse_sample_file(angle_sample),
+        "cpu_cli": sample(cli_sample),
+        "cpu_art": sample(art_sample),
+        "cpu_angle": sample(angle_sample),
         "binder_qgk": binder_qgk,
     }
 
 
 def setup_lab(lab_home: Path):
-    if lab_home.exists():
-        shutil.rmtree(lab_home)
-    lab_home.mkdir(parents=True, exist_ok=True)
+    """Install into the empty private home owned by this invocation."""
     env = os.environ.copy()
     env["HOME"] = str(lab_home)
     env["ANDROID_HOME"] = ANDROID_HOME
@@ -777,13 +828,16 @@ def main():
     out_dir = ROOT / args.out
     out_dir.mkdir(parents=True, exist_ok=True)
     apps = [a.strip() for a in args.apps.split(",") if a.strip()]
-    lab_home = ROOT / "target/launchers.noindex/aet206-prof-lab" if "microg" in apps else None
 
     bundle = {
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "env_before": host_snapshot(),
         "apps": {},
     }
+    # The caller can run another capture concurrently. Never reset a
+    # directory by convention or remove a previous capture's home.
+    scratch = tempfile.TemporaryDirectory(prefix="aether-profile-") if "microg" in apps else None
+    lab_home = Path(scratch.name) if scratch else None
     try:
         if lab_home is not None:
             setup_lab(lab_home)
@@ -792,11 +846,15 @@ def main():
             # Save incrementally after every app so progress is never lost.
             (out_dir / "bundle.json").write_text(json.dumps(bundle, indent=1))
     finally:
-        if lab_home is not None:
-            shutil.rmtree(lab_home, ignore_errors=True)
+        if scratch:
+            scratch.cleanup()
         bundle["env_after"] = host_snapshot()
         (out_dir / "bundle.json").write_text(json.dumps(bundle, indent=1))
         print(f"\nSaved {out_dir / 'bundle.json'}", flush=True)
+
+    # Preserve independent results, then let the CLI reject an invalid pair.
+    if any(item["overhead_ms"] is None for item in bundle["apps"].values()):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

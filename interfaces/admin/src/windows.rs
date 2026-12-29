@@ -7,11 +7,10 @@
 use crate::{journal::clean, sessions::Session};
 use std::{
     fs::File,
-    io::{BufRead, BufReader, Read},
+    io::{self, Read},
     path::Path,
 };
 
-const FILES: [&str; 2] = ["authority.stderr", "manager.stderr"];
 const LIMIT: u64 = 32 << 20;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -100,7 +99,7 @@ fn extent(text: &str) -> Option<(u32, u32)> {
 impl Scene {
     pub fn read(session: &Session) -> Option<Self> {
         let mut s = Self::default();
-        for f in FILES {
+        for f in crate::sessions::BROKER_LOGS {
             s.file(&session.path.join(f));
         }
         (!s.layers.is_empty()).then_some(s)
@@ -110,13 +109,11 @@ impl Scene {
             return;
         }
         let Ok(f) = File::open(path) else { return };
-        let mut input = BufReader::new(f.take(LIMIT));
-        let mut raw = Vec::new();
-        while input.read_until(b'\n', &mut raw).is_ok_and(|n| n > 0) {
-            if raw.starts_with(b"surfaceflinger: ") {
-                self.line(&String::from_utf8_lossy(&raw));
-            }
-            raw.clear();
+        let _ = crate::sessions::broker_lines(f, |line| self.record(line));
+    }
+    pub(crate) fn record(&mut self, line: &[u8]) {
+        if line.starts_with(b"surfaceflinger: ") {
+            self.line(&String::from_utf8_lossy(line));
         }
     }
     pub fn parse(text: &str) -> Self {
@@ -289,9 +286,12 @@ impl Presentation {
     /// Nothing when the session never opened a presenter.
     pub fn read(session: &Session) -> Option<Self> {
         let f = File::open(session.path.join("preview.stdout")).ok()?;
+        Self::from_file(f).ok().flatten()
+    }
+    pub(crate) fn from_file(f: File) -> io::Result<Option<Self>> {
         let mut bytes = Vec::new();
-        f.take(LIMIT).read_to_end(&mut bytes).ok()?;
-        (!bytes.is_empty()).then(|| Self::parse(&String::from_utf8_lossy(&bytes)))
+        f.take(LIMIT).read_to_end(&mut bytes)?;
+        Ok((!bytes.is_empty()).then(|| Self::parse(&String::from_utf8_lossy(&bytes))))
     }
     pub fn parse(text: &str) -> Self {
         let mut p = Self::default();
@@ -394,9 +394,15 @@ pub fn lifecycle(session: &Session) -> Vec<(String, String)> {
     let Ok(f) = File::open(session.path.join("activity-probe.stdout")) else {
         return vec![];
     };
+    lifecycle_file(f).0
+}
+
+/// The standalone reader accepts a prefix on I/O failure. A cached sample
+/// must retain the failure and retry instead of publishing a partial result.
+pub(crate) fn lifecycle_file(f: File) -> (Vec<(String, String)>, io::Result<()>) {
     let mut bytes = Vec::new();
-    let _ = f.take(4 << 20).read_to_end(&mut bytes);
-    steps(&String::from_utf8_lossy(&bytes))
+    let status = f.take(4 << 20).read_to_end(&mut bytes).map(|_| ());
+    (steps(&String::from_utf8_lossy(&bytes)), status)
 }
 fn steps(text: &str) -> Vec<(String, String)> {
     text.lines()

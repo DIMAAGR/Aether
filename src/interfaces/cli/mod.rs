@@ -405,7 +405,7 @@ fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
                 bench::repeat(&filtered_args, n)
             } else if bench && bench_json {
                 entry.and_then(|start| {
-                    bench::single_json(start, target, logging, regime, bench_out.as_deref())
+                    bench::single_json(start, target, logging, regime, bench_out)
                 })
             } else if bench {
                 entry.and_then(|start| bench::single(start, target, logging, regime))
@@ -446,24 +446,45 @@ fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
 }
 
 #[cfg(feature = "keystore")]
-fn strip_bench_export(args: &[String]) -> (bool, Option<String>, Vec<String>) {
+fn strip_bench_export(args: &[String]) -> (bool, Option<&str>, std::borrow::Cow<'_, [String]>) {
+    use std::borrow::Cow;
     if !args.iter().any(|a| a == "--bench") {
-        return (false, None, args.to_vec());
+        return (false, None, Cow::Borrowed(args));
     }
     let mut json = false;
     let mut out_path = None;
-    let mut rest = Vec::with_capacity(args.len());
+    // parse_launch and repeat both read a single slice. Keep the original
+    // strings whenever stripping export flags leaves one contiguous range.
+    let mut rest = Cow::Borrowed(&args[..0]);
+    let mut keep = |range: std::ops::Range<usize>| {
+        let part = &args[range];
+        if rest.is_empty() {
+            rest = Cow::Borrowed(part);
+        } else if !part.is_empty() {
+            if let Cow::Borrowed(prefix) = rest {
+                let mut joined = Vec::with_capacity(args.len() - 1);
+                joined.extend_from_slice(prefix);
+                rest = Cow::Owned(joined);
+            }
+            rest.to_mut().extend_from_slice(part);
+        }
+    };
+    let mut start = 0;
     let mut i = 0usize;
     while i < args.len() {
-        match args[i].as_str() {
-            "--json" if !json => { json = true; i += 1; }
+        let skip = match args[i].as_str() {
+            "--json" if !json => { json = true; 1 }
             "--out" if out_path.is_none() && i + 1 < args.len() => {
-                out_path = Some(args[i + 1].clone());
-                i += 2;
+                out_path = Some(args[i + 1].as_str());
+                2
             }
-            _ => { rest.push(args[i].clone()); i += 1; }
-        }
+            _ => { i += 1; continue; }
+        };
+        keep(start..i);
+        i += skip;
+        start = i;
     }
+    keep(start..args.len());
     (json, out_path, rest)
 }
 
