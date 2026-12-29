@@ -33,3 +33,39 @@ Separar três contratos.
 * Não inferir eliminação de alocação só porque houve extração. Nos cinco fluxos o Writer externo já é vazio e o erro já descarta qualquer resposta parcial. Medir em piloto o número de construções e garantir que o helper não cria buffer de diagnóstico nem repete validação, registro ou consulta. A oportunidade principal é impedir a passagem de dados da resposta ao log e manter apenas uma política de vocabulário.
 
 Esta nota não altera fontes, pilotos ou catálogo. Sem compilação ou execução de testes.
+
+## Plano aprovado em ea1c5ca1
+
+A extração central para crate::android::binder::refusal pertence ao coordenador. Clientes usam write_refusal nos cinco envelopes de exceção. Usar notice para operações desconhecidas e recusas one-way sem código de exceção. Não inventar erro para o caso de sucesso vazio. Nas saídas de I/O dos métodos estudados, preservar tipo de falha e operação sem formatar o erro completo. Nenhum prefixo de mensagem antiga encontrado como expectativa literal nos scripts .py, .sh ou .rs de tests neste recorte. Verificar compilação e mapeamento dos pilotos independente dessa busca.
+
+Novos testes isolados tests.reconstrucao.binder_refusals.BinderRefusals. Executar um seletor exato por vez com evidence-run e nice -n 15, sem Cargo.
+
+* R245-BRF1 test_clients. Real answer/control/answer_with_toast dos quatro serviços com despacho inerte e Reader/Writer do produto. Em sucesso comparar ping, descritor e retorno, preservando os offsets e o marcador de arquivo nos três que retornam Parcel. PackageAuthority recebe bytes. Em falha conferir corpo UTF-16 e inteiro nativo separado para STATUS_CODE. Confirmar uma passagem por despacho comum, nenhuma para ping, interface e desconhecido.
+* R245-BRF2 test_session. Usar answer de WindowSessions com os seis códigos assíncronos e guardas de PID, dono e UID. Uma negativa de despacho com título sintético, nenhuma publicação de drawn na falha, PID do proprietário no sucesso. Verificar a saída interna mesmo quando o transporte a descartará.
+* R245-BRF3 test_oneway. Exercitar oneway real de pacote e fachadas, combinando uma entrada permitida e outra recusada por serviço. Preservar retorno unitário e ausência de Writer ou Parcel de resposta.
+* R245-BRF4 test_sources. Controle de localização, vocabulário e canais das cinco folhas, callbacks e consultas de pacote sem correspondência. Nenhuma suposição de desempenho de GPU ou processo real a partir da montagem.
+
+O comparador de stderr de refusal_clients.py usa captura privada para os casos normais, descritor somente leitura e pipe sem leitor nos negativos, sem imprimir o texto do chamador. Os dublês de autoridade não conferem política de autorização fora da fronteira exercitada.
+
+### Red e transferência dos clientes
+
+Os seletores test_clients, test_session e test_oneway compilaram e falharam em 063820.dz4QTXhX, 063822.eM3vw9UY e 063822.Jn3PfSAO. O descritor aberto somente para leitura não impediu o primeiro retorno. No pipe sem leitor o processo Rust saiu com 101, interrompendo o piloto antes da comparação do canal gravável. A mensagem do adaptador de refusal_clients menciona rollback por ser reutilizado do recorte de concessões. Estes três casos não operam concessões. O primeiro Red de test_sources, 063823.FvNAS9kk, teve seis falhas de estrutura.
+
+Em cada envelope de erro o cliente passou a chamar crate::android::binder::refusal::write_refusal. Quatro operações desconhecidas e as duas recusas sem retorno usam notice. O aviso preexistente de barras ignoradas por falta de janela continua apenas informativo com escrita tolerante a falha. Em vez de expor dados de processo ou provedor, os dois retornos de ausência de package/authority/components.rs usam eventos fixos de diagnóstico de ausência. A resposta nula e a lista vazia mantêm os mesmos bytes. O fechamento de callbacks de DisplayManager, a primeira notificação de desenho e a saída de callback do WindowManager e os cinco erros de liberação de Facades usam os oito rótulos de report_io. Os métodos não repetem envio, busca ou liberação depois da falha.
+
+A montagem DVIEW3 recebeu o alias android e o módulo real de recusas. DA1–4 em display_authority.py compilam o mesmo helper com o Writer já presente porque incluem forget_last. Nenhuma expectativa alterada. O formatador alcançou inicialmente um bloco inline em package/authority/mod.rs. A restauração anterior às provas preservou os 61.399 bytes a partir de mod tests {, SHA-256 c29972d365fec13ca2c1cc64f57f7060a6e1c2888852fc6513ba54a5d1394590 igual em HEAD e checkout.
+
+### Resultados e limites
+
+Execuções privadas em 29/12/2026, python3 -B -m unittest tests.reconstrucao.binder_refusals.BinderRefusals.<método>, sem Cargo. Green e Refactor retornaram 0 em cada seletor.
+
+| Caso | Green | Refactor |
+| --- | --- | --- |
+| R245-BRF1 | 064000.aWwzO4FB | 064013.duvqbwZd |
+| R245-BRF2 | 064002.FUseS3cI | 064016.e7eox1OC |
+| R245-BRF3 | 064003.kfBe7QA8 | 064017.UgcHiSYg |
+| R245-BRF4 | 064003.X0CLLDY3 | 064017.kP8PQ6s3 |
+
+O Refactor fixou a dependência no módulo real e incluiu no controle estrutural os oito rótulos permitidos de I/O e os dois eventos sem identificação de pacote. As três provas comportamentais mantiveram os retornos com FD 2 somente leitura e com pipe sem leitor. Em captura normal houve somente as linhas fechadas esperadas. BRF1 contou oito despachos nos quatro donos, dois por serviço, com PING, INTERFACE e desconhecido fora desse custo. BRF2 contou sete despachos com as negativas de identidade barradas antes da chamada. BRF3 não cria resposta nas recusas one-way. O marcador de arquivo é sintético e não transfere FD real. O teste de estrutura não mede alocações nem substitui a prova de ponta a ponta do HostService.
+
+As montagens diretamente afetadas foram verificadas por R250-DVIEW3 em 064018.EcxedNYz e R241-DA1–4 em 064018.lniBuRAk, 064019.4TyLDuCI, 064020.pHbfyYri e 064020.8B67d32t. Todos saíram em 0. Os nove recibos finais não exibiram warning do compilador ou panic. Conferidos os hunks das seis fontes contra ea1c5ca1, sem reformatação fora dos fluxos descritos. A revisão não certifica as demais saídas em métodos não alterados, inclusive removal.rs::reveal_waiting, nem constitui validação do lote.

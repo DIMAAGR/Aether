@@ -56,6 +56,9 @@ const STATUS_UNKNOWN: i32 = 2;
 trait Peers {
     fn watch(&self, handle: u32) -> io::Result<()>;
     fn forget(&self, handle: u32, died: bool) -> io::Result<()>;
+    fn acknowledge_late(&self, _cookie: u64) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     fn changed(&self, handle: u32, parcel: Vec<u8>) -> io::Result<()>;
 }
 
@@ -67,6 +70,10 @@ impl Peers for HostService {
 
     fn forget(&self, handle: u32, died: bool) -> io::Result<()> {
         HostService::forget(self, handle, handle.into(), died)
+    }
+
+    fn acknowledge_late(&self, cookie: u64) -> io::Result<()> {
+        self.domain().death_notification(false, None, cookie)
     }
 
     fn changed(&self, handle: u32, parcel: Vec<u8>) -> io::Result<()> {
@@ -138,12 +145,17 @@ impl<P: Peers> Service for Health<'_, P> {
     }
 
     fn died(&mut self, cookie: u64) {
-        let held = self
-            .callbacks
-            .iter()
-            .position(|held| u64::from(*held) == cookie);
-        if let Some(index) = held {
+        let Ok(handle @ 1..) = u32::try_from(cookie) else {
+            return;
+        };
+        if let Some(index) = self.callbacks.iter().position(|held| *held == handle) {
             self.release(index, true);
+            return;
+        }
+        // A death queued before unregister still needs its ACK. The broker
+        // reserves that cookie until DeathCleared. Never release it twice.
+        if let Err(error) = self.peers.acknowledge_late(cookie) {
+            let _ = writeln!(io::stderr(), "health: late death ACK: {:?}", error.kind());
         }
     }
 

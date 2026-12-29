@@ -82,12 +82,14 @@ impl<'a, A: App> WindowSessions<'a, A> {
             self.dispatch(session, owner, call, compositor)
         };
         result.unwrap_or_else(|Refusal { exception, reason }| {
-            eprintln!(
-                "window-session: unanswered node={session} code={} uid={} exception={exception} reason={reason:?}",
-                call.code, call.uid
-            );
             let mut reply = Writer::default();
-            reply.i32(exception).string(&reason).i32(0);
+            crate::android::binder::refusal::write_refusal(
+                &mut reply,
+                "window-session",
+                call.code,
+                exception,
+                &reason,
+            );
             Answer {
                 parcel: Parcel::new(reply.bytes, Vec::new()),
                 drawn: None,
@@ -127,7 +129,13 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 match self.window(session, client) {
                     Some(window) => window.bars = bars,
                     // r1 ignores one that is not there yet.
-                    None => eprintln!("window-session: bars of an unknown window"),
+                    None => {
+                        use std::io::Write as _;
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "window-session: bars of an unknown window"
+                        );
+                    }
                 }
                 Parcel::new(Vec::new(), Vec::new())
             }

@@ -72,3 +72,5 @@ Todos cabem no caminho já ativado por `-l`, sem custo quando ninguém pede evid
 29/12/2026 · [Evidências](../docs/research/reconstrucao/inspecao_33b7.md). Amostragem por dono sob cota comum e apresentação de política e recurso. Compilações passaram, prova integrada pendente.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_health_cleanup.md). Cancelamento macOS confirmado na montagem. O saldo de Health não prova o do Binder. Investigar separadamente a morte concorrente.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/triagem_forget.md). Morte enfileirada antes da retirada confirmada sem RELEASE duplo. Saldo zero no Endpoint do piloto. R165-HEALTH6, TRACE1 e HEALTH9 aprovados individualmente.

@@ -43,20 +43,7 @@ def _load(folder, pin):
     schedule = receipts.read(folder, "plan.tsv", 1 << 20)
     require(digest(raw + b"\0" + schedule) == pin, "intent differs")
     cfg = json.loads(raw.decode(), object_pairs_hook=receipts.unique)
-    receipts.keys(cfg, receipts.CONFIG)
-    uint(cfg["blocks"], 30)
-    uint(cfg["seed"])
-    uint(cfg["iterations"], 1)
-    require(cfg["blocks"] <= 10000 and cfg["clock"] == "uptime_ns"
-            and isinstance(cfg["scope"], str) and isinstance(cfg["variant"], str)
-            and cfg["variant"] in receipts.MODES.get(cfg["scope"], ()), "unsupported capture plan")
-    receipts.keys(cfg["builds"], receipts.LANES)
-    for builds in cfg["builds"].values():
-        receipts.keys(builds, ("R", cfg["variant"]))
-        for value in builds.values():
-            receipts.hash_field(value)
-    for field in ("fixture", "environment", "expected"):
-        receipts.hash_field(cfg[field])
+    receipts.validate_config(cfg)
     hashes = {"plan": digest(schedule)}
     orders = tuple(receipts.schedule(folder, hashes, cfg))
     return Plan(pin, cfg, digest(canonical(cfg)), orders, hashes["plan"])

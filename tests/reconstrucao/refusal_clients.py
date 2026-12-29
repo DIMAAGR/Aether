@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from . import document_grants
+from .common_adapters import refusal_module
 from .activity_owners import leaf, method
 from .selecao import ROOT
 
@@ -54,7 +55,7 @@ class RefusalClients(unittest.TestCase):
             with self.subTest(label=label):
                 src = method(leaf(folder, part), name)
                 self.assertNotRegex(src, r"(?:e?print(?:ln)?!|stderr\()")
-                self.assertEqual(src.count("super::super::transport::write_refusal("), 1)
+                self.assertEqual(src.count("crate::android::binder::refusal::write_refusal("), 1)
                 if label == "permissionmgr":
                     self.assertIn("self.permission_info(call)", src)
                     self.assertIn("self.own_permission(call)", src)
@@ -64,7 +65,7 @@ class RefusalClients(unittest.TestCase):
 
     def test_permission_writer(self):
         src = method(leaf("grants", "prompt"), "permission_manager")
-        for token in ("transport::write_refusal(", "Err(Refusal::Exception(",
+        for token in ("refusal::write_refusal(", "Err(Refusal::Exception(",
                       "Parcel::new(", "self.permission_info(call)", "self.own_permission(call)"):
             with self.subTest(token=token):
                 self.assertEqual(src.count(token), 1)
@@ -105,9 +106,9 @@ fn main() {
         source = ""
         for owner, (folder, part, name, _) in zip(
                 ["Installer", "Permission", "Media", "Documents", "Grants"], CLIENTS):
-            code = method(leaf(folder, part), name).replace("super::super::transport::", "transport::")
+            code = method(leaf(folder, part), name)
             source += f"impl {owner} {{\n{code}\n}}\n"
-        source += document_grants.refusal_transport()
+        source += refusal_module()
         wire = ROOT / "src/subsystems/android/binder/wire.rs"
         captured = run(f'#[path="{wire}"] mod wire;\n' + MODEL + source)
         self.assertTrue(captured == b"".join(expected(label, code, -3) for label, code in [

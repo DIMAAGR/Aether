@@ -1,0 +1,8 @@
+# AET-242 · Seleção do scanner de instrumentação
+
+Na revisão de ea1c5ca1, os focais do scanner rodaram por filtro exato diretamente em Cargo. `focused._cases` confere todo o cadastro antes de aceitar um seletor Rust. A lista do alvo `tool:architecture` não incluía o módulo sites. O controle independente de unicidade e a localização dos métodos Python não conferem essa regra. Essa omissão afeta até consultas de outros alvos.
+
+R242-SITES. Validar o catálogo real em leitura, recuperar o nome exato de CAT1, confirmar a seleção de HEALTH6 e impedir que uma entrada Python ou um caminho mal formado cheguem a Cargo. Admitir apenas funções diretamente no módulo de testes do scanner e exclusivamente no alvo da ferramenta sem flags. Preservar ADR 084, validação de duplicatas e proibição de fallback. O teste não executa a bateria, não muda a política do produto nem cria opção de Settings.
+## Execução
+
+29/12/2026, Mac ARM64, macOS 27 e Python 3.11.6, recibos run-20261229-. Em `evidence-run nice -n 15 python3 -B -m unittest tools.architecture.test_focused.FocusedTests.test_site_catalog`, o Red 064052.0wiQUOKC apontou a primeira linha inválida na posição 1286. Green 064110.O3izFV6e e Refactor 064118.OaDtoSM1. FOCAL, TOOL, NESTED e CALL5 passaram em 064118.XvyJVLvu, 064118.YRzpbkbF, 064118.Qvm5FvXQ e 064118.hDJDcSEB. A guarda nova não altera os módulos já admitidos. Seleção contra o cadastro ampliado 064510.ypNJ1234. HEALTH6, TRACE1 e HEALTH9 rodaram individualmente pelo runner restaurado. Um caso por processo, 1.544 filtrados em cada chamada do libtest. Nenhum seletor legado foi executado.

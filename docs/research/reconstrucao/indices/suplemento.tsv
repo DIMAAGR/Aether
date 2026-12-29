@@ -19,6 +19,7 @@ src/interfaces/cli/profile/request.rs	AET-245	Tradução tipada e controles da C
 src/platforms/macos/iosurface_hub/reconstrucao_posix.rs	AET-251	Controle de fechamento de objetos POSIX
 src/platforms/macos/sysctl.rs	AET-251	Consultas tipadas de propriedades do Darwin
 src/subsystems/android/activity/authority/package_installer/completion.rs	AET-249	Conclusão de instalação e limpeza no dono Android
+src/subsystems/android/binder/refusal.rs	AET-245	Serialização de exceções comuns e diagnóstico fechado entre autoridades Android
 src/subsystems/android/health/inspection.rs	AET-165	Inspeção, retenção e controles de Health
 src/subsystems/android/health/reconstrucao_health.rs	AET-165	Inspeção, retenção e controles de Health
 src/subsystems/android/health/reconstrucao_trim.rs	AET-165	Inspeção, retenção e controles de Health
@@ -37,6 +38,7 @@ tests/fixtures/netlink-trunc/probe.c	AET-243	Fixture de truncamento em netlink
 tools/architecture/README.md	AET-242	Análise estrutural e oráculos imutáveis da campanha
 tools/architecture/calls.rs	AET-242	Análise estrutural e oráculos imutáveis da campanha
 tools/architecture/consumers.py	AET-253	Vínculos de consumidores com entradas congeladas no índice
+tools/architecture/diagnostic_methods.tsv	AET-242	Vínculos explícitos de diagnósticos separados da suíte positiva
 tools/architecture/duplicates.py	AET-242	Conferência histórica e comparação por conteúdo dos grupos de duplicação
 tools/architecture/focused.py	AET-242	Análise estrutural e oráculos imutáveis da campanha
 tools/architecture/governance.py	AET-242	Coordenador de evidências estáticas por perfil e interface
@@ -49,6 +51,7 @@ tools/architecture/layers/resolution/tests/reconstrucao_resolucao.rs	AET-242	An�
 tools/architecture/legacy.json	AET-242	Análise estrutural e oráculos imutáveis da campanha
 tools/architecture/metrics.rs	AET-242	Análise estrutural e oráculos imutáveis da campanha
 tools/architecture/migration.py	AET-253	Reconciliação da árvore proposta com o índice
+tools/architecture/reconstruction_catalog.py	AET-242	Conferência estática dos seletores e métodos Python nos dois sentidos
 tools/architecture/review.py	AET-242	Análise estrutural e oráculos imutáveis da campanha
 tools/architecture/site_catalog.py	AET-244	Validação de recibos por corpo, configuração e revisão de fontes
 tools/architecture/site_operations.py	AET-244	Vínculo de operação a ponto ou intervalo do catálogo e prova externa

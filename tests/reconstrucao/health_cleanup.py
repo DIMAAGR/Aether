@@ -28,7 +28,8 @@ def remote():
             + "\n".join(constants) + r"""
 #[derive(Default)]
 struct HostService {
-    fault:char, retained:Cell<bool>, watched:Cell<bool>, order:RefCell<String>
+    fault:char, retained:Cell<bool>, watched:Cell<bool>, order:RefCell<String>,
+    duplicates:Cell<usize>
 }
 impl HostService {
     fn domain(&self)->&Self { self }
@@ -46,8 +47,14 @@ impl HostService {
         Ok(())
     }
     fn death_notification(&self,set:bool,h:Option<u32>,cookie:u64)->io::Result<()> {
-        assert!(self.retained.get());
         assert_eq!(cookie,7);
+        // The repeated died() below injects a second notification without
+        // another broker delivery. No second ACK can consume the same death.
+        if !set && h.is_none() && self.order.borrow().contains('a') {
+            self.duplicates.set(self.duplicates.get()+1);
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        assert!(self.retained.get());
         if h.is_none() {
             assert!(!set && self.watched.get());
             return self.record('a');
@@ -200,6 +207,7 @@ fn main() {
         assert_eq!(call(&mut s,2,Some(7)),EX_ILLEGAL_ARGUMENT);
         idle(&s.health);
         assert_eq!(&*peer.order.borrow(),order);
+        assert_eq!(peer.duplicates.get(),usize::from(died));
         assert_eq!((peer.retained.get(),peer.watched.get()), (retained,watched));
         assert_eq!(s.snapshot().resources,0);
         assert_eq!(s.snapshot().generation,u64::from(!denied));

@@ -27,7 +27,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         };
         if let Err(Refusal::Exception(exception, reason)) = result {
             let mut err = Writer::default();
-            super::super::transport::write_refusal(
+            crate::android::binder::refusal::write_refusal(
                 &mut err,
                 "installer",
                 call.code,

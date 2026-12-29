@@ -120,7 +120,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             })
         };
         if let Err(Refusal::Exception(exception, reason)) = result {
-            super::super::transport::write_refusal(
+            crate::android::binder::refusal::write_refusal(
                 &mut reply,
                 "permissionmgr",
                 call.code,

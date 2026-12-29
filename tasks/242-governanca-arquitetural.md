@@ -49,3 +49,5 @@ R242-HEADLESS isolou sete definições necessárias com e sem keystore. [Compila
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_consumer_links.md). CI6 controla falha isolada do vínculo e independência da compilação.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_common_adapters.md). Ferramenta com histórico fixado e recontagem por gramática, sem eliminar a revisão de linhagem.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/prontidao_suite_ea1c.md). PF1–PF3 e SITES conferiram seleção e diagnóstico sem executar a suíte.

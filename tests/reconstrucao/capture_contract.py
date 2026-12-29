@@ -77,6 +77,31 @@ class CaptureContract(unittest.TestCase):
             self.api.emit(self.plan, run, snapshots, output)
         self.assertFalse(output.getvalue())
 
+    def test_preflight(self):
+        audit = self.api.receipts
+        base = self.cfg
+        bad = [dict(base, **{field: value}) for field, value in (
+            ("operation", ""), ("population", "mixed arm"), ("process", "../worker"),
+            ("reference", "available-off"), ("clock", "ticks"), ("peak", "heap"),
+            ("cache", "unknown"), ("scope", "mixed"), ("iterations", False))]
+        for lane in base["builds"]:
+            builds = dict(base["builds"])
+            builds[lane] = dict(builds[lane], D=builds[lane]["R"])
+            bad.append(dict(base, builds=builds))
+        tables = {name: "a"*64 for name in ("plan", *audit.LANES)}
+        for index, config in enumerate(bad):
+            with self.subTest(index=index), audit.directory(self.root) as folder:
+                self.cfg = config
+                data = dict(version=1, config=config, tables=tables)
+                manifest = self.root / "manifest.json"
+                manifest.write_bytes(self.api.canonical(data))
+                with self.assertRaises(ValueError):
+                    audit.manifest(folder)
+                # A stale manifest must not be the reason preflight refuses.
+                manifest.unlink()
+                with self.assertRaises(ValueError):
+                    self.prepare()
+
     def test_timing(self):
         run = self.run_data("timing")
         pair = [sample(1999), sample(3000, 2)]

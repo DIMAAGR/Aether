@@ -195,7 +195,7 @@ impl<'a, A: App> WindowManager<'a, A> {
                     Parcel::new(pid.to_le_bytes().to_vec(), Vec::new()),
                 )
             {
-                eprintln!("window-manager: first draw notification failed: {error}");
+                crate::android::binder::refusal::report_io("window-first-draw", &error);
             }
             self.report_focus();
             return answer;
@@ -210,10 +210,7 @@ impl<'a, A: App> WindowManager<'a, A> {
 
     fn control(&mut self, call: &Call<'_>, compositor: &mut Compositor<'_, '_>) -> Parcel {
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
-            eprintln!(
-                "window-manager: unknown node={} code={} uid={}",
-                call.node, call.code, call.uid
-            );
+            crate::android::binder::refusal::notice("window-manager", call.code);
             return Parcel::new(UNKNOWN_TRANSACTION.to_le_bytes().to_vec(), Vec::new());
         }
         let mut reply = Writer::default();
@@ -229,11 +226,13 @@ impl<'a, A: App> WindowManager<'a, A> {
             _ => match self.dispatch(call, compositor) {
                 Ok(parcel) => return parcel,
                 Err(Refusal::Exception(exception, reason)) => {
-                    eprintln!(
-                        "window-manager: unanswered node={} code={} uid={} exception={exception} reason={reason:?}",
-                        call.node, call.code, call.uid
+                    crate::android::binder::refusal::write_refusal(
+                        &mut reply,
+                        "window-manager",
+                        call.code,
+                        exception,
+                        &reason,
                     );
-                    reply.i32(exception).string(&reason).i32(0);
                 }
             },
         }
@@ -256,7 +255,7 @@ impl<'a, A: App> WindowManager<'a, A> {
         if !self.sessions.iter().any(|s| s.callback == callback)
             && let Err(error) = self.app.forget(callback, died)
         {
-            eprintln!("window-manager: release callback failed: {error}");
+            crate::android::binder::refusal::report_io("window-release-callback", &error);
         }
     }
 

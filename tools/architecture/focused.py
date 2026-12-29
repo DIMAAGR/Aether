@@ -64,7 +64,10 @@ def valid_name(target, name, features):
     if target not in TARGETS or not re.fullmatch(r"[A-Za-z_]\w*(?:::[A-Za-z_]\w*)+", name, re.ASCII):
         return False
     if target == "tool:architecture":
-        return features == "-" and name.startswith(TOOL_PREFIXES)
+        # The scanner has a single, flat test module. Never admit a nested
+        # harness by prefix alone. The exact function still comes from CASES.
+        site_test = name.startswith("sites::tests::") and name.count("::") == 2
+        return features == "-" and (site_test or name.startswith(TOOL_PREFIXES))
     modules = name.split("::")[:-1]
     return any(m == "reconstrucao" or m.startswith("reconstrucao_") for m in modules)
 

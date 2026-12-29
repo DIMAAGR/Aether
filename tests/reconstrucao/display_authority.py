@@ -32,7 +32,13 @@ use std::io;
 use std::rc::Rc;
 type Events=Rc<RefCell<Vec<(u64,bool)>>>;
 mod scene {pub type LayerId=u32;}
-mod android {pub mod activity {pub mod authority {pub const WINDOW_SIZED:u32=88;}}}
+mod android {
+    pub mod activity {pub mod authority {pub const WINDOW_SIZED:u32=88;}}
+    pub mod binder {
+        pub mod wire {pub(crate) use crate::wire::Writer;}
+        #[path="REFUSAL_PATH"]pub mod refusal;
+    }
+}
 struct Parcel {bytes:Vec<u8>,offsets:Vec<u64>}
 impl Parcel {fn new(bytes:Vec<u8>,offsets:Vec<u64>)->Self{Self{bytes,offsets}}}
 struct WindowAuthority<'a>(&'a ());
@@ -83,6 +89,7 @@ fn manager()->Manager{
         app:Port{events,sent:RefCell::new(Vec::with_capacity(32))},ids:vec![],sessions:vec![]}
 }
 '''
+    controls = controls.replace("REFUSAL_PATH", str(ANDROID / "binder/refusal.rs"))
     methods = ["pub(super) " + m for m in methods]
     pilot(FRESH_COUNTER + "mod wire {\n" + wire + "\n}\n" + controls + consts +
           push + "\nimpl Manager {\n" + "\n".join(methods) + init + case)

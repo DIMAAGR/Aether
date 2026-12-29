@@ -1,0 +1,6 @@
+id	name	sha256	note	reason
+R249-AAM8	tests.reconstrucao.audio_alarm.AudioAlarm.test_ended	0634564567620669ebc4466c0fe0f378feea0ba7154d141203582acd046b5aa4	docs/research/reconstrucao/tdd_audio_alarm.md	Observação de fila após encerramento, sem oráculo para a admissão tardia.
+R249-DGR5	tests.reconstrucao.document_grants.DocumentGrants.test_callbacks	b602425af5ee4cb52603c1eeba50a135f74405b1263aaa3f3a970bc0d44af25f	docs/research/reconstrucao/tdd_document_grants.md	Diagnóstico proposto de entrega de escolha e configuração sem decisão da Activity.
+R249-FAC8	tests.reconstrucao.facades.Facades.test_notify_context	8e77737efa4fd38e41f45b1e4a788c80b3c5e1aea443c55ec3ae833e77b56dee	docs/research/reconstrucao/tdd_facades.md	Admissão de pacote ou usuário divergente permanece observacional.
+R249-FAC10	tests.reconstrucao.facades.FacadesExtras.test_discovery	5d21ff4950143f663a385737e2c2e85b4526a313e9bc5c42b188d7b657f314f9	docs/research/reconstrucao/tdd_facades.md	Entrega de operação antiga ao novo callback não constitui expectativa aprovada.
+R249-HOF5	tests.reconstrucao.handoff.HandoffCosts.test_retirement	dbbc7734a1b4137f4ead9ef4c9352622b551d086b66a0fe2d2be3aab10b2e47f	docs/research/reconstrucao/tdd_handoff.md	Diagnóstico de retirada pendente de mapeamento dos retornos tardios.

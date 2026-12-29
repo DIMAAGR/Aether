@@ -55,3 +55,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_site_catalog.md). Scanner e vínculo de decisões por variante. 203 lacunas de resolução permanecem nos dois recibos. Ver também a triagem CAT11.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_site_globs.md). Vínculo por operação em OP1 a OP3. GL1 a GL3 mantiveram incerteza nos dois globs externos.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_site_macros.md). MA1 a MA3 preservam a pendência de macro opaca e verificam guardas, sombra e vínculo de operação.

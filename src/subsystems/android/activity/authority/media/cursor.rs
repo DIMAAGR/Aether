@@ -178,7 +178,7 @@ impl Media {
         }
         (self.serve(call, cursors)).unwrap_or_else(|Refusal::Exception(code, reason)| {
             let mut reply = Writer::default();
-            super::super::transport::write_refusal(&mut reply, "media", call.code, code, &reason);
+            crate::android::binder::refusal::write_refusal(&mut reply, "media", call.code, code, &reason);
             Parcel::new(reply.bytes, Vec::new())
         })
     }

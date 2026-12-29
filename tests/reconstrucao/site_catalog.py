@@ -107,6 +107,31 @@ class SiteCatalog(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspect(decisions=load(variant))
 
+    def test_macro_pending(self):
+        from tools.architecture import site_catalog as catalog
+        sources = catalog.snapshot(self.root)
+        for context in (b"macro-arg", b"closure,macro-arg,branch", b"macro-arg,macro-arg"):
+            data = scan().replace(b"\tdirect\n", b"\t" + context + b"\n")
+            report = catalog.inspect(sources, "lib", (), data)
+            row = dict(file="src/lib.rs", origin="1:9", owner="run", status="direct",
+                       operation="candidate", frequency="once", volume="one", dependencies="local",
+                       reason="fixture", proof="proof", proof_sha256=sha256(b"scope-control").hexdigest())
+            variant = dict(target="lib", features=[], receipt=report["receipt"],
+                           sources=report["sources"], decisions=[row])
+            def read():
+                path = self.root / "ledger.json"
+                path.write_text(json.dumps(dict(version=1, variants=[variant])))
+                decision = catalog.load(path)[("lib", ())]
+                return catalog.inspect(sources, "lib", (), data, decision)
+            with self.subTest(context=context), self.assertRaises(ValueError):
+                read()
+            row["status"] = "partial"
+            checked = read()
+            self.assertEqual(checked["bodies"][0]["status"], "partial")
+            self.assertEqual(checked["pending"], 2)
+            self.assertEqual(checked["gaps"], 0)
+            self.assertFalse(checked["complete"])
+
     def test_governance(self):
         def exercise(folder, fault="", strict=False, ledger=None):
             out = self.root / folder

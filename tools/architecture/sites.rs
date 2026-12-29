@@ -183,6 +183,31 @@ impl<'ast> Visit<'ast> for Bindings {
     }
 }
 
+// Parse the whole invocation before visiting anything. The call inventory
+// only needs its scrutinee, but a guard can contain additional site candidates.
+// Syntax alone does not prove which macro expanded or what executed.
+fn match_arguments(m: &syn::Macro) -> Option<(Expr, syn::Pat, Option<Expr>)> {
+    use syn::{Pat, Token, parse::ParseStream};
+    let seg = &m.path.segments;
+    if !(seg.len() == 1 || (seg.len() == 2 && (seg[0].ident == "std" || seg[0].ident == "core"))) {
+        return None;
+    }
+    m.parse_body_with(|input: ParseStream| {
+        let value = input.parse::<Expr>()?;
+        input.parse::<Token![,]>()?;
+        let pat = Pat::parse_multi_with_leading_vert(input)?;
+        let guard = if input.peek(Token![if]) {
+            input.parse::<Token![if]>()?;
+            Some(input.parse::<Expr>()?)
+        } else {
+            None
+        };
+        input.parse::<Option<Token![,]>>()?;
+        Ok((value, pat, guard))
+    })
+    .ok()
+}
+
 struct Walk<'a> {
     report: &'a mut Report,
     root: &'a Path,
@@ -566,17 +591,29 @@ impl<'ast> Visit<'ast> for Walk<'_> {
             self.gap(m.span(), "macro-depth");
             return;
         }
-        if let Some(args) = calls::arguments(m) {
-            self.depth += 1;
-            self.scoped("macro-arg", |s| {
-                for arg in &args {
-                    s.visit_expr(arg)
+        self.depth += 1;
+        self.scoped("macro-arg", |s| {
+            if m.path.segments.last().is_some_and(|p| p.ident == "matches") {
+                let Some((value, pat, guard)) = match_arguments(m) else {
+                    s.gap(m.span(), "opaque-macro");
+                    return;
+                };
+                s.visit_expr(&value);
+                if let Some(expr) = guard {
+                    s.scoped("branch", |s| {
+                        s.bindings.visit_pat(&pat);
+                        s.visit_expr(&expr);
+                    });
                 }
-            });
-            self.depth -= 1;
-        } else {
-            self.gap(m.span(), "opaque-macro");
-        }
+            } else if let Some(args) = calls::arguments(m) {
+                for arg in &args {
+                    s.visit_expr(arg);
+                }
+            } else {
+                s.gap(m.span(), "opaque-macro");
+            }
+        });
+        self.depth -= 1;
     }
     fn visit_expr(&mut self, e: &'ast Expr) {
         use Expr::*;
@@ -1031,6 +1068,53 @@ mod tests {
             !active.contains("unresolved")
                 && !active.contains("fixture")
                 && !active.contains("images.read")
+        );
+    }
+
+    #[test]
+    fn matches_guard() {
+        let out = Fixture::new().lib(r#"
+            use crate::platforms::macos::stages::{timed, mark};
+            fn f() {
+                matches!(timed("launch.room", work), | Some(v) | Other(v) if timed("images.hash", work),);
+                std::matches!(value, mark(_),);
+                core::matches!(value, Some(mark) if mark("images.read"));
+                assert!(failed, "{}", matches!(v, Some(_) if timed("select.signature", work)));
+                mark("process.main");
+                matches!(value, Some(_) if timed("images.inspect", work), extra);
+                alloc::matches!(timed("session.snapshot", work), _ if timed("images.inspect", work));
+            }
+            macro_rules! matches { ($x:expr, $($rest:tt)*) => { true }; }
+            fn discarded() { matches!(x, _ if timed("launch.resolve", work)); }
+            macro_rules! vec { ($x:expr) => { ($x,$x) }; }
+            fn duplicated() { vec![timed("launch.select", work)]; }
+        "#);
+        let calls: Vec<_> = out
+            .lines()
+            .filter(|l| l.starts_with("site-call\t"))
+            .collect();
+        assert_eq!(calls.len(), 6, "{out}");
+        for (label, context) in [
+            ("launch.room", "macro-arg"),
+            ("images.hash", "macro-arg,branch"),
+            ("select.signature", "macro-arg,macro-arg,branch"),
+            ("process.main", "direct"),
+            ("launch.resolve", "macro-arg,branch"),
+            ("launch.select", "macro-arg"),
+        ] {
+            assert!(
+                calls
+                    .iter()
+                    .any(|c| c.contains(label) && c.ends_with(context)),
+                "{out}"
+            );
+        }
+        assert!(!out.contains("images.read") && !out.contains("images.inspect"));
+        assert!(!out.contains("session.snapshot"));
+        assert_eq!(out.matches("opaque-macro").count(), 2, "{out}");
+        assert!(
+            out.contains("shadowed") && out.contains("opaque-macro"),
+            "{out}"
         );
     }
 

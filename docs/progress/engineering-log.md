@@ -95,6 +95,18 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Binder and evidence readiness](../research/reconstrucao/metodos_ea1c5ca1.md).** The four method ledgers contain 7,790 reviewed bodies. Both the instrumented Core and minimal CLI compiled. Runtime cost is pending.
+
+**2026-12-29 · [AET-253](../../tasks/253-preservacao-isolamento.md) · [Measurement plan preflight](../research/reconstrucao/prontidao_bench_ea1c.md).** Plan generation accepts all three Gate observation modes. Producer and verifier now reject inconsistent measurement configurations before the first slot.
+
+**2026-12-29 · [AET-245](../../tasks/245-perfil-controles.md) · [Shared Binder exception writer](../research/reconstrucao/tdd_binder_writer.md).** Five more services use the common writer. Synthetic payloads verified exception bytes and closed diagnostics under broken pipes.
+
+**2026-12-29 · [AET-244](../../tasks/244-perfil-hierarquico.md) · [Macro guards and attribution](../research/reconstrucao/tdd_site_macros.md).** The scanner visits matches guards and rejects unsupported cost claims in macro arguments. The two sampled variants still report 50 positions and 196 gaps.
+
+**2026-12-29 · [AET-242](../../tasks/242-governanca-arquitetural.md) · [Selector and diagnostic catalog](../research/reconstrucao/prontidao_suite_ea1c.md).** The static check found 1,218 registered Python methods, 123 Rust selectors and five separate diagnostics. A missing scanner namespace in the exact selector was repaired.
+
+**2026-12-29 · [AET-165](../../tasks/165-contrato-gates.md) · [Health late death acknowledgement](../research/reconstrucao/triagem_forget.md).** The endpoint replay reproduced a lingering death subscription. Acknowledgement cleared it without releasing the new callback. Health reactivation, trace and closed stderr checks each passed.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Activity dispatch and ownership checks](../research/reconstrucao/metodos_b3f0ac01.md).** Checked 7,785 method records, 1,323 unique selectors and frozen input integrity. The active Core compiled with warnings.
 
 **2026-12-29 · [AET-253](../../tasks/253-preservacao-isolamento.md) · [Health cycle receipt](../research/reconstrucao/triagem_ben17.md).** The offline validator rejected a late cleanup error even with a complete local sequence. No runtime measurement was performed.

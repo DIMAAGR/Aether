@@ -1,20 +1,15 @@
 """AET-245. Exercise the Android exception path with a private stderr substitute."""
 import unittest
 
-from .common_adapters import ANDROID, AUTHORITY, item
+from .common_adapters import ANDROID, AUTHORITY, item, refusal_module
 from .selecao import pilot
-
-
-def helpers(transport):
-    return "\n".join(item(transport, name) for name in ("report_refusal", "write_refusal")
-                     if "fn " + name + "(" in transport)
 
 
 class TransportReason(unittest.TestCase):
     def test_reply(self):
         transport = (AUTHORITY / "transport.rs").read_text()
         wire = (ANDROID / "binder/wire.rs").read_text().split("impl Writer {", 1)[1]
-        methods = helpers(transport) + item(transport, "service_reply")
+        methods = item(transport, "service_reply")
         pilot(r"""
 #[derive(Default)]
 struct Writer { bytes:Vec<u8> }
@@ -42,9 +37,11 @@ macro_rules! eprintln { ($($args:tt)*) => {{
     use std::io::Write as _;
     writeln!(Destination,$($args)*).unwrap();
 }} }
+""" + refusal_module().replace("std::io::stderr()", "crate::Destination") + r"""
 mod transport {
     use super::*;
-""" + methods.replace("std::io::stderr()", "Destination") + r"""
+    use crate::android::binder::refusal::write_refusal;
+""" + methods + r"""
 }
 fn main(){
     for (name,label) in [("locale","locale"),("guest\nvalue","unknown")] {
@@ -66,7 +63,7 @@ fn main(){
 """)
 
     def test_sources(self):
-        source = (AUTHORITY / "transport.rs").read_text()
+        source = (AUTHORITY / "transport.rs").read_text() + refusal_module()
         self.assertEqual(source.count("eprintln!("), 0)
         self.assertEqual(source.count(".string(&reason)"), 0)
         self.assertEqual(source.count("write_refusal("), 3)

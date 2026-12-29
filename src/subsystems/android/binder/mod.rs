@@ -16,6 +16,7 @@ mod startup;
 pub(crate) use node_refs::{STRONG, WEAK};
 mod policy;
 mod reference_capture;
+pub(crate) mod refusal;
 mod transaction_count;
 #[cfg(feature = "keystore")]
 pub(crate) use policy::visual_property_policy;

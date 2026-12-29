@@ -362,7 +362,11 @@ impl PackageAuthority {
             if platform && authority != "media" {
                 return Err(unanswered(format!("authority {authority}")));
             }
-            eprintln!("package-authority: provider {authority} not in sight, answered absent");
+            use std::io::Write as _;
+            let _ = writeln!(
+                std::io::stderr(),
+                "level=DEBUG event=package.provider_absent"
+            );
             reply.i32(0);
             return Ok(());
         };
@@ -468,10 +472,11 @@ impl PackageAuthority {
             reply.i32(1).i32(0);
             return Ok(());
         }
-        let mut unmatched = |reason: &str| {
-            eprintln!(
-                "package-authority: activity query not matched uid={} reason={reason}",
-                call.uid
+        let mut unmatched = || {
+            use std::io::Write as _;
+            let _ = writeln!(
+                std::io::stderr(),
+                "level=DEBUG event=package.activity_unmatched"
             );
             reply.i32(1).i32(0);
             Ok(())
@@ -480,7 +485,7 @@ impl PackageAuthority {
         let launcher = match categories.as_slice() {
             [category] if category == CATEGORY_LAUNCHER => true,
             [category] if category == CATEGORY_INFO => false,
-            _ => return unmatched("categories"),
+            _ => return unmatched(),
         };
         let plain = Intent {
             action: Some(ACTION_MAIN.into()),
@@ -488,10 +493,10 @@ impl PackageAuthority {
             ..Default::default()
         };
         let Some(name) = name else {
-            return unmatched("every package");
+            return unmatched();
         };
         if flags != 0 || resolved.is_some() || intent != plain {
-            return unmatched("shape");
+            return unmatched();
         }
         // The caller sees the other ones that were admitted here.
         let package = match self.others.iter().find(|o| o.installed.manifest.package == name) {
@@ -501,7 +506,7 @@ impl PackageAuthority {
         let declared = &package.manifest.declared;
         if !launcher {
             if declared.info_category {
-                return unmatched("INFO category");
+                return unmatched();
             }
             reply.i32(1).i32(0);
             return Ok(());
@@ -512,7 +517,7 @@ impl PackageAuthority {
                 return Ok(());
             }
             (1, Some(class)) if !declared.launcher_filter_described => class,
-            _ => return unmatched("several or described launcher entries"),
+            _ => return unmatched(),
         };
         let now = (self.uptime_millis)().map_err(refused)?;
         let info = package.application_info(0, now).map_err(refused)?;

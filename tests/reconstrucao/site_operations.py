@@ -100,6 +100,25 @@ class Operations(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.inspect([self.rows[0]])
 
+    def test_macro_pending(self):
+        data = RECEIPT.replace(b"span\tbranch", b"span\tmacro-arg,branch").replace(
+            b"point\tdirect", b"point\tclosure,macro-arg")
+        self.report = site_catalog.inspect({"src/lib.rs": SOURCE}, "lib", ("telemetry",), data)
+        self.variant["receipt"] = self.report["receipt"]
+        self.rows[1]["context"] = "macro-arg,branch"
+        self.rows[2]["context"] = "closure,macro-arg"
+        for candidate in self.rows[1:3]:
+            with self.subTest(method=candidate["method"]), self.assertRaises(ValueError):
+                self.inspect([candidate])
+            with self.assertRaises(ValueError):
+                self.inspect([dict(candidate, context="direct")])
+        result = self.inspect([self.rows[0], self.rows[3]])
+        self.assertEqual(result["pending"], 2)
+        self.assertEqual(result["elapsed"], 2)
+        self.assertEqual(result["occurrences"], 0)
+        self.assertFalse(result["complete"])
+        self.assertTrue(all("macro-arg" in call["context"] for call in result["unassigned"]))
+
     def test_witness(self):
         self.write(self.rows)
         for field in ("operation", "frequency", "volume", "scope"):

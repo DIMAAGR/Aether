@@ -226,7 +226,7 @@ fn own_user_only(uid: u32, user: i32, flags: i64, store: bool) -> Result<i64, Re
 }
 
 enum Refusal {
-    /// An exception reply, with the reason logged.
+    /// Only the Binder reply carries the detailed reason.
     Exception(i32, String),
 }
 
@@ -252,10 +252,7 @@ fn finish(request: &mut Reader<'_>) -> Result<(), Refusal> {
 impl Service for PackageAuthority {
     fn answer(&mut self, call: &Call<'_>) -> Parcel {
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
-            eprintln!(
-                "package-authority: unknown code={} uid={}",
-                call.code, call.uid
-            );
+            crate::android::binder::refusal::notice("package-authority", call.code);
             return Parcel::new(UNKNOWN_TRANSACTION.to_le_bytes().to_vec(), Vec::new());
         }
         let mut reply = Writer::default();
@@ -267,11 +264,13 @@ impl Service for PackageAuthority {
             _ => match self.dispatch(call) {
                 Ok(bytes) => return Parcel::new(bytes, Vec::new()),
                 Err(Refusal::Exception(exception, reason)) => {
-                    eprintln!(
-                        "package-authority: unanswered code={} uid={} exception={exception} reason={reason}",
-                        call.code, call.uid
+                    crate::android::binder::refusal::write_refusal(
+                        &mut reply,
+                        "package-authority",
+                        call.code,
+                        exception,
+                        &reason,
                     );
-                    reply.i32(exception).string(&reason).i32(0);
                 }
             },
         }
@@ -283,10 +282,7 @@ impl Service for PackageAuthority {
     fn oneway(&mut self, call: &Call<'_>) {
         let mut request = Reader::new(call.parcel);
         if call.code != NOTIFY_DEX_LOAD || request.interface(DESCRIPTOR).is_err() {
-            eprintln!(
-                "package-authority: unanswered oneway code={} uid={}",
-                call.code, call.uid
-            );
+            crate::android::binder::refusal::notice("package-authority", call.code);
         }
     }
 

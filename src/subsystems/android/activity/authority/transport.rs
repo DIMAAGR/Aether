@@ -1,42 +1,6 @@
 use super::*;
 
-// Labels are selected by this transport. Keep the allowlist here so even
-// an accidental literal from a new caller cannot introduce a free field.
-fn report_refusal(service: &'static str, code: u32, exception: i32) {
-    use std::io::Write as _;
-    let service = match service {
-        "activity" | "locale" | "uimode" | "permissionmgr" | "documents" | "document-grant"
-        | "installer" | "media" | "broadcast" | "provider" | "cover" => service,
-        _ => "unknown",
-    };
-    let _ = writeln!(
-        std::io::stderr(),
-        "level=WARN event=activity.refused service={service} code={code} exception={exception}"
-    );
-}
-
-/// Only the response carries the exception text. Its contents may include
-/// a URI, a host error or an application value. Callers supply an empty
-/// value writer after discarding any partial result and object offsets.
-pub(super) fn write_refusal(
-    reply: &mut Writer,
-    service: &'static str,
-    code: u32,
-    exception: i32,
-    reason: &str,
-) {
-    reply.i32(exception).string(reason).i32(0);
-    report_refusal(service, code, exception);
-}
-
-fn report_io(operation: &'static str, error: &io::Error) {
-    use std::io::Write as _;
-    let kind = error.kind();
-    let _ = writeln!(
-        std::io::stderr(),
-        "level=WARN event=activity.io operation={operation} kind={kind:?}"
-    );
-}
+use crate::android::binder::refusal::{report_io, report_refusal, write_refusal};
 
 fn report_failure(operation: &'static str, exception: i32) {
     use std::io::Write as _;

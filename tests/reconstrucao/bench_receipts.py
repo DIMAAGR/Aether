@@ -94,9 +94,14 @@ def manifest(folder):
     data = json.loads(read(folder, "manifest.json", 65536).decode(), object_pairs_hook=unique)
     keys(data, ["version", "config", "tables"])
     require(type(data["version"]) is int and data["version"] == 1, "unsupported version")
-    config = data["config"]
-    keys(config, CONFIG)
     keys(data["tables"], ["plan", *LANES])
+    validate_config(data["config"])
+    return data["config"], data["tables"]
+
+
+def validate_config(config):
+    """Apply the same v1 constraints before the first run and after sealing."""
+    keys(config, CONFIG)
     for key in ("seed", "blocks", "iterations"):
         bench_report._uint(config[key], 0 if key == "seed" else 1)
     require(30 <= config["blocks"] <= 10000, "invalid block count")
@@ -123,7 +128,6 @@ def manifest(folder):
             hash_field(value)
         require((builds["R"] != builds[variant]) == (reference == "compiled-out"),
                 "incompatible reference build")
-    return config, data["tables"]
 
 
 def table(folder, hashes, name, header, count):

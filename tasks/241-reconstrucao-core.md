@@ -180,3 +180,5 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_fe76cecc.md). 7.780 revisões registradas e 1.305 seletores. A cobertura de instrumentação tem fila independente. Core, Admin e Studio compilaram.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_b3f0ac01.md). Oito arquivos de Activity, 18 corpos novos ou modificados. Preservadas as variantes locais. A operação de liberação remota continua sob prova.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_ea1c5ca1.md). 7.790 revisões e 1.341 seletores. Preservação dos registros de usuário e dos testes congelados confirmada.

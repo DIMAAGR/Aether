@@ -241,7 +241,7 @@ impl Documents {
         self.grants(call, package)
             .unwrap_or_else(|Refusal::Exception(code, reason)| {
                 let mut reply = Writer::default();
-                super::super::transport::write_refusal(
+                crate::android::binder::refusal::write_refusal(
                     &mut reply,
                     "document-grant",
                     call.code,

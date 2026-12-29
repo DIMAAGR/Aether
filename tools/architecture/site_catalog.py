@@ -80,6 +80,15 @@ def load(path):
     return variants
 
 
+def requires_expansion(site):
+    """A syntactic argument may be discarded, delayed or duplicated.
+
+    The current receipt and review schemas do not witness macro expansion.
+    Check the entire context stack, including nested guards and closures.
+    """
+    return "macro-arg" in site["context"].split(",")
+
+
 def _decide(bodies, decisions):
     required = {"file", "origin", "owner", "status", "operation", "reason", "frequency",
                 "volume", "dependencies", "proof", "proof_sha256"}
@@ -92,6 +101,8 @@ def _decide(bodies, decisions):
         require(body and body["owner"] == row["owner"] and body["status"] == "pending",
                 "orphan or duplicate decision")
         require(bool(body["calls"]) == (status != "excluded"), "decision contradicts sites")
+        require(status != "direct" or not any(map(requires_expansion, body["calls"])),
+                "unverified macro expansion")
         body["status"] = status
 
 

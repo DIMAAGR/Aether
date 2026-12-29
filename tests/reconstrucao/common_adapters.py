@@ -20,6 +20,14 @@ def item(source, name):
     return matches[0][0]
 
 
+def refusal_module():
+    """Keep the real Android dependency path when the fixture supplies Writer."""
+    source = (ANDROID / "binder/refusal.rs").read_text()
+    return ("mod android { pub mod binder {\n"
+            "pub mod wire {pub(crate) use crate::Writer;}\n"
+            "pub mod refusal {\n" + source + "\n}}}\n")
+
+
 def counted(source, name):
     # Before extraction the control paths still run, but the common count is zero.
     if "fn " + name + "(" not in source:
@@ -94,13 +102,15 @@ enum Refusal { Exception(i32,String) }
 struct Owner;
 thread_local!{static LOG:std::cell::RefCell<String>=Default::default()}
 // Preserve the preallocated destination, including the final newline.
-macro_rules! writeln { ($stream:expr,$($args:tt)*) => { LOG.with(|log| {
+macro_rules! writeln { ($stream:expr,$($args:tt)*) => { crate::LOG.with(|log| {
     use std::fmt::Write as _;
     std::writeln!(log.borrow_mut(),$($args)*)
 }) } }
+""" + refusal_module() + r"""
 mod transport {
     use super::*;
-""" + item(transport, "report_refusal") + item(transport, "write_refusal") + counted(transport, "service_reply") + r"""
+    use crate::android::binder::refusal::write_refusal;
+""" + counted(transport, "service_reply") + r"""
 }
 mod service {
     use super::*;

@@ -120,6 +120,7 @@ pub fn run(){
         wire = DISPLAY.parent / "binder/wire.rs"
         pilot(module("display_manager") + r'''
 use std::{cell::RefCell,io};
+use subsystems::android;
 use subsystems::android::binder::{Parcel,wire::Writer,host_service::{Call,Service}};
 use subsystems::android::activity::authority::App;
 use std::sync::atomic::{AtomicUsize,Ordering::Relaxed};
@@ -141,6 +142,7 @@ mod subsystems {pub mod android {
     pub mod binder{
         const TYPE_FD:u32=0;
         #[path="WIRE_PATH"]pub mod wire;
+        #[path="REFUSAL_PATH"]pub mod refusal;
         pub const STATUS_CODE:u32=8;
         pub struct Parcel(pub Vec<u8>);
         impl Parcel{pub fn new(bytes:Vec<u8>,o:Vec<u64>)->Self{assert!(o.is_empty());Self(bytes)}}
@@ -201,7 +203,7 @@ fn main(){
     assert_eq!(*app.0.borrow(),[('w',3),('w',7),('w',99),('s',3),('s',7),
         ('d',3),('s',7),('w',11),('f',7),('f',11)]);
 }
-'''.replace("WIRE_PATH", str(wire)))
+'''.replace("WIRE_PATH", str(wire)).replace("REFUSAL_PATH", str(wire.with_name("refusal.rs"))))
         split("display_manager", projection="dispatch", callbacks="register")
 
     def test_pulse(self):

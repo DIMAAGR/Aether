@@ -26,7 +26,9 @@ fn plan(count: u32, mode: &str, seed: u64) -> io::Result<()> {
 fn main() -> ExitCode {
     let args: Vec<_> = env::args().skip(1).collect();
     if let [flag, blocks, mode, seed] = args.as_slice() {
-        if flag == "--plan" && matches!(mode.as_str(), "D" | "A" | "P" | "T") {
+        // X is a slot in the order, even when its Gate label takes two bytes.
+        let variant = matches!(mode.as_str(), "D" | "A" | "P" | "T" | "O1" | "O2" | "O3");
+        if flag == "--plan" && variant {
             if let (Ok(count @ 30..=10000), Ok(seed)) = (blocks.parse(), seed.parse()) {
                 return match plan(count, mode, seed) {
                     Ok(()) => ExitCode::SUCCESS,
@@ -38,6 +40,6 @@ fn main() -> ExitCode {
             }
         }
     }
-    eprintln!("usage: bench --plan BLOCKS(30..10000) D|A|P|T SEED");
+    eprintln!("usage: bench --plan BLOCKS(30..10000) D|A|P|T|O1|O2|O3 SEED");
     ExitCode::from(2)
 }

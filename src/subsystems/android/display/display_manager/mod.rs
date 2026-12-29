@@ -117,10 +117,7 @@ fn finish(request: &Reader<'_>) -> Result<(), Refusal> {
 impl<A: App> Service for DisplayManager<'_, A> {
     fn answer(&mut self, call: &Call<'_>) -> Parcel {
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
-            eprintln!(
-                "display-manager: unknown node={} code={} uid={}",
-                call.node, call.code, call.uid
-            );
+            crate::android::binder::refusal::notice("display-manager", call.code);
             return Parcel::new(UNKNOWN_TRANSACTION.to_le_bytes().to_vec(), Vec::new());
         }
         let mut reply = Writer::default();
@@ -132,11 +129,13 @@ impl<A: App> Service for DisplayManager<'_, A> {
             _ => match self.dispatch(call) {
                 Ok(parcel) => return parcel,
                 Err(Refusal::Exception(exception, reason)) => {
-                    eprintln!(
-                        "display-manager: unanswered code={} uid={} exception={exception} reason={reason:?}",
-                        call.code, call.uid
+                    crate::android::binder::refusal::write_refusal(
+                        &mut reply,
+                        "display-manager",
+                        call.code,
+                        exception,
+                        &reason,
                     );
-                    reply.i32(exception).string(&reason).i32(0);
                 }
             },
         }
@@ -151,7 +150,7 @@ impl<A: App> Service for DisplayManager<'_, A> {
         {
             let callback = self.callbacks.swap_remove(index);
             if let Err(error) = self.app.forget(callback.handle, true) {
-                eprintln!("display-manager: release dead callback failed: {error}");
+                crate::android::binder::refusal::report_io("display-release-callback", &error);
             }
         }
     }

@@ -237,10 +237,7 @@ impl<'a, A: App> Facades<'a, A> {
         present: impl FnMut(ToastAction<'_>) -> io::Result<bool>,
     ) -> Parcel {
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
-            eprintln!(
-                "facades: unknown node={} code={} uid={}",
-                call.node, call.code, call.uid
-            );
+            crate::android::binder::refusal::notice("facades", call.code);
             return Parcel::new(UNKNOWN_TRANSACTION.to_le_bytes().to_vec(), Vec::new());
         }
         let mut reply = Writer::default();
@@ -252,11 +249,9 @@ impl<'a, A: App> Facades<'a, A> {
             _ => match self.dispatch(settings, call, package, present) {
                 Ok(parcel) => return parcel,
                 Err(Refusal::Exception(exception, reason)) => {
-                    eprintln!(
-                        "facades: unanswered node={} code={} uid={} exception={exception} reason={reason:?}",
-                        call.node, call.code, call.uid
+                    crate::android::binder::refusal::write_refusal(
+                        &mut reply, "facades", call.code, exception, &reason,
                     );
-                    reply.i32(exception).string(&reason).i32(0);
                 }
             },
         }
@@ -294,10 +289,7 @@ impl<'a, A: App> Facades<'a, A> {
             && request.i32().is_ok()
             && request.is_empty();
         if !accepted {
-            eprintln!(
-                "facades: unanswered oneway node={} code={} uid={}",
-                call.node, call.code, call.uid
-            );
+            crate::android::binder::refusal::notice("facades", call.code);
         }
     }
 
@@ -310,13 +302,13 @@ impl<'a, A: App> Facades<'a, A> {
         {
             self.uri_observers.retain(|known| known.handle != handle);
             if let Err(error) = self.app.forget(handle, true) {
-                eprintln!("facades: release dead observer failed: {error}");
+                crate::android::binder::refusal::report_io("facade-release-observer", &error);
             }
             return;
         }
         if let Some(handle) = self.alarms.died(cookie) {
             if let Err(error) = self.app.forget(handle, true) {
-                eprintln!("facades: release dead alarm listener failed: {error}");
+                crate::android::binder::refusal::report_io("facade-release-alarm", &error);
             }
             return;
         }
@@ -329,13 +321,13 @@ impl<'a, A: App> Facades<'a, A> {
         }
         if let Some(handle) = self.clipboard.died(cookie) {
             if let Err(error) = self.app.forget(handle, true) {
-                eprintln!("facades: release dead clipboard listener failed: {error}");
+                crate::android::binder::refusal::report_io("facade-release-clipboard", &error);
             }
             return;
         }
         if let Some(handle) = self.device_listener.take_if(|h| u64::from(*h) == cookie) {
             if let Err(error) = self.app.forget(handle, true) {
-                eprintln!("facades: release dead device listener failed: {error}");
+                crate::android::binder::refusal::report_io("facade-release-device", &error);
             }
             return;
         }
@@ -346,7 +338,7 @@ impl<'a, A: App> Facades<'a, A> {
         {
             let client = self.clients.swap_remove(index);
             if let Err(e) = self.app.forget(client.handle, true) {
-                eprintln!("facades: release dead client failed: {e}");
+                crate::android::binder::refusal::report_io("facade-release-client", &e);
             }
         }
     }

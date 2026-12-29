@@ -97,3 +97,16 @@ class FocusedTests(unittest.TestCase):
             self.assertTrue(focused.valid_name("tool:architecture", name, "-"))
             self.assertFalse(focused.valid_name("lib", name, "-"))
             self.assertFalse(focused.valid_name("tool:architecture", f"{module}::other::run", "-"))
+
+    def test_site_catalog(self):
+        name = "sites::tests::body_ownership"
+        with patch.object(focused.subprocess, "run") as cargo:
+            self.assertEqual(focused.select(focused.CASES, "R244-CAT1"), ("tool:architecture", name, "-"))
+            self.assertEqual(focused.select(focused.CASES, "R165-HEALTH6")[0], "lib")
+            with self.assertRaises(ValueError):
+                focused.select(focused.CASES, "R244-CAT7")
+            cargo.assert_not_called()
+        self.assertFalse(focused.valid_name("lib", name, "-"))
+        self.assertFalse(focused.valid_name("tool:architecture", name, "telemetry"))
+        for bad in ("sites::body_ownership", "sites::tests::other::test", name + " --all"):
+            self.assertFalse(focused.valid_name("tool:architecture", bad, "-"))

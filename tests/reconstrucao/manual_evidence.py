@@ -85,6 +85,35 @@ class ManualEvidence(unittest.TestCase):
             self.assertEqual(bad.returncode, 1)
             self.assertIn("PIF5 FAILED", bad.stderr)
 
+    def test_gate_schedule(self):
+        from . import bench_capture
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            binary = compile_entry(root, "bench")
+            seed = 2**64 - 1
+            for bad in ("O0", "O4", "o1", "O3x", "R"):
+                result = invoke(root, binary, "--plan", "30", bad, str(seed))
+                self.assertEqual((result.returncode, result.stdout), (2, ""))
+            for variant in ("O1", "O2", "O3"):
+                result = invoke(root, binary, "--plan", "30", variant, str(seed))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                schedule = result.stdout.encode()
+                (root / "plan.tsv").write_bytes(schedule)
+                cfg = dict(scope="gate", variant=variant, reference="available-off",
+                           operation="cycle", process="owner", population="fixture",
+                           cache="cold", seed=seed, blocks=30, iterations=1,
+                           clock="uptime_ns", peak="rust_live", expected="a"*64,
+                           environment="b"*64, fixture="c"*64,
+                           builds={lane: {"R": "d"*64, variant: "d"*64}
+                                   for lane in ("timing", "memory", "allocations")})
+                raw = bench_capture.canonical(cfg)
+                (root / "config.json").write_bytes(raw)
+                pin = bench_capture.digest(raw + b"\0" + schedule)
+                plan = bench_capture.load(root, pin)
+                self.assertEqual(len(plan.orders), 30)
+                self.assertEqual(set(plan.orders), {"RXXR", "XRRX"})
+
     def test_schedule(self):
         import json
 

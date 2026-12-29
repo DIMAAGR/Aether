@@ -115,7 +115,7 @@ impl Documents {
             Ok(parcel) => parcel,
             Err(Refusal::Exception(code, reason)) => {
                 let mut reply = Writer::default();
-                super::super::transport::write_refusal(
+                crate::android::binder::refusal::write_refusal(
                     &mut reply,
                     "documents",
                     call.code,

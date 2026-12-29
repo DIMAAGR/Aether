@@ -9,6 +9,7 @@ pub(super) struct Clients {
     fail: Cell<bool>,
     watched: RefCell<Vec<u32>>,
     pub(super) released: RefCell<Vec<(u32, bool)>>,
+    late_acks: RefCell<Vec<u64>>,
     notified: Cell<usize>,
 }
 
@@ -23,6 +24,11 @@ impl Peers for Clients {
 
     fn forget(&self, handle: u32, died: bool) -> io::Result<()> {
         self.released.borrow_mut().push((handle, died));
+        Ok(())
+    }
+
+    fn acknowledge_late(&self, cookie: u64) -> io::Result<()> {
+        self.late_acks.borrow_mut().push(cookie);
         Ok(())
     }
 
@@ -183,6 +189,7 @@ pub(crate) fn exercise_notifications(observe: impl FnMut(Observation)) {
     assert_eq!(call(&mut service, 2, Some(9)), 0);
     empty(&mut service);
     assert_eq!(*peers.released.borrow(), [(7, true), (8, true), (9, false)]);
+    assert_eq!(*peers.late_acks.borrow(), [7]);
 }
 
 #[test]

@@ -10,9 +10,9 @@ import json
 import re
 
 if __package__:
-    from .site_catalog import _unique, require
+    from .site_catalog import _unique, require, requires_expansion
 else:
-    from site_catalog import _unique, require
+    from site_catalog import _unique, require, requires_expansion
 
 
 VARIANT = {"target", "features", "receipt", "sources"}
@@ -133,6 +133,7 @@ def inspect(report, path):
         site = sites.pop(key, None)
         require(site == {k: call[k] for k in LOCATION}, "unknown or duplicate site")
         require(wire[_wire(site)] == 1, "ambiguous transport identity")
+        require(not requires_expansion(site), "unverified macro expansion")
         metric = "occurrence" if site["measure"] == "point" else "elapsed"
         require(call["metric"] == metric and metrics.setdefault(call["operation"], metric) == metric,
                 "operation metric mismatch")
