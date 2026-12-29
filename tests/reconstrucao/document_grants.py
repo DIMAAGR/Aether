@@ -1,6 +1,6 @@
 """AET-249. Document grants and permission refresh, with private synthetic data."""
 import unittest
-from .activity_owners import leaf, unit
+from .activity_owners import leaf, method, unit
 
 from .account_choice import part
 from .selecao import ROOT, function, pilot as rust_pilot
@@ -12,16 +12,24 @@ def pilot(source):
     rust_pilot(source.replace("pub(super)", "pub(crate)"))
 
 
+def refusal_transport():
+    source = unit("authority", "transport")
+    return ("mod transport { use super::*;\n"
+            + method(source, "report_refusal") + "\npub(super) "
+            + method(source, "write_refusal") + "\n}\n")
+
+
 def documents(case):
     android = ROOT / "src/subsystems/android"
     authority = android / "activity/authority"
     source = (unit("authority/documents").partition("#[cfg(test)]")[0] +
               leaf("documents", "permissions") + leaf("documents", "picker"))
+    source = source.replace("super::super::transport::", "transport::")
     parent = (authority / "requests.rs").read_text()
     provider = (authority / "provider.rs").read_text()
     pilot(HARNESS.split("const VALUES:")[0]
           + f'#[path="{android}/binder/wire.rs"] mod wire;\n'
-          + FIXTURE
+          + FIXTURE + refusal_transport()
           + function(parent, "malformed") + "\n" + function(parent, "unanswered") + "\n"
           + function(parent, "finish") + "\n" + function(provider, "read_uri") + "\n"
           + part(source, "const PREFIX:", "    fn granted(")

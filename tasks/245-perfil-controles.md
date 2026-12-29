@@ -53,3 +53,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_settings_split.md). Página de perfil compartilha uma identidade por desenho, mantendo o canal e a guarda de retorno tardio.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_settings_output.md). SO1–3 e STB1–5 passaram. Uma linha por recusa de escrita com auditoria.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_transport_reason.md). TR1–3 e RCL1–4. Leitor único para três rotas e uma saída comum para recusas de Activity. Preservação do Parcel e da reversão de concessão.

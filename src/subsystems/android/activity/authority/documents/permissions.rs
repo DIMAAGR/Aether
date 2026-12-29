@@ -188,8 +188,7 @@ impl Documents {
                     }
                     entry.persisted &= !modes;
                 }
-                if let Err(error) = self.persist() {
-                    eprintln!("documents: grant not saved: {error}");
+                if self.persist().is_err() {
                     // persist only borrows the table. Restore both fields
                     // reported by GET_PERMISSIONS at the same position.
                     let entry = &mut self.entries[at];
@@ -241,12 +240,14 @@ impl Documents {
     pub(in super::super) fn answer_grants(&mut self, call: &Call<'_>, package: &str) -> Parcel {
         self.grants(call, package)
             .unwrap_or_else(|Refusal::Exception(code, reason)| {
-                eprintln!(
-                    "documents: refused grant code={} reason={reason:?}",
-                    call.code
-                );
                 let mut reply = Writer::default();
-                reply.i32(code).string(&reason).i32(0);
+                super::super::transport::write_refusal(
+                    &mut reply,
+                    "document-grant",
+                    call.code,
+                    code,
+                    &reason,
+                );
                 Parcel::new(reply.bytes, Vec::new())
             })
     }

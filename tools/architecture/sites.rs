@@ -215,28 +215,31 @@ impl Walk<'_> {
             .push(format!("site-gap\t{}\t{reason}", self.location(span)));
     }
     fn active(&mut self, attrs: &[Attribute]) -> bool {
+        self.selected(attrs) == Some(true)
+    }
+    fn selected(&mut self, attrs: &[Attribute]) -> Option<bool> {
         if attrs.is_empty() {
-            return true;
+            return Some(true);
         }
         if crate::metrics::test_only(attrs) {
             self.report.rows.push(format!(
                 "site-inactive\t{}\ttest",
                 self.location(attrs[0].span())
             ));
-            return false;
+            return Some(false);
         }
         match layers::site_selection(attrs, self.features) {
-            Some((true, _)) => true,
+            Some((true, _)) => Some(true),
             Some((false, _)) => {
                 self.report.rows.push(format!(
                     "site-inactive\t{}\tcfg",
                     self.location(attrs[0].span())
                 ));
-                false
+                Some(false)
             }
             None => {
                 self.gap(attrs[0].span(), "unknown-cfg");
-                false
+                None
             }
         }
     }
@@ -489,6 +492,29 @@ impl<'ast> Visit<'ast> for Walk<'_> {
             }
             Macro(m) => self.gap(m.span(), "macro-item"),
             _ => visit::visit_item(self, item),
+        }
+    }
+    fn visit_item_enum(&mut self, item: &'ast syn::ItemEnum) {
+        // Keep visiting known discriminants, but an unknown variant makes
+        // the entire import uncertain. Never publish a partial namespace.
+        let mut variants = Some(BTreeSet::new());
+        self.visit_generics(&item.generics);
+        for variant in &item.variants {
+            match self.selected(&variant.attrs) {
+                Some(true) => {
+                    self.visit_variant(variant);
+                    if let Some(names) = &mut variants {
+                        names.insert(variant.ident.unraw().to_string());
+                    }
+                }
+                Some(false) => {}
+                None => variants = None,
+            }
+        }
+        if let Some(names) = variants {
+            self.report
+                .imports
+                .site_enum(&self.scope, &item.ident.unraw().to_string(), names);
         }
     }
     fn visit_impl_item_fn(&mut self, f: &'ast syn::ImplItemFn) {
@@ -838,6 +864,105 @@ mod tests {
                 .iter()
                 .any(|s| s.contains("unresolved alias") && s.contains("selection::installed")),
             "{issues:?}"
+        );
+    }
+
+    #[test]
+    fn enum_local_glob() {
+        let out = Fixture::new().lib(
+            r#"
+            mod client {
+                use crate::facade::Role as Principal;
+                use crate::platforms::macos::stages::mark;
+                mod child {
+                    use super::*;
+                    fn launch() { use Principal::*; mark("launch.room"); }
+                    fn other() { mark("process.main"); }
+                }
+            }
+            mod facade {
+                pub use self::policy::Role;
+                mod policy { pub enum Role { Idle, mark(&'static str) } }
+            }
+            mod platforms { pub mod macos { pub mod stages { pub fn mark(_: &str){} } } }
+            use crate::facade::Role as BinderFixturePrincipal;
+            fn run() { use BinderFixturePrincipal::*; mark("images.hash"); }
+        "#,
+        );
+        assert!(!out.contains("site-gap"), "{out}");
+        assert_eq!(out.matches("site-call\t").count(), 1, "{out}");
+        assert!(out.contains("process.main"));
+    }
+
+    #[test]
+    fn enum_glob_limits() {
+        let out = Fixture::new().lib(r#"
+            mod platforms { pub mod macos { pub mod stages { pub fn mark(_: &str){} } } }
+            use crate::platforms::macos::stages::mark;
+            enum Disabled { #[cfg(test)] mark(&'static str) }
+            enum Enabled { #[cfg(feature="telemetry")] mark(&'static str) }
+            fn a() { use Disabled::*; mark("images.read"); }
+            fn b() { use Enabled::*; mark("images.hash"); }
+            fn c() { use Enabled::*; use crate::platforms::macos::stages::mark; mark("process.main"); }
+        "#);
+        assert!(!out.contains("site-gap"), "{out}");
+        assert_eq!(out.matches("site-call\t").count(), 2, "{out}");
+        assert!(out.contains("images.read") && out.contains("process.main"));
+        assert!(!out.contains("images.hash"));
+        let bad = Fixture::new().lib(
+            r#"
+            mod m {
+                enum Private { One }
+                mod hidden { pub enum Deep { Two } }
+                pub enum Visible { Three }
+                use self::Visible as Secret;
+                pub use self::Private as Leaked;
+            }
+            enum Maybe { #[cfg(unsupported_platform)] Four }
+            fn denied(){
+                use crate::m::Private::*;
+                use crate::m::hidden::Deep::*;
+                use crate::m::Secret::*;
+                use crate::m::Leaked::*;
+                use Maybe::*;
+                use io::ErrorKind::*;
+            }
+            enum First { Same }
+            enum Second { Same }
+            fn conflicts() { use First::*; use Second::*; }
+        "#,
+        );
+        for name in [
+            "Private",
+            "Deep",
+            "Secret",
+            "Leaked",
+            "Maybe",
+            "io::ErrorKind",
+        ] {
+            assert!(
+                bad.lines()
+                    .any(|s| s.contains("unresolved glob") && s.ends_with(name)),
+                "{bad}"
+            );
+        }
+        assert!(
+            bad.contains("ambiguous glob") && bad.contains("Same"),
+            "{bad}"
+        );
+    }
+
+    #[test]
+    fn enum_glob_policy() {
+        let mut graph = crate::layers::Graph::default();
+        let file = syn::parse_file("enum Role { Server } fn run() { use Role::*; }").unwrap();
+        graph.add("", "fixture.rs", &file, &[]);
+        let (edges, issues) = graph.finish();
+        assert!(edges.is_empty());
+        assert!(
+            issues
+                .iter()
+                .any(|s| s.contains("unresolved glob") && s.ends_with("Role"))
         );
     }
 

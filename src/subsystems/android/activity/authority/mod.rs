@@ -12,7 +12,7 @@
 //!
 //! Calls from another process, out of order or naming another activity are
 //! refused. What the authority cannot answer faithfully is refused with
-//! `UnsupportedOperationException` and logged as `unanswered`.
+//! `UnsupportedOperationException` and logged as `activity.refused` without the exception text.
 use super::{
     bind::{self, BindApplication},
     configuration::Configuration,

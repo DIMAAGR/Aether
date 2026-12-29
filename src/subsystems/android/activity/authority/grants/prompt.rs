@@ -103,40 +103,30 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
     }
 
-    /// The user answered the list on screen. `u16::MAX` is nobody.
-
+    /// Write the nullable PermissionInfo or the scalar decision only after
+    /// validation, so failures always start with an empty reply.
     pub(in super::super) fn permission_manager(&mut self, call: &Call<'_>) -> Parcel {
         let mut reply = Writer::default();
-        if call.code == GET_PERMISSION_INFO {
-            match self.permission_info(call) {
-                Ok(Some(info)) => {
-                    reply.i32(0).i32(1);
+        let result = if call.code == GET_PERMISSION_INFO {
+            self.permission_info(call).map(|info| {
+                reply.i32(0).i32(i32::from(info.is_some()));
+                if let Some(info) = info {
                     info.write_to(&mut reply);
                 }
-                Ok(None) => {
-                    reply.i32(0).i32(0);
-                }
-                Err(Refusal::Exception(exception, reason)) => {
-                    eprintln!(
-                        "activity-authority: unanswered permissionmgr code={} exception={exception} reason={reason:?}",
-                        call.code
-                    );
-                    reply.i32(exception).string(&reason).i32(0);
-                }
-            }
-            return Parcel::new(reply.bytes, Vec::new());
-        }
-        match self.own_permission(call) {
-            Ok(answer) => {
+            })
+        } else {
+            self.own_permission(call).map(|answer| {
                 reply.i32(0).i32(answer);
-            }
-            Err(Refusal::Exception(exception, reason)) => {
-                eprintln!(
-                    "activity-authority: unanswered permissionmgr code={} exception={exception} reason={reason:?}",
-                    call.code
-                );
-                reply.i32(exception).string(&reason).i32(0);
-            }
+            })
+        };
+        if let Err(Refusal::Exception(exception, reason)) = result {
+            super::super::transport::write_refusal(
+                &mut reply,
+                "permissionmgr",
+                call.code,
+                exception,
+                &reason,
+            );
         }
         Parcel::new(reply.bytes, Vec::new())
     }

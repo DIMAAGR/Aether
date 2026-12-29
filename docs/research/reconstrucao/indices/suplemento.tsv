@@ -51,6 +51,7 @@ tools/architecture/metrics.rs	AET-242	Análise estrutural e oráculos imutáveis
 tools/architecture/migration.py	AET-253	Reconciliação da árvore proposta com o índice
 tools/architecture/review.py	AET-242	Análise estrutural e oráculos imutáveis da campanha
 tools/architecture/site_catalog.py	AET-244	Validação de recibos por corpo, configuração e revisão de fontes
+tools/architecture/site_operations.py	AET-244	Vínculo de operação a ponto ou intervalo do catálogo e prova externa
 tools/architecture/sites.rs	AET-244	Catálogo de pontos por variante e fronteiras opacas de instrumentação
 tools/architecture/test_activity_identity.py	AET-242	Identidade da fachada de activity e da árvore protegida do Binder
 tools/architecture/test_focused.py	AET-242	Análise estrutural e oráculos imutáveis da campanha

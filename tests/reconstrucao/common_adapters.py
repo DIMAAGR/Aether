@@ -93,13 +93,14 @@ struct Call<'a>{code:u32, label:&'a str, partial:usize}
 enum Refusal { Exception(i32,String) }
 struct Owner;
 thread_local!{static LOG:std::cell::RefCell<String>=Default::default()}
-macro_rules! eprintln { ($($args:tt)*) => { LOG.with(|log| {
-    use std::fmt::Write;
-    write!(log.borrow_mut(),$($args)*).unwrap()
+// Preserve the preallocated destination, including the final newline.
+macro_rules! writeln { ($stream:expr,$($args:tt)*) => { LOG.with(|log| {
+    use std::fmt::Write as _;
+    std::writeln!(log.borrow_mut(),$($args)*)
 }) } }
 mod transport {
     use super::*;
-""" + counted(transport, "service_reply") + r"""
+""" + item(transport, "report_refusal") + item(transport, "write_refusal") + counted(transport, "service_reply") + r"""
 }
 mod service {
     use super::*;
@@ -139,7 +140,8 @@ fn main(){
                 assert_eq!(bytes,[low,255,255,255,2,0,0,0,0x3c,0xd8,0x19,0xdf,0,0,0,0,0,0,0,0]);
                 assert!(bytes.capacity()<=64);
                 LOG.with(|log|assert_eq!(*log.borrow(),
-                    format!("activity-authority: unanswered {label} code=43 reason=\"🌙\"")));
+                    format!("level=WARN event=activity.refused service={label} code=43 exception={}\n",
+                            if label=="locale" {-1} else {-3})));
             }
         }
     }

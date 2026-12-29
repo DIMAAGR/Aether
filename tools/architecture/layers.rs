@@ -19,6 +19,8 @@ pub(crate) struct Graph {
     // Only the site visitor gathers value declarations. Layer policy keeps
     // its conservative lookup even if a module has a same-named import.
     site_functions: Option<BTreeSet<String>>,
+    // Enum constructors do not create modules or dependency graph nodes.
+    site_variants: BTreeMap<String, BTreeSet<String>>,
     pub(crate) children: Vec<(String, Option<String>)>,
     aliases: BTreeMap<String, BTreeSet<(String, String)>>,
     blocks: usize,
@@ -258,6 +260,10 @@ impl<'ast> Visit<'ast> for Collector<'_> {
 impl Graph {
     // Sites use the same alias rules without adding binary or interface
     // modules to the runtime dependency graph. Resolve only after the walk.
+    pub(crate) fn site_enum(&mut self, scope: &str, name: &str, variants: BTreeSet<String>) {
+        self.site_variants.insert(join(scope, name), variants);
+    }
+
     pub(crate) fn site_item(&mut self, scope: &str, file: &str, item: &syn::Item) {
         self.declare(scope, item);
         let functions = self.site_functions.get_or_insert_with(BTreeSet::new);
@@ -265,7 +271,8 @@ impl Graph {
             functions.insert(join(scope, &f.sig.ident.unraw().to_string()));
         }
         if let syn::Item::Mod(m) = item {
-            self.modules.insert(join(scope, &m.ident.unraw().to_string()));
+            self.modules
+                .insert(join(scope, &m.ident.unraw().to_string()));
         }
         if let syn::Item::Use(u) = item {
             Collector {

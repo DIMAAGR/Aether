@@ -26,12 +26,14 @@ impl<A: App> ActivityAuthority<'_, A> {
             self.answer_session(call, input_file, &mut reply, &mut offsets, &mut file_out)
         };
         if let Err(Refusal::Exception(exception, reason)) = result {
-            eprintln!(
-                "package-installer: unanswered node={} code={} exception={exception} reason={reason:?}",
-                call.node, call.code
-            );
             let mut err = Writer::default();
-            err.i32(exception).string(&reason).i32(0);
+            super::super::transport::write_refusal(
+                &mut err,
+                "installer",
+                call.code,
+                exception,
+                &reason,
+            );
             return Parcel::new(err.bytes, Vec::new());
         }
         let mut parcel = Parcel::new(reply.bytes, offsets);

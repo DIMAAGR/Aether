@@ -95,6 +95,16 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Activity dispatch and ownership checks](../research/reconstrucao/metodos_b3f0ac01.md).** Checked 7,785 method records, 1,323 unique selectors and frozen input integrity. The active Core compiled with warnings.
+
+**2026-12-29 · [AET-253](../../tasks/253-preservacao-isolamento.md) · [Health cycle receipt](../research/reconstrucao/triagem_ben17.md).** The offline validator rejected a late cleanup error even with a complete local sequence. No runtime measurement was performed.
+
+**2026-12-29 · [AET-245](../../tasks/245-perfil-controles.md) · [Activity exception diagnostics](../research/reconstrucao/tdd_transport_reason.md).** The Binder response preserved exception bytes. The stderr record excluded free text. Grant rollback and refusal paths passed the closed-pipe control.
+
+**2026-12-29 · [AET-244](../../tasks/244-perfil-hierarquico.md) · [Operation evidence and enum imports](../research/reconstrucao/tdd_site_globs.md).** Seven local enum imports resolved and all 50 candidate calls remained in the two scanned variants. There are 196 unresolved entries.
+
+**2026-12-29 · [AET-165](../../tasks/165-contrato-gates.md) · [Health subscription ownership](../research/reconstrucao/tdd_health_cleanup.md).** All four native cancellation probes returned zero and descriptor counts returned to baseline. Five injected Binder failures retained a simulated reference despite zero local consumers.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Method and instrumentation inventories](../research/reconstrucao/metodos_fe76cecc.md).** Reviewed 7,780 methods across four scopes. The staged scan found 19 textual and 30 structural groups. Legacy integrity passed after restoring formatting in the manifest tests.
 
 **2026-12-29 · [AET-253](../../tasks/253-preservacao-isolamento.md) · [Measurement receipts](../research/reconstrucao/tdd_bench_capture.md).** Eight synthetic controls checked measurement sources, replica binding and preservation of the original logs. No timing campaign ran.

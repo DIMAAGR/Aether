@@ -114,10 +114,14 @@ impl Documents {
         match self.serve(call) {
             Ok(parcel) => parcel,
             Err(Refusal::Exception(code, reason)) => {
-                // The reason never names a file.
-                eprintln!("documents: refused code={} reason={reason:?}", call.code);
                 let mut reply = Writer::default();
-                reply.i32(code).string(&reason).i32(0);
+                super::super::transport::write_refusal(
+                    &mut reply,
+                    "documents",
+                    call.code,
+                    code,
+                    &reason,
+                );
                 Parcel::new(reply.bytes, Vec::new())
             }
         }

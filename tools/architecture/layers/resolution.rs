@@ -162,9 +162,85 @@ impl Graph {
             .insert(name.unraw().to_string(), visibility(scope, vis));
     }
 
+    // Proof for enum globs only. Check each reexport from its own declaring
+    // scope so a private implementation module may expose a public enum,
+    // without making a direct path into that private module accessible.
+    fn enum_source(
+        &self,
+        scope: &str,
+        path: &str,
+        exposed: &str,
+        budget: &mut usize,
+    ) -> Option<String> {
+        *budget = budget.checked_sub(1)?;
+        let mut parts = path.split("::").peekable();
+        let head = *parts.peek()?;
+        let mut base = match head {
+            "crate" => {
+                parts.next();
+                String::new()
+            }
+            "self" => {
+                parts.next();
+                module(scope).to_owned()
+            }
+            "super" => {
+                let mut parent = module(scope);
+                while parts.peek() == Some(&"super") {
+                    if parent.is_empty() {
+                        return None;
+                    }
+                    parent = parent.rsplit_once("::").map_or("", |(p, _)| p);
+                    parts.next();
+                }
+                parent.to_owned()
+            }
+            _ => {
+                let mut current = scope;
+                while !self
+                    .names
+                    .get(current)
+                    .is_some_and(|names| names.contains_key(head))
+                {
+                    if current == module(current) {
+                        return None;
+                    }
+                    current = current.rsplit_once("::")?.0;
+                }
+                current.to_owned()
+            }
+        };
+        while let Some(part) = parts.next() {
+            let access = self.names.get(&base)?.get(part)?;
+            // An alias can expose a public leaf through a private module,
+            // but cannot widen the visibility of the leaf itself.
+            if !visible(scope, access) || (parts.peek().is_none() && !visible(exposed, access)) {
+                return None;
+            }
+            let key = join(&base, part);
+            if let Some(bindings) = self.aliases.get(&key) {
+                if bindings.len() != 1 {
+                    return None;
+                }
+                let (_, next) = bindings.first()?;
+                base = self.enum_source(&base, next, access, budget)?;
+            } else {
+                base = key;
+            }
+        }
+        Some(base)
+    }
+
     fn glob_target(&self, glob: &Glob) -> Option<String> {
         let target = self.resolve_path(&glob.scope, &glob.path, true)?;
-        (target != glob.scope && self.modules.contains(&target)).then_some(target)
+        if target != glob.scope && self.modules.contains(&target) {
+            return Some(target);
+        }
+        if self.site_variants.is_empty() {
+            return None;
+        }
+        let source = self.enum_source(&glob.scope, &glob.path, &glob.visible, &mut 32)?;
+        self.site_variants.contains_key(&source).then_some(source)
     }
 
     fn publish_glob(&mut self, glob: &Glob, target: &str, name: String) -> bool {
@@ -203,16 +279,24 @@ impl Graph {
                 let Some(target) = self.glob_target(glob) else {
                     continue;
                 };
-                let Some(items) = self.names.get(&target) else {
+                let candidates: Vec<_> = if let Some(variants) = self.site_variants.get(&target) {
+                    variants
+                        .iter()
+                        .filter(|name| !explicit.contains(&join(&glob.scope, name)))
+                        .cloned()
+                        .collect()
+                } else if let Some(items) = self.names.get(&target) {
+                    items
+                        .iter()
+                        .filter(|(name, access)| {
+                            visible(&glob.scope, access)
+                                && !explicit.contains(&join(&glob.scope, name))
+                        })
+                        .map(|(name, _)| name.clone())
+                        .collect()
+                } else {
                     continue;
                 };
-                let candidates: Vec<_> = items
-                    .iter()
-                    .filter(|(name, access)| {
-                        visible(&glob.scope, access) && !explicit.contains(&join(&glob.scope, name))
-                    })
-                    .map(|(name, _)| name.clone())
-                    .collect();
                 for name in candidates {
                     changed |= self.publish_glob(glob, &target, name);
                 }

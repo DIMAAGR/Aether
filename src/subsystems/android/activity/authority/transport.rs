@@ -1,5 +1,59 @@
 use super::*;
 
+// Labels are selected by this transport. Keep the allowlist here so even
+// an accidental literal from a new caller cannot introduce a free field.
+fn report_refusal(service: &'static str, code: u32, exception: i32) {
+    use std::io::Write as _;
+    let service = match service {
+        "activity" | "locale" | "uimode" | "permissionmgr" | "documents" | "document-grant"
+        | "installer" | "media" | "broadcast" | "provider" | "cover" => service,
+        _ => "unknown",
+    };
+    let _ = writeln!(
+        std::io::stderr(),
+        "level=WARN event=activity.refused service={service} code={code} exception={exception}"
+    );
+}
+
+/// Only the response carries the exception text. Its contents may include
+/// a URI, a host error or an application value. Callers supply an empty
+/// value writer after discarding any partial result and object offsets.
+pub(super) fn write_refusal(
+    reply: &mut Writer,
+    service: &'static str,
+    code: u32,
+    exception: i32,
+    reason: &str,
+) {
+    reply.i32(exception).string(reason).i32(0);
+    report_refusal(service, code, exception);
+}
+
+fn report_io(operation: &'static str, error: &io::Error) {
+    use std::io::Write as _;
+    let kind = error.kind();
+    let _ = writeln!(
+        std::io::stderr(),
+        "level=WARN event=activity.io operation={operation} kind={kind:?}"
+    );
+}
+
+fn report_failure(operation: &'static str, exception: i32) {
+    use std::io::Write as _;
+    let _ = writeln!(
+        std::io::stderr(),
+        "level=WARN event=activity.failed operation={operation} exception={exception}"
+    );
+}
+
+fn notice(event: &'static str, code: u32) {
+    use std::io::Write as _;
+    let _ = writeln!(
+        std::io::stderr(),
+        "level=WARN event=activity.{event} code={code}"
+    );
+}
+
 pub(super) fn service_reply(
     service: &'static str,
     call: &Call<'_>,
@@ -9,10 +63,6 @@ pub(super) fn service_reply(
     let mut reply = Writer::default();
     reply.i32(0);
     if let Err(Refusal::Exception(code, reason)) = answer(&mut reply) {
-        eprintln!(
-            "activity-authority: unanswered {service} code={} reason={reason:?}",
-            call.code
-        );
         // Drop any partial payload, retaining at most the small allocation
         // used for the status and a scalar result if finish rejected input.
         const SCALAR_CAPACITY: usize = 16;
@@ -21,7 +71,7 @@ pub(super) fn service_reply(
         } else {
             reply = Writer::default();
         }
-        reply.i32(code).string(&reason).i32(0);
+        write_refusal(&mut reply, service, call.code, code, &reason);
     }
     Parcel::new(reply.bytes, Vec::new())
 }
@@ -56,7 +106,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 }
             }
             Err(error) => {
-                eprintln!("media: changes of the storage not followed: {error}");
+                report_io("media-watch", &error);
                 self.observed = Some(None);
             }
         }
@@ -72,8 +122,14 @@ impl<A: App> ActivityAuthority<'_, A> {
         };
         for sender in facades.due_alarms()? {
             match self.send_pending(Some(sender), None, None) {
-                Ok(result) => eprintln!("alarm: fired result={result}"),
-                Err(Refusal::Exception(_, reason)) => eprintln!("alarm: not delivered: {reason}"),
+                Ok(result) => {
+                    use std::io::Write as _;
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "level=INFO event=activity.alarm result={result}"
+                    );
+                }
+                Err(Refusal::Exception(exception, _)) => report_failure("alarm", exception),
             }
         }
         Ok(())
@@ -144,9 +200,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 // The choice is already saved. A session that cannot apply
                 // it now still opens with it the next time.
                 if self.window_drawn
-                    && let Err(Refusal::Exception(_, reason)) = self.change_language(tag)
+                    && let Err(Refusal::Exception(exception, _)) = self.change_language(tag)
                 {
-                    eprintln!("activity-authority: language kept for the next launch: {reason}");
+                    report_failure("language", exception);
                 }
             }
         }
@@ -236,7 +292,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         if let Some(at) = (self.providers.iter()).position(|known| u64::from(known.1) == cookie) {
             let (_, provider) = self.providers.swap_remove(at);
             if let Err(error) = self.app.forget(provider, true) {
-                eprintln!("activity-authority: release dead provider failed: {error}");
+                report_io("provider-release", &error);
             }
         }
         if self
@@ -245,7 +301,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         {
             self.state = State::Lost;
             if let Err(error) = self.release_thread(true) {
-                eprintln!("activity-authority: release dead thread failed: {error}");
+                report_io("thread-release", &error);
             }
         }
     }
@@ -256,10 +312,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
 
     fn answer_with_file(&mut self, call: &Call<'_>, input_file: Option<&File>) -> Parcel {
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
-            eprintln!(
-                "activity-authority: unknown node={} code={} uid={}",
-                call.node, call.code, call.uid
-            );
+            notice("unknown", call.code);
             return Parcel::new(UNKNOWN_TRANSACTION.to_le_bytes().to_vec(), Vec::new());
         }
         let session = matches!(call.node, USER_NODE | MOUNT_NODE | STORAGE_STATS_NODE);
@@ -480,11 +533,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             _ => match self.dispatch(call) {
                 Ok(parcel) => return parcel,
                 Err(Refusal::Exception(exception, reason)) => {
-                    eprintln!(
-                        "activity-authority: unanswered node={} code={} uid={} exception={exception} reason={reason:?}",
-                        call.node, call.code, call.uid
-                    );
-                    reply.i32(exception).string(&reason).i32(0);
+                    write_refusal(&mut reply, "activity", call.code, exception, &reason);
                 }
             },
         }
@@ -502,23 +551,23 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             return;
         }
         if call.node == ACTIVITY_MANAGER_NODE && call.code == broadcasts::FINISH {
-            if let Err(Refusal::Exception(_, reason)) = self.receiver_finished(call) {
-                eprintln!("broadcasts: finish: {reason}");
+            if let Err(Refusal::Exception(exception, _)) = self.receiver_finished(call) {
+                report_refusal("broadcast", call.code, exception);
             }
             return;
         }
         if call.node == ACTIVITY_MANAGER_NODE && call.code == neighbors::providers::REMOVE_PROVIDER
         {
             let mut request = Reader::with_objects(call.parcel, call.objects);
-            if let Err(Refusal::Exception(_, reason)) =
+            if let Err(Refusal::Exception(exception, _)) =
                 self.provider_call(call, &mut request, &mut Writer::default())
             {
-                eprintln!("neighbors: provider: {reason}");
+                report_refusal("provider", call.code, exception);
             }
             return;
         }
         if (FIRST_SENDER_NODE..services::FIRST_SERVICE_NODE).contains(&call.node) {
-            eprintln!("activity-authority: PendingIntent not sent, no component receives it");
+            notice("pending-unhandled", call.code);
             return;
         }
         if matches!(call.node, documents::PROVIDER_NODE | media::PROVIDER_NODE) {
@@ -535,7 +584,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 Err(io::ErrorKind::PermissionDenied.into())
             };
             if let Err(error) = answered {
-                eprintln!("provider: unanswered oneway code={}: {error}", call.code);
+                report_io("provider-type", &error);
             }
             return;
         }
@@ -545,7 +594,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             {
                 facades.oneway(call, &self.start.bind.package_name);
             } else {
-                eprintln!("activity-authority: rejected facade notification");
+                notice("facade-rejected", call.code);
             }
             return;
         }
@@ -558,13 +607,13 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     ..*call
                 });
             } else {
-                eprintln!("activity-authority: rejected package notification");
+                notice("package-rejected", call.code);
             }
             return;
         }
         if call.node == self.handoff.node() && call.code == WINDOW_SIZED {
             if !self.window_sized(call) {
-                eprintln!("activity-authority: rejected window size notification");
+                notice("size-rejected", call.code);
             }
             return;
         }
@@ -581,15 +630,17 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     self.window_drawn(pid);
                 } else if pid == self.start.pid {
                     self.window_presented = true;
-                    if let Err(Refusal::Exception(_, reason)) = self.cover() {
-                        eprintln!("activity-authority: {reason}");
+                    if let Err(Refusal::Exception(exception, _)) = self.cover() {
+                        report_refusal("cover", call.code, exception);
                     }
                 }
             } else {
-                eprintln!("activity-authority: rejected window draw notification");
+                notice("draw-rejected", call.code);
             }
             return;
         }
+        // These manager opcodes are disjoint. Check the node, code and
+        // session before consuming the token so every route starts at byte 0.
         let mut request = Reader::with_objects(call.parcel, call.objects);
         if call.node == ACTIVITY_MANAGER_NODE
             && call.code == services::SERVICE_DONE_EXECUTING
@@ -603,12 +654,11 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             && call.code == GET_MIME_TYPE_FILTER_ASYNC
             && self.session_notification(call)
         {
-            let mut request = Reader::with_objects(call.parcel, call.objects);
             if let Err(error) = request
                 .interface(ACTIVITY_MANAGER)
                 .and_then(|()| self.mime_type(&mut request))
             {
-                eprintln!("activity-authority: type not answered: {error}");
+                report_io("mime-type", &error);
             }
             return;
         }
@@ -616,27 +666,19 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             && call.code == processes::FROZEN_BINDER_TRANSACTION_DETECTED
             && self.session_notification(call)
         {
-            let mut request = Reader::with_objects(call.parcel, call.objects);
             let parsed = request.interface(ACTIVITY_MANAGER).and_then(|()| {
-                let debug_pid = request.i32()?;
-                let code = request.i32()?;
-                let flags = request.i32()?;
-                let err = request.i32()?;
-                finish(&request).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
-                Ok((debug_pid, code, flags, err))
+                // Parse all four fields for the wire contract. Their values
+                // are supplied by the sender and do not belong in a log.
+                for _ in 0..4 {
+                    request.i32()?;
+                }
+                finish(&request).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))
             });
-            match parsed {
-                Ok((debug_pid, code, flags, err)) if call.objects.is_empty() => {
-                    eprintln!(
-                        "activity-authority: frozen binder notice debug_pid={debug_pid} code={code} flags={flags:#x} err={err}"
-                    );
-                }
-                _ => {
-                    eprintln!(
-                        "activity-authority: rejected frozen binder notice uid={}",
-                        call.uid
-                    );
-                }
+            if parsed.is_ok() && call.objects.is_empty() {
+                use std::io::Write as _;
+                let _ = writeln!(std::io::stderr(), "level=INFO event=activity.frozen-notice");
+            } else {
+                notice("frozen-rejected", call.code);
             }
             return;
         }
@@ -656,10 +698,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 _ => false,
             };
         if !accepted {
-            eprintln!(
-                "activity-authority: unanswered oneway node={} code={} uid={}",
-                call.node, call.code, call.uid
-            );
+            notice("oneway-unhandled", call.code);
         }
     }
 
