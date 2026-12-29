@@ -19,26 +19,48 @@ pub(super) fn settle(volume: &File, owner: [u8; 16], package: &str) -> io::Resul
 
 fn leave_only(apps: &File, current: &str, package: &str) -> io::Result<()> {
     let mut old = Vec::new();
-    let mut kept = false;
+    let mut kept = None;
+    let target = current
+        .strip_prefix("/data/app/")
+        .and_then(|s| s.split_once('/'));
+    let prefix = format!("{package}-");
     for (bucket, directory) in private_files::entries(apps)? {
         if !directory || !bucket.starts_with(b"~~") {
             continue;
         }
         let inside = private_files::open_directory(apps, &bucket)?;
         let names = private_files::entries(&inside)?;
-        let path = |name: &[u8]| [b"/data/app/", bucket.as_slice(), b"/", name].concat();
-        if (names.iter()).any(|(name, _)| path(name) == current.as_bytes()) {
-            kept = true;
-        } else if (names.iter()).all(|(name, _)| name.starts_with(format!("{package}-").as_bytes())) {
+        if let Some((parent, leaf)) = target
+            && bucket == parent.as_bytes()
+            && names.iter().any(|(name, _)| name == leaf.as_bytes())
+        {
+            kept = Some((bucket, inside, leaf.as_bytes()));
+        } else if names.iter().all(|(name, _)| name.starts_with(prefix.as_bytes())) {
             // Also an empty one, whose code was never published.
             old.push((bucket, inside));
         }
     }
-    // Never the only code, whatever the record says.
-    if kept {
-        for (bucket, inside) in old {
-            private_files::remove_tree(apps, &bucket, &inside)?;
-        }
+    let Some((bucket, inside, leaf)) = kept.filter(|_| !old.is_empty()) else {
+        return Ok(());
+    };
+    // A matching directory entry alone could be a link or an empty tree.
+    // Before deleting any alternative, pin both levels and confirm the same
+    // regular base through the volume. Admission still verifies its content.
+    let live = private_files::open_directory(&inside, leaf)?;
+    let base = private_files::entry(&live, b"base.apk")?.metadata;
+    if !base.is_file() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let named = private_files::open_directory(apps, &bucket)?;
+    let current = private_files::open_directory(&named, leaf)?;
+    if !private_files::same_directory(&inside.metadata()?, &named.metadata()?)
+        || !private_files::same_directory(&live.metadata()?, &current.metadata()?)
+    {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    private_files::same_version(&base, &private_files::entry(&current, b"base.apk")?.metadata)?;
+    for (bucket, inside) in old {
+        private_files::remove_tree(apps, &bucket, &inside)?;
     }
     Ok(())
 }

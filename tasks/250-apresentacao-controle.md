@@ -29,3 +29,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_switch_cost.md). R250-SW1 a SW3 passaram. Submódulo switching preserva dono, sessão, ordem de validação e efeitos. Sem nova execução de janela.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_window_packet.md). W2–5 passaram, incluindo [recibos](../docs/research/reconstrucao/tdd_window_state.md). A proposta W6 não entrou no produto por poder mudar o momento de recusa de pacotes inválidos.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_window_inputs.md). W7–8 passaram na implementação Rust isolada. A divergência de autorização Swift e Rust para instalação segue registrada para prova própria.

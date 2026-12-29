@@ -128,15 +128,21 @@ pub(super) fn read(path: &Path) -> io::Result<(Vec<u8>, Vec<Vec<u8>>)> {
     }
     let mut files = Vec::new();
     for entry in fs::read_dir(path)? {
-        let file = entry?.path();
+        // Keep one excess APK as the rejection sentinel. Continue observing
+        // directory errors without building more paths for a refused set.
+        let entry = entry?;
+        if files.len() > MAX_SPLITS + 1 {
+            continue;
+        }
+        let file = entry.path();
         if file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("apk")) {
             files.push(file);
         }
     }
-    files.sort();
     if files.is_empty() || files.len() > MAX_SPLITS + 1 {
         return Err(refused("a pasta precisa ter os APKs de um app"));
     }
+    files.sort();
     let mut base = None;
     let mut others = Vec::new();
     for file in files {

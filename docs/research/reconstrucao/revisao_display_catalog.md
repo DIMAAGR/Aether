@@ -1,0 +1,34 @@
+# AET-247 · Preferências de tela, catálogo e provas de instalação
+
+Referência 93520ed5 em src/core/app. Inventário local com 48 métodos pendentes, 365 sítios de chamada, 15 grupos com 36 ocorrências e dez sítios em laços. Três métodos de catálogo já tinham decisões em [volumes](tdd_volumes.md). Linhas anteriores a DC1–4. A contagem estática não mede economia de tempo.
+
+## display.rs
+
+| Método e linha | Contrato e decisão |
+| --- | --- |
+| WindowShape::as_str 25 e parse 33 | Aceitar exatamente 16:9 ou 9:16, sem recortar o registro. Manter o padrão Wide. |
+| PreferenceError::fmt 43 e source 49 | Preservar mensagem externa de InvalidData e permitir distinguir a causa UTF-8. |
+| read_preference 57, read_window_shape 73, read_graphics_engine 138 | Leitura de objeto privado com limite de 8 ou 16 bytes antes do parser puro em core/services/configuration.rs 13–28. Somente ausência é fallback. |
+| preference_dir 132, window_shape 77, graphics_engine 158, zoom 173 | Manter nova consulta a cada leitura. Preferências globais mutáveis. Zoom usa trim e valores enumerados e tolera NotFound ao obter a raiz. Forma e motor distinguem falha de descoberta do diretório de falta do arquivo. Os consumidores têm políticas distintas de fallback em activity/regime.rs 367 e 538–546 e graphics.rs 21. |
+| set_window_shape 85, write_graphics_engine 148, set_graphics_engine 166, set_zoom 184 | Conservar publicação de objeto fechado na raiz da conta e recusa de percentual inválido antes de criar diretórios. Interfaces em interfaces/cli/mod.rs 752–795. A proteção do último objeto não constitui por si mesma uma verificação de todos os pais da árvore. |
+| opening 101 | **DC4**. Manter a precedência da janela salva que cabe na tela, desconto saturado de título, orientação da Activity, ordem de divisões inteiras e limites. platforms/macos/user_display.rs 56–66 filtra mínimos e valores não finitos, mas a conversão de f64 para u32 pode chegar ao máximo do tipo. Produtos intermediários precisam de domínio maior antes de limitar o resultado. O mínimo de 432 pontos ainda pode exceder uma tela diminuta, escolha de política fora deste recorte. |
+| visual_configuration 197, parse_display 201, private_display 219 | Três consumos de next correspondem a largura, altura e densidade. Exigir campos decimais, validação de DisplayConfiguration e ausência de extras. O perfil compilado é lido em regime.rs 371 e session_broker.rs 67. Preservar entropia, pipe e revogação por sessão. Não compartilhar uma concessão para poupar inicialização. |
+
+## activity/catalog.rs
+
+* admit 18 e visual_profile 50. **DC1**. A busca do launcher em uma linha admitida era repetida sobre o mesmo manifesto. O contrato Declares em subsystems/android/package/inventory.rs 62 expõe referências de Inventory e Outline. Selecionar uma vez após as verificações de identidade. Conservar o primeiro item correspondente mesmo se estiver desativado, os dois diagnósticos de ausência e a segunda busca pelo alvo real de um alias. Continuar rejeitando sharedUserId, processos proibidos e ABI incompatível. Chamadores em admission_check.rs 239 e 316, activity/regime.rs 203, package_cache.rs 484, system_profile.rs 984, visual/external.rs 71 e visual/installation_identity.rs 57. Um parecer anterior não substitui a verificação de outro inventário.
+* same_record 87 e names 108. **DC2**. O catálogo compara o registro completo exceto o dispositivo que pode mudar ao montar APFS. Conservar UTF-8, LF final, separadores exatos, número de campos, dispositivo armazenado interpretável como u64 e sufixo idêntico. Comparar por fatias sem alocar dois vetores. names verifica apenas a posição do digest para classificar instalação externa. Esse atalho não aprova abertura.
+* Entry::pins 116, identity 122, pinned 135 e inspect 145. Preservar o par signatário e componente, comprimento ASCII de cada quadro, ordem de bytes e separação entre titular de volume, catálogo e launcher. activity/managed.rs 149 envia os quadros fixados. inspect aplica novamente a admissão sobre os bytes em instalação ou migração.
+* Entry::record_for 159, resolve 175 e resolve_with_digest 188. Não mudar o formato AET1. Comparar proprietário do diretório e do volume, digest, dispositivos atuais e inode. A leitura de 512 bytes e a publicação sem substituição em NotFound continuam separadas do diagnóstico de ausência. Não reusar uma comprovação após IPC.
+* Entry::preparation 224, installation 239 e send 264. Setup conserva o FD de volume, código e dono ao preparar. Na instalação ainda não há dono, a entrada é arquivo regular limitado aberto sem seguir links e sem bloquear em FIFO. A cópia é comparada com o digest e inspecionada antes de enviar. As duas escritas são prefixo big endian e conteúdo do registro, usados em activity.rs no adaptador hospedado. Não constituem admissão de worker.
+
+## activity/visual/installation_identity.rs
+
+* PendingApp::identity 25, from_inventory 36, from_inventory_for 42, check 65, check_for 69, filename 83 e hex_digest 88. Manter UID de aplicação, signatário opcional só no caminho autenticado correspondente, nome, classe, versão, target, reservas e digest minúsculo de 64 caracteres. A projeção para lista não cria AdmittedApp.
+* NativeFreshSettingsProof::launcher_record 117, publish 132 e keep 139. Manter titular e inode fixados, verificação do volume e transferência do registro junto à publicação de dados. Ausência de registro não inicia migração. A segunda consulta de inode envolve leitura de titular, preservada junto ao contrato de check_volume.
+* rebind 148 e reopen 164. **DC3**. Na atualização comparar a parte anterior ao último espaço sem copiar ambos os prefixos. Preservar o comportamento da atualização de digest, inclusive ausência, divergência de dono e ausência de escrita quando o registro já coincide. A reabertura exige o registro completo. O prefixo sozinho não autoriza abrir. Consumidores em activity/visual.rs 430, 1169, 1224 e 1280.
+* check_volume 180. Em activity/volume.rs 112–137 a dupla observação envolve a rejeição de tabelas Android concorrentes e arquivos de recuperação, identidade do diretório do usuário e binding. Remover um dos lados enfraqueceria a prova.
+* InstallationIdentity::new 200, check_signature 224 e check_installed 251. Verificar um único signatário, esquema, digest, usuário, inode e estado. AETP1 ainda permite listagem e requer migração explícita para Settings. A reconstrução a partir de metadados não substitui autenticação criptográfica.
+* record 270 e parse 298. Manter schemas exatos de 11 e 14 campos, versões v2/v3, UID, sistema, produto e origem imutável. Serializar e comparar novamente garante representação canônica. O limite de entrada vem de visual/pending.rs. O protótipo SessionIdentity no módulo de testes não é autoridade disponível em produção.
+
+[Pilotos e evidência](tdd_display_catalog.md). A API de preferências compartilhada por Settings e CLI permanece inalterada.

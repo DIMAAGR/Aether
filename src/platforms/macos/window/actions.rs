@@ -131,9 +131,14 @@ impl Desk {
             // sheet waits for the user even behind another program.
             11 | 12 | 17 if !scene.ready || scene.sheet => return None,
             11 => {
-                let [kept, app, question, works] = text.split('\n').collect::<Vec<_>>()[..] else {
+                let mut fields = text.split('\n');
+                let kept = fields.next()?;
+                let app = fields.next()?;
+                let question = fields.next()?;
+                let works = fields.next()?;
+                if fields.next().is_some() {
                     return None;
-                };
+                }
                 return Some(Act::Permission {
                     kept: match kept {
                         "0" => Kept::WhileOpen,
@@ -222,9 +227,11 @@ impl Desk {
                 })
             }
             15 => {
-                let [choosing, mime, folder] = text.splitn(3, '\n').collect::<Vec<_>>()[..] else {
-                    return None;
-                };
+                // The path may contain newlines. Parse it before consuming the claim.
+                let mut fields = text.splitn(3, '\n');
+                let choosing = fields.next()?;
+                let mime = fields.next()?;
+                let folder = fields.next()?;
                 (self.claimed(scene)? == 1).then(|| Act::Show {
                     folder: folder.into(),
                     mime: mime.into(),
@@ -285,26 +292,26 @@ pub(super) fn web(text: &str) -> bool {
         return false;
     }
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let labels: Vec<_> = host.split('.').collect();
+    if host.len() > 253 {
+        return false;
+    }
+    let Some((_, last)) = host.rsplit_once('.') else {
+        return false;
+    };
     let inside = ["local", "localhost", "internal"];
     let word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-';
-    host.len() <= 253
-        && labels.len() > 1
-        && labels.iter().all(|label| {
-            (1..=63).contains(&label.len())
-                && !label.starts_with('-')
-                && !label
-                    .as_bytes()
-                    .get(..4)
-                    .is_some_and(|start| start.eq_ignore_ascii_case(b"xn--"))
-                && !label.ends_with('-')
-                && label.bytes().all(word)
-        })
-        && labels.last().is_some_and(|last| {
-            last.len() >= 2
-                && last.bytes().all(|byte| byte.is_ascii_alphabetic())
-                && !inside.iter().any(|name| last.eq_ignore_ascii_case(name))
-        })
+    host.split('.').all(|label| {
+        (1..=63).contains(&label.len())
+            && !label.starts_with('-')
+            && !label
+                .as_bytes()
+                .get(..4)
+                .is_some_and(|start| start.eq_ignore_ascii_case(b"xn--"))
+            && !label.ends_with('-')
+            && label.bytes().all(word)
+    }) && last.len() >= 2
+        && last.bytes().all(|byte| byte.is_ascii_alphabetic())
+        && !inside.iter().any(|name| last.eq_ignore_ascii_case(name))
 }
 
 /// The place in a list, for a language and for an account.

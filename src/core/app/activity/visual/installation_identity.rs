@@ -151,8 +151,11 @@ impl NativeFreshSettingsProof {
             result => result?.0,
         };
         let (_, record) = Self::launcher_record(entry, volume)?;
-        let whose = |record: &[u8]| record.rsplitn(2, |b| *b == b' ').nth(1).map(<[u8]>::to_vec);
-        if whose(&old) != whose(record.as_bytes()) {
+        // Updating the APK can change only the final digest field.
+        fn volume_prefix(record: &[u8]) -> Option<&[u8]> {
+            record.rsplitn(2, |b| *b == b' ').nth(1)
+        }
+        if volume_prefix(&old) != volume_prefix(record.as_bytes()) {
             return Err(DENIED.into());
         }
         if old != record.as_bytes() {

@@ -95,6 +95,16 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Darwin mappings and interface enumeration](../research/reconstrucao/tdd_memory_maps.md).** NET1 and MAP1–2 passed with controlled adapters. Single RW transition on RW load and one page-size lookup per placement. Offline serial CLI checks passed with profiling and without defaults. Frozen test hashes match.
+
+**2026-12-28 · [AET-250](../../tasks/250-apresentacao-controle.md) · [Keyboard and action parsing](../research/reconstrucao/tdd_window_inputs.md).** W7–8 passed in isolated Rust code. Key-down allocations fell from 16 to 3. AppKit was outside the measurement.
+
+**2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Installation inputs and display policy](../research/reconstrucao/tdd_visual_inputs.md).** AD1–3, VIN1–4 and DC1–4 passed. Pinned the recorded code before cleanup. Reused normal-profile permission projection and launcher lookup. No live display test.
+
+**2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Notification input and channel replies](../research/reconstrucao/tdd_notifications.md).** NTF1–6 passed. Four malformed requests no longer mutate state. Group list allocations fell from 21 to 1 in the fixture.
+
+**2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Job wakeups and network callbacks](../research/reconstrucao/tdd_network_follow.md).** JBR1–11 passed in focused pilots. One watch before waiting and zero after the last job. Eight recipients now need one shared link encoding per change, none on loss. Simulated route changes, no Android boot.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Natural CLI costs and Darwin launch ownership](../research/reconstrucao/tdd_natural.md).** CLI1–4 passed across 7,225 distance pairs. Long unmatched input took zero allocations in the probe. [PR1–2](../research/reconstrucao/tdd_process_policy.md) preserved spawn ownership. Both CLI checks passed with warnings. Legacy hashes matched.
 
 **2026-12-28 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Hosted session cleanup and input lifetime](../research/reconstrucao/tdd_activity_root.md).** AR1–2 passed. A failed manifest write still reaches wait and monitor joins when status is available. [VI1–2](../research/reconstrucao/tdd_visual.md) dropped the source APK before the session.

@@ -114,7 +114,14 @@ fn no_views(request: &mut Reader<'_>) -> io::Result<()> {
 
 /// One line for a title, and no control characters in either.
 fn plain(text: &str, limit: usize, lines: bool) -> String {
-    let mut plain = String::new();
+    // Replacing a control never expands the input. Only truncation can
+    // require extra space, since the ellipsis follows the byte limit.
+    let extra = if text.len() > limit {
+        '…'.len_utf8()
+    } else {
+        0
+    };
+    let mut plain = String::with_capacity(text.len().min(limit) + extra);
     for c in text.chars() {
         let c = match c {
             '\n' if lines => c,
@@ -127,10 +134,12 @@ fn plain(text: &str, limit: usize, lines: bool) -> String {
         }
         plain.push(c);
     }
-    plain.trim().to_owned()
+    plain.truncate(plain.trim_end().len());
+    plain.drain(..plain.len() - plain.trim_start().len());
+    plain
 }
 
-fn action(request: &mut Reader<'_>) -> io::Result<Option<(String, u64)>> {
+fn action(request: &mut Reader<'_>, keep: bool) -> io::Result<Option<(String, u64)>> {
     if !present(request)? {
         return Ok(None);
     }
@@ -144,10 +153,15 @@ fn action(request: &mut Reader<'_>) -> io::Result<Option<(String, u64)>> {
         return Err(unsupported());
     }
     request.take(16)?;
-    Ok(title
-        .map(|title| plain(&title, MAX_TITLE, false))
-        .filter(|title| !title.is_empty())
-        .zip(intent))
+    // The wire still has to be valid even after filling the host buttons.
+    if !keep {
+        return Ok(None);
+    }
+    let Some((title, intent)) = title.zip(intent) else {
+        return Ok(None);
+    };
+    let title = plain(&title, MAX_TITLE, false);
+    Ok((!title.is_empty()).then_some((title, intent)))
 }
 
 /// The notification and, when a part of it was not read, why.
@@ -210,9 +224,10 @@ fn tail(request: &mut Reader<'_>, notice: &mut Notice, inner: bool) -> io::Resul
     }
     let mut actions = Vec::new();
     for _ in 0..count {
-        actions.extend(action(request)?);
+        if let Some(item) = action(request, actions.len() < MAX_ACTIONS)? {
+            actions.push(item);
+        }
     }
-    actions.truncate(MAX_ACTIONS);
     notice.actions = actions;
     no_views(request)?;
     no_views(request)?;

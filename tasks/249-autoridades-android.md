@@ -59,3 +59,7 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_handoff.md). HOF1–4 passaram. Mantida reavaliação quando o pedido é adiado. HOF5 aguarda cruzamento com documentos e permissões.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_document_grants.md). DGR1–4 e 6–7 passaram. A consulta após falha mantém horário e modos. TAKE misto exige concessão completa. Compilação isolada da fixture sem assinatura, comparação real pendente. DGR5 e HOF5 dependem de revisão das entregas tardias.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_network_follow.md). JBR1–11 passaram com fonte controlada, serialização Binder e ciclos de cancelamento e reativação. [Filas e broadcasts](../docs/research/reconstrucao/tdd_jobs_broadcasts.md). Confirmar PF_ROUTE no host e executar o diferencial em lote.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_notifications.md). NTF1–6 passaram. Validar integralmente antes de remover. Grupos ainda percorrem os canais e o limite da resposta continua posterior à montagem.

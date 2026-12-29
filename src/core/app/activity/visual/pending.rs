@@ -187,7 +187,9 @@ pub fn verify_pending_app(package: &str) -> io::Result<PendingApp> {
     };
     let installed_metadata = crate::android::package::authority::Installed {
         manifest: report.inventory.manifest,
-        state: current.stopped.state.package.clone(),
+        // Move only this projection. The verified code stays pinned through
+        // the final check against the original installation.
+        state: current.stopped.state.package,
         libraries,
         signing: None,
         install_source: Default::default(),
@@ -267,8 +269,9 @@ pub(super) fn install(bytes: &[u8]) -> io::Result<bool> {
     let mut published = false;
     let result = (|| {
         private_files::publish(pinned, app.filename().as_bytes(), bytes, false)?;
-        let source_copy = read_source_copy(pinned, &app)?;
-        if source_copy != bytes {
+        // Release the comparison buffer before provisioning. The later check
+        // must still reopen the source after the volume has been prepared.
+        if read_source_copy(pinned, &app)? != bytes {
             return Err(DENIED.into());
         }
         let store = dir.join("volume");

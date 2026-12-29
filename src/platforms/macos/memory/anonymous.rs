@@ -18,7 +18,8 @@ fn native(protection: Protection) -> io::Result<libc::c_int> {
     }
 }
 
-fn check(at: usize, len: usize) -> io::Result<()> {
+/// Devolve a granularidade validada para conferir também o endereço do kernel.
+fn check(at: usize, len: usize) -> io::Result<usize> {
     let page = page_size();
     if len == 0 || at % page != 0 || len % page != 0 || at.checked_add(len).is_none() {
         return Err(io::Error::new(
@@ -26,7 +27,7 @@ fn check(at: usize, len: usize) -> io::Result<()> {
             "intervalo anônimo não alinhado à página",
         ));
     }
-    Ok(())
+    Ok(page)
 }
 
 /// Mapeia `len` bytes anônimos, privados e zerados. Sem `at`, o kernel escolhe
@@ -56,7 +57,7 @@ unsafe fn map_with_placement(
     len: usize,
     protection: Protection,
 ) -> io::Result<usize> {
-    check(address, len)?;
+    let page = check(address, len)?;
     let fixed_flag = if fixed { libc::MAP_FIXED } else { 0 };
     // SAFETY: sem MAP_FIXED, cria um mapeamento novo. Com a flag, o
     // chamador garante a posse exclusiva do intervalo substituído.
@@ -74,7 +75,7 @@ unsafe fn map_with_placement(
         return Err(io::Error::last_os_error());
     }
     let effective = ptr as usize;
-    if (fixed && address != effective) || effective % page_size() != 0 {
+    if (fixed && address != effective) || effective % page != 0 {
         return Err(io::Error::other("mmap devolveu um endereço fora do pedido"));
     }
     Ok(effective)

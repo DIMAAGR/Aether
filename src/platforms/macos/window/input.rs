@@ -50,9 +50,13 @@ fn accented(text: &str) -> Option<(char, u64)> {
         let letter = match mark {
             Some(mark) => (mark == *accent && first.is_ascii_alphabetic()).then_some(first),
             None => {
-                let letters: Vec<_> = letters.chars().collect();
-                let pair = letters.chunks(2).find(|pair| pair[1] == first)?;
-                Some(pair[0])
+                let mut pairs = letters.chars();
+                loop {
+                    let base = pairs.next()?;
+                    if pairs.next()? == first {
+                        break Some(base);
+                    }
+                }
             }
         };
         Some((letter?, u64::from(*key)))
@@ -127,25 +131,27 @@ impl Input {
         if self.held.contains_key(&code) {
             return sent;
         }
-        let presses: Vec<_> = typed
+        let mut presses = typed
             .iter()
             .filter_map(|character| strokes(character, shift))
             .flatten()
-            .collect();
-        for (at, stroke) in presses.iter().enumerate() {
+            .peekable();
+        while let Some(stroke) = presses.next() {
             // A key can be struck again before the finger that typed it is up.
+            let current = letter(stroke);
             self.held.retain(|_, held| {
-                let other = letter(*held) != letter(*stroke);
+                let other = letter(*held) != current;
                 if !other {
                     sent.push(message(KEY_UP, *held));
                 }
                 other
             });
-            sent.push(message(KEY_DOWN, *stroke));
-            if at + 1 == presses.len() {
-                self.held.insert(code, *stroke);
+            sent.push(message(KEY_DOWN, stroke));
+            // Unsupported characters at the end do not release the last stroke.
+            if presses.peek().is_none() {
+                self.held.insert(code, stroke);
             } else {
-                sent.push(message(KEY_UP, *stroke));
+                sent.push(message(KEY_UP, stroke));
             }
         }
         sent

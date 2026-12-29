@@ -87,7 +87,7 @@ enum Target {
 }
 
 /// The result code, data and extras that go from receiver to receiver.
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct Results {
     code: i32,
     data: Option<String>,
@@ -355,6 +355,14 @@ impl<A: App> ActivityAuthority<'_, A> {
         target: &Target,
         delivery: &Delivery<'_>,
     ) -> Result<(), Refusal> {
+        let Some(process) = self.host_of(target) else {
+            return Ok(());
+        };
+        let (code, parcel) = self.receiver_parcel(target, delivery);
+        self.send_in(&process, code, parcel)
+    }
+
+    fn receiver_parcel(&self, target: &Target, delivery: &Delivery<'_>) -> (u32, Parcel) {
         let mut w = Writer::default();
         let mut objects = Vec::new();
         w.interface(bind::DESCRIPTOR);
@@ -387,12 +395,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             Target::Registered { .. } => SCHEDULE_REGISTERED,
             Target::Declared(_) => SCHEDULE_RECEIVER,
         };
-        let parcel = Parcel::new(w.bytes, objects);
-        // A process that ended meanwhile receives nothing.
-        match self.host_of(target) {
-            Some(process) => self.send_in(&process, code, parcel),
-            None => Ok(()),
-        }
+        (code, Parcel::new(w.bytes, objects))
     }
 
     /// The process where the receiver runs.
@@ -521,18 +524,21 @@ impl<A: App> ActivityAuthority<'_, A> {
     /// one is due.
     pub(super) fn attend_broadcasts(&mut self) -> Option<Instant> {
         let now = Instant::now();
-        let mut late = Vec::new();
+        let late = &mut self.broadcasts.late;
+        let before = late.len();
         for record in &mut self.broadcasts.confirmed {
-            record.waiting.retain(|(process, due)| {
-                if *due <= now {
-                    eprintln!("broadcasts: a receiver of {process} did not finish in time");
-                    late.push(process.clone());
+            record.waiting.retain_mut(|(process, due)| {
+                if *due > now {
+                    return true;
                 }
-                *due > now
+                eprintln!("broadcasts: a receiver of {process} did not finish in time");
+                // Each timeout consumes one future reply, even for the
+                // same process. Transfer its name before removing the slot.
+                late.push(std::mem::take(process));
+                false
             });
         }
-        if !late.is_empty() {
-            self.broadcasts.late.extend(late);
+        if late.len() != before {
             self.advance_broadcasts();
         }
         (self.broadcasts.confirmed.iter())
@@ -546,25 +552,27 @@ impl<A: App> ActivityAuthority<'_, A> {
         let mut at = 0;
         while at < self.broadcasts.confirmed.len() {
             while let Some((next, process)) = self.next_receiver(at) {
-                let record = &mut self.broadcasts.confirmed[at];
-                let target = record.targets.remove(next);
+                let target = self.broadcasts.confirmed[at].targets.remove(next);
                 let Some(process) = process else {
                     continue;
                 };
-                let (intent, results) = (record.intent.clone(), record.results.clone());
-                let limit = if intent.flags & FOREGROUND == 0 {
+                let record = &self.broadcasts.confirmed[at];
+                let limit = if record.intent.flags & FOREGROUND == 0 {
                     BACKGROUND_TIMEOUT
                 } else {
                     FOREGROUND_TIMEOUT
                 };
                 let delivery = Delivery {
-                    intent: &intent,
-                    results: &results,
+                    intent: &record.intent,
+                    results: &record.results,
                     ordered: record.ordered,
                     sticky: false,
                     assumed: false,
                 };
-                match self.schedule_receiver(&target, &delivery) {
+                // next_receiver just resolved this process. Finish encoding
+                // from borrowed state before send_in can mutate the session.
+                let (code, parcel) = self.receiver_parcel(&target, &delivery);
+                match self.send_in(&process, code, parcel) {
                     Ok(()) => (self.broadcasts.confirmed[at].waiting)
                         .push((process, Instant::now() + limit)),
                     Err(Refusal::Exception(_, reason)) => {

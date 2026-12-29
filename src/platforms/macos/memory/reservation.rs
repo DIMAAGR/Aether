@@ -12,9 +12,8 @@ use std::{io, ops::Range, ptr::NonNull};
 /// destruídos nos dois caminhos.
 /// Cada intervalo de páginas recebe conteúdo uma única vez, por
 /// [`Reservation::load`]. Depois disso, só páginas `RW` aceitam escrita
-/// ([`Reservation::write`]), e a única mudança de proteção possível é de
-/// `RW` para somente leitura ([`Reservation::make_read_only`]): nenhuma
-/// operação acrescenta escrita ou execução a uma página carregada.
+/// ([`Reservation::write`]). A passagem para `R` ou `RX` retira a escrita
+/// em definitivo ([`Reservation::make_read_only`], [`Reservation::make_executable`]).
 #[derive(Debug)]
 pub struct Reservation {
     base: NonNull<u8>,
@@ -136,7 +135,11 @@ impl Reservation {
                 data.len(),
             );
         }
-        self.protect(&pages, protection)?;
+        // A carga mantém a posse exclusiva destas páginas. A cópia não
+        // altera a proteção RW já aplicada acima.
+        if protection != Protection::ReadWrite {
+            self.protect(&pages, protection)?;
+        }
         if protection == Protection::ReadExecute {
             // SAFETY: intervalo mapeado e pertencente à reserva. A função
             // só faz manutenção de cache pelo endereço virtual.

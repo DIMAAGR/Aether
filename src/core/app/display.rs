@@ -109,6 +109,9 @@ pub(crate) fn opening(
     if let Some(kept) = kept.filter(|[w, h]| *w <= width && *h <= height) {
         return kept;
     }
+    // CoreGraphics extents can span the full u32 range. Scale before
+    // narrowing so the window bounds, not arithmetic overflow, cap the size.
+    let (width, height) = (u64::from(width), u64::from(height));
     // ActivityInfo: portrait, sensorPortrait, reversePortrait, userPortrait
     // and the same four of landscape.
     let shape = match orientation {
@@ -119,11 +122,11 @@ pub(crate) fn opening(
     // A document window of the Mac leaves the desktop in sight around it.
     match shape {
         WindowShape::Wide => {
-            let w = (width * 2 / 3).min(height * 3 / 4 * 16 / 9).clamp(432, 1280);
+            let w = (width * 2 / 3).min(height * 3 / 4 * 16 / 9).clamp(432, 1280) as u32;
             [w, w * 9 / 16]
         }
         WindowShape::Tall => {
-            let h = (height * 3 / 4).min(width * 16 / 9).clamp(432, 800);
+            let h = (height * 3 / 4).min(width * 16 / 9).clamp(432, 800) as u32;
             [h * 9 / 16, h]
         }
     }

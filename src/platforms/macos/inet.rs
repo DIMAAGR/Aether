@@ -156,7 +156,10 @@ pub(crate) fn is_own(address: IpAddr) -> io::Result<bool> {
         // SAFETY: the list is live until freeifaddrs and its addresses have
         // the size of their family.
         unsafe {
-            found |= read_address((*entry).ifa_addr).is_some_and(|own| own.ip() == address);
+            if read_address((*entry).ifa_addr).is_some_and(|own| own.ip() == address) {
+                found = true;
+                break;
+            }
             entry = (*entry).ifa_next;
         }
     }

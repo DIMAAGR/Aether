@@ -421,10 +421,15 @@ impl<A: App> ActivityAuthority<'_, A> {
                     }
                 }
                 reply.i32(spaces.len() as i32);
+                // Keep first-seen namespace order and reuse one scratch list
+                // of borrowed jobs across all slices of the same reply.
+                let mut group = Vec::new();
                 for space in spaces {
                     write_optional(reply, space);
+                    group.clear();
                     let inside = |job: &&Job| job.namespace.as_deref() == space;
-                    write_jobs(reply, &self.jobs.pending().filter(inside).collect::<Vec<_>>());
+                    group.extend(self.jobs.pending().filter(inside));
+                    write_jobs(reply, &group);
                 }
             }
             GET_ALL_PENDING_IN_NAMESPACE => {
@@ -565,8 +570,14 @@ impl<A: App> ActivityAuthority<'_, A> {
         let Some(at) = self.jobs.running(id) else {
             return;
         };
+        self.end_running_job(at, again, now);
+    }
+
+    fn end_running_job(&mut self, at: usize, again: bool, now: i64) {
         let job = &mut self.jobs.all[at];
-        let stop = job.run.take().and_then(|run| run.stopping);
+        let run = job.run.take().expect("located active run");
+        let id = run.id;
+        let stop = run.stopping;
         eprintln!("jobs: ended id={} again={again} stop={stop:?}", job.asked.id);
         match job.asked.period {
             _ if stop == Some(Stop::Cancelled) => drop(self.jobs.all.remove(at)),
@@ -603,23 +614,25 @@ impl<A: App> ActivityAuthority<'_, A> {
             if running.is_some_and(|at| self.jobs.all[at].asked.id != job) {
                 return Err(denied("another job"));
             }
-            match call.code {
-                ACKNOWLEDGE_START => {
-                    if request.i32().map_err(malformed)? == 0 {
-                        self.end_job(id, false, elapsed()?);
-                    }
-                }
-                ACKNOWLEDGE_STOP | JOB_FINISHED => {
-                    let again = request.i32().map_err(malformed)? != 0;
-                    self.end_job(id, again, elapsed()?);
-                }
+            let end = match call.code {
+                ACKNOWLEDGE_START => (request.i32().map_err(malformed)? == 0).then_some(false),
+                ACKNOWLEDGE_STOP | JOB_FINISHED => Some(request.i32().map_err(malformed)? != 0),
                 // No work is queued.
                 DEQUEUE_WORK | COMPLETE_WORK => {
                     reply.i32(0);
+                    None
                 }
                 SET_NOTIFICATION => return Err(unanswered("notification of a job")),
                 // How much was transferred, which decides nothing here.
-                _ => {}
+                _ => None,
+            };
+            if let Some(again) = end {
+                // Parsing and reading the clock cannot replace the checked
+                // run. A stale callback still goes through both checks.
+                let now = elapsed()?;
+                if let Some(at) = running {
+                    self.end_running_job(at, again, now);
+                }
             }
             Ok(())
         };
@@ -633,17 +646,21 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// Start what is ready and stop what has to. When the next one is due.
     pub(super) fn attend_jobs(&mut self) -> Option<Instant> {
-        if self.jobs.all.is_empty() {
+        let empty = self.jobs.all.is_empty();
+        if empty {
             self.jobs.news.borrow_mut().clear();
-            return None;
         }
-        if !self.bound() || self.drain.as_ref().is_some_and(|d| d.deadline.is_some()) {
+        if empty || !self.bound() || self.drain.as_ref().is_some_and(|d| d.deadline.is_some()) {
+            if let Some(facades) = &mut self.facades {
+                facades.follow_network(false);
+            }
             return None;
         }
         let now = Now::read().ok()?.elapsed;
         self.start_bound_jobs(now);
-        let wanted = (self.jobs.all.iter())
-            .any(|job| job.asked.network.is_some() && (job.run.is_some() || job.earliest <= now));
+        let needs_network =
+            |job: &Job| job.asked.network.is_some() && (job.run.is_some() || job.earliest <= now);
+        let wanted = self.jobs.all.iter().any(needs_network);
         if let Some(facades) = &mut self.facades {
             facades.follow_network(wanted);
         }
@@ -694,15 +711,29 @@ impl<A: App> ActivityAuthority<'_, A> {
             self.bind_job(at, now);
         }
         self.start_bound_jobs(now);
-        // A time that passed waits for something else, which wakes by itself.
+        // A failed bind or timeout may have deferred the last interested
+        // job. Check the surviving demand while finding the next deadline.
+        let mut remaining = false;
         let next = (self.jobs.all.iter())
-            .flat_map(|job| match &job.run {
-                Some(run) => [Some(run.until), None],
-                None => [Some(job.earliest), job.latest.filter(|_| job.asked.period.is_none())],
+            .flat_map(|job| {
+                remaining = remaining || needs_network(job);
+                match &job.run {
+                    Some(run) => [Some(run.until), None],
+                    None => [
+                        Some(job.earliest),
+                        job.latest.filter(|_| job.asked.period.is_none()),
+                    ],
+                }
             })
             .flatten()
             .filter(|at| *at > now)
-            .min()?;
+            .min();
+        if remaining != wanted
+            && let Some(facades) = &mut self.facades
+        {
+            facades.follow_network(remaining);
+        }
+        let next = next?;
         let left = Duration::from_millis((next - now).min(86_400_000) as u64);
         Instant::now().checked_add(left)
     }

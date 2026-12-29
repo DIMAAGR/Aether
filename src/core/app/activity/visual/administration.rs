@@ -72,14 +72,17 @@ pub fn environment_usage() -> io::Result<Vec<(String, Usage)>> {
 }
 
 fn part(dir: &File, path: &[&str], usage: &mut Usage) -> io::Result<bool> {
-    let mut place = dir.try_clone()?;
+    // Each data and cache query starts at the caller's pinned directory.
+    // Only the children need ownership. entries opens its own directory stream.
+    let mut place = None;
     for name in path {
-        place = match files::open_directory(&place, name.as_bytes()) {
+        let parent = place.as_ref().unwrap_or(dir);
+        place = match files::open_directory(parent, name.as_bytes()) {
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
-            other => other?,
+            other => Some(other?),
         };
     }
-    measure(&place, usage)?;
+    measure(place.as_ref().unwrap_or(dir), usage)?;
     Ok(true)
 }
 

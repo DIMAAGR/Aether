@@ -80,8 +80,12 @@ fn permission_equivalence(
     let target = app.target_sdk_version;
     let installed_requests =
         permission_decl::requested(manifest, target, None, || Ok(installed_splits.to_vec()))?;
-    let runtime_requests =
-        permission_decl::requested(manifest, target, None, || Ok(runtime_splits.to_vec()))?;
+    // Both projections use the same immutable inputs on a normal device.
+    // The permission registries below still resolve each name independently.
+    let low_ram_requests = low_ram
+        .then(|| permission_decl::requested(manifest, target, None, || Ok(runtime_splits.to_vec())))
+        .transpose()?;
+    let runtime_requests = low_ram_requests.as_deref().unwrap_or(&installed_requests);
     if installed_requests.is_empty() && runtime_requests.is_empty() {
         return Ok(());
     }
@@ -96,7 +100,7 @@ fn permission_equivalence(
         &installed,
         &runtime,
         &installed_requests,
-        &runtime_requests,
+        runtime_requests,
         uid,
     )?;
     if !differences.is_empty() {

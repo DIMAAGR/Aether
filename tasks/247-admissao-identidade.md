@@ -55,3 +55,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_app_snapshot.md). AS1–3 verdes. Preservado descritor independente quando a raiz é devolvida e a reabertura por nome após a cópia.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_visual_request.md). VR1–2 e [BF1–2](../docs/research/reconstrucao/tdd_boot_files.md) passaram. A prova inclui falha intermediária e nova busca da base. A geometria continua verificada em cada ocorrência.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_visual_inputs.md). [AD1–3](../docs/research/reconstrucao/tdd_administration.md), VIN1–4 e [DC1–4](../docs/research/reconstrucao/tdd_display_catalog.md) passaram. Conferir diretórios e base regular antes da remoção de alternativas não prova validade do APK. A revisão de permission_equivalence complementa [a anterior](../docs/research/reconstrucao/tdd_custo_imagem.md).

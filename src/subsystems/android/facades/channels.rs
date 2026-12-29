@@ -263,16 +263,25 @@ impl Channel {
 }
 
 /// `BaseParceledListSlice`: the count, the class and each present element.
-fn write_slice<T>(writer: &mut Writer, class: &str, items: &[T], write: impl Fn(&T, &mut Writer)) {
-    writer.i32(items.len() as i32);
-    if items.is_empty() {
-        return;
-    }
-    writer.string(class);
+fn write_slice<'a, T: 'a>(
+    writer: &mut Writer,
+    class: &str,
+    items: impl Iterator<Item = &'a T>,
+    write: impl Fn(&T, &mut Writer),
+) {
+    // Filtered channel lists have no count until the last live member.
+    let at = writer.bytes.len();
+    writer.i32(0);
+    let mut count = 0_i32;
     for item in items {
+        if count == 0 {
+            writer.string(class);
+        }
         writer.i32(1);
         write(item, writer);
+        count += 1;
     }
+    writer.bytes[at..at + 4].copy_from_slice(&count.to_le_bytes());
 }
 
 fn read_slice<T>(
@@ -367,9 +376,12 @@ impl Channels {
             Ok(_) => Err(outside()),
             Err(error) => Err(malformed(error)),
         };
+        // Cancellation and deletion must consume the entire request before a
+        // withdrawal can reach the host or a channel can become a tombstone.
         match call.code {
             CANCEL_ALL => {
                 user(request)?;
+                finish(request)?;
                 self.active.retain(|_, (number, notice)| {
                     let kept = notice.of_service();
                     if !kept {
@@ -377,12 +389,14 @@ impl Channels {
                     }
                     kept
                 });
+                return check_reply(reply);
             }
             CANCEL_WITH_TAG => {
                 other(request)?;
                 let tag = request.nullable_string().map_err(malformed)?;
                 let id = request.i32().map_err(malformed)?;
                 user(request)?;
+                finish(request)?;
                 let key = (tag, id);
                 // The one of a running service leaves with the service.
                 if !(self.active.get(&key)).is_some_and(|(_, notice)| notice.of_service())
@@ -390,6 +404,7 @@ impl Channels {
                 {
                     withdraw(&mut present, number);
                 }
+                return check_reply(reply);
             }
             ENABLED_FOR_PACKAGE => {
                 if u32::try_from(request.i32().map_err(malformed)?).ok() != Some(call.uid) {
@@ -411,7 +426,7 @@ impl Channels {
                 write_slice(
                     reply,
                     "android.service.notification.StatusBarNotification",
-                    &[] as &[()],
+                    std::iter::empty::<&()>(),
                     |_, _| {},
                 );
             }
@@ -463,27 +478,30 @@ impl Channels {
             LIST => {
                 other(request)?;
                 user(request)?;
-                let live: Vec<_> = self.live().collect();
                 reply.i32(1);
-                write_slice(reply, CHANNEL, &live, |channel, w| channel.write(w));
+                write_slice(reply, CHANNEL, self.live(), Channel::write);
             }
             DELETE => {
                 let id = request.string().map_err(malformed)?;
                 if id == DEFAULT_CHANNEL {
                     return Err(illegal("Cannot delete default channel"));
                 }
+                finish(request)?;
                 if let Some(channel) = self.channels.get_mut(&id) {
                     channel.delete();
                 }
+                return check_reply(reply);
             }
             DELETE_GROUP => {
                 let id = request.string().map_err(malformed)?;
+                finish(request)?;
                 if self.groups.remove(&id).is_some() {
                     self.channels
                         .values_mut()
                         .filter(|channel| channel.group.as_ref() == Some(&id))
                         .for_each(Channel::delete);
                 }
+                return check_reply(reply);
             }
             GET_GROUP => {
                 let id = request.nullable_string().map_err(malformed)?;
@@ -494,17 +512,15 @@ impl Channels {
                 }
             }
             LIST_GROUPS => {
-                let groups: Vec<_> = self.groups.values().collect();
                 reply.i32(1);
-                write_slice(reply, GROUP, &groups, |group, w| self.write_group(group, w));
+                write_slice(reply, GROUP, self.groups.values(), |group, w| {
+                    self.write_group(group, w)
+                });
             }
             code => return Err(unanswered(format!("notification code {code}"))),
         }
         finish(request)?;
-        if reply.bytes.len() > MAX_REPLY {
-            return Err(unanswered("notification channel list too long"));
-        }
-        Ok(())
+        check_reply(reply)
     }
 
     /// `NotificationManagerService.enqueueNotificationInternal`. As in r1, a
@@ -640,10 +656,7 @@ impl Channels {
     /// one that was tapped or dismissed.
     pub(super) fn answered(&mut self, reply: Reply) -> Option<u64> {
         let (Reply::Tapped(number) | Reply::Dismissed(number) | Reply::Button(number, _)) = reply;
-        let key = (self.active.iter())
-            .find(|(_, (live, _))| *live == number)
-            .map(|(key, _)| key.clone())?;
-        let (_, notice) = &self.active[&key];
+        let (key, (_, notice)) = self.active.iter().find(|(_, (live, _))| *live == number)?;
         let (node, gone) = match reply {
             Reply::Tapped(_) => (
                 notice.content,
@@ -656,6 +669,7 @@ impl Channels {
             ),
         };
         if gone {
+            let key = key.clone();
             self.active.remove(&key);
         }
         node
@@ -753,14 +767,20 @@ impl Channels {
         write_marked(writer, Some(&group.id));
         write_marked(writer, Some(&group.name));
         write_marked(writer, group.description.as_deref());
-        let members: Vec<_> = self
+        let members = self
             .live()
-            .filter(|channel| channel.group.as_ref() == Some(&group.id))
-            .collect();
+            .filter(|channel| channel.group.as_ref() == Some(&group.id));
         writer.i32(1).string(SLICE);
-        write_slice(writer, CHANNEL, &members, |channel, w| channel.write(w));
+        write_slice(writer, CHANNEL, members, Channel::write);
         writer.i32(group.blocked).i32(group.locked_fields);
     }
+}
+
+fn check_reply(reply: &Writer) -> Result<(), Refusal> {
+    if reply.bytes.len() > MAX_REPLY {
+        return Err(unanswered("notification channel list too long"));
+    }
+    Ok(())
 }
 
 fn withdraw(present: &mut impl FnMut(ToastAction<'_>) -> io::Result<bool>, number: u64) {

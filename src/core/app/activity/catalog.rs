@@ -20,10 +20,6 @@ pub(in crate::core::app) fn admit(
     apk: &impl crate::android::package::Declares,
 ) -> Result<(), &'static str> {
     let manifest = apk.manifest();
-    let launcher = manifest
-        .activity_declarations
-        .iter()
-        .find(|a| Some(&a.name) == manifest.launcher_activity.as_ref());
     if apk.sha256() != app.digest() {
         return Err("digest fora do registro");
     }
@@ -37,26 +33,34 @@ pub(in crate::core::app) fn admit(
     if manifest.target_sdk != Some(app.target_sdk().to_string()) {
         return Err("targetSdkVersion diferente do registro");
     }
-    // The first enabled MAIN/LAUNCHER component, as PackageManager resolves
-    // it. ActivityManager resolves an alias to its declared target.
-    match launcher {
-        Some(a) if a.name == app.launcher() && a.enabled => {}
-        _ => return Err("launcher diferente do registro"),
-    }
-    visual_profile(apk).map(|_| ())
+    check_visual(apk, manifest, Some(app.launcher())).map(|_| ())
 }
 
 /// The shared visual shape, independent of the compiled admission row.
 pub(in crate::core::app) fn visual_profile(
     apk: &impl crate::android::package::Declares,
 ) -> Result<&str, &'static str> {
-    let manifest = apk.manifest();
+    check_visual(apk, apk.manifest(), None)
+}
+
+// A registered row adds a name constraint to the same visual profile.
+// Check the first matching declaration even if a later duplicate is enabled.
+fn check_visual<'a>(
+    apk: &impl crate::android::package::Declares,
+    manifest: &'a crate::android::package::Manifest,
+    expected: Option<&str>,
+) -> Result<&'a str, &'static str> {
     let launcher = manifest
         .activity_declarations
         .iter()
         .find(|a| Some(&a.name) == manifest.launcher_activity.as_ref())
-        .filter(|a| a.enabled)
-        .ok_or("launcher MAIN/LAUNCHER habilitado ausente")?;
+        .filter(|a| a.enabled);
+    let launcher = match expected {
+        Some(name) => launcher
+            .filter(|a| a.name == name)
+            .ok_or("launcher diferente do registro")?,
+        None => launcher.ok_or("launcher MAIN/LAUNCHER habilitado ausente")?,
+    };
     if let Some(target) = launcher.target_activity.as_ref() {
         if !manifest
             .activity_declarations
@@ -85,23 +89,21 @@ pub(in crate::core::app) fn visual_profile(
 /// Whether a stored launcher record is the expected one, the device number
 /// (the third field) aside.
 fn same_record(stored: &[u8], expected: &str) -> bool {
+    // Leave the suffix intact so its separators and field count must also
+    // match. Only the device number can differ after remounting the volume.
+    fn fields(record: &str) -> Option<[&str; 4]> {
+        let mut parts = record.strip_suffix('\n')?.splitn(4, ' ');
+        Some([parts.next()?, parts.next()?, parts.next()?, parts.next()?])
+    }
     let Ok(stored) = std::str::from_utf8(stored) else {
         return false;
     };
-    let (Some(stored), Some(expected)) = (stored.strip_suffix('\n'), expected.strip_suffix('\n'))
+    let (Some([schema, owner, device, tail]), Some([version, id, _, rest])) =
+        (fields(stored), fields(expected))
     else {
         return false;
     };
-    let (stored, expected): (Vec<&str>, Vec<&str>) =
-        (stored.split(' ').collect(), expected.split(' ').collect());
-    stored.len() == expected.len()
-        && stored.len() > 3
-        && stored[2].parse::<u64>().is_ok()
-        && stored
-            .iter()
-            .zip(&expected)
-            .enumerate()
-            .all(|(field, (a, b))| field == 2 || a == b)
+    schema == version && owner == id && device.parse::<u64>().is_ok() && tail == rest
 }
 
 /// Whether the launcher record of `dir` is for this code.

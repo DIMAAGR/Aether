@@ -202,12 +202,16 @@ impl Current {
         w.i32(0).i32(-1);
         w.i32(self.link.addresses.len() as i32);
         for address in &self.link.addresses {
-            let any = vec![0; if address.ip.is_ipv4() { 4 } else { 16 }];
+            let any: &[u8] = if address.ip.is_ipv4() {
+                &[0; 4]
+            } else {
+                &[0; 16]
+            };
             w.string("android.net.RouteInfo")
                 .string("android.net.IpPrefix");
-            write_bytes(&mut w, &any);
+            write_bytes(&mut w, any);
             w.i32(0);
-            write_bytes(&mut w, &any); // on the link, through nobody
+            write_bytes(&mut w, any); // on the link, through nobody
             w.string(INTERFACE).i32(UNICAST).i32(0);
         }
         // Proxy, NAT64 prefix, stacked links, wake on LAN and captive portal.
@@ -374,10 +378,29 @@ impl Networks {
         };
     }
 
-    /// Look now when nothing followed the network before.
+    fn has_listeners(&self) -> bool {
+        self.requests
+            .values()
+            .any(|r| r.messenger.is_some() && r.satisfiable)
+    }
+
+    /// Subscribe before sampling. Otherwise a change between the probe and
+    /// the first wait could leave a job asleep without a deadline to wake it.
+    fn start_watch(&mut self) {
+        match RouteChanges::watch() {
+            Ok(changes) => self.changes = Some(changes),
+            Err(error) => eprintln!("connectivity: changes not followed: {error}"),
+        }
+        self.refresh();
+    }
+
+    /// ActivityAuthority delivers callbacks before attending jobs. An eligible
+    /// listener already attempted subscription this turn, even on failure.
     pub(super) fn follow(&mut self, wanted: bool) {
-        if wanted && self.changes.is_none() {
-            self.refresh();
+        if wanted && self.changes.is_none() && !self.has_listeners() {
+            self.start_watch();
+        } else if !wanted && self.followed && !self.has_listeners() {
+            self.changes = None;
         }
         self.followed = wanted;
     }
@@ -396,21 +419,21 @@ impl Networks {
 
     /// Send each callback what it has not heard yet.
     pub(super) fn tell(&mut self, app: &impl App) {
-        let waiting = |request: &Request| request.messenger.is_some() && request.satisfiable;
-        if !self.followed && !self.requests.values().any(waiting) {
+        if self.changes.is_none() {
+            // Only callbacks can start the watch here. A job that requested it
+            // last turn may already have been cancelled since the failed open.
+            if !self.has_listeners() {
+                return;
+            }
+            self.start_watch();
+        } else if !self.followed && !self.has_listeners() {
             self.changes = None;
             return;
-        }
-        if self.changes.is_none() {
-            match RouteChanges::watch() {
-                Ok(changes) => self.changes = Some(changes),
-                Err(error) => eprintln!("connectivity: changes not followed: {error}"),
-            }
-        }
-        if self.changes.as_ref().is_some_and(RouteChanges::news) {
+        } else if self.changes.as_ref().is_some_and(RouteChanges::news) {
             self.refresh();
         }
         let current = &self.current;
+        let mut fields = CallbackFields::default();
         for request in self.requests.values_mut() {
             let Some(messenger) = request.messenger.filter(|_| request.satisfiable) else {
                 continue;
@@ -419,8 +442,15 @@ impl Networks {
                 continue;
             }
             let same = matches!((&request.told, current), (Some(a), Some(b)) if a.id == b.id);
-            if let Some(told) = request.told.take().filter(|_| !same) {
-                notify(app, messenger, CALLBACK_LOST, &request.parcel, &told);
+            if let Some(told) = request.told.as_ref().filter(|_| !same) {
+                notify(
+                    app,
+                    messenger,
+                    CALLBACK_LOST,
+                    &request.parcel,
+                    told,
+                    &mut fields,
+                );
             }
             if let Some(current) = current {
                 let what = if same {
@@ -428,7 +458,7 @@ impl Networks {
                 } else {
                     CALLBACK_AVAILABLE
                 };
-                notify(app, messenger, what, &request.parcel, current);
+                notify(app, messenger, what, &request.parcel, current, &mut fields);
             }
             request.told.clone_from(current);
         }
@@ -450,6 +480,7 @@ impl Networks {
         while let Some(id) = self.requests.keys().next().copied() {
             result = result.and(self.drop_messenger(app, id));
         }
+        self.followed = false;
         self.changes = None;
         result
     }
@@ -679,20 +710,36 @@ impl Networks {
             satisfiable: kind == "TRACK_DEFAULT" || wanted.satisfied(),
             told: None,
         };
+        // Registration only returns the request. The first listener samples
+        // after subscription in tell. Existing watches can be shared at once.
+        if self.changes.is_some() && request.messenger.is_some() && request.satisfiable {
+            self.refresh();
+        }
         self.requests.insert(self.last, request);
-        self.refresh();
         Ok(())
     }
 }
 
+/// Per delivery pass in a single app's Networks. All recipients see the
+/// same public projection of the current link. LOST refers to an older id
+/// and never reads these fields. Keep the request and id per message.
+#[derive(Default)]
+struct CallbackFields {
+    capabilities: Option<Vec<u8>>,
+    link: Option<Vec<u8>>,
+}
+
 /// `ConnectivityService.callCallbackForRequest`, through `Messenger.send`.
-fn notify(app: &impl App, messenger: u32, what: i32, request: &[u8], network: &Current) {
+fn notify(
+    app: &impl App,
+    messenger: u32,
+    what: i32,
+    request: &[u8],
+    network: &Current,
+    fields: &mut CallbackFields,
+) {
     use bundle::Reply::Parcelable;
-    let (id, capabilities, link) = (
-        network.id.to_le_bytes(),
-        network.capabilities(),
-        network.link_properties(),
-    );
+    let id = network.id.to_le_bytes();
     let mut entries = vec![
         (
             "NetworkRequest",
@@ -701,15 +748,19 @@ fn notify(app: &impl App, messenger: u32, what: i32, request: &[u8], network: &C
         ("Network", Parcelable("android.net.Network", &id)),
     ];
     if what == CALLBACK_AVAILABLE {
+        let capabilities = fields
+            .capabilities
+            .get_or_insert_with(|| network.capabilities());
         entries.push((
             "NetworkCapabilities",
-            Parcelable("android.net.NetworkCapabilities", &capabilities),
+            Parcelable("android.net.NetworkCapabilities", capabilities),
         ));
     }
     if what != CALLBACK_LOST {
+        let link = fields.link.get_or_insert_with(|| network.link_properties());
         entries.push((
             "LinkProperties",
-            Parcelable("android.net.LinkProperties", &link),
+            Parcelable("android.net.LinkProperties", link),
         ));
     }
     let mut message = Writer::default();
