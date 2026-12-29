@@ -1,0 +1,215 @@
+"""Focused physical ownership and call ordering, without real packages or volumes."""
+from hashlib import sha256
+import unittest
+
+from .package_fronts import METHOD
+from .selecao import PACKAGE, ROOT, pilot
+
+ANDROID = PACKAGE.parent
+CORE = ROOT / "src/core/app/activity"
+
+
+class PackageAdmission(unittest.TestCase):
+    def owner(self, path):
+        self.assertTrue(path.is_file(), f"missing {path.name} in {path.parent.name}")
+        return path.read_text()
+
+    def method(self, path, name):
+        return next(m[2] for m in METHOD.finditer(self.owner(path)) if m[3] == name)
+
+    def split(self, root, owners, count, digest, tail_hash, block=None):
+        self.assertFalse(root.with_suffix(".rs").exists())
+        front = self.owner(root / "mod.rs")
+        marker = "#[test]\nfn aliases_are" if root.name == "visual" else "#[cfg(test)]\nmod tests {"
+        content, sep, tests = front.partition(marker)
+        self.assertTrue(sep)
+        self.assertEqual(sha256((sep + tests).encode()).hexdigest(), tail_hash)
+        if block:
+            start, length, expected = block
+            body = content.encode()
+            offset = body.index(start)
+            self.assertEqual(sha256(body[offset:offset + length]).hexdigest(), expected)
+        units = [content]
+        for name, expected in owners.items():
+            self.assertIn(f"mod {name};", content)
+            child = self.owner(root / f"{name}.rs")
+            methods = {m[3] for m in METHOD.finditer(child)}
+            self.assertTrue(set(expected) <= methods, (name, methods))
+            units.append(child)
+        bodies = sorted(m[2] for text in units for m in METHOD.finditer(text))
+        self.assertEqual(len(bodies), count)
+        self.assertEqual(sha256("\0".join(bodies).encode()).hexdigest(), digest)
+        return content
+
+    def test_catalog(self):
+        front = self.split(ANDROID / "admission", {
+            "digest": ("file", "split_file", "set_digest", "split_name", "short_component", "java_name"),
+            "registry": ("registry", "decimal", "row", "parse"),
+        }, 37, "3e68707dee2402355fe30f2f0e9a2be2b5e60cd4c966350a40ff3f9514f66036",
+           "b2cb0f2aa7816666cd3566bfc0b4393966ef33feafaac1a8abd63c72cd3fed26")
+        for name in ["signed.lock", "verified.lock"]:
+            self.assertIn(f'include_str!("../../../../tests/fixtures/visual-probes/{name}")', front)
+        self.assertIn('include_str!("../admitted-apps.lock")', front)
+        self.assertEqual(front.count("static SESSION:"), 1)
+
+    def test_digest(self):
+        method = self.method(ANDROID / "admission/digest.rs", "set_digest")
+        pilot(method + r'''
+mod shared {pub mod algorithms {pub mod digest {
+    pub fn sha256_hex(b:&[u8])->String {String::from_utf8(b.to_vec()).unwrap()}
+}}}
+fn main(){
+    assert_eq!(set_digest("base",[]),"base");
+    let a=("split.a","a");let b=("split.b","b");
+    assert_eq!(set_digest("base",[a,b]),"base\na split.a\nb split.b\n");
+    assert_eq!(set_digest("base",[b,a]),"base\nb split.b\na split.a\n");
+}''')
+
+    def test_data(self):
+        self.split(ANDROID / "installd/app_data", {
+            "paths": ("valid_package", "check_user", "uid", "sandbox_paths", "subdirectories"),
+            "creation": ("installed_inodes", "create_locked", "prepare_profiles", "remove_stage", "destroy"),
+            "migration": ("migrate", "cleanup_invalid_package_dirs", "fixup_group"),
+        }, 35, "eec7aeb6fd0b067ce1229214a68cdbd498e1787203e464504186325eae7bafa0",
+           "cf6a6ce81800de9a2c2f2d2e7811a0b2eb309eda10cb4581fd070d07fa182f58")
+
+    def test_migration(self):
+        migrate = self.method(ANDROID / "installd/app_data/migration.rs", "migrate")
+        pilot(r'''
+use std::{io,cell::RefCell};
+const SETATTR:u32=1; const MOVE:u32=2;const REMOVE_NAME:u32=3;const ADD_NAME:u32=4;
+const DEFAULT_STORAGE:u32=0;
+thread_local!{static STEPS:RefCell<Vec<u32>>=RefCell::new(vec![]);}
+fn step(i:u32){STEPS.with_borrow_mut(|s|s.push(i));}
+struct Dir(bool);
+struct Identity{label:String}
+fn open_optional(d:&Dir,n:&str)->io::Result<Option<Dir>>{d.open(n).map(Some)}
+impl Dir{
+    fn walk(&self,s:&str)->io::Result<Self>{Ok(Dir(s=="ce"))}
+    fn open(&self,n:&str)->io::Result<Self>{assert_eq!(n,"a.b");Ok(Dir(self.0))}
+    fn has_mark(&self,_:u32)->io::Result<bool>{Ok(self.0)}
+    fn identity(&self)->io::Result<Identity>{Ok(Identity{label:String::new()})}
+    fn mark(&self,_:u32)->io::Result<()>{panic!("already marked")}
+    fn hand_over(&self,_:&str,to:&Dir)->io::Result<()>{
+        assert!(self.0&&!to.0);step(6);Err(io::ErrorKind::Interrupted.into())
+    }
+}
+struct App{data:Dir,deny:u32}
+impl App{
+    fn require(&self,_:&str,p:u32)->io::Result<()>{
+        step(p);if self.deny==p{Err(io::ErrorKind::PermissionDenied.into())}else{Ok(())}
+    }
+    fn delete(&self,target:&Dir,_:&str,child:&Dir)->io::Result<()>{
+        assert!(!target.0&&!child.0);step(5);Ok(())
+    }
+''' + migrate + r'''
+}
+fn main(){
+    for (deny,expected,steps) in [
+        (ADD_NAME,io::ErrorKind::PermissionDenied,vec![2,3,4]),
+        (0,io::ErrorKind::Interrupted,vec![2,3,4,5,6])]{
+        let app=App{data:Dir(false),deny};
+        app.migrate("a.b","ce","de","ce","de").unwrap();
+        assert_eq!(app.migrate("a.b","ce","de","de","ce").unwrap_err().kind(),expected);
+        assert_eq!(STEPS.take(),steps);
+    }
+}''')
+
+    def test_daemon(self):
+        self.split(ANDROID / "installd", {
+            "contexts": ("session_contexts", "verify_contexts", "prepare_empty"),
+            "protocol": ("exception", "write", "transaction", "dispatch", "create_args", "write_created"),
+            "endpoint": ("event_source", "serve", "serve_with_receipt", "observe"),
+        }, 23, "df78ed4209b09ae1e45f031296e52610c2158a5a6b15822114a39b4ddfd77618",
+           "0b5024d6478b3d854726012c8c85b04cb328e06949e6dfd0d0e3a6fd4614a54b",
+           (b'#[cfg(all(test, feature = "keystore"))]',1614,
+            "c8ac604964ba5bb4f2d21d3999b19c404d98044c96b6ba9c092e9d441a2a9e98"))
+
+    def test_receipt(self):
+        self.owner(ANDROID / "installd/protocol.rs")
+        from .installd import protocol
+        protocol(r'''
+fn main(){
+    let mut w=request();w.i32(2);item(&mut w,&args("dev.fixture"),false);item(&mut w,&args("bad"),false);
+    let (mut peer,stream)=UnixStream::pair().unwrap();
+    let mut proof=Some(("bad".to_owned(),stream));
+    let call=Call{code:transaction("createAppDataBatched"),uid:AID_SYSTEM,parcel:&w.bytes,objects:&[]};
+    let reply=answer(&mut proof,&data(),&call);
+    assert_eq!(Reader::new(&reply).i32().unwrap(),0);
+    assert_eq!(EFFECTS.load(Relaxed),2);assert!(proof.is_none());
+    let mut bytes=vec![];peer.read_to_end(&mut bytes).unwrap();assert!(bytes.is_empty());
+}
+''')
+
+    def test_cache(self):
+        front = self.split(CORE / "package_cache", {
+            "product": ("bind", "check", "decide", "prepare", "publish"),
+            "code": ("stage_code", "stage_update", "write_code", "clear_code_cache"),
+            "records": ("commit_update", "publish_checked", "read_installed_state", "commit_component_use"),
+            "recovery": ("cold_recovery_needed", "recovery_launch_state", "framework_status"),
+        }, 42, "a487aa8f264983361cdb22b6c550ef8c0baa9c6bd61924547c482ba2b5aaf02f",
+           "48d93e1d1475d6337e945c14c65ea8f966e44c38a8b82616bda5d557bf4e86b3",
+           (b"#[cfg(test)]\npub(super) fn publish_initial",238,
+            "e3e188a5a7313215b87ad83ed4af38aee25b7ba9de18c455cd94482252b5621c"))
+        self.assertIn('include_str!("../package_cache.lock")',front)
+
+    def test_backup(self):
+        check = self.method(CORE / "package_cache/recovery.rs","cold_recovery_needed")
+        pilot(r'''
+use std::{io,cell::Cell};
+const PACKAGE_REPLICAS:[(u8,u8,u8);2]=[(1,2,3),(4,5,6)];
+struct IntegrityEnvironment{bad:u8,asked:Cell<bool>}
+impl IntegrityEnvironment{
+    fn check_replicas(&self,a:u8,b:u8,c:u8,m:u32)->io::Result<()>{
+        assert_eq!((b,c,m),(a+1,a+2,0o660));
+        if a==self.bad{Err(io::ErrorKind::InvalidData.into())}else{Ok(())}
+    }
+    fn has_only_backup(&self,a:u8,b:u8,c:u8,m:u32)->bool{
+        assert_eq!((a,b,c,m),(4,5,6,0o660));self.asked.set(true);true
+    }
+}
+''' + check + r'''
+fn main(){
+    for (bad,enabled,expected) in [(0,true,Some(false)),(1,true,None),(4,false,None),(4,true,Some(true))]{
+        let store=IntegrityEnvironment{bad,asked:Cell::new(false)};
+        assert_eq!(cold_recovery_needed(&store,enabled).ok(),expected);
+        assert_eq!(store.asked.get(),expected==Some(true));
+    }
+}''')
+
+    def test_visual(self):
+        front = self.split(CORE / "visual", {
+            "selection": ("named", "selection_with_data", "read_bounded", "admitted", "installation_of"),
+            "reservation": ("reserve", "resolve_locked", "resolve_locked_with_preverified", "open_with_preverified"),
+            "launch": ("launch_request", "subject", "authorize", "profile_request", "launch_installed"),
+            "control": ("open_or_show", "stop", "wait_closed"),
+            "provision": ("prepare_stopped", "with_code", "provision_native", "with_product"),
+            "recovery": ("create", "restore_runtime", "prepare_runtime", "create_admitted"),
+        }, 56, "577106f89f355479231b52caf181e335e7b25337264061022acf2be98ac3b3a5",
+           "d8e323b5aec379f4ab35ba428c6c78d9c65decd868061eb8b4e001879eaea3d4",
+           (b"#[test]\nfn installation_requires",1050,
+            "ecdf376e992d896316bbd4df9e921efe77c36a0af3051899cb24d1fefbe84f28"))
+        self.assertIn("mod container;",front)
+
+    def test_show(self):
+        show = self.method(CORE / "visual/control.rs","open_or_show")
+        pilot(r'''
+use std::{io,time::Duration,sync::atomic::{AtomicUsize,Ordering::Relaxed}};
+type Regime=(); type LaunchLogs=();
+enum Environment{Installed}
+enum Request{Show}
+static COUNT:AtomicUsize=AtomicUsize::new(0);
+fn selection(_: &str)->io::Result<Option<u8>>{Ok(Some(1))}
+fn installed(_:u8)->io::Result<u8>{Ok(2)}
+mod package_cache {pub fn directory(p:&u8)->std::io::Result<u8>{Ok(*p)}}
+mod session_control{use super::*;pub fn ask(_: &u8,_:Request)->io::Result<bool>{Ok(true)}}
+fn end_background(_: &u8)->io::Result<bool>{panic!()}
+fn launch_in(_: &str,_:Environment,_:bool,_:u16,_:(),_:())->io::Result<bool>{
+    COUNT.fetch_add(1,Relaxed);Ok(false)
+}
+mod control {use super::*;
+''' + show + r'''
+pub fn run(){assert!(open_or_show("dev.fixture",1,(),()).unwrap());}
+}
+fn main(){control::run();assert_eq!(COUNT.load(Relaxed),0);}
+''')

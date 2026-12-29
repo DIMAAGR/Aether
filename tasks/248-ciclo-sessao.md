@@ -59,3 +59,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_400d877a.md). Separados startup, regime e composição dos processos. Recibo limitado à subárvore de app_worker. Check com keystore passou.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_activity_identity.md). Fachada de activity, bootstrap e provision com seis controles e igualdade de catálogos. Pendente a divisão da composição.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_session_transfer.md). Composição, preparação e coleta separadas, sem diferença de catálogo da biblioteca.

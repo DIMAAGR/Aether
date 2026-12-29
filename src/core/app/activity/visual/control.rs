@@ -1,0 +1,100 @@
+//! Show and close use the existing session's acknowledgement and lock.
+use super::*;
+
+/// Opens an installed app, or brings forward the window it already has.
+pub fn open_or_show(
+    target: &str,
+    hold: u16,
+    logs: LaunchLogs,
+    regime: super::Regime,
+) -> io::Result<bool> {
+    let app = selection(target)?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "aplicativo não instalado"))?;
+    let shown = || -> io::Result<bool> {
+        let dir = installed(app)?;
+        match package_cache::directory(&dir) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            other => session_control::ask(&other?, Request::Show),
+        }
+    };
+    if shown()? {
+        return Ok(true);
+    }
+    match launch_in(target, Environment::Installed, false, hold, logs, regime) {
+        // Another opening won. It listens once its own checks are over.
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+            let limit = std::time::Instant::now() + Duration::from_secs(10);
+            while std::time::Instant::now() < limit {
+                if shown()? {
+                    return Ok(true);
+                }
+                // Or it was opening without a window, for another app.
+                if end_background(&installed(app)?)? {
+                    return launch_in(target, Environment::Installed, false, hold, logs, regime);
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e)
+        }
+        other => other,
+    }
+}
+
+/// Asks the open session of an app to close and waits until it has given its
+/// data back. The user of the app sees an ordinary close.
+pub fn stop(target: &str, environment: Option<&str>) -> io::Result<()> {
+    let app = selection(target)?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "informe um aplicativo instalado"));
+    let (dir, _place) = match environment {
+        None => (installed(app?)?, None),
+        Some(name) => {
+            let app = match app {
+                Ok(app) => app,
+                Err(_) => admitted(&read_source(Path::new(target))?)?,
+            };
+            let place = environment::Area::open(name, app, false)?;
+            (place.path.join("runtime"), Some(place))
+        }
+    };
+    let closed = || io::Error::new(io::ErrorKind::NotConnected, "o aplicativo não está aberto");
+    let directory = package_cache::directory(&dir).map_err(|_| closed())?;
+    if !session_control::ask(&directory, Request::Close)?
+        && !session_control::end_background(&directory)?
+    {
+        return Err(closed());
+    }
+    wait_closed(&dir)
+}
+
+/// Ends the session that another app opened without a window. The one that
+/// takes its place serves the same apps.
+pub(super) fn end_background(dir: &Path) -> io::Result<bool> {
+    let directory = match package_cache::directory(dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        other => other?,
+    };
+    let ending = session_control::end_background(&directory)?;
+    if ending {
+        wait_closed(dir)?;
+    }
+    Ok(ending)
+}
+
+fn wait_closed(dir: &Path) -> io::Result<()> {
+    // The window and the app have 10 and 12 seconds to leave.
+    let limit = std::time::Instant::now() + Duration::from_secs(40);
+    loop {
+        match Room::open(dir).map(drop) {
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                if std::time::Instant::now() > limit {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "o aplicativo não encerrou a tempo",
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            other => return other,
+        }
+    }
+}

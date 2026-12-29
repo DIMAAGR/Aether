@@ -10,6 +10,7 @@ Only admit cases exposing diagnostics on stdout/stderr. Host sessions with
 additional logs require their own isolated collector under ADR 084.
 """
 
+from collections import Counter
 from pathlib import Path
 import re
 import subprocess
@@ -68,7 +69,7 @@ def valid_name(target, name, features):
     return any(m == "reconstrucao" or m.startswith("reconstrucao_") for m in modules)
 
 
-def select(path, case_id):
+def _cases(path):
     lines = path.read_text(encoding="utf-8").splitlines()
     columns = lines[0].split("\t") if lines else []
     if columns[:4] != ["id", "target", "name", "features"] or len(set(columns)) != len(columns):
@@ -92,6 +93,29 @@ def select(path, case_id):
             raise ValueError(f"duplicate case or feature at line {number}")
         identities.add(identity)
         cases[key] = (target, name, features)
+    return cases
+
+
+def integration_catalog(path, listing, ignored):
+    """Match two raw libtest --list --format terse outputs without running tests.
+
+    The manual integration target has one unconditional entry per name.
+    Keep the per-case selector separate: a catalog check must never be able
+    to dispatch a command or silently broaden a failed selection.
+    """
+    expected = Counter()
+    for target, name, features in _cases(path).values():
+        if target == "test:reconstrucao":
+            if features != "-":
+                raise ValueError("integration cases must be unconditional")
+            expected[f"{name}: test\n"] += 1
+    if ignored or not expected or Counter(listing.splitlines(keepends=True)) != expected:
+        raise ValueError("integration catalog differs from cases.tsv")
+    return len(expected)
+
+
+def select(path, case_id):
+    cases = _cases(path)
     if case_id not in cases or cases[case_id][0] == "python":
         raise ValueError("expected a registered Rust case ID")
     return cases[case_id]

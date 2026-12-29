@@ -3,7 +3,7 @@ import unittest
 
 from .selecao import ROOT, function, pilot
 
-SOURCE = ROOT / "src/core/app/activity/mod.rs"
+SOURCE = ROOT / "src/core/app/activity/session"
 
 COLLECTION = r"""
 use std::{cell::RefCell,io::{self,ErrorKind},path::Path};
@@ -203,8 +203,11 @@ fn compose(phase:Phase,hosted:bool,logging:LaunchLogs)->io::Result<()>{
     let scratch=None;
     let audit=false;
     let record=None;
+    let phase = &phase;
     ADMISSION
+    let phase = *phase;
     STAGING
+    let projection=projection.as_ref();
     let host=HOSTED;
     assert_eq!(host.is_some(),hosted);
     assert_eq!(evaluator.is_some(),hosted);
@@ -241,18 +244,20 @@ fn main()->io::Result<()>{
 
 class ActivityRoot(unittest.TestCase):
     def test_manifest_collection(self):
-        source = function(SOURCE.read_text(), "session")
-        end_auth = "\n    };"
-        start = source.index(end_auth, source.index("    let authorized =")) + len(end_auth)
+        source = function((SOURCE / "collection.rs").read_text(), "collect")
+        start = source.index("    let published =")
         end = source.index("    // The Core's own proof", start)
         pilot(COLLECTION.replace("BODY", source[start:end]))
 
     def test_hosted_decisions(self):
-        source = function(SOURCE.read_text(), "session")
+        adapter = (SOURCE / "adapter.rs").read_text()
+        source = function(adapter, "prepare")
         start = source.index("\n    }\n", source.index('command.arg("--visual-window")')) + 7
-        admission = source[start:source.index("    if phase != Phase::Install", start)]
+        admission = source[start:source.index("    if *phase != Phase::Install", start)]
+        source = function((SOURCE / "mod.rs").read_text(), "session")
         start = source.index("    let mut projection =")
-        staging = source[start:source.index("\n    if let Some(lease) = lease", start)]
+        staging = source[start:source.index("    let running =", start)]
+        source = function(adapter, "authorize")
         start = source.index("projection", source.index("request.authorize("))
         host = source[start:source.index("}),", start) + 2]
         pilot(AUTHORITY.replace("ADMISSION", admission).replace("STAGING", staging).replace("HOSTED", host))

@@ -43,3 +43,5 @@ R242-HEADLESS isolou sete definições necessárias com e sem keystore. [Compila
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_settings_scope.md). Q4 ampliado para quatro raízes passou. A tabela da interface separa os 24 callbacks opacos.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_governance.md). Relatório manual preparado, cinco controles focais aprovados. Execução integrada pendente.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_target_catalog.md). Alvo manual, seleção exata e conferência do catálogo independente do legado.

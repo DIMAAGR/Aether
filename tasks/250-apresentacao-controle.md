@@ -43,3 +43,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_presentation_queue.md). PQ1–3 aprovados. A recusa do resolvedor deixou de promover e substituir entradas. Stats usa Writer::counted. Conferidos bytes e offsets de 48 combinações. Falta diferencial com produtor real.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_display_split.md). Quatro módulos redistribuídos. Inspeção de autoridade e inserção de filho com menos consultas na fixture.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_display_windows.md). DW1–8 com correção do endereço de dez capturas protegidas e quatro invariantes de capacidade.

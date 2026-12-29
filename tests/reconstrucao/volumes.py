@@ -281,7 +281,7 @@ mod catalog {
 
     def test_room_reuses_opened_volume_and_still_checks_binding(self):
         activity = ROOT / "src/core/app/activity"
-        visual = (activity / "visual.rs").read_text()
+        visual = (activity / "visual/mod.rs").read_text()
         volume = (activity / "volume.rs").read_text()
         room = visual[visual.index("struct Room {"):visual.index("/// Installation state")]
         lease = volume[volume.index("    pub(super) fn acquire(parent:"):

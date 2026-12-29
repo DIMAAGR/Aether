@@ -5,12 +5,22 @@
 //! either a reviewed row or a verified, process-local QuickCore identity.
 //! The host confinement of the
 //! worker, not this table, is the security boundary.
+mod digest;
+mod registry;
+
+pub use digest::short_component;
+pub(crate) use digest::{class_name, package_name, set_digest, split_file, split_name};
+use digest::{file_name, hex};
+#[cfg(test)]
+use registry::parse;
+use registry::registry;
+
 use super::visual_fixture::VisualFixture;
 use std::sync::OnceLock;
 
-const SIGNED: &str = include_str!("../../../tests/fixtures/visual-probes/signed.lock");
-const VERIFIED: &str = include_str!("../../../tests/fixtures/visual-probes/verified.lock");
-const THIRD_PARTY: &str = include_str!("admitted-apps.lock");
+const SIGNED: &str = include_str!("../../../../tests/fixtures/visual-probes/signed.lock");
+const VERIFIED: &str = include_str!("../../../../tests/fixtures/visual-probes/verified.lock");
+const THIRD_PARTY: &str = include_str!("../admitted-apps.lock");
 /// The zygote tag and the launch proof carry the position in one byte.
 const LIMIT: usize = 64;
 /// The SDK fixtures are built for the platform's own API level.
@@ -24,42 +34,6 @@ pub struct Split {
     pub name: String,
     pub digest: String,
     pub revision: i32,
-}
-
-impl Split {
-    /// The name that the installer of Android gives the file.
-    pub fn file(&self) -> String {
-        split_file(&self.name)
-    }
-}
-
-pub(crate) fn split_file(name: &str) -> String {
-    format!("split_{name}.apk")
-}
-
-/// One digest for the APKs that go together. An app of one APK keeps its own.
-pub(crate) fn set_digest<'a>(
-    base: &str,
-    splits: impl IntoIterator<Item = (&'a str, &'a str)>,
-) -> String {
-    let mut list = String::new();
-    for (name, digest) in splits {
-        list.push_str(&format!("{digest} {name}\n"));
-    }
-    if list.is_empty() {
-        return base.to_owned();
-    }
-    crate::shared::algorithms::digest::sha256_hex(format!("{base}\n{list}").as_bytes())
-}
-
-/// `FrameworkParsingPackageUtils.validateName` as r1 asks for a split, with
-/// room for the rest of the file name.
-pub(crate) fn split_name(name: &str) -> bool {
-    name.len() <= 200
-        && name.split('.').all(|part| {
-            part.starts_with(|c: char| c.is_ascii_alphabetic())
-                && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        })
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -81,11 +55,6 @@ pub struct Row {
 /// One admitted APK, by its position in the registry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct AdmittedApp(u8);
-
-fn registry() -> &'static [Row] {
-    static ROWS: OnceLock<Vec<Row>> = OnceLock::new();
-    ROWS.get_or_init(|| parse(SIGNED, VERIFIED, THIRD_PARTY).expect("admitted visual apps"))
-}
 
 // A CLI invocation and its isolated worker each serve one application.
 // Keep the immutable external identity outside the enumerable catalog.
@@ -255,161 +224,6 @@ impl VisualFixture {
         AdmittedApp::registered(|row| row.fixture == Some(self))
             .expect("every SDK fixture is admitted")
     }
-}
-
-/// `ComponentName.flattenToShortString`: a class inside the package keeps
-/// only its leading dot, as the installer clients print it.
-pub fn short_component(package: &str, class: &str) -> String {
-    match class.strip_prefix(package) {
-        Some(rest) if rest.len() > 1 && rest.starts_with('.') => format!("{package}/{rest}"),
-        _ => format!("{package}/{class}"),
-    }
-}
-
-fn hex(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
-/// Used for launch identities and once per stored permission. Reject long
-/// input before splitting and check segments without collecting them. Both
-/// callers accept letters and underscores, but only class tails allow '$'.
-fn java_name(value: &str, segment: fn(u8) -> bool) -> bool {
-    value.len() <= 255
-        && value.contains('.')
-        && value.split('.').all(|part| {
-            let mut bytes = part.bytes();
-            bytes
-                .next()
-                .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
-                && bytes.all(segment)
-        })
-}
-
-pub(crate) fn package_name(value: &str) -> bool {
-    java_name(value, |b| b.is_ascii_alphanumeric() || b == b'_')
-}
-
-pub(crate) fn class_name(value: &str) -> bool {
-    java_name(value, |b| {
-        b.is_ascii_alphanumeric() || b == b'_' || b == b'$'
-    })
-}
-
-fn file_name(value: &str) -> bool {
-    value.len() <= 128
-        && value.strip_suffix(".apk").is_some_and(|stem| {
-            stem.bytes()
-                .next()
-                .is_some_and(|b| b.is_ascii_alphanumeric())
-                && stem.bytes().all(|b| {
-                    b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-')
-                })
-        })
-}
-
-/// A positive decimal without sign or leading zero.
-fn decimal<T: std::str::FromStr + Default + PartialOrd>(value: &str) -> Option<T> {
-    let plain = !value.starts_with('0') && value.bytes().all(|b| b.is_ascii_digit());
-    value
-        .parse::<T>()
-        .ok()
-        .filter(|v| plain && *v > T::default())
-}
-
-/// A fixture row has six columns and targets the platform; a third-party
-/// row adds its reviewed targetSdkVersion as the seventh.
-fn row(line: &str, third_party: bool) -> Result<Row, String> {
-    let parts: Vec<_> = line.split(' ').collect();
-    let (digest, file, signer, package, version, launcher, target) = match (third_party, &parts[..])
-    {
-        (false, &[d, f, s, p, v, l]) => (d, f, s, p, v, l, None),
-        (true, &[d, f, s, p, v, l, t]) => (d, f, s, p, v, l, Some(t)),
-        _ => return Err(format!("row with {} columns: {line}", parts.len())),
-    };
-    let version = decimal::<i64>(version).ok_or_else(|| format!("versionCode {version}"))?;
-    let target_sdk = match target {
-        None => FIXTURE_TARGET_SDK,
-        Some(t) => decimal::<u16>(t)
-            .filter(|v| *v <= MAX_TARGET_SDK)
-            .ok_or_else(|| format!("targetSdkVersion {t}"))?,
-    };
-    if !hex(digest) || !hex(signer) || !file_name(file) || !package_name(package) {
-        return Err(format!("malformed row: {line}"));
-    }
-    if !class_name(launcher) {
-        return Err(format!("launcher {launcher}"));
-    }
-    Ok(Row {
-        digest: digest.into(),
-        file: file.into(),
-        signer: signer.into(),
-        package: package.into(),
-        version,
-        launcher: launcher.into(),
-        target_sdk,
-        fixture: None,
-        declared_processes: Vec::new(),
-        splits: Vec::new(),
-    })
-}
-
-fn parse(signed: &str, verified: &str, third_party: &str) -> Result<Vec<Row>, String> {
-    let mut rows = Vec::new();
-    // The fixtures keep the order of signed.lock, their tags since build 37.
-    for line in signed.lines() {
-        let (digest, file) = line.split_once("  ").ok_or("signed.lock row")?;
-        let prefix = format!("{digest} {file} ");
-        let mut pins = verified.lines().filter(|line| line.starts_with(&prefix));
-        let mut row = row(
-            pins.next()
-                .ok_or_else(|| format!("{file} without a signer pin"))?,
-            false,
-        )?;
-        if pins.next().is_some() {
-            return Err(format!("{file} pinned twice"));
-        }
-        let fixture = VisualFixture::ALL
-            .into_iter()
-            .find(|f| f.package() == row.package && Some(f.stem()) == row.file.strip_suffix(".apk"))
-            .ok_or_else(|| format!("{file} is not an SDK fixture"))?;
-        row.fixture = Some(fixture);
-        rows.push(row);
-    }
-    if verified.lines().count() != rows.len() {
-        return Err("verified.lock pins an unsigned fixture".into());
-    }
-    for line in third_party.lines() {
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let row = row(line, true)?;
-        // The SDK fixtures' namespace is never admitted as a third party.
-        if row.package.starts_with("dev.aether.") {
-            return Err(format!("{} is reserved", row.package));
-        }
-        rows.push(row);
-    }
-    for (i, row) in rows.iter().enumerate() {
-        if rows[..i]
-            .iter()
-            .any(|r| r.digest == row.digest || r.package == row.package || r.file == row.file)
-        {
-            return Err(format!("{} admitted twice", row.package));
-        }
-    }
-    if VisualFixture::ALL
-        .into_iter()
-        .any(|f| rows.iter().filter(|r| r.fixture == Some(f)).count() != 1)
-    {
-        return Err("an SDK fixture is missing".into());
-    }
-    if rows.len() > LIMIT {
-        return Err(format!("more than {LIMIT} admitted apps"));
-    }
-    Ok(rows)
 }
 
 #[cfg(test)]

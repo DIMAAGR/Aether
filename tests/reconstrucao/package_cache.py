@@ -3,7 +3,7 @@ import unittest
 
 from .selecao import ROOT, function, pilot
 
-SOURCE = ROOT / "src/core/app/activity/package_cache.rs"
+SOURCE = ROOT / "src/core/app/activity/package_cache/mod.rs"
 
 FILES = r"""
 use std::{fs,io,path::{Path,PathBuf},os::unix::fs::{MetadataExt,PermissionsExt},
@@ -214,6 +214,7 @@ fn main(){
 """)
 
     def test_manifest_move(self):
-        text = SOURCE.read_text()
-        method = text[text.index("    fn publish("):text.index("\n}\nfn optional")]
+        text = SOURCE.with_name("product.rs").read_text()
+        start = text.index("    pub(super) fn publish(")
+        method = text[start:text.index("\n}", start)].replace("pub(super) fn publish(", "fn publish(")
         pilot(PUBLISH + method + RUN)

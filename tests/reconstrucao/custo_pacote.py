@@ -7,7 +7,9 @@ import unittest
 
 
 ACTIVITY = ROOT / "src/core/app/activity"
-CACHE = (ACTIVITY / "package_cache.rs").read_text()
+CACHE_DIR = ACTIVITY / "package_cache"
+CACHE = ((CACHE_DIR / "product.rs").read_text().replace("pub(super) fn ", "fn ")
+         + (CACHE_DIR / "mod.rs").read_text() + (CACHE_DIR / "recovery.rs").read_text())
 PROCESSES = ACTIVITY / "processes"
 WORKER = ((PROCESSES / "profile.rs").read_text().replace("pub(in super::super) fn profile(", "fn profile(")
           .replace("pub(super) fn command<T>", "fn command<T>") + (PROCESSES / "direct.rs").read_text())

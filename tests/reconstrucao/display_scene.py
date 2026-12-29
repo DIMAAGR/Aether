@@ -33,11 +33,15 @@ def exercise(case, *, wire=False):
             assert raw.count(marker) == 1
             raw = raw.replace(marker, marker + "\ncrate::NULLS.fetch_add(1,crate::Relaxed);")
             (directory / "wire.rs").write_text(raw)
-            parcel = (DISPLAY / "scene_wire.rs").read_text()
-            body = parcel.split("#[cfg(test)]")[0]
+            wire_dir = DISPLAY / "scene_wire"
+            output = directory / "scene_wire"
+            output.mkdir()
+            for name in ("transaction.rs", "display.rs", "values.rs", "layer.rs", "window.rs"):
+                (output / name).write_text((wire_dir / name).read_text())
+            body = (DISPLAY / "scene_wire.rs").read_text().split("#[cfg(test)]\nmod tests")[0]
             body = body.replace("pub(super) mod app_layers;", "").replace("pub(super) mod drawing;", "")
             body = body[:body.index("#[test]")] + body[body.index("pub(super) struct Completion"):]
-            (directory / "scene_wire.rs").write_text(body + function(parcel, "visual_flags") + case)
+            (output / "mod.rs").write_text(body + case)
 
     source = FRESH_COUNTER + r'''
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]

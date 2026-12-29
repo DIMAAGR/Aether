@@ -140,7 +140,7 @@ fn main(){
 ''')
 
     def test_text(self):
-        text = (DISPLAY / "window_parcels.rs").read_text()
+        text = (DISPLAY / "window_parcels/layout.rs").read_text().replace("pub(super) fn", "fn")
         wire = (ANDROID / "binder/wire.rs").read_text().split("#[cfg(test)]")[0]
         pilot(FRESH_COUNTER + "const TYPE_FD:u32=0; mod wire {\n" + wire + "\n}\nuse wire::Reader;use std::io;\n"
               + function(text,"bad") + function(text,"string8") + r'''

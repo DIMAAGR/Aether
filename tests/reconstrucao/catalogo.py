@@ -17,7 +17,7 @@ class Catalog(unittest.TestCase):
     def test_missing_catalog_keeps_one_resolution(self):
         # Preserve the production branch around the optional migration. The
         # stub file objects never touch a real install or Android runtime.
-        visual = (APP / "visual.rs").read_text()
+        visual = (APP / "visual/reservation.rs").read_text()
         branch = body(visual, "fn resolve_locked_with_preverified(")
         start = branch.index("        let entry = ")
         end = branch.index("        return Ok((entry,")

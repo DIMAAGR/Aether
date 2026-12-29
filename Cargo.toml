@@ -103,6 +103,14 @@ path = "tests/support/supervision_bench.rs"
 harness = false
 test = false
 
+# Explicit integration checks only. The campaign selects a single registered
+# case during implementation and compares the compiled catalog separately.
+[[test]]
+name = "reconstrucao"
+path = "tests/reconstrucao/main.rs"
+test = false
+bench = false
+
 [[example]]
 name = "profile_digest"
 path = "tests/support/profile_digest.rs"

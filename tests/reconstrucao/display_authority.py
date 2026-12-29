@@ -7,7 +7,8 @@ from .switch_cost import method
 
 
 ANDROID = ROOT / "src/subsystems/android"
-MANAGER = (ANDROID / "display/window_manager.rs").read_text()
+MANAGER = "\n".join((ANDROID / "display/window_manager" / name).read_text().replace("super::super::", "super::")
+                    for name in ("publication.rs", "dispatch.rs"))
 IDS = (ANDROID / "display/window_manager/window_id.rs").read_text()
 SERVICE = (ANDROID / "binder/host_service.rs").read_text()
 

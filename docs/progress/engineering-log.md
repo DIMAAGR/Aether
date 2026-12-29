@@ -95,6 +95,16 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Public contracts and session integration](../research/reconstrucao/metodos_2da69784.md).** The staged review covers 7,760 methods. All 1,521 keystore entries and 22 ignored names were preserved. Cargo check passed with warnings.
+
+**2026-12-29 · [AET-250](../../tasks/250-apresentacao-controle.md) · [Display and window protocol](../research/reconstrucao/tdd_display_windows.md).** The response buffer dropped from 2,472 to 32 bytes. Ten broken relative fixture paths were fixed by retaining the original scene_wire facade.
+
+**2026-12-29 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Hosted session transfer](../research/reconstrucao/tdd_session_transfer.md).** Seven focused controls passed. The 200-delay schedule took one fresh allocation instead of 203. The keystore list was unchanged.
+
+**2026-12-29 · [AET-247](../../tasks/247-admissao-identidade.md) · [Admission and installed state](../research/reconstrucao/tdd_package_admission.md).** Ten focused cases and 27 related controls passed across admission, installd and two session consumers.
+
+**2026-12-29 · [AET-242](../../tasks/242-governanca-arquitetural.md) · [Manual integration catalog](../research/reconstrucao/tdd_target_catalog.md).** The opt-in target matched all 12 registered integration names with no ignored tests. Each control passed in isolation.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Activity, Package, Display and hosted sessions](../research/reconstrucao/metodos_08e473cb.md).** Four serial Cargo checks passed with warnings. The staged source ledger covers 7,753 methods. 57 of 130 migration plans have all target paths.
 
 **2026-12-29 · [AET-252](../../tasks/252-adaptadores-comuns.md) · [Session peer ownership](../research/reconstrucao/tdd_android_session.md).** Eight focused checks passed. Three hosted roles closed the parent endpoint on refusal. The signed fixture table was read once per startup.

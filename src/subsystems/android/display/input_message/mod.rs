@@ -51,6 +51,22 @@ const TIMELINE_SIZE: usize = 24;
 
 /// The largest datagram: a motion with every pointer.
 pub(crate) const MAX_MESSAGE: usize = HEADER_SIZE + MOTION_SIZE + POINTER_SIZE * MAX_POINTERS;
+// Consumer responses use the same header but never carry motion pointers.
+pub(super) const MAX_RESPONSE: usize = HEADER_SIZE
+    + if FINISHED_SIZE > TIMELINE_SIZE {
+        FINISHED_SIZE
+    } else {
+        TIMELINE_SIZE
+    };
+
+// Receivers that handle both directions allocate one full datagram. Keep
+// that bound valid if a future wire revision grows a fixed-size message.
+const _: () = {
+    assert!(MAX_RESPONSE <= MAX_MESSAGE);
+    assert!(HEADER_SIZE + KEY_SIZE <= MAX_MESSAGE);
+    assert!(HEADER_SIZE + FOCUS_SIZE <= MAX_MESSAGE);
+    assert!(HEADER_SIZE + TOUCH_MODE_SIZE <= MAX_MESSAGE);
+};
 
 /// What a key and a motion share, in the order r1 lays it out.
 #[derive(Clone, Copy, Debug, PartialEq)]

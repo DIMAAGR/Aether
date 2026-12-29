@@ -79,3 +79,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_400d877a.md). Separadas emissão, configuração e autoridade. Corrigido acesso a themed sem alterar testes históricos.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_package_records.md). Quatro origens de estado e assinatura redistribuídas. Permanecem avisos de formatação no legado.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_package_admission.md). Cinco redistribuições adicionais cobertas por APX1–10, controles dependentes e compilação integrada.

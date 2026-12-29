@@ -88,7 +88,7 @@ fn main() -> io::Result<()> {
 
 def compile_pilot(work):
     activity = ROOT / "src/core/app/activity"
-    source = (activity / "visual.rs").read_text()
+    source = (activity / "visual/mod.rs").read_text()
     start = source.index("pub enum LaunchLogs {")
     modes = "#[derive(PartialEq, Eq, Clone, Copy)]\n" + source[start:source.index("\n}", start) + 2]
     code = PILOT.replace("/* MODES */", modes).replace(

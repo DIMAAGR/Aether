@@ -4,7 +4,7 @@ import unittest
 from .selecao import ROOT, function, pilot
 
 
-SOURCE = ROOT / "src/core/app/activity/visual.rs"
+SOURCE = ROOT / "src/core/app/activity/visual"
 
 CREATION = r"""
 use std::{io::{self, ErrorKind}, path::{Path,PathBuf}, rc::Rc,
@@ -185,12 +185,12 @@ fn main()->io::Result<()> {
 
 class Visual(unittest.TestCase):
     def test_release_source(self):
-        body = function(SOURCE.read_text(), "create_admitted")
+        body = function((SOURCE / "recovery.rs").read_text(), "create_admitted")
         self.assertEqual(body.count("bytes: Vec<u8>"), 1)
         pilot(CREATION + body.replace("bytes: Vec<u8>", "bytes: Source"))
 
     def test_legacy_fallback(self):
-        body = function(SOURCE.read_text(), "installed")
+        body = function((SOURCE / "selection.rs").read_text(), "installed").removeprefix("pub(super) ")
         # Exercise the counter-audit branch without consulting the operator's environment.
         guard = 'std::env::var_os("AETHER_AUDIT_OWN_VOLUME").is_some()'
         self.assertIn(guard, body)

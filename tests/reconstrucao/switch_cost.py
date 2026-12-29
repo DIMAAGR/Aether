@@ -14,10 +14,9 @@ def method(source, name, counter=None):
 
 
 def transfer(case):
-    session = ROOT / "src/subsystems/android/display/window_session.rs"
-    main = session.read_text()
-    switching = session.with_suffix("") / "switching.rs"
-    code = switching.read_text() if switching.exists() else main
+    session = ROOT / "src/subsystems/android/display/window_session"
+    main = "\n".join((session / name).read_text() for name in ("window.rs", "removal.rs"))
+    code = (session / "switching.rs").read_text()
     methods = "\n".join(method(main, name) for name in ("admit", "owns_handle", "holder"))
     methods += "\n" + "\n".join(method(code, name) for name in (
         "switch_activity", "cover_floating", "leave_floating", "uncover"))

@@ -92,7 +92,7 @@ fn main(){
 
     def test_eligible(self):
         from .selecao import function
-        text = (ROOT / "src/core/app/activity/visual.rs").read_text()
+        text = (ROOT / "src/core/app/activity/visual/launch.rs").read_text()
         select = function(text, "profile_request")
         pilot(r"""
 use std::{fs::File,io};

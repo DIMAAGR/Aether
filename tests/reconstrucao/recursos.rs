@@ -8,7 +8,12 @@ pub const O_NONBLOCK: i32 = 4;
 #[cfg(target_os = "linux")]
 pub const O_NONBLOCK: i32 = 0x800;
 
-const SESSION: &str = include_str!("../../src/core/app/activity/mod.rs");
+const SESSION: &str = concat!(
+    include_str!("../../src/core/app/activity/mod.rs"),
+    include_str!("../../src/core/app/activity/session/mod.rs"),
+    include_str!("../../src/core/app/activity/session/adapter.rs"),
+    include_str!("../../src/core/app/activity/session/collection.rs"),
+);
 const PRESENTER: &str = include_str!("../../src/core/app/activity/presenter.rs");
 
 #[test]
@@ -43,8 +48,10 @@ fn runtime_root() -> &'static Path {
     Path::new(env!("OUT_DIR")).parent().unwrap()
 }
 
-#[path = "../../src/core/app/activity/session/mod.rs"]
-mod session;
+#[path = "../../src/core/app/activity/session"]
+mod session {
+    pub(super) mod assets;
+}
 use session::assets;
 
 #[cfg(feature = "counter-audit")]

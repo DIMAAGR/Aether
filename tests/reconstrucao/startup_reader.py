@@ -6,7 +6,7 @@ from .selecao import ROOT, function, pilot
 SOURCE = ROOT / "src/core/app/activity/startup/mod.rs"
 RECEIPT = SOURCE.with_name("receipt.rs")
 HOST = ROOT / "src/platforms/macos/private_files.rs"
-CACHE = ROOT / "src/core/app/activity/package_cache.rs"
+CACHE = ROOT / "src/core/app/activity/package_cache/mod.rs"
 
 COMMON = r"""
 use std::{fs::{self, File}, io::{self, Read}, path::Path, sync::OnceLock,

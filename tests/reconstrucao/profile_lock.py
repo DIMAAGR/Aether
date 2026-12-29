@@ -226,5 +226,5 @@ fn main() {
 
 
 def names():
-    admission = (ROOT / "src/subsystems/android/admission.rs").read_text()
+    admission = (ROOT / "src/subsystems/android/admission/digest.rs").read_text()
     return "\n".join(function(admission, f) for f in ("java_name", "package_name", "class_name"))

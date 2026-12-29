@@ -23,7 +23,8 @@ def definition(source, name):
 
 
 def drawing(sync):
-    scene = (DISPLAY / "scene_wire.rs").read_text()
+    scene = "\n".join((DISPLAY / "scene_wire" / name).read_text().replace("pub(super) fn", "fn")
+                      for name in ("values.rs", "display.rs"))
     draw = (DISPLAY / "scene_wire/drawing.rs").read_text()
     end = draw[draw.index("enum End {"):draw.index("pub(in", draw.index("enum End {"))]
     reader = r'''

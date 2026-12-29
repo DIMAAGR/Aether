@@ -1,5 +1,7 @@
 //! Transfer a window stack between Activity tokens in the same process.
-use super::{App, Binder, Compositor, Switch, Window, WindowSessions, io, scene};
+use super::{
+    App, Binder, Compositor, Connection, Switch, Window, WindowAuthority, WindowSessions, io, scene,
+};
 
 impl<A: App> WindowSessions<'_, A> {
     /// Base windows are appended in launch order and removed without swapping.
@@ -241,7 +243,11 @@ impl<A: App> WindowSessions<'_, A> {
         // The covered floating Activity has no base of its own.
         process.see_through = false;
         let window = &mut self.windows[at];
-        if window.shown { window.connection.focus(false) } else { Ok(()) }
+        if window.shown {
+            window.connection.focus(false)
+        } else {
+            Ok(())
+        }
     }
 
     /// The floating Activity on top leaves, or never had a window, and the one
@@ -323,5 +329,90 @@ impl<A: App> WindowSessions<'_, A> {
             window.waiting = false;
             window.announced = false;
         }
+    }
+}
+
+impl<'a, A: App> WindowSessions<'a, A> {
+    pub(in super::super) fn in_touch_mode(&self) -> bool {
+        self.in_touch_mode
+    }
+
+    pub(in super::super) fn set_touch_mode(
+        &mut self,
+        authority: &WindowAuthority<'_>,
+        uid: u32,
+        pid: u32,
+        enabled: bool,
+    ) -> io::Result<()> {
+        if enabled == self.in_touch_mode {
+            return Ok(());
+        }
+        // The direct profile has no privileged caller or secondary display.
+        // r1 WMS leaves the mode unchanged if the dispatcher denies focus.
+        let Some(target) = authority
+            .scene()
+            .windows
+            .iter()
+            .find(|w| (w.sink.uid, w.sink.pid) == (uid, pid) && authority.permits_input(w))
+        else {
+            return Ok(());
+        };
+        self.target_connection(target)?.touch_mode(enabled)?;
+        self.in_touch_mode = enabled;
+        // `InputDispatcher.dispatchTouchModeChangeLocked` tells every window
+        // of the display, so one under a dialog does not keep the old mode.
+        // A covered Activity has no surface there, and hears nothing.
+        let layer = target.layer;
+        for window in &mut self.windows {
+            if window.shown
+                && window.background.is_none()
+                && window.app.surface != layer
+                && !window.connection.broken()
+                && let Err(error) = window.connection.touch_mode(enabled)
+            {
+                eprintln!("window-session: touch mode not told: {error}");
+            }
+        }
+        Ok(())
+    }
+
+    /// A window losing focus can still owe a finished or timeline message.
+    /// Poll both channels without granting either one input authority.
+    pub(in super::super) fn shown_connections(&mut self) -> impl Iterator<Item = &mut Connection> {
+        self.windows
+            .iter_mut()
+            .filter(|w| w.shown || w.returning)
+            .map(|w| &mut w.connection)
+    }
+
+    pub(in super::super) fn target_connection(
+        &mut self,
+        target: &scene::InputWindow,
+    ) -> io::Result<&mut Connection> {
+        let sink = &target.sink;
+        let channel = sink
+            .endpoint
+            .channel()
+            .ok_or(io::ErrorKind::PermissionDenied)?;
+        let window = self
+            .windows
+            .iter_mut()
+            .find(|w| w.shown && w.background.is_none() && w.app.surface == target.layer)
+            .ok_or(io::ErrorKind::PermissionDenied)?;
+        if window.dialog != channel.dialog
+            || window.app.container != channel.crop
+            || window
+                .layout
+                .is_none_or(|layout| layout.extent != channel.extent)
+            || window.pid != sink.pid
+            || window.uid != sink.uid
+            || window.package != channel.package
+            || channel.handles != [0; 3]
+            || channel.panel != window.dialog.is_some()
+            || window.connection.broken()
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(&mut window.connection)
     }
 }

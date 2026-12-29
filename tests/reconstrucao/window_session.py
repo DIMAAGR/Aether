@@ -7,8 +7,10 @@ from .switch_cost import method
 
 
 DISPLAY = ROOT / "src/subsystems/android/display"
-SESSION = (DISPLAY / "window_session.rs").read_text()
-PARCELS = (DISPLAY / "window_parcels.rs").read_text()
+SESSION = "\n".join((DISPLAY / "window_session" / name).read_text().replace("pub(super) fn", "fn")
+                    for name in ("protocol.rs", "layout.rs", "removal.rs"))
+PARCELS = "\n".join((DISPLAY / "window_parcels" / name).read_text()
+                    for name in ("mod.rs", "layout.rs"))
 RELAYOUT = method(SESSION, "relayout")
 
 
@@ -108,7 +110,7 @@ pub fn run(){
 ''')
 
     def test_surface(self):
-        declaration = PARCELS[PARCELS.index("struct SurfaceControl {"):PARCELS.index("impl SurfaceControl")]
+        declaration = PARCELS[PARCELS.index("struct SurfaceControl {"):PARCELS.index("\n}", PARCELS.index("struct SurfaceControl {"))+2]
         construct = RELAYOUT[RELAYOUT.index("let surface = "):RELAYOUT.index("// Keep the window's merged")]
         projection = next(l for l in RELAYOUT.splitlines() if l.strip().startswith("surface:"))
         pilot(FRESH_COUNTER + declaration + r'''

@@ -8,7 +8,12 @@ from .selecao import ROOT, pilot
 
 BASE = ROOT / "src/subsystems/android/installd"
 OWNER = (BASE / "mod.rs").read_text()
-APP = (BASE / "app_data.rs").read_text()
+PATHS = (BASE / "app_data/paths.rs").read_text()
+APP = (part((BASE / "app_data/mod.rs").read_text(), "pub(super) const STORAGE_DE", "pub(super) struct AppData")
+       + PATHS.split("use super::*;")[1].replace("pub(super) fn ", "fn ").replace("pub(in super::super) fn", "pub(super) fn")
+       + (BASE / "app_data/creation.rs").read_text().replace("pub(super) fn ", "fn "))
+PROTOCOL = (BASE / "protocol.rs").read_text().split("use super::*;")[1].replace("pub(super) fn ", "fn ")
+ENDPOINT = (BASE / "endpoint.rs").read_text()
 STORAGE = (BASE / "storage.rs").read_text()
 IDENTITY = part((BASE.parent / "inode.rs").read_text(), "#[derive(Clone, Debug, PartialEq)]", "impl Identity {")
 
@@ -17,7 +22,7 @@ def protocol(case):
     wire = (BASE.parent / "binder/wire.rs").read_text()
     wire = counter(wire, "        fields(self);", "WRITTEN")
     wire = wire.replace("        fields(self);", "        fields(self); crate::LAST.store(self.bytes.as_ptr() as usize,crate::Relaxed);")
-    contract = part(OWNER, "pub(crate) struct DataRequest", "/// Bootstrap only")
+    contract = part(OWNER, "pub(crate) struct DataRequest", '#[cfg(all(test, feature = "keystore"))]')
     contract = counter(contract.replace('#[cfg(feature = "keystore")]', ""),
                        "pub(crate) fn new(package: &str, uid: u32, target_sdk: i32, seinfo: &str) -> io::Result<Self> {",
                        "REBUILT")
@@ -79,9 +84,8 @@ trait Service{
     fn answer(&mut self,call:&Call<'_>)->Parcel;
     fn event_source(&mut self)->io::Result<Option<HostEvent<'_>>>;
 }
-""" + contract + part(OWNER, "const DESCRIPTOR:", "/// Register with the original Service Manager")
-          + part(OWNER, "fn transaction(", "/// Observe the service")
-          + part(OWNER, "\nfn answer(", "\n#[cfg(test)]\nmod tests")
+""" + contract + part(OWNER, "const DESCRIPTOR:", "\n#[cfg(test)]\nmod tests")
+          + PROTOCOL + part(ENDPOINT, "impl Service for Installed", "/// Register with the original Service Manager")
           + "mod initial{\n" + part(initial, "use super::*;", "pub(crate) fn request_data(")
           .replace("\nfn ", "\npub(super) fn ") + r"""
 }

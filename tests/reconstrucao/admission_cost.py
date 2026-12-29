@@ -7,13 +7,18 @@ from .selecao import ROOT, pilot
 
 def check(body):
     android = ROOT / "src/subsystems/android"
-    source = (android / "admission.rs").read_text().split("#[cfg(test)]")[0]
+    root = android / "admission"
+    source = (root / "mod.rs").read_text().split("#[cfg(test)]\nmod tests")[0]
+    for name in ("digest", "registry"):
+        child = (root / f"{name}.rs").read_text()
+        source = source.replace(f"mod {name};", f"mod {name} {{\n{child}\n}}")
+    source = source.replace("#[cfg(test)]\nuse registry::parse;", "use registry::parse;")
     # Keep include_str! bound to the same files in a temporary rustc project.
-    source = source.replace('include_str!("', 'include_str!("' + str(android) + '/')
+    source = source.replace('include_str!("', 'include_str!("' + str(root) + '/')
     source = source.replace('#[cfg(feature = "keystore")]', '#[cfg(all())]')
     entry = "fn registry() -> &'static [Row] {"
     assert source.count(entry) == 1
-    source = source.replace(entry, entry + " super::VISITS.fetch_add(1,super::Relaxed);")
+    source = source.replace(entry, entry + " crate::VISITS.fetch_add(1,crate::Relaxed);")
     pilot("#[path=" + json.dumps(str(android / "visual_fixture.rs")) + "] mod visual_fixture;\n" + r"""
 use std::sync::atomic::{AtomicUsize,Ordering::Relaxed};
 static PREFIXES:AtomicUsize=AtomicUsize::new(0);
