@@ -57,7 +57,9 @@ impl FirstUse {
                 let _ = self.failure.set(e);
             }
         } else {
-            eprintln!("{args}");
+            // Preview has no report file. A closed reader must not poison
+            // the observation mutex or unwind the broker's dispatch.
+            let _ = writeln!(io::stderr(), "{args}");
         }
     }
 

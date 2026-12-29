@@ -1,0 +1,65 @@
+# AET-244 · Risco de atribuição dos 50 candidatos
+
+## Fonte e recorte
+
+Análise estática em d914a80a. Últimos recibos disponíveis de --sites com keystore,telemetry em run-20261229-072701.2c36nHhd (lib) e run-20261229-072710.Jl0FZ4Nq (bin). Saída 0, respectivamente 6.093 e 239 corpos, 38 e 12 candidatos, 129 e 67 lacunas. Resultados e condições de geração em [FOR](tdd_sites_for.md). Consulta ao índice local de quatro fontes, cruzamento de recibos e leitura de posições e blobs via Context Mode, revisão e estado Git por daily/RTK. Não houve compilação, execução de testes, nova emissão, edição do scanner ou mudança de decisão central.
+
+Os recibos pertencem à árvore ativa daquele momento. Dos 760 arquivos de lib, 16 diferem em tamanho dos blobs Git d914a80a. Na bin, os 44 tamanhos coincidem. Isso não prova identidade de conteúdo. As alterações paralelas posteriores também atingem um dos globs. No commit, src/subsystems/android/binder/context_transport/client.rs contém o import na linha 77, na leitura ativa estava em 94. Entre as 17 fontes de chamadas, admission_check.rs tinha bytes locais distintos, mas os mesmos cinco nomes de sítio e posições nas duas variantes. Não reaplicar decisões pelo número de linha. Comparar variantes separadas por alvo, features, hashes das fontes e recibo integral antes de aprovar um vínculo. Não aceitar o checkout como substituto do índice nem o inverso.
+
+## O que cruza de fato
+
+As cinco dezenas de candidatos distribuem-se por 17 arquivos e 23 corpos. São 37 timed, oito timed_bytes e cinco mark. Há 48 rótulos distintos e 50 chaves físicas de arquivo, linha e rótulo, sem repetição sequer de arquivo e linha entre eles. Nenhum tem macro-arg ou loop. Não há diagnóstico transport-collision, ambiguous-binding ou dynamic-label nos 196. Não se pode concluir que toda chamada indireta foi encontrada.
+
+Das 196 lacunas, duas são imports e 194 têm posição sintática. Apenas **um arquivo** entre essas posições também contém candidatos, tests/differential/m03.rs. Nele, 23 lacunas compartilham o corpo hosted::m03::launch com nove candidatos. São 19 include_str!, um include_bytes! e três cfg!. Outras 15 pertencem a contextos diferentes do mesmo arquivo (14 include_str! e um concat!). Nenhuma delas compartilha a linha do marcador. As demais 156 posições estão fora das fontes que contêm chamadas. O cruzamento por corpo é sinal de investigação, não uma medida de interferência. Os receptores da infraestrutura e as origens de importação mostram por que também é preciso considerar chamadas transitivas.
+
+## Prioridade 0 · Evitar atribuir uma medição ao consumidor errado
+
+**Dois rótulos repetidos, quatro sítios.** Em src/hosted.rs:189–192 e 208–222, process.main marca ramos distintos de run. Um é installd, o outro é linux-launch com seleção de quatro papéis. Um match escolhe um ramo por chamada. A identificação de papel importa porque o segundo sítio pode representar vários papéis e o formato legado não conserva arquivo e linha. Em src/core/app/admission_check.rs:56–77 e 89–114, select.signature chama o mesmo verificador, uma vez por preflight_bytes_with_digest ou opening_profile. O primeiro devolve erro classificado, o segundo conserva a validação de abertura e pode examinar o cache de conteúdo. Consumidores em visual/external.rs:11,24 e visual/neighbors/discovery.rs:68. O rótulo compartilhado não prova invocação repetida sobre a mesma operação ou os mesmos bytes. Não fundir tempos nem retirar verificação.
+
+**Dois transportes.** Em platforms/macos/stages.rs:94–116,138–184 os registros de v1 guardam stage, PID e IDs, sem arquivo e linha. inherit depende do ambiente e duplica stderr para o fluxo legado. Em processes/direct.rs:217–219 a propagação depende de enabled, que examina LEGACY. O observador local de v2 usa TLS e escopo em stages.rs:186–238 e core/app/profile.rs:76–112. Agregação v2 usa nome, módulo, arquivo e linha (core/services/telemetry/aggregate.rs:13–20). O módulo produzido pelo Observer é a constante stages, não o owner sintático do método. O consumidor deve ligar por origem comprovada, preservando separadamente alvo, processo, geração, thread e sessão. A chave em site_operations.py:70–89 recusa colisão sem usar a coluna que falta no transporte. Inventar uma coluna para separar eventos de v1 seria incorreto.
+
+**Doze candidatos da bin.** Os dois de hosted.rs e dez de m03.rs passam por aether::stages. A exportação em src/lib.rs:59 explica a resolução. Não há evidência de que o escopo TLS local seja herdado pelo processo filho. Tratar como candidatos de rota, com coleta própria a demonstrar por processo. Em src/hosted.rs:97 o caminho de m03 é uma montagem relativa dirigida. O scanner mapeia explicitamente para tests/differential/m03.rs em sites.rs:425–460. O caminho concreto de Location::caller no binário precisa ser comprovado no artefato adequado. core/services/telemetry/export.rs:25–37,89–92,121–124 rejeita metadado absoluto ou com dois pontos consecutivos de navegação de diretório (`..`). Risco condicional de incompatibilidade se uma futura emissão v2 nesse processo conservar caminho diferente. Não afirmar erro observado, não relaxar o filtro nem normalizar qualquer caminho recebido.
+
+**Antes do escopo de captura.** Em visual/launch.rs:285,323,330, launch.select, launch.verify_admitted e launch.room antecedem open_with_preverified. Em visual/reservation.rs:119–122,182–193, launch.resolve antecede a seleção do ticket e a chamada de next_profile. O ticket só mede a continuação após as checagens em visual/profiling.rs:81–97. A reserva automática usa next_profile.rs:62–96 e pode seguir por dispatch sem captura. Em profiling.rs:45–50, profile::observe envolve launch.admitted. As quatro etapas anteriores não estão dentro **dessa** medição. Não creditar cobertura de seleção, autorização ou preparação de sala ao span de admissão. A extensão da coleta para antes da autorização exigiria decisão independente sobre privacidade e custo.
+
+Primeiros controles propostos para ferramentas e consumidores. Usar duas origens com mesmo rótulo, mesma linha em arquivos distintos, duas colunas concorrentes no mesmo arquivo e linha, evento v1 sem origem, evento v2 com módulo stages, captura que inicia após seleção e processo sem escopo TLS. Requerer que um testemunho de um caso não aprove outro e que a ausência de evento não vire duração zero. Verificar rota, tipo de medida e artefato antes de permitir cobertura operacional.
+
+## Prioridade 1 · Ligar as chamadas que atravessam fachadas
+
+Entre as 38 chamadas da lib há quatro caminhos completos crate::platforms::stages, um stages::mark de QuickCore e 33 chamadas simples. Destas, 22 têm import de timed ou timed_bytes no próprio arquivo, incluindo cinco em binder_domain/direct/mod.rs, seis em quickcore/binding.rs, cinco em visual/external.rs, três em admission_check.rs e três em subsystems/linux/mod.rs. As outras onze pedem rastreabilidade de super::*.
+
+| Origem | Quantidade | Cadeia de importação a conservar |
+|---|---:|---|
+| binder_domain/direct/participants.rs | 2 | direct/mod.rs:9, timed |
+| processes/companions.rs, direct.rs e initial.rs | 4 | processes/mod.rs:3 e app_worker.rs:28,40–41, montagem por path |
+| visual/launch.rs, profiling.rs e reservation.rs | 5 | visual/mod.rs:8, timed |
+
+Os onze nomes estão resolvidos no catálogo. Não os somar de novo à fila de lacunas. Os dois globs externos pendentes são io::ErrorKind::* em binder/context_transport/client.rs:77 e netd/control.rs:206 do commit. Não são a origem dessas onze chamadas. O primeiro risco aqui é admitir um nome errado depois de uma nova importação, mudança de visibilidade, alias reexportado ou deslocamento de módulo. Destinos de prova em tools/architecture/layers e sites.rs. Conservar a cadeia de declaração e reexportação, travar em ambiguidade ou cfg indeterminada e reproduzir os onze caminhos como fixtures sintéticas. Nos globs externos verificar a origem completa de io, módulo, escopo e usos. Só um parecer daquela variante pode justificar que ali entram variantes de erro e nenhuma etapa. Não isentar todo ErrorKind por grafia.
+
+Os quatro receptores em stages.rs:258,304 e profile.rs:95,98 são duas sequências de delegação do Sink para Producer. Não os contar como novas operações. Somar ainda o forwarder timed → timed_bytes duplicaria a atribuição. Há duas declarações TLS relevantes em stages.rs:90 e 205, OPEN e DESTINATION. Provar consulta com rota ausente, rota ativa, restauração aninhada, retorno antecipado, captura recusada e execução única de work. Cobrir as variantes com e sem telemetria separadamente. Se houver nome ambíguo de receptor ou novo destino de trait, conservar pendência.
+
+## Prioridades 2 e 3 · Resolver por origem e classe
+
+A soma abaixo particiona as 196 lacunas sem recontar os riscos de rota.
+
+| Classe | Quantidade | Evidência que autoriza apenas a conclusão delimitada |
+|---|---:|---|
+| Receptores do transporte, TLS do transporte e imports | 8 | Quatro receptores, duas declarações e dois globs discutidos acima. Exigir cadeia exata, sem fusão de métodos. |
+| Outros canais com nome semelhante | 2 | managed.rs:315,328,453–456 recebe FnMut e encaminha sob trace a child_sample::mark para activation.jsonl. installd/app_data/migration.rs:43 usa atributo via storage.rs:97–99. Provar callback e efeito de arquivo, sem confundir com stages. |
+| Dados e parâmetros de build | 96 | 62 include_str!, 19 include_bytes!, nove env! e seis concat!. Conferir posição, forma fechada de argumentos, resolução sem sombra e destino como dados. Não importar o conteúdo por caminho descoberto no token. As 35 posições de dados de m03 estão incluídas aqui. |
+| Configuração | 14 | cfg! mantém expressão booleana. Conferir flag efetiva antes de decidir alcance de ramo. Três posições de m03 estão incluídas. Não apagar código por equivalência indevida com #[cfg]. |
+| Formatador local e outras definições | 19 | 14 usos FWD e cinco macro_rules!, entre elas a declaração FWD. Conferir vínculo declaração–uso e tokens gastos ou descartados. Uma definição sozinha não é ocorrência executada. |
+| Outros templates da aplicação | 19 | 11 transaction_class!, dois asset!, seis setting!. Inspecionar classes, composição estática ou fallback de política. Ver [triagem de templates](triagem_macro_templates.md). Não inferir aprovação de argumentos pela presença de callback. |
+| TLS restante | 10 | Conferir inicializador e quem acessa a chave, mantendo a distinção entre declaração e uso. |
+| Endereço e geometria | 6 | Quatro addr_of! e dois offset_of!. Verificar operando completo e origem antes de descartar chamadas potenciais em subexpressões. |
+| Invariantes de erro | 16 | unreachable! não prova impossibilidade. Inspecionar argumentos e preservar o canal fatal. |
+| Assembly | 6 | Cinco global_asm! e um asm!. Declarar fronteira externa de análise e exigir outra prova do caminho se compuser a métrica. |
+
+Os destinos de revisão são sites.rs para origem lexical, layers para a resolução, site_catalog.py para o vínculo com evidência da variante e site_operations.py para identidade e escopo de cada operação. As leituras de posição da [triagem anterior](triagem_sites_f8e8.md) explicam as origens menos próximas. Não criar um novo parser de produto por macro.
+
+## Contrato de resolução proposto
+
+1. Guardar o multiconjunto bruto de lacunas da emissão. Hoje site_catalog.py:163–217 valida a linha, incrementa o contador e exige zero lacunas para complete. Uma decisão de corpo excluded de _decide não resolve uma incerteza lexical e não deve ser usada para apagá-la. O vínculo de OP mantém a pendência do pai.
+2. Em instrumento complementar, identificar cada posição por variante, hash do recibo, mapa e hash de fontes, arquivo, módulo e escopo, corpo ou ausência explícita, posição, espécie, motivo e posição da definição quando aplicável. Para imports o formato atual traz uma mensagem com linha, sem coluna. Se duas origens não forem unívocas, melhorar o recibo do resolvedor antes de aceitar revisão. Duplicidades, lacunas extras e vínculo obsoleto permanecem pendentes.
+3. Para cada origem separar candidato de etapa, transporte sem nova ocorrência, outro contrato demonstrado e desconhecido. Toda exclusão requer justificativa, autoridade resolvida, controle adverso, condição de reabertura e artefato com digest vinculado. A posição pode compartilhar prova de família somente se o artefato enumerar explicitamente os membros e a variante. Não usar um aceite por padrão, nome ou contagem. Conservar falha se faltar evidência de expansão, escopo, cfg ou símbolo.
+4. Publicar a triagem em paralelo com os contadores brutos. Nenhuma redução automática do bloqueio de CAT7/8 ou OP. A primeira entrega pequena pode conferir bijeção de identidades, contexto, omissão de um membro e impossibilidade de aceitar uma exclusão em um segundo recibo ou uma segunda variante. A extensão posterior dos critérios de complete exige revisão específica. Até lá separar presença de candidato estático, possibilidade de execução, evento recebido e medição validada.

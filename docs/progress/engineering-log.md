@@ -95,6 +95,18 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Reservation and channel review](../research/reconstrucao/metodos_d914a80a.md).** 20 new focused cases and two cargo checks passed with compiler warnings. The staged snapshot has 7,801 reviewed bodies and the catalog has 1,427 IDs. Eleven local-only bodies remain separate. Phase 3 continues.
+
+**2026-12-29 · [AET-245](../../tasks/245-perfil-controles.md) · [Explicit capture veto](../research/reconstrucao/tdd_profile_veto.md).** VET1–4 and six controls passed. Run and open skip discovery on explicit refusal. The next eligible opening consumes the preserved request once.
+
+**2026-12-29 · [AET-245](../../tasks/245-perfil-controles.md) · [Detached Binder diagnostics](../research/reconstrucao/tdd_first_use_log.md).** FUL1–4 passed. First use and transaction totals survive broken stderr. Synchronous backpressure remains open.
+
+**2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [Binder response boundaries](../research/reconstrucao/tdd_channel_reuse.md).** CHN1–5 passed on local sockets. Three decoders reject impossible status bytes. A separate write shutdown prevents another send after a truncated reply on Darwin.
+
+**2026-12-29 · [AET-242](../../tasks/242-governanca-arquitetural.md) · [Python attempt receipts](../research/reconstrucao/tdd_python_receipt.md).** PYR1–4 passed on synthetic input, including partial output and source drift. No campaign suite was started.
+
+**2026-12-29 · [AET-165](../../tasks/165-contrato-gates.md) · [Supervised VSync balance](../research/reconstrucao/tdd_vsync_balance.md).** VSB1–3 passed with a local worker fixture. The receipt now rejects injected residual reservations after joining. Event delivery and integrated cost remain open.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Property reads and capture controls](../research/reconstrucao/metodos_edb8dc45.md).** 7,799 method entries and 1,407 selectors. The offline checks passed with warnings after stale object cleanup.
 
 **2026-12-29 · [AET-253](../../tasks/253-preservacao-isolamento.md) · [Trace reference artifact](../research/reconstrucao/tdd_traces_reference.md).** BEN29–31 confirmed the optimized control contains a routing load only in D. No benchmark ran.

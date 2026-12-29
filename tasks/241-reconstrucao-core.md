@@ -188,3 +188,5 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_f8e8c0ad.md). A seleção de nomes do instalador preserva destinos. Inventário atualizado nas duas variantes, 7.797 métodos e 1.388 seletores.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_edb8dc45.md). O inventário também registra as consultas indiretas e as lacunas de macro. Provas de autorização, sessão e observação permanecem focais.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_d914a80a.md). 20 novos focais verdes, 1.427 seletores e 7.801 corpos no índice. Dois checks com avisos. Limites de aceitação por subsistema e instrumentação registrados. Fase 3 em curso.

@@ -53,3 +53,5 @@ R242-HEADLESS isolou sete definições necessárias com e sem keystore. [Compila
 29/12/2026 · [Evidências](../docs/research/reconstrucao/prontidao_suite_ea1c.md). PF1–PF3 e SITES conferiram seleção e diagnóstico sem executar a suíte.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_4dcc1f15.md). Plano e adaptadores de caso isolado preparados. Vínculo aos artefatos reais e coordenação ainda pendentes.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_python_receipt.md). PYR1–4 verdes. Recibo de uma tentativa com identidade, saídas parciais e causas. Conferência independente da aprovação.

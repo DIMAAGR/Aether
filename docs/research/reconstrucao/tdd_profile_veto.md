@@ -1,0 +1,24 @@
+# AET-245 · Veto local à captura reservada
+
+Plano d914a80a, 29/12/2026. [Fluxo e leitores](aceite_observacao_edb8.md). O parser tradicional de run e open perde discard sem -l. Tanto uma abertura normal como a que recusa evidência chegam com LaunchLogs::Off. O teste de elegibilidade em visual/launch.rs:258 recebe um container, Window::Interactive e Held em ambas, escolhe Next e permite a sonda em next_profile.rs:62. Sob autorização válida há consumo e publicação. O pedido direto permanece separado. A gramática natural já recusa descarte isolado sem bench e sem -l em natural/parser/launch.rs:320. Não ampliar a gramática.
+
+R245-VET1–3. Exercitar os dois despachos e a seleção real do Core com a Store de NEXT. Contar eventos, observar arquivo de reserva, relatório e chamada da aplicação. Veto singular e plural devem executar uma vez, zero sondas, zero consumo e nenhuma publicação. A primeira abertura comum seguinte captura uma vez. Cobrir Show sem abertura e repetição após disputa, filtros, flags repetidas e benchmark sem mudar Off. Controles independentes de perfil direto, seleção e benchmark. Nenhum startup de Android ou legado. Prova de sessão integrada na fase 4.
+
+Preservar LaunchLogs e assinaturas antigas para consumidores externos. Evitar valor sentinela de filtro vazio que obrigaria Scratch::finish a ordenar e ler arquivos. Transportar a intenção por valor com a abertura interativa, inclusive sua retomada. Veto específico da invocação sem estado global ou consulta extra. Seleção de Next somente no Core. Sem mudança no armazenamento, autorização, configuração persistente ou Settings, que continua armando uma abertura elegível. Reversão conjunta da ponte e seleção restaura a ambiguidade.
+## Refinamento após Red
+
+A inspeção de todos os usos de TerminalOnly confirmou que a CLI só conseguia escolher uma ou mais categorias. O domínio do tipo já comporta o conjunto vazio, sem persistência e sem reserva implícita. Antes de usar esse valor, VET4 demonstrou a operação redundante em Scratch::finish até sem categorias. Definir a seleção vazia como terminal sem linhas opcionais e fazer o ramo normal de ausência de filtro dispensar a varredura. O diagnóstico obrigatório da falha segue ativo. Preservar Only (persistência explícita), sem usar filtro de texto nem fabricar uma nova categoria. Alternativas descartadas incluem nova variante pública que quebraria matches exaustivos e mais uma API para propagar a mesma intenção em paralelo. O benchmark não concorre por Next e preserva Off. Sem mudar o contrato das entradas das demais interfaces.
+## Resultados
+
+Mac ARM64, macOS 27.0, Python 3.11.6 e rustc 1.100.1. Comando por seletor de [profile_veto.py](../../../tests/reconstrucao/profile_veto.py) via evidence-run, nice -n 15 python3 -B -m unittest tests.reconstrucao.profile_veto.ProfileVeto.test_NOME. Diretório temporário privado, sem acesso a apps nem perfil do usuário. Prefixo local run-20261229-. A montagem inicial 073827.CDFXrjIi falhou ao resolver o alias de módulo no piloto, antes de medir comportamento.
+
+| Seletor | NOME | Antes | Green | Refactor |
+|---|---|---|---|---|
+| R245-VET1 | run | 073841.qMQ5z58M | 074209.K0ERThC3 | 074227.eKkyNzYn |
+| R245-VET2 | open | 073845.ccbd4nXg | 074212.r0Ug0QAs | 074229.sifXeSYn |
+| R245-VET3 | controls | 073845.YV439WKc | 074212.lebRngmO | 074229.KslGQxcm |
+| R245-VET4 | retention | 074148.UOUCwQz1 | 074213.9bM7GYjQ | 074230.Ufls0arR |
+
+VET1 e VET2 falharam antes da mudança com sonda, lock, autorização, leitura, relógio, remoção, início, observação, despacho, fim e publicação. Agora há somente despacho simples em cada abertura vetada, zero geração, bytes intactos e uma captura na próxima abertura comum. Inclui singular, plural, hold, Show de janela existente e nova tentativa depois de WouldBlock. VET3 manteve as recusas por opções incompatíveis, os quatro regimes de logs e os desvios de benchmark simples, JSON e repetido sem medir nada. VET4 detectou a mudança indevida de lugar de host.stderr. Agora o arquivo permanece no lugar até Drop, sem diretório persistente. Falha ainda imprime a razão uma vez e sucesso fica em silêncio.
+
+A montagem usa o parser, braços de despacho, controle de Show, seleção de Next e armazenamento reais. Substitui janela, verificação da instalação, política de lançamento, captura, bancada e aplicativo por colaboradores controlados. VET4 usa Scratch real. Sem alterar provas anteriores. Controles ARGV1–2 074230.B2kcLlMP e 074231.H8QlP48Q, NEXT5 074231.vWqm5FnQ, RET1–2 074232.2vO5xUiU e 074232.gy6tKs7E e APX9 074233.56HjT8hR verdes. O hash dos 56 corpos da migração permaneceu idêntico a 073955.41HKiFJQ. O perfil direto continua fora do parser tradicional. Permanecem integração da CLI e launcher, verificação de paridade das variantes e custo no lote conjunto. Sem alteração de comportamento Android.

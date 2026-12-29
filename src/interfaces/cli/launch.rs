@@ -313,6 +313,14 @@ pub(super) fn parse_launch(mut args: &[String]) -> Option<Launch<'_>> {
         }
         (true, None) if discard => LaunchLogs::Terminal,
         (true, None) => LaunchLogs::Full,
+        // An interactive Off is eligible for a reserved capture. An explicit
+        // veto selects no terminal categories and leaves that reservation for
+        // the next opening. Benchmarks already bypass discovery in the Core.
+        (false, None) if discard && !bench => LaunchLogs::TerminalOnly {
+            err: false,
+            warn: false,
+            policy: false,
+        },
         (false, None) => LaunchLogs::Off,
         _ => return None,
     };

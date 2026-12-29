@@ -2,6 +2,8 @@
 
 29/12/2026 · [AET-241](../../tasks/241-reconstrucao-core.md), fase 3, branch `marco/m07.5`. Mantenedor integrou [AET-165](../../tasks/165-contrato-gates.md) à reconstrução e pediu ondas de subagentes por dependência. A coordenação distribui arquivos exclusivos, integra os índices e serializa os builds no Mac de 8 GiB. A revisão de um método inclui os chamadores indiretos, laços, condições e a distinção entre contagem de texto e execução. Continuam suspensas funcionalidades do M07.5. Suíte nova integral só após a implementação, legado após aprovação da nova suíte, integração e M00 com aprovação específica.
 
+- Sobre d914a80a. [Veto, diagnóstico, Binder e VSync](reconstrucao/metodos_d914a80a.md). 7.801 métodos no índice, 1.427 seletores. Dois checks com avisos. Próximas unidades de fase 3 incluem confirmação do Close no runtime de origem, encerramento direcional dos canais após EOF e causalidade do perfil. Sem bateria, legado, medição integrada ou M00.
+
 - Sobre edb8dc45. [LMKD, captura e leitura de contexto](reconstrucao/metodos_edb8dc45.md). 7.799 métodos, 1.407 seletores, 196 lacunas de análise indireta mantidas. Próximos controles de fase 3 envolvem a decisão de perfil para --no-evidence e as falhas de escrita de FirstUse e TransactionCount. Nenhuma bateria iniciada.
 
 - Sobre f8e8c0ad. [Instalador e prova de criação](reconstrucao/metodos_f8e8c0ad.md). 7.797 métodos e 1.388 seletores. A colisão em staging foi reproduzida e corrigida nas duas variantes. O controle de boot passou a exigir evidência dos pacotes esperados. Na sequência, priorizar veto de captura de Parcel privado, lacunas de macros da análise indireta e referência sem instrumentação de Traces. Seguir na fase 3.

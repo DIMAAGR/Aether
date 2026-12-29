@@ -63,3 +63,7 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_f8e8c0ad.md). No laboratório o aviso de staging indica a sessão e deixa de emitir o caminho absoluto. A guarda de criação recusa prova incompleta de propriedade.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_edb8dc45.md). BCC, RCLG e RTE preservaram os controles. Permanecem limites para dados sem sinalização explícita do produtor.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_first_use_log.md). FUL1–4 verdes. FirstUse e TransactionCount sobrevivem à perda do leitor de stderr. Contrapressão síncrona pendente.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_profile_veto.md). VET1–4 e seis controles verdes. O descarte explícito conserva a reserva sem sondá-la. Diagnóstico obrigatório mantido.

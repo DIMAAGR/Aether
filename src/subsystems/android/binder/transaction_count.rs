@@ -113,10 +113,16 @@ impl TransactionCount {
 
 impl Drop for TransactionCount {
     fn drop(&mut self) {
-        if self.0.get_mut().is_ok_and(|totals| totals.stderr)
-            && let Err(e) = self.report(io::stderr().lock())
+        if !self.0.get_mut().is_ok_and(|totals| totals.stderr) {
+            return;
+        }
+        // report owns the lock until it returns. Keep the capacity marker
+        // best-effort, but never retry a pipe whose reader is gone.
+        let result = self.report(io::stderr().lock());
+        if let Err(e) = result
+            && e.kind() != io::ErrorKind::BrokenPipe
         {
-            eprintln!("binder-count incomplete: {e}");
+            let _ = writeln!(io::stderr(), "binder-count incomplete: {e}");
         }
     }
 }

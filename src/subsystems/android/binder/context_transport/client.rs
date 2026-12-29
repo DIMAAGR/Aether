@@ -11,6 +11,20 @@ fn policy_status(_: &mut UnixStream, code: u8) -> io::Result<()> {
     }
 }
 
+// Both fixed-size display replies use a single denial code. Any other
+// nonzero byte is an invalid frame, not a complete policy refusal.
+fn display_value<const N: usize>(channel: &mut UnixStream, status: u8) -> io::Result<[u8; N]> {
+    match status {
+        0 => {
+            let mut value = [0; N];
+            channel.read_exact(&mut value)?;
+            Ok(value)
+        }
+        2 => Err(io::ErrorKind::PermissionDenied.into()),
+        _ => Err(io::ErrorKind::InvalidData.into()),
+    }
+}
+
 impl RemoteContext {
     pub(in super::super) fn new(mut channel: UnixStream) -> io::Result<Self> {
         channel.peer_addr()?;
@@ -28,7 +42,7 @@ impl RemoteContext {
     /// Leave the domain. Whoever holds something of this participant sees it die.
     pub(in super::super) fn disconnect(&self) {
         let channel = self.channel.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = channel.shutdown(Shutdown::Both);
+        Self::retire_channel(&channel);
     }
 
     pub(in super::super) fn install(&self, node: ContextNode) -> Result<(), ContextError> {
@@ -61,7 +75,10 @@ impl RemoteContext {
             0 => read_access_frame(channel),
             2 => Err(io::ErrorKind::PermissionDenied.into()),
             5 => Err(io::ErrorKind::InvalidInput.into()),
-            _ => Err(io::ErrorKind::Other.into()),
+            // Preserve every other complete policy_error refusal. A byte
+            // outside that protocol cannot confirm the next frame boundary.
+            4 | 6 | 7 => Err(io::ErrorKind::Other.into()),
+            _ => Err(io::ErrorKind::InvalidData.into()),
         })
     }
 
@@ -95,14 +112,7 @@ impl RemoteContext {
     }
 
     pub(in super::super) fn display_descriptor(&self) -> io::Result<[u8; 32]> {
-        self.exchange(&[DESCRIBE_DISPLAY], |channel, status| {
-            if status != 0 {
-                return Err(io::ErrorKind::PermissionDenied.into());
-            }
-            let mut descriptor = [0; 32];
-            channel.read_exact(&mut descriptor)?;
-            Ok(descriptor)
-        })
+        self.exchange(&[DESCRIBE_DISPLAY], display_value)
     }
 
     pub(in super::super) fn require_verity_policy(&self) -> io::Result<()> {
@@ -130,14 +140,8 @@ impl RemoteContext {
     }
 
     pub(in super::super) fn display_refresh_hz(&self) -> io::Result<u32> {
-        self.exchange(&[DISPLAY_REFRESH_HZ], |channel, status| {
-            if status != 0 {
-                return Err(io::ErrorKind::PermissionDenied.into());
-            }
-            let mut hz = [0; 4];
-            channel.read_exact(&mut hz)?;
-            Ok(u32::from_le_bytes(hz))
-        })
+        self.exchange(&[DISPLAY_REFRESH_HZ], display_value)
+            .map(u32::from_le_bytes)
     }
 
     pub(in super::super) fn serve_lmkd(&self) -> io::Result<UnixStream> {
@@ -458,7 +462,7 @@ impl RemoteContext {
             .and_then(|()| channel.read_exact(&mut result))
         {
             // Revokes any lease on the broker side if delivery is ambiguous.
-            let _ = channel.shutdown(Shutdown::Both);
+            Self::retire_channel(&channel);
             // The real driver outlives its clients, so r1 servicemanager
             // retries a failed read forever. Without a supervisor nobody
             // would ever stop it.
@@ -487,8 +491,15 @@ impl RemoteContext {
             if result[0] != 0 && !receiving && refusal {
                 return response;
             }
-            let _ = channel.shutdown(Shutdown::Both);
+            Self::retire_channel(&channel);
         }
         response
+    }
+
+    fn retire_channel(channel: &UnixStream) {
+        // After peer EOF, Darwin may reject Both and still allow a write.
+        // Shut down that direction first, before the next caller gets the lock.
+        let _ = channel.shutdown(Shutdown::Write);
+        let _ = channel.shutdown(Shutdown::Read);
     }
 }

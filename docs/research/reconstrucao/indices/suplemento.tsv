@@ -52,6 +52,7 @@ tools/architecture/legacy.json	AET-242	Análise estrutural e oráculos imutávei
 tools/architecture/metrics.rs	AET-242	Análise estrutural e oráculos imutáveis da campanha
 tools/architecture/migration.py	AET-253	Reconciliação da árvore proposta com o índice
 tools/architecture/python_case.py	AET-242	Despacho exato de um caso Python e recibo de controle
+tools/architecture/python_receipt.py	AET-242	Recibo de uma tentativa isolada por ID com conferência da origem e dos fluxos
 tools/architecture/reconstruction_catalog.py	AET-242	Conferência estática dos seletores e métodos Python nos dois sentidos
 tools/architecture/reconstruction_plan.py	AET-242	Vínculo da projeção de fontes ao plano e dependências de cada caso
 tools/architecture/review.py	AET-242	Análise estrutural e oráculos imutáveis da campanha

@@ -1,0 +1,21 @@
+# AET-165 · saldo local de assinaturas VSync
+
+Plano d914a80a, antes de editar. Em `src/subsystems/android/display`, `session.rs:22,29,83,91,110,149` e `vsync/subscriptions.rs:5,18,57` ligam um contador a um único display. A conexão direta e a via Events usam o contador e o lifetime do mesmo dono. A vista conserva apenas Weak. A montagem escolhe a coleta antes de publicar, com saldo zero e writer presente. Nessa modalidade a reserva, a preparação e a inserção do handle ficam sob a mesma trava. As saídas por erro desfazem a reserva por Drop. Os completados retirados na abertura já passaram pelo join. No Drop, retirar o writer ainda sob a trava veda novas entradas, inclusive a quem obteve uma referência antes. Fora da trava, os joins sincronizam a devolução de cada Connection. Um load Relaxed final basta para este contador, mesmo com leitores residuais. O caminho destacado sem coleção não tem essa garantia e fica fora.
+
+Hoje um saldo positivo injetado mesmo depois dos joins passa por conclusão limpa. Objetivo de VSB1 em `tests.reconstrucao.vsync_balance.VsyncBalance.test_residue` é negar esse recibo e demonstrar que a limpeza segue completa. VSB2 `test_lifetime` controla duas entradas, leitura, revogação e nova sessão isolada. VSB3 `test_rollback` cobre erro anterior ao spawn, teto, preservação da prioridade de falha e esvaziamento. Apenas VSB1 exige Red funcional. O piloto extrai os métodos e as estruturas de produção. A fila e o serviço ficam simulados com canais Unix locais, bloqueio limitado, sem convidado, GPU, Binder ou relógio de quadros. O contador residual é uma falha induzida, sem alegar vazamento reproduzido no produto.
+
+A mudança admissível acrescenta uma leitura na coleta supervisionada após todos os joins, preservando o erro prévio. Não há novo worker, observador, autorização, campo ou alteração de ABI. O recibo consumido em `core/app/activity/binder_domain/direct/mod.rs` comprova coleta local e não confirma entrega, saúde da cadência ou adesão ao contrato público de snapshots. Reversão local em Drop restaura a aceitação de saldo indevido.
+
+## Evidência focal de 29/12/2026
+
+macOS 27.0 arm64, rustc 1.100.1 edição 2024, Python 3.11, cargo ausente da montagem. Na raiz, com umask 077, repetir individualmente `~/.local/share/aether-context-tools/bin/evidence-run nice -n 15 python3 -B -m unittest tests.reconstrucao.vsync_balance.VsyncBalance.test_residue`, substituindo só o método conforme a coluna. Cada célula designa stdout, stderr e código em `~/.local/share/aether-context-tools/logs/run-20261229-<id>/`.
+
+| Caso | Método | Antes | Green | Refactor |
+|---|---|---|---|---|
+| R165-VSB1 | test_residue | 074103.QE8DlbRR, 1 | 074123.DZrrPSEP, 0 | 074133.5uRCylfs, 0 |
+| R165-VSB2 | test_lifetime | 074113.djgaPfbZ, 0 | 074123.ZifWBlc7, 0 | 074140.IogqCAxk, 0 |
+| R165-VSB3 | test_rollback | 074118.XlVOxnb8, 0 | 074124.hD1Al7KH, 0 | 074141.P1HcJ53U, 0 |
+
+VSB1 reprovou antes pelo motivo esperado `receipt accepted a residual reservation`. Uma entrada real no corpo de connect mais uma reserva sintética, saldo final exatamente um. A reserva real foi devolvida nos dois caminhos. VSB2 inicia duas instâncias sucessivas com duas assinaturas reais no recorte, recusa rearmar e conectar após revoke, confirma saldo zero e desaparecimento do lifetime. VSB3 força erro em ReadQueue::new, verifica retorno a zero, admite 16, nega a 17ª e injeta o bit de falha de um join anterior junto a um saldo excedente. Todas as 16 reservas voltam, preservada a mensagem original da falha simulada. O dublê de serve espera EOF com timeout de segurança de 5 s e devolve BrokenPipe propositalmente. Esse erro não autoriza interpretar o recibo de término como entrega.
+
+Somente `PrivateDisplay::drop` mudou. O Refactor prepara o resultado antes do lock de publicação, documenta a sincronização e preserva a precedência do erro de worker. Sem contador adicional, sem leitura na rota destacada e sem tentativa de reparo cego. Não medimos desempenho. Os pilotos usam `selecao.pilot` e um diretório temporário por execução. Não cobrem todas as intercalações concorrentes, pânico real, falha nativa do spawn, fechamento global, cliente Android ou controlador remoto de Trim. Nenhuma bateria ou prova congelada foi executada.

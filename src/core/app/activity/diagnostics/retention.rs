@@ -142,8 +142,12 @@ impl Scratch {
 
     pub(in super::super) fn finish(&self, dest: &Path, mode: LaunchLogs, success: bool) -> io::Result<()> {
         let selection = match mode {
-            LaunchLogs::Only { err, warn, policy }
-            | LaunchLogs::TerminalOnly { err, warn, policy } => Some((err, warn, policy)),
+            LaunchLogs::Only { err, warn, policy } => Some((err, warn, policy)),
+            // With no terminal categories, skip the move, sort and scan.
+            // A failed session still needs the mandatory reason below.
+            LaunchLogs::TerminalOnly { err, warn, policy } if err || warn || policy => {
+                Some((err, warn, policy))
+            }
             LaunchLogs::Terminal => Some((true, true, true)),
             _ if success => return Ok(()),
             _ => None,

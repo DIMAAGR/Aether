@@ -1,0 +1,24 @@
+# AET-245 · FirstUse e TransactionCount sem leitor
+
+Plano de origem na [matriz de aceite](aceite_subsistemas_edb8.md), AET-249. Árvore edb8dc45 com BCC e RCLG, depois d914a80a. Conferência do índice local por revisão, nova consulta dos dois produtores por Context Mode e diff RTK sem diferença nas duas folhas nem na montagem. A alteração em domain/request já constava da árvore ativa. Em 29/12/2026, macOS 27.0, rustc 1.100.1, somente dados sintéticos, um compilador avulso por vez. Sem Cargo, sessão Android ou execução de oráculo legado.
+
+## Fronteira e escolha
+
+* A composição em `src/core/app/activity/session/adapter.rs:187–190` liga AETHER_TEST_FIRST_USE em Preview hospedado com LaunchLogs::Full. Não requer captura de Parcel ou contagem. Contagem é opção independente. Em `android/binder/domain/context.rs:97–117`, new instala as escolhas, direct não herda a captura e observe troca o destino por arquivo. finish_observation aguarda finish antes de usar o mesmo arquivo para totais. O supervisor finaliza em `context_transport/mod.rs:655`.
+* Em `domain/request.rs`, send_call mantém as guardas de contexto e política e só chama delivered após post aceito. FirstUse::delivered protege a ordem e deduplica sob observed. O relógio só é lido ao emitir. [eprintln!](https://doc.rust-lang.org/std/macro.eprintln.html#panics) pode interromper essa chamada e envenenar as guardas. A mudança é exclusiva do braço sem arquivo em emit. Uma escrita falível por evento, sem repetição da linha, cópia, marca de conclusão, fila ou mecanismo de captura adicional. A próxima observação independente continua elegível. Uma saída lenta ainda pode bloquear. O corte trata erro de escrita e não altera a ordem da seção crítica.
+* No braço de arquivo a primeira falha continua em OnceLock, desabilita tracks_releases, impede o selo de sucesso e chega ao dono em finish depois dos joins. Preservados lookup, interest, filtros, report_releases, testemunhos fracos e formato dos eventos. O arquivo não é repetido após falha. O fluxo para stderr não produz selo de retirada.
+* Em `transaction_count.rs`, call, absent e report continuam limitando chaves e produzindo o mesmo relatório. Drop só atua na variante stderr com mutex válido. report recebe StderrLock por valor e retorna io::Result<()> sem referência à guarda. Quando a instrução termina, a guarda foi destruída. Se o erro é BrokenPipe, não se tenta outro diagnóstico no destino fechado. Outros erros, inclusive cota excedida antes do primeiro byte, conservam o marcador histórico por escrita falível. O teste observa saída e sobrevivência. A ausência da segunda tentativa para BrokenPipe foi conferida no ramo do código, sem medir syscalls.
+* Leitores preservados em `interfaces/admin/src/services.rs`, `sessions/mod.rs:610`, `tools/profile/collect.py:476`, `build_report.py:682` e nos consumidores de evidências de 169. A ausência de binder-count-end mantém o relatório inconclusivo. Uma oferta ou interesse continua distinto da primeira chamada. Nenhuma mudança de autorização, CLI, Settings ou contrato diferencial Android.
+
+## Focais e resultados
+
+Executar um método por recibo com `evidence-run /bin/sh -c 'umask "$1"; shift; exec "$@"' sh "$(umask)" nice -n 15 python3 -B -m unittest tests.reconstrucao.first_use_log.FirstUseLog.<método>`. Prefixo local run-20261229-. O [piloto](../../../tests/reconstrucao/first_use_log.py) reaproveita a montagem de binder_observation, que conta acessos ao relógio, sem executar sua classe de testes. O leitor do pipe é fechado antes do spawn. Variável de contagem restrita ao filho. O diretório e os arquivos são temporários privados.
+
+| ID | Método | Antes | Green | Refactor |
+|---|---|---|---|---|
+| R245-FUL1 | test_delivery | 073123.kg09ZISC | 073158.UwayNB3G | 073210.OCV7HMyo |
+| R245-FUL2 | test_report | 073126.iQ5hinok | 073200.oP2tUKt2 | 073211.WmGgQkXa |
+| R245-FUL3 | test_events | 073127.3g2cOrQh | 073201.4C2lYcx5 | 073211.JhziHVbt |
+| R245-FUL4 | test_count | 073127.OFifwKGk | 073201.4Mewz4HS | 073212.ozeVCgh4 |
+
+FUL1 e FUL4 falharam de início com processo filho encerrado em 101 e unittest em 1. Em FUL1, interesse, oferta e segundo interesse agora alcançam três emissões, sem retenção de prova de retirada. Em FUL4 há controle do relatório completo, excesso de 4097 nomes para teto de 4096, marcador sem selo e sobrevivência dos dois casos sem leitor. FUL2 e FUL3 são controles positivos desde a abertura. FUL2 comprova erro diferido em descritor somente leitura, segundo finish sem repetição e selo válido em arquivo gravável. FUL3 confere ordem, campos, tempos numéricos, LF e deduplicação da chamada repetida. Todos os Green e Refactor terminaram em 0, um teste por comando. No Refactor documentaram-se as duas decisões junto às chamadas. Reverter o par restaura a possibilidade de panic. A confirmação integrada com supervisão, contrapressão, logs e leitores reais depende da fase 4.

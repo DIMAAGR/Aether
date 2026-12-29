@@ -194,8 +194,11 @@ struct Opening<'a> {
 /// Retention is separate from lifecycle supervision and admission.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LaunchLogs {
+    /// No logs requested. An eligible interactive launch can claim Next.
     Off,
     Terminal,
+    /// No persistent output. An empty selection also vetoes Next and leaves
+    /// only the supervisor's mandatory failure diagnostic.
     TerminalOnly { err: bool, warn: bool, policy: bool },
     Only { err: bool, warn: bool, policy: bool },
     Full,

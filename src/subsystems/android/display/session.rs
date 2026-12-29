@@ -164,14 +164,26 @@ impl Drop for PrivateDisplay {
                 failed = true;
             }
         }
+        // Closing the sole writer excludes new reservations. Every supervised
+        // worker has now joined, so its Connection drop precedes this load.
+        // A clean balance says nothing about delivery of individual events.
+        let outcome = if failed {
+            Err(io::Error::other("vsync worker panicked during collection"))
+        } else if self
+            .vsync_connections
+            .load(std::sync::atomic::Ordering::Relaxed)
+            != 0
+        {
+            Err(io::Error::other(
+                "vsync reservations remain after collection",
+            ))
+        } else {
+            Ok(())
+        };
         *collection
             .outcome
             .lock()
-            .unwrap_or_else(|error| error.into_inner()) = Some(if failed {
-            Err(io::Error::other("vsync worker panicked during collection"))
-        } else {
-            Ok(())
-        });
+            .unwrap_or_else(|error| error.into_inner()) = Some(outcome);
     }
 }
 
