@@ -281,7 +281,8 @@ fn connect(directory: &File, name: &CStr) -> io::Result<Option<File>> {
     }
 }
 
-/// Whether a session received the request. None is listening otherwise.
+/// Close requires delivery. Show may coalesce with an already pending wake.
+/// A false result means no live reader accepted the request.
 pub(crate) fn ask(directory: &File, request: Request) -> io::Result<bool> {
     write(directory, NAME, request)
 }
@@ -296,9 +297,18 @@ fn write(directory: &File, name: &CStr, request: Request) -> io::Result<bool> {
         return Ok(false);
     };
     match fd_events::write_pipe(fifo.as_fd(), &[request.byte()]) {
-        Ok(_) => Ok(true),
-        // A full pipe holds unread requests. One of them is enough to wake it.
-        Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(true),
+        Ok(1) => Ok(true),
+        Ok(_) => Err(io::ErrorKind::WriteZero.into()),
+        // A queue full of Show bytes wakes the reader but cannot end a session.
+        // open_or_show treats WouldBlock as a competing launch and retries Show.
+        // Keep a refused Close distinct so callers stop before waiting for exit.
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => match request {
+            Request::Show => Ok(true),
+            Request::Close => Err(io::Error::new(
+                io::ErrorKind::ResourceBusy,
+                "fila de controle cheia, pedido de encerramento não entregue",
+            )),
+        },
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(false),
         Err(e) => Err(e),
     }

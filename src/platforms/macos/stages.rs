@@ -9,7 +9,11 @@ use std::cell::Cell;
 use std::fs::File;
 use std::io::{self, Write};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+#[cfg(not(feature = "telemetry"))]
+use std::sync::atomic::AtomicBool;
+#[cfg(feature = "telemetry")]
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Set for a hosted child whose times belong to the same session.
 pub const VARIABLE: &str = "AETHER_HOST_STAGES";
@@ -17,7 +21,16 @@ pub const VARIABLE: &str = "AETHER_HOST_STAGES";
 /// An opening has a few dozen stages. More than this is a loop.
 const MOST: usize = 4096;
 
+#[cfg(not(feature = "telemetry"))]
 static ON: AtomicBool = AtomicBool::new(false);
+// The low bit belongs only to the v1 writer. Each thread with an installed
+// sink contributes two, regardless of nesting. This word publishes no data:
+// only the local slot can supply a sink, so relaxed operations suffice.
+#[cfg(feature = "telemetry")]
+static ON: AtomicUsize = AtomicUsize::new(0);
+const LEGACY: usize = 1;
+#[cfg(feature = "telemetry")]
+const ROUTE: usize = 2;
 static OUTPUT: Mutex<Output> = Mutex::new(Output {
     waiting: Vec::new(),
     file: None,
@@ -123,7 +136,11 @@ fn moment(stage: &'static str, start: i64, wall: i64) {
 
 /// Start keeping times in this process, until [`attach`] gives them a file.
 pub(crate) fn enable() {
-    if !ON.swap(true, Ordering::Relaxed) {
+    #[cfg(not(feature = "telemetry"))]
+    let first = !ON.swap(true, Ordering::Relaxed);
+    #[cfg(feature = "telemetry")]
+    let first = ON.fetch_or(LEGACY, Ordering::Relaxed) & LEGACY == 0;
+    if first {
         // Relates these times to the wall clock of the Android log.
         moment(
             "clock.realtime",
@@ -133,8 +150,17 @@ pub(crate) fn enable() {
     }
 }
 
+#[inline]
+fn routes() -> usize {
+    #[cfg(not(feature = "telemetry"))]
+    let bits = usize::from(ON.load(Ordering::Relaxed));
+    #[cfg(feature = "telemetry")]
+    let bits = ON.load(Ordering::Relaxed);
+    bits
+}
+
 pub(crate) fn enabled() -> bool {
-    ON.load(Ordering::Relaxed)
+    routes() & LEGACY != 0
 }
 
 /// The rest of this process goes to `file`, after what was already kept.
@@ -159,6 +185,7 @@ pub fn inherit() {
 
 #[cfg(feature = "telemetry")]
 pub(crate) mod routing {
+    use super::{ON, Ordering, ROUTE};
     use std::{panic::Location, rc::Rc};
 
     /// The adapter is internal. The public v1 switch remains independent so
@@ -180,7 +207,11 @@ pub(crate) mod routing {
     }
     // No borrow of the TLS slot spans guest work. A nested dispatch may
     // install another destination and must restore this one on every exit.
-    pub(super) fn current() -> Option<Rc<dyn Sink>> {
+    #[inline]
+    pub(super) fn current(routes: usize) -> Option<Rc<dyn Sink>> {
+        if routes < ROUTE {
+            return None;
+        }
         DESTINATION
             .try_with(|slot| slot.borrow().clone())
             .ok()
@@ -190,10 +221,18 @@ pub(crate) mod routing {
         struct Restore(Option<Rc<dyn Sink>>);
         impl Drop for Restore {
             fn drop(&mut self) {
-                DESTINATION.replace(self.0.take());
+                let last = self.0.is_none();
+                let removed = DESTINATION.replace(self.0.take());
+                if last {
+                    ON.fetch_sub(ROUTE, Ordering::Relaxed);
+                }
+                drop(removed);
             }
         }
-        let _restore = Restore(DESTINATION.replace(Some(sink)));
+        let restore = Restore(DESTINATION.replace(Some(sink)));
+        if restore.0.is_none() {
+            ON.fetch_add(ROUTE, Ordering::Relaxed);
+        }
         work()
     }
 }
@@ -208,8 +247,9 @@ pub fn timed<T>(stage: &'static str, work: impl FnOnce() -> T) -> T {
 /// The same, for work over a known number of bytes.
 #[cfg_attr(feature = "telemetry", track_caller)]
 pub fn timed_bytes<T>(stage: &'static str, bytes: u64, work: impl FnOnce() -> T) -> T {
+    let routes = routes();
     #[cfg(feature = "telemetry")]
-    if let Some(sink) = routing::current() {
+    if let Some(sink) = routing::current(routes) {
         // Keep the original return type, including borrowed values, across
         // an object-safe callback. Only one path can take the FnOnce. If a
         // sink declines to measure, the caller still runs the operation.
@@ -225,7 +265,7 @@ pub fn timed_bytes<T>(stage: &'static str, bytes: u64, work: impl FnOnce() -> T)
             None => result.expect("completed stage"),
         };
     }
-    if !enabled() {
+    if routes & LEGACY == 0 {
         return work();
     }
     /// Closes the stage on every way out.
@@ -258,11 +298,12 @@ pub fn timed_bytes<T>(stage: &'static str, bytes: u64, work: impl FnOnce() -> T)
 /// One moment, for what does not begin and end in one function.
 #[cfg_attr(feature = "telemetry", track_caller)]
 pub fn mark(stage: &'static str) {
+    let routes = routes();
     #[cfg(feature = "telemetry")]
-    if let Some(sink) = routing::current() {
+    if let Some(sink) = routing::current(routes) {
         return sink.mark(stage, std::panic::Location::caller());
     }
-    if enabled() {
+    if routes & LEGACY != 0 {
         moment(stage, nanos(Clock::Monotonic), 0);
     }
 }

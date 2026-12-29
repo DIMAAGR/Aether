@@ -45,3 +45,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_app_worker.md). AW1–2 passaram. Duplicação apenas na entrega ao apresentador, preservados EOF, recusa, confirmação de vida e byte de liberação.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_activity_root.md). AR1–2 e [VI1–2](../docs/research/reconstrucao/tdd_visual.md) passaram. Decisões restritas ao lease. Falha em wait permanece sem confirmação de coleta.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_session_close.md). CL1–3 passaram. Saturação devolve ResourceBusy em Close e mantém coalescência de Show.

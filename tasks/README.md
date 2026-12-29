@@ -1,6 +1,6 @@
 # Tarefas do Aether
 
-**29/12/2026 · [AET-241 · Reconstrução do Core e revisão do QGK](241-reconstrucao-core.md)** · [AET-165 · inspeção de Gates](165-contrato-gates.md) incluída · [Fase 3 autorizada](../docs/research/reconstrucao/plano.md). Evolução funcional do M07.5 suspensa. [Diagnóstico dos 3.642 arquivos](../docs/research/reconstrucao/diagnostico.md). [Revisão por método](../docs/research/reconstrucao/indices/revisoes.tsv) · [7562 de 7562 no índice](../docs/research/reconstrucao/metodos_50dad60e.md) em src, Admin e Studio. Onze métodos apenas locais documentados separadamente. Migração e provas em andamento.
+**29/12/2026 · [AET-241 · Reconstrução do Core e revisão do QGK](241-reconstrucao-core.md)** · [AET-165 · inspeção de Gates](165-contrato-gates.md) incluída · [Fase 3 autorizada](../docs/research/reconstrucao/plano.md). Evolução funcional do M07.5 suspensa. [Diagnóstico dos 3.642 arquivos](../docs/research/reconstrucao/diagnostico.md). [Revisão por método](../docs/research/reconstrucao/indices/revisoes.tsv) · [7567 de 7567 no índice](../docs/research/reconstrucao/tdd_migration.md) em src, Admin e Studio. Onze métodos apenas locais documentados separadamente. Migração e provas em andamento.
 
 O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 aplicativos distintos com Perfect no QuickCore](../docs/roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local).
 
@@ -482,7 +482,7 @@ Implementação aprovada em 28/12/2026. A fila transversal usa a branch do M07.5
 | AET-250 | [Ciclo gráfico, entrada e recursos compartilhados](250-apresentacao-controle.md) | Em andamento | AET-248, AET-249 |
 | AET-251 | [Recursos do hospedeiro, sinais e concorrência](251-recursos-host.md) | Em andamento | AET-243, AET-248 |
 | AET-252 | [Remoção das cópias em interfaces e ferramentas](252-adaptadores-comuns.md) | Em andamento | AET-245, AET-246, AET-248, AET-251 |
-| AET-253 | [Preservação do isolamento e fechamento da migração](253-preservacao-isolamento.md) | Planejada | AET-249, AET-250, AET-251, AET-252 |
+| AET-253 | [Preservação do isolamento e fechamento da migração](253-preservacao-isolamento.md) | Em andamento | AET-249, AET-250, AET-251, AET-252 |
 | AET-254 | [Suíte nova da reconstrução](254-suite-reconstrucao.md) | Planejada | AET-253 |
 | AET-255 | [Custo e estabilidade da reconstrução](255-custo-reconstrucao.md) | Planejada | AET-254 |
 | AET-256 | [Regressão independente e consolidação](256-regressao-reconstrucao.md) | Planejada | AET-255 |

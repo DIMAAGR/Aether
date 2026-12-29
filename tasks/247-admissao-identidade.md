@@ -69,3 +69,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_catalog_calls.md). CATX1–6 passaram. A união de 256 itens passou de 770 para duas alocações novas. A classificação em uma passagem custou 96 bytes adicionais na fixture. [SNP1–5](../docs/research/reconstrucao/tdd_package_snapshots.md) caracterizaram duas árvores. Flags, identidade e divergências de recursos locais continuam sem aprovação de compatibilidade.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_admission_neighbors.md). ANX1–5 conferidos, preservada autorização definitiva mesmo sem pista leve. [PCX1–8](../docs/research/reconstrucao/tdd_package_calls.md) aprovados. Alteração de dex.rs muda a chave de inspeção após recompilação. Testes de identidade usam dados inertes.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_update_identity.md). UPI1–5 nas duas variantes e após integração. Uma construção de Received. Manter a guarda de identidade até a publicação.

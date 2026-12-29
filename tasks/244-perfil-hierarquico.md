@@ -45,3 +45,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_darwin_alloc.md). DAR1–3 verdes com uma consulta por operação ativa. Em falha a realocação preserva o ID e a história anterior. Reuso simulado e encerramento cobertos.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_session_usage.md). VM1–2 verdes. Erro de enumeração não vira folha sem filhos. A redução dos máximos por objeto usa a ordem existente.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_stages_off.md). OFF1–2 e seis controles passaram. O modo v2 ativo acrescenta uma leitura atômica por evento. Latência pendente.

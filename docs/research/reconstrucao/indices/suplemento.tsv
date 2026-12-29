@@ -1,0 +1,50 @@
+destino	tarefa	responsabilidade
+interfaces/admin/src/gates/owner.rs	AET-165	Projeções de titular e retenção de Gates e seus controles
+interfaces/admin/src/gates/suspend.rs	AET-165	Projeções de titular e retenção de Gates e seus controles
+interfaces/admin/tests/reconstrucao_gates.rs	AET-165	Projeções de titular e retenção de Gates e seus controles
+src/core/app/activity/broker_layout.rs	AET-165	Topologia compartilhada entre lançador e processo da sessão
+src/core/app/activity/broker_trace.rs	AET-165	Ordenação e recibo por endpoint de sessão
+src/core/app/activity/gate_trace.rs	AET-165	Eventos do supervisor e controles de entrega do trace
+src/core/app/activity/gate_trace/reconstrucao_trace.rs	AET-165	Eventos do supervisor e controles de entrega do trace
+src/core/app/activity/session_broker.rs	AET-165	Composição do broker de sessão autorizada
+src/core/app/activity/visual/profiling.rs	AET-245	Abertura e vínculo da sessão ao pedido de captura
+src/core/app/profile.rs	AET-245	Composição de reserva, relógio e destino de medição
+src/core/services/telemetry/session.rs	AET-244	Limites, dreno e finalização da coleta
+src/interfaces/cli/profile/opening.rs	AET-245	Tradução tipada e controles da CLI de perfil
+src/interfaces/cli/profile/reconstrucao_profile_cli.rs	AET-245	Tradução tipada e controles da CLI de perfil
+src/interfaces/cli/profile/request.rs	AET-245	Tradução tipada e controles da CLI de perfil
+src/platforms/macos/iosurface_hub/reconstrucao_posix.rs	AET-251	Controle de fechamento de objetos POSIX
+src/platforms/macos/sysctl.rs	AET-251	Consultas tipadas de propriedades do Darwin
+src/subsystems/android/activity/authority/package_installer/completion.rs	AET-249	Conclusão de instalação e limpeza no dono Android
+src/subsystems/android/health/inspection.rs	AET-165	Inspeção, retenção e controles de Health
+src/subsystems/android/health/reconstrucao_health.rs	AET-165	Inspeção, retenção e controles de Health
+src/subsystems/android/health/reconstrucao_trim.rs	AET-165	Inspeção, retenção e controles de Health
+src/subsystems/android/lmkd/deadline.rs	AET-249	Prazo do loop de pressão de memória
+src/subsystems/guest_abi/iovec.rs	AET-243	Pares de endereço e tamanho da ABI de convidado
+tests/differential/document_grants.py	AET-249	Comparador de concessões
+tests/differential/netlink_trunc.py	AET-243	Comparador do comprimento de netlink
+tests/fixtures/document-grants/AndroidManifest.xml	AET-249	Fixture de concessões a documentos
+tests/fixtures/document-grants/GrantActivity.java	AET-249	Fixture de concessões a documentos
+tests/fixtures/document-grants/README.md	AET-249	Fixture de concessões a documentos
+tests/fixtures/document-grants/build.sh	AET-249	Fixture de concessões a documentos
+tests/fixtures/netlink-trunc/AndroidManifest.xml	AET-243	Fixture de truncamento em netlink
+tests/fixtures/netlink-trunc/ProbeActivity.java	AET-243	Fixture de truncamento em netlink
+tests/fixtures/netlink-trunc/build.sh	AET-243	Fixture de truncamento em netlink
+tests/fixtures/netlink-trunc/probe.c	AET-243	Fixture de truncamento em netlink
+tools/architecture/README.md	AET-242	Análise estrutural e oráculos imutáveis da campanha
+tools/architecture/calls.rs	AET-242	Análise estrutural e oráculos imutáveis da campanha
+tools/architecture/focused.py	AET-242	Análise estrutural e oráculos imutáveis da campanha
+tools/architecture/inventory.py	AET-242	Análise estrutural e oráculos imutáveis da campanha
+tools/architecture/inventory_calls.rs	AET-242	Análise estrutural e oráculos imutáveis da campanha
+tools/architecture/layers.rs	AET-242	Análise estrutural e oráculos imutáveis da campanha
+tools/architecture/layers/conditions.rs	AET-242	Análise estrutural e oráculos imutáveis da campanha
+tools/architecture/layers/resolution.rs	AET-242	Análise estrutural e oráculos imutáveis da campanha
+tools/architecture/layers/resolution/tests/reconstrucao_resolucao.rs	AET-242	Análise estrutural e oráculos imutáveis da campanha
+tools/architecture/legacy.json	AET-242	Análise estrutural e oráculos imutáveis da campanha
+tools/architecture/metrics.rs	AET-242	Análise estrutural e oráculos imutáveis da campanha
+tools/architecture/migration.py	AET-253	Reconciliação da árvore proposta com o índice
+tools/architecture/review.py	AET-242	Análise estrutural e oráculos imutáveis da campanha
+tools/architecture/test_focused.py	AET-242	Análise estrutural e oráculos imutáveis da campanha
+tools/architecture/test_inventory.py	AET-242	Análise estrutural e oráculos imutáveis da campanha
+tools/architecture/test_migration.py	AET-253	Contraprovas da contabilidade de migração
+tools/architecture/test_review.py	AET-242	Análise estrutural e oráculos imutáveis da campanha

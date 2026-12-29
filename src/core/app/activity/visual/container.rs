@@ -17,6 +17,7 @@ use crate::subsystems::environment::{
 use super::splits::SplitApk;
 use crate::platforms::memory::file::ReadOnlyMap;
 use files::Held;
+use std::fs::Metadata;
 use std::io::ErrorKind;
 use std::os::unix::ffi::OsStringExt;
 
@@ -488,6 +489,68 @@ fn forget_runtime(container: &File) -> io::Result<()> {
     }
 }
 
+/// Only the store path carries this precondition. Explicit installs may
+/// name an installer too, but may also create a new installation.
+struct SilentTarget {
+    dir: File,
+    saved: Manifest,
+    version: Metadata,
+}
+
+fn validate_publication(parent: &File, apks: Apks<'_>) -> io::Result<()> {
+    let name = apks.inventory.manifest.package.as_str();
+    if !package_name(name) || name.len() > 230 || apks.inventory.sha256 != sha256_hex(apks.bytes) {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    recover(parent);
+    Ok(())
+}
+
+/// A missing or changed installation needs user action (false). Neither
+/// case may enter the ordinary first-install branch, even for identical APKs.
+fn publish_silent(
+    parent: &File,
+    target: SilentTarget,
+    apks: Apks<'_>,
+    identity: (Vec<String>, Lineage),
+    new_source: Option<ManifestInstallSource>,
+) -> io::Result<bool> {
+    validate_publication(parent, apks)?;
+    let name = apks.inventory.manifest.package.as_str();
+    // Choose the lock once. A shared holder can only acknowledge an unchanged
+    // set, and only after the live installation still matches the decision.
+    let same = apks.are(&target.saved);
+    let dir = if same {
+        Held::shared(target.dir)
+    } else {
+        Held::exclusive(target.dir)
+    }
+    .map_err(busy)?;
+    let current = match locate(parent, name) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+        other => other?,
+    };
+    if !files::same_directory(&dir.0.metadata()?, &current.metadata()?) {
+        return Ok(false);
+    }
+    let _volume = (!same)
+        .then(|| environment::hold_app(&dir.0).map_err(busy))
+        .transpose()?;
+    // The version catches replacement even with identical fields. Comparing
+    // the receipt binds owner, instance, generation and the complete APK set.
+    let (saved, version) = versioned_receipt(&dir.0, name)?;
+    if files::same_version(&target.version, &version).is_err() || saved != target.saved {
+        return Ok(false);
+    }
+    if same {
+        check_stored(&dir.0, &saved)?;
+        remember(parent, name, &dir.0)?;
+    } else {
+        write_update(parent, &dir, apks, saved, identity, new_source)?;
+    }
+    Ok(true)
+}
+
 fn update_in_place(
     parent: &File,
     existing: File,
@@ -495,8 +558,7 @@ fn update_in_place(
     (signers, lineage): (Vec<String>, Lineage),
     new_source: Option<ManifestInstallSource>,
 ) -> io::Result<()> {
-    let inventory = apks.inventory;
-    let (name, digest) = (inventory.manifest.package.as_str(), &inventory.sha256);
+    let name = apks.inventory.manifest.package.as_str();
     let dir = Held::exclusive(existing).map_err(busy)?;
     let _volume = environment::hold_app(&dir.0).map_err(busy)?;
     let saved = receipt(&dir.0, name)?;
@@ -504,6 +566,21 @@ fn update_in_place(
         check_stored(&dir.0, &saved)?;
         return remember(parent, name, &dir.0);
     }
+    write_update(parent, &dir, apks, saved, (signers, lineage), new_source)
+}
+
+/// Both updating callers retain exclusive container and volume guards
+/// through publication and sync. Recheck compatibility on the locked receipt.
+fn write_update(
+    parent: &File,
+    dir: &Held,
+    apks: Apks<'_>,
+    saved: Manifest,
+    (signers, lineage): (Vec<String>, Lineage),
+    new_source: Option<ManifestInstallSource>,
+) -> io::Result<()> {
+    let inventory = apks.inventory;
+    let (name, digest) = (inventory.manifest.package.as_str(), &inventory.sha256);
     let old = saved.details.ok_or_else(|| {
         io::Error::new(
             ErrorKind::InvalidData,
@@ -590,12 +667,9 @@ fn publish_with_options(
     install_source: Option<ManifestInstallSource>,
     mut step: impl FnMut(Step) -> io::Result<()>,
 ) -> io::Result<()> {
-    let Apks { inventory, bytes, .. } = apks;
+    let inventory = apks.inventory;
     let (name, digest) = (inventory.manifest.package.as_str(), &inventory.sha256);
-    if !package_name(name) || name.len() > 230 || *digest != sha256_hex(bytes) {
-        return Err(ErrorKind::InvalidInput.into());
-    }
-    recover(parent);
+    validate_publication(parent, apks)?;
     match locate(parent, name) {
         Ok(existing) => {
             let saved = receipt(&existing, name)?;
@@ -914,14 +988,14 @@ pub(super) fn silent_update_from_store(
     package_source: i32,
 ) -> io::Result<crate::android::activity::authority::SilentUpdateOutcome> {
     use crate::android::activity::authority::SilentUpdateOutcome;
-    let Received { bytes, inventory, signature, splits } = Received::read(apk_path)?;
-    let name = inventory.manifest.package.as_str();
+    let received = Received::read(apk_path)?;
+    let name = received.inventory.manifest.package.as_str();
     let Ok(dir) = located(name) else {
         // First installation is never silent.
         return Ok(SilentUpdateOutcome::NeedsUserAction);
     };
-    let saved = receipt(&dir, name)?;
-    let Some(old) = saved.details else {
+    let (saved, version) = versioned_receipt(&dir, name)?;
+    let Some(old) = &saved.details else {
         return Ok(SilentUpdateOutcome::NeedsUserAction);
     };
     let same_owner = old.install_source.as_ref().is_some_and(|src| {
@@ -931,25 +1005,24 @@ pub(super) fn silent_update_from_store(
     if !same_owner {
         return Ok(SilentUpdateOutcome::NeedsUserAction);
     }
-    let Some(sig) = signature else {
+    let Some(sig) = &received.signature else {
         return Ok(SilentUpdateOutcome::Incompatible(
             "APK sem assinatura v2/v3 verificada".into(),
         ));
     };
-    if !sig.who().may_update(installed_signers(&old)) {
+    if !sig.who().may_update(installed_signers(old)) {
         return Ok(SilentUpdateOutcome::Incompatible(
             "Assinatura incompatível com a versão instalada".into(),
         ));
     }
-    let new_code = inventory.manifest.version_code.unwrap_or_default();
+    let new_code = received.inventory.manifest.version_code.unwrap_or_default();
     if new_code < old.version_code {
         return Ok(SilentUpdateOutcome::Incompatible(format!(
             "Downgrade recusado (instalado {}, recebido {new_code})",
             old.version_code
         )));
     }
-    drop(dir);
-    drop((bytes, splits));
+    let package = name.to_owned();
     let source = ManifestInstallSource {
         initiating: Some(installer_package.to_owned()),
         originating: None,
@@ -957,17 +1030,18 @@ pub(super) fn silent_update_from_store(
         update_owner: Some(installer_package.to_owned()),
         package_source: package_source.clamp(0, 5),
     };
-    install_with_options(
-        apk_path,
+    if !install_received(
+        received,
         InstallOptions {
             confirmed: None,
             allow_update: true,
             install_source: Some(source),
         },
-    )?;
-    Ok(SilentUpdateOutcome::Updated {
-        package: name.to_owned(),
-    })
+        Some(SilentTarget { dir, saved, version }),
+    )? {
+        return Ok(SilentUpdateOutcome::NeedsUserAction);
+    }
+    Ok(SilentUpdateOutcome::Updated { package })
 }
 
 pub fn install_confirmed(path: &Path, digest: &str) -> io::Result<bool> {
@@ -981,7 +1055,16 @@ pub fn install_confirmed(path: &Path, digest: &str) -> io::Result<bool> {
 }
 
 pub fn install_with_options(path: &Path, options: InstallOptions) -> io::Result<bool> {
-    let received = Received::read(path)?;
+    install_received(Received::read(path)?, options, None)
+}
+
+/// Keep the bytes and authenticated split order from the original read.
+/// Only a stale silent target returns false, before any launcher work.
+fn install_received(
+    received: Received,
+    options: InstallOptions,
+    silent: Option<SilentTarget>,
+) -> io::Result<bool> {
     if options
         .confirmed
         .as_deref()
@@ -1041,16 +1124,28 @@ pub fn install_with_options(path: &Path, options: InstallOptions) -> io::Result<
         ),
         _ => e,
     };
-    let parent = root(&home, true).map_err(undone)?;
-    publish_with_options(
-        &parent,
-        Apks { inventory: &inventory, bytes: &bytes, splits: &splits },
-        identity,
-        options.allow_update,
-        options.install_source,
-        |_| Ok(()),
-    )
-    .map_err(undone)?;
+    let parent = match root(&home, silent.is_none()) {
+        Err(e) if silent.is_some() && e.kind() == ErrorKind::NotFound => return Ok(false),
+        other => other.map_err(undone)?,
+    };
+    let apks = Apks { inventory: &inventory, bytes: &bytes, splits: &splits };
+    if let Some(target) = silent {
+        if !publish_silent(&parent, target, apks, identity, options.install_source)
+            .map_err(undone)?
+        {
+            return Ok(false);
+        }
+    } else {
+        publish_with_options(
+            &parent,
+            apks,
+            identity,
+            options.allow_update,
+            options.install_source,
+            |_| Ok(()),
+        )
+        .map_err(undone)?;
+    }
     println!(
         "Pasta instalada · {}",
         Path::new(&std::ffi::OsString::from_vec(files::path_of(&locate(

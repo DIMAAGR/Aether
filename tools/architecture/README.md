@@ -36,3 +36,6 @@ scope=admin  # or studio
 ```
 
 Keep the scope with each receipt. The report format has no crate identifier. File and size checks can reject mismatched inventories, but two trees with the same relative paths and sizes can look identical. Never concatenate receipts or transfer a decision across ledgers. Missing ledgers fail the review. See the [isolated scope test](../../docs/research/reconstrucao/tdd_review_scope.md).
+## Migration coverage
+
+Run `python3 -B tools/architecture/migration.py` in the checkout. It compares the current planning tables to one staged Git inventory. Exit 1 means an unresolved physical difference and exit 2 indicates invalid input or failed enumeration. Each row retains the intended action and owner. The report distinguishes proposal, supplement and explicit exclusions. File presence alone cannot establish that a consumer uses its new owner. See the [scope and limitations](../../docs/research/reconstrucao/tdd_migration.md).

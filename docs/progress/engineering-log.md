@@ -95,6 +95,14 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-253](../../tasks/253-preservacao-isolamento.md) · [Physical migration coverage](../research/reconstrucao/tdd_migration.md).** Five local controls passed. The report returned 1 with 118 incomplete original mappings and 19 missing proposed additions. Migration is still in progress.
+
+**2026-12-29 · [AET-247](../../tasks/247-admissao-identidade.md) · [Silent update receipt and destination](../research/reconstrucao/tdd_update_identity.md).** Five targeted tests passed after integration. Reuse the received APK set and revalidate destination identity before publication.
+
+**2026-12-29 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Close delivery on saturated FIFOs](../research/reconstrucao/tdd_session_close.md).** Three focused tests passed. A full queue no longer acknowledges an undelivered Close.
+
+**2026-12-29 · [AET-244](../../tasks/244-perfil-hierarquico.md) · [Dormant instrumentation](../research/reconstrucao/tdd_stages_off.md).** 384 idle events made zero thread-local lookups instead of 384. The atomic load remains. Timings are pending.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Call review across three Rust trees](../research/reconstrucao/metodos_50dad60e.md).** Decisions cover 7562 indexed methods. CLI in both configurations, test targets, Admin and Studio checked successfully. Full validation remains open.
 
 **2026-12-29 · [AET-243](../../tasks/243-abi-convidada.md) · [Guest iovec and CPU masks](../research/reconstrucao/tdd_iovec.md).** Eight targeted probes passed. Same-process copy allocations fell from five to three and the 64 single-word masks required no allocation. Synthetic memory only.
