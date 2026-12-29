@@ -122,18 +122,17 @@ impl<P: Peers> Service for Health<'_, P> {
             INTERFACE => {
                 reply.string(DESCRIPTOR);
             }
-            _ => match self.dispatch(call) {
-                Ok(value) => {
-                    reply.i32(0);
-                    reply.bytes.extend_from_slice(&value.bytes);
-                }
-                Err(exception) => {
+            _ => {
+                if let Err(exception) = self.dispatch(call, &mut reply) {
+                    // Replace the entire tentative result, including status.
+                    // Never expose a partial value after a failed host read.
+                    reply.bytes.clear();
                     reply.i32(exception).string("").i32(0); // empty remote stack trace
                     if exception == EX_SERVICE_SPECIFIC {
                         reply.i32(STATUS_UNKNOWN);
                     }
                 }
-            },
+            }
         }
         Parcel::new(reply.bytes, Vec::new())
     }
@@ -205,13 +204,14 @@ impl<'a, P: Peers> Health<'a, P> {
         }
     }
 
-    /// Either the value that follows the status, or the exception.
-    fn dispatch(&mut self, call: &Call<'_>) -> Result<Writer, i32> {
+    /// Status and payload share a single Binder reply. Parcelable lengths
+    /// are relative to their own headers, independent of this prefix.
+    fn dispatch(&mut self, call: &Call<'_>, output: &mut Writer) -> Result<(), i32> {
         let mut input = Reader::with_objects(call.parcel, call.objects);
         input.interface(DESCRIPTOR).map_err(|_| EX_SECURITY)?;
         let battery = |source: PowerSource| source.battery.unwrap_or_default();
         let supported = |value: Option<i32>| value.ok_or(EX_UNSUPPORTED_OPERATION);
-        let mut output = Writer::default();
+        output.i32(0);
         match call.code {
             REGISTER_CALLBACK => {
                 let handle = input.handle().map_err(|_| EX_BAD_PARCELABLE)?;
@@ -263,13 +263,13 @@ impl<'a, P: Peers> Health<'a, P> {
                 output.i32(info::status(&self.source()?));
             }
             // getHealthInfo
-            12 => write_info(&self.source()?, &mut output),
+            12 => write_info(&self.source()?, output),
             // getChargingPolicy
             14 => {
                 output.i32(info::CHARGING_POLICY_DEFAULT);
             }
             // getBatteryHealthData
-            15 => info::write_battery_data(&mut output),
+            15 => info::write_battery_data(output),
             // The host does not report what the rest asks for, or does not let
             // a program change it.
             4 | 6 | 8 | 10 | 11 | 13 => return Err(EX_UNSUPPORTED_OPERATION),
@@ -281,7 +281,7 @@ impl<'a, P: Peers> Health<'a, P> {
             }
             _ => return Err(EX_UNSUPPORTED_OPERATION),
         }
-        Ok(output)
+        Ok(())
     }
 
     fn source(&self) -> Result<PowerSource, i32> {

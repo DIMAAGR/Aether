@@ -72,10 +72,46 @@ fn install(shell: &str) -> Result<PathBuf, String> {
         std::fs::write(&path, format!("{BEGIN}\n{script}{END}\n")).map_err(|e| e.to_string())?;
         return Ok(path);
     }
-    let existing = std::fs::read_to_string(&path).unwrap_or_default();
-    let updated = replace_block(&existing, &format!("{BEGIN}\n{script}{END}\n"));
-    std::fs::write(&path, updated).map_err(|e| e.to_string())?;
+    update_profile(&path, &format!("{BEGIN}\n{script}{END}\n")).map_err(|e| e.to_string())?;
     Ok(path)
+}
+
+/// Bash and Zsh profiles may be symlinks managed by the user. Keep the
+/// descriptor we read so a path replacement cannot redirect the write.
+fn update_profile(path: &std::path::Path, block: &str) -> std::io::Result<()> {
+    use std::io::{self, Read, Seek, Write};
+    use std::os::unix::fs::MetadataExt;
+    let mut file = match std::fs::File::options().read(true).write(true).open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            // NotFound may also mean a dangling symlink. Never create its target.
+            return std::fs::File::create_new(path)?.write_all(block.as_bytes());
+        }
+        Err(e) => return Err(e),
+    };
+    let before = file.metadata()?;
+    if !before.is_file() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut existing = String::new();
+    file.read_to_string(&mut existing)?;
+    let updated = replace_block(&existing, block);
+    // Detect changes during preparation. This is not a lock against a
+    // concurrent editor writing the same inode after this observation.
+    let version = |m: &std::fs::Metadata| {
+        (
+            m.dev(), m.ino(), m.len(), m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec(),
+        )
+    };
+    if version(&before) != version(&path.metadata()?) {
+        return Err(io::Error::other("shell profile changed during completion installation"));
+    }
+    if existing != updated {
+        file.rewind()?;
+        file.write_all(updated.as_bytes())?;
+        file.set_len(updated.len() as u64)?;
+    }
+    Ok(())
 }
 
 fn uninstall(shell: &str) -> Result<String, String> {

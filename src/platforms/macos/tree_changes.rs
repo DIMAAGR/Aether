@@ -4,7 +4,7 @@
 //! on first use, so the sessions that never ask do not pay for it.
 use super::{
     core_foundation::{List, Text},
-    fd_events::{pipe, read_marker, write_marker},
+    fd_events::{pipe, read_pipe, write_marker},
     private_files::path_of,
 };
 use std::{
@@ -13,6 +13,7 @@ use std::{
     io,
     os::fd::{AsFd, BorrowedFd, OwnedFd},
     ptr,
+    sync::{Arc, Mutex, Weak},
 };
 
 const LIBRARY: &CStr =
@@ -42,9 +43,24 @@ unsafe extern "C" {
     fn dispatch_release(queue: Queue);
 }
 
+struct Library(*mut c_void);
+
+// SAFETY: this opaque dyld handle is never dereferenced. The last owner can
+// balance dlopen from any thread. Streams and their queues are not shared.
+unsafe impl Send for Library {}
+// SAFETY: the handle is immutable, and access to symbols keeps the owner alive.
+unsafe impl Sync for Library {}
+
+impl Drop for Library {
+    fn drop(&mut self) {
+        // SAFETY: one owned reference per successful dlopen.
+        unsafe { libc::dlclose(self.0) };
+    }
+}
+
 /// The FSEvents calls, with the ABI of its public header.
-#[derive(Clone, Copy)]
 struct Calls {
+    _library: Library,
     create: unsafe extern "C" fn(
         *const c_void,
         Callback,
@@ -62,12 +78,32 @@ struct Calls {
 }
 
 impl Calls {
-    fn load() -> io::Result<Self> {
-        // SAFETY: a terminated path of a system library, never closed.
+    // Reuse only the library, never a stream or its caller's directory.
+    // A weak reference leaves nothing loaded on behalf of idle observers.
+    fn load() -> io::Result<Arc<Self>> {
+        static ACTIVE: Mutex<Weak<Calls>> = Mutex::new(Weak::new());
+        let active = || ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(calls) = active().upgrade() {
+            return Ok(calls);
+        }
+        // Neither opening nor closing a library may run under this mutex.
+        let calls = Arc::new(Self::open()?);
+        let mut slot = active();
+        if let Some(winner) = slot.upgrade() {
+            drop(slot);
+            return Ok(winner);
+        }
+        *slot = Arc::downgrade(&calls);
+        Ok(calls)
+    }
+
+    fn open() -> io::Result<Self> {
+        // SAFETY: a terminated path of a system library.
         let library = unsafe { libc::dlopen(LIBRARY.as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL) };
         if library.is_null() {
             return Err(io::ErrorKind::Unsupported.into());
         }
+        let owner = Library(library);
         let symbol = |name: &CStr| {
             // SAFETY: the library is open and the name is terminated.
             let found = unsafe { libc::dlsym(library, name.as_ptr()) };
@@ -80,6 +116,7 @@ impl Calls {
         // SAFETY: each address belongs to the function its field declares.
         unsafe {
             Ok(Self {
+                _library: owner,
                 create: std::mem::transmute::<
                     *mut c_void,
                     unsafe extern "C" fn(
@@ -122,15 +159,15 @@ extern "C" fn changed(
 ) {
     // SAFETY: `TreeChanges` keeps this descriptor until its queue is drained.
     let writer = unsafe { &*writer.cast::<OwnedFd>() };
-    // A full pipe already says that something changed.
-    let _ = write_marker(writer.as_fd());
+    // A full pipe already says that something changed. EINTR doesn't.
+    while write_marker(writer.as_fd()).is_err_and(|e| e.kind() == io::ErrorKind::Interrupted) {}
 }
 
 extern "C" fn nothing(_: *mut c_void) {}
 
 /// A descriptor that is readable after something changed below a directory.
 pub(crate) struct TreeChanges {
-    calls: Calls,
+    calls: Arc<Calls>,
     stream: Stream,
     queue: Queue,
     reader: OwnedFd,
@@ -203,8 +240,15 @@ impl TreeChanges {
     /// Whether anything changed since the last time.
     pub(crate) fn take(&self) -> bool {
         let mut any = false;
-        while read_marker(self.reader.as_fd()).is_ok() {
-            any = true;
+        // The observer rescans once per batch, irrespective of its size.
+        let mut block = [0; 256];
+        loop {
+            match read_pipe(self.reader.as_fd(), &mut block) {
+                Ok(0) => break,
+                Ok(_) => any = true,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            }
         }
         any
     }

@@ -659,9 +659,16 @@ fn parse_stop(args: &[String]) -> Result<Translation, String> {
 }
 
 fn parse_show(args: &[String]) -> Result<Translation, String> {
-    let words: Vec<String> = args.iter().map(|s| s.to_ascii_lowercase()).collect();
-    let ws: Vec<&str> = words.iter().map(String::as_str).collect();
-    match ws.as_slice() {
+    // Fixed queries use at most five words. Keep original case for operands
+    // and pass the entire argv to the variable-length dashboard grammar.
+    let mut words = [const { std::borrow::Cow::Borrowed("") }; 5];
+    if let Some(slots) = words.get_mut(..args.len()) {
+        for (slot, value) in slots.iter_mut().zip(args) {
+            *slot = vocabulary::lower(value);
+        }
+    }
+    let ws = words.each_ref().map(|word| word.as_ref());
+    match ws.get(..args.len()).unwrap_or_default() {
         ["apps"] => Ok(Translation::new(vec!["list".into(), "apps".into()], vec![("Query", "Admitted apps".into())])),
         ["apps", "as", "json"] => Ok(Translation::new(vec!["list".into(), "apps".into(), "--json".into()], vec![("Query", "Admitted apps".into()), ("Format", "json".into())])),
         ["installed", "apps"] => Ok(Translation::new(vec!["list".into(), "installed".into()], vec![("Query", "Installed apps".into())])),
@@ -681,8 +688,8 @@ fn parse_show(args: &[String]) -> Result<Translation, String> {
         ["environments", "as", "json"] | ["envs", "as", "json"] => Ok(Translation::new(vec!["env".into(), "list".into(), "--json".into()], vec![("Query", "Environments".into()), ("Format", "json".into())])),
         ["available", "tests"] | ["tests"] => Ok(Translation::new(vec!["test".into(), "m06".into(), "--list".into()], vec![("Query", "Available M06 tests".into())])),
         ["information", "about", _] | ["info", "about", _] => Ok(Translation::new(vec!["resolve".into(), args[2].clone()], vec![("Query", "App info / launcher resolution".into()), ("Target", args[2].clone())])),
-        ["task", _] => Ok(Translation::new(vec!["dashboard".into(), "--tab".into(), "Tasks".into()], vec![("Task", args[2].clone()), ("Dashboard tab", "Tasks".into())]).with_note("Opens the dashboard Tasks tab (direct single-task query is not yet exposed by aether-dashboard).")),
-        _ if ws.contains(&"dashboard") => parse_show_dashboard(args),
+        ["task", _] => Ok(Translation::new(vec!["dashboard".into(), "--tab".into(), "Tasks".into()], vec![("Task", args[1].clone()), ("Dashboard tab", "Tasks".into())]).with_note("Opens the dashboard Tasks tab (direct single-task query is not yet exposed by aether-dashboard).")),
+        _ if args.iter().any(|word| word.eq_ignore_ascii_case("dashboard")) => parse_show_dashboard(args),
         _ => Err(format!("Unknown `show` query `{}`. Try `aether help examples`.", args.join(" "))),
     }
 }
@@ -692,7 +699,7 @@ fn parse_show_dashboard(args: &[String]) -> Result<Translation, String> {
     let mut details = Vec::new();
     let mut i = 0usize;
     while i < args.len() {
-        match args[i].to_ascii_lowercase().as_str() {
+        match vocabulary::lower(&args[i]).as_ref() {
             "dashboard" => i += 1,
             "compact" => { argv.push("--compact".into()); details.push(("Layout", "compact".into())); i += 1; }
             "inline" => { argv.push("--inline".into()); details.push(("Layout", "inline".into())); i += 1; }
@@ -988,13 +995,15 @@ fn parse_call_or_probe(verb: &str, args: &[String]) -> Result<Translation, Strin
     let mut positionals = Vec::new();
     let mut i = 0usize;
     while i < args.len() {
-        let w = args[i].to_ascii_lowercase();
+        let w = vocabulary::lower(&args[i]);
         if w == "for" || (w == "with" && args.get(i + 1).is_some_and(|n| n.eq_ignore_ascii_case("timeout"))) {
             let start = if w == "for" { i + 1 } else { i + 2 };
             let raw = args.get(start).ok_or("Expected a duration for timeout.")?;
             let (secs, step) = consume_duration(raw, args.get(start + 1).map(String::as_str))?;
             timeout = Some(validation::check_tool_timeout(secs)?);
-            i = start + step;
+            // start points at the number. The duration step already includes
+            // its introducer, so leave the next ABI argument for the loop.
+            i = start + step - 1;
         } else {
             positionals.push(args[i].clone());
             i += 1;
@@ -1068,8 +1077,12 @@ fn parse_activity(args: &[String]) -> Result<Translation, String> {
         if let Some(rest) = args.get(5..) && !rest.is_empty() {
             if rest.first().is_some_and(|w| w.eq_ignore_ascii_case("for")) {
                 let raw = rest.get(1).ok_or("Expected duration after `for`.")?;
-                let (secs, _) = consume_duration(raw, rest.get(2).map(String::as_str))?;
+                let (secs, step) = consume_duration(raw, rest.get(2).map(String::as_str))?;
                 let hold = validation::check_hold_seconds(secs)?;
+                // This is the last clause accepted by the activity runner.
+                if step != rest.len() {
+                    return Err("Unexpected trailing arguments after activity duration.".into());
+                }
                 argv.push("--hold".into());
                 argv.push(hold.to_string());
                 details.push(("Duration", format!("{hold} seconds")));

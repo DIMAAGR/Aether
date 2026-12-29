@@ -63,3 +63,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_proof_inputs.md). PI1–4 passaram, com controle separado do custo do lock. Gramática e prazos preservados.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_parcel_info.md). PIF1–5 passaram com dois marcadores de certificados distintos, preservando grupo e descrição. Diferencial pendente.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_parcel_info.md). PIF5 compilado e alinhado sem assinatura. PIF6 passou com capturas sintéticas. Comparação real pendente.

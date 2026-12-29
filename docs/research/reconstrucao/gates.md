@@ -50,3 +50,6 @@ O schema 1 permanece reservado a Health. O [schema 2](tdd_broker_wire.md) manté
 ## Retenção de memória após saída · 28/12/2026
 
 [ST1–3](tdd_suspend_trim.md) acrescentam ao contrato de saída da última chave o saldo de memória solicitado ao alocador. A árvore vazia de SuspendBlockers retinha 280 bytes nesta ferramenta. Agora são zero, incluindo recuperação de falha e reativação. O Trim é local, recusado pelo dono durante uso, sem aquisição ao inspecionar. As provas SUSP, INS e WIRE5 foram repetidas. Seguem em aberto a solicitação administrativa autenticada e as medições integradas de R165-09.
+## Falha isolada da instrumentação · 29/12/2026
+
+[COST5 e COST6](tdd_health_reply.md) verificam paridade das respostas ordinárias e esgotamento do contador em Health. Uma geração irrepresentável interrompe os relatos no último estado liberado. A inspeção é histórica e não autoriza Trim. O dono continua atendendo clientes, inclusive nova aquisição e compartilhamento. As contagens de buffers não substituem a comparação integrada de R165-09.

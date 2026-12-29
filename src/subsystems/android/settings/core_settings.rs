@@ -113,14 +113,29 @@ impl Store {
     }
 
     pub(in crate::subsystems::android) fn velocity_tracker_strategy(&self) -> Option<&[u16]> {
-        self.device_flag("input_native_boot", "velocitytracker_strategy")
+        self.device_flag(
+            &mut String::new(),
+            "input_native_boot",
+            "velocitytracker_strategy",
+        )
     }
 
     // DeviceConfig.applyOverrides (r1) precedes typed conversion. A null
     // override leaves the stored value intact, but an empty string wins.
-    fn device_flag(&self, namespace: &str, name: &str) -> Option<&[u16]> {
-        self.get(&format!("device_config_overrides/{namespace}:{name}"))
-            .or_else(|| self.get(&format!("{namespace}/{name}")))
+    fn device_flag(&self, key: &mut String, namespace: &str, name: &str) -> Option<&[u16]> {
+        key.clear();
+        key.reserve(super::OVERRIDES.len() + namespace.len() + 1 + name.len());
+        key.push_str(super::OVERRIDES);
+        key.push_str(namespace);
+        key.push(':');
+        key.push_str(name);
+        self.get(key).or_else(|| {
+            key.clear();
+            key.push_str(namespace);
+            key.push('/');
+            key.push_str(name);
+            self.get(key)
+        })
     }
 }
 
@@ -195,7 +210,10 @@ impl SettingsAuthority {
         defaults: &Defaults,
     ) -> io::Result<Vec<(String, CoreSetting)>> {
         use Flag::{Boolean, Float, Integer};
-        let mut result = Vec::new();
+        // Every successful projection includes the 18 widget and text
+        // flags. Only the lookup key is scratch; output names are owned.
+        let mut result = Vec::with_capacity(18);
+        let mut lookup = String::new();
         for (table, keys) in [(secure, SECURE_INTS), (&self.global, GLOBAL_INTS)] {
             for &key in keys {
                 if let Some(raw) = table.get(key) {
@@ -228,20 +246,28 @@ impl SettingsAuthority {
             ("magnifier_zoom_factor", Float(1.5)),
             ("magnifier_aspect_ratio", Float(5.5)),
         ] {
-            let value = device.device_flag("widget", &format!("CursorControlFeature__{name}"));
+            let value = device.device_flag(
+                &mut lookup,
+                "widget",
+                &format!("CursorControlFeature__{name}"),
+            );
             result.push((format!("widget__{name}"), default.resolve(value)?));
         }
         result.push((
             "widget__analog_clock_seconds_hand_fps".into(),
             Integer(defaults.analog_clock_seconds_hand_fps).resolve(device.device_flag(
+                &mut lookup,
                 "widget",
                 "AnalogClockFeature__analog_clock_seconds_hand_fps",
             ))?,
         ));
         result.push((
             "text__enable_new_context_menu".into(),
-            Boolean(true)
-                .resolve(device.device_flag("text", "TextEditing__enable_new_context_menu"))?,
+            Boolean(true).resolve(device.device_flag(
+                &mut lookup,
+                "text",
+                "TextEditing__enable_new_context_menu",
+            ))?,
         ));
         for (name, default) in [
             (
@@ -261,7 +287,7 @@ impl SettingsAuthority {
             ),
         ] {
             let key = format!("com.android.text.flags.{name}");
-            let value = device.device_flag("text", &key);
+            let value = device.device_flag(&mut lookup, "text", &key);
             result.push((format!("text__{key}"), Boolean(default).resolve(value)?));
         }
         Ok(result)

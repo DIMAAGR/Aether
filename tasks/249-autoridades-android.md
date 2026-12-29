@@ -69,3 +69,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_audio_alarm.md). AAM1–7 passaram. Metadados inválidos conservam a duração. AAM8 reproduziu retenção por entrega tardia após encerrar a sessão. Comportamento mantido até comparação diferencial, fora dos casos aprovados.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_facades.md). FAC1–7 e FAC9 passaram. Manter FAC8 e FAC10 como diagnósticos de identidade e entrega tardia, sem extrapolar o modelo para uma sessão real.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_settings_table.md). STB1–5 passaram, com uma leitura da tabela no GET e preenchimento contíguo no registro do dono.

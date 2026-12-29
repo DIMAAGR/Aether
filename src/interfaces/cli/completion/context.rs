@@ -27,8 +27,6 @@ pub(crate) fn complete(words: &[String]) -> Vec<Candidate> {
         None => (&[][..], ""),
     };
     let mut out = compute_raw(prev, current);
-    // Filter out already-used non-repeatable clauses and match prefix.
-    out.retain(|c| c.value.starts_with(current) || c.value.to_ascii_lowercase().starts_with(&current.to_ascii_lowercase()));
     out.retain(|c| !already_used(prev, &c.value));
     out
 }
@@ -42,12 +40,25 @@ fn already_used(prev: &[String], cand: &str) -> bool {
     }
 }
 
+fn matches_prefix(value: &str, prefix: &str) -> bool {
+    // A typed prefix can end midway through a different UTF-8 character
+    // in the candidate. Compare bytes without slicing a str or folding names.
+    value
+        .as_bytes()
+        .get(..prefix.len())
+        .is_some_and(|s| s.eq_ignore_ascii_case(prefix.as_bytes()))
+}
+
 fn compute_raw(prev: &[String], current: &str) -> Vec<Candidate> {
-    if prev.is_empty() {
-        return vocabulary::TOP_VERBS
+    let choices = |pairs: &[(&str, &str)]| -> Vec<Candidate> {
+        pairs
             .iter()
-            .map(|(v, d)| Candidate::new(*v, *d))
-            .collect();
+            .filter(|(value, _)| matches_prefix(value, current))
+            .map(|&(value, description)| Candidate::new(value, description))
+            .collect()
+    };
+    if prev.is_empty() {
+        return choices(vocabulary::TOP_VERBS);
     }
     let last = prev.last().map(String::as_str).unwrap_or("");
     let verb = prev[0].as_str();
@@ -55,122 +66,115 @@ fn compute_raw(prev: &[String], current: &str) -> Vec<Candidate> {
     // Prepositional continuations across natural commands.
     match last {
         "on" | "--regime" => {
-            return vocabulary::REGIMES
-                .iter()
-                .map(|(v, d)| Candidate::new(*v, *d))
-                .collect();
+            return choices(vocabulary::REGIMES);
         }
         "without" => {
-            return vec![
-                Candidate::new("evidence", "Do not retain session evidence"),
-            ];
+            return choices(&[
+                ("evidence", "Do not retain session evidence"),
+            ]);
         }
         "as" => {
-            return vec![
-                Candidate::new("html", "Export offline interactive HTML report"),
-                Candidate::new("json", "Export structured JSON"),
-            ];
+            return choices(&[
+                ("html", "Export offline interactive HTML report"),
+                ("json", "Export structured JSON"),
+            ]);
         }
         "--focus" => {
-            return vocabulary::PROFILE_FOCUSES
-                .iter()
-                .map(|(v, d)| Candidate::new(*v, *d))
-                .collect();
+            return choices(vocabulary::PROFILE_FOCUSES);
         }
         "--tab" => {
             return vocabulary::DASHBOARD_TABS
                 .iter()
+                .filter(|t| matches_prefix(t, current))
                 .map(|t| Candidate::new(*t, "Dashboard tab"))
                 .collect();
         }
         "--env" | "environment" => {
-            return dynamic_environments();
+            return dynamic_environments(current);
         }
         "in" => {
             if prev.iter().any(|w| w == "dashboard") {
                 return vocabulary::DASHBOARD_TABS
                     .iter()
+                    .filter(|t| matches_prefix(t, current))
                     .map(|t| Candidate::new(*t, "Dashboard tab"))
                     .collect();
             }
-            return vec![
-                Candidate::new("ephemeral mode", "Disposable session data"),
-                Candidate::new("automation mode", "Automation mode (checks stay ON)"),
-                Candidate::new("environment", "Named persistent environment"),
-                Candidate::new("diagnostic mode", "Run with profiling"),
-                Candidate::new("full diagnostic mode", "Deep profiling across all dimensions"),
-            ];
+            return choices(&[
+                ("ephemeral mode", "Disposable session data"),
+                ("automation mode", "Automation mode (checks stay ON)"),
+                ("environment", "Named persistent environment"),
+                ("diagnostic mode", "Run with profiling"),
+                ("full diagnostic mode", "Deep profiling across all dimensions"),
+            ]);
         }
         "with" => {
             return match verb {
-                "install" => vec![
-                    Candidate::new("preview", "Preview APK metadata without installing"),
-                    Candidate::new("update", "Allow update preserving data"),
-                ],
-                "uninstall" | "reset" => vec![
-                    Candidate::new("preview", "Show what would be removed without changing data"),
-                ],
-                "inspect" => vec![
-                    Candidate::new("signature", "Run signature diagnostic"),
-                ],
-                "test" => vec![
-                    Candidate::new("watch", "Watch mode"),
-                ],
-                _ => vocabulary::RUN_WITH_SUGGESTIONS
-                    .iter()
-                    .map(|(v, d)| Candidate::new(*v, *d))
-                    .collect(),
+                "install" => choices(&[
+                    ("preview", "Preview APK metadata without installing"),
+                    ("update", "Allow update preserving data"),
+                ]),
+                "uninstall" | "reset" => choices(&[
+                    ("preview", "Show what would be removed without changing data"),
+                ]),
+                "inspect" => choices(&[
+                    ("signature", "Run signature diagnostic"),
+                ]),
+                "test" => choices(&[
+                    ("watch", "Watch mode"),
+                ]),
+                _ => choices(vocabulary::RUN_WITH_SUGGESTIONS),
             };
         }
         "and" => {
             if prev.iter().any(|w| w.contains("profiling") || w == "--profile" || w == "diagnostics" || w == "benchmark" || w == "--bench") {
-                return vec![
-                    Candidate::new("export as html", "Export offline HTML report"),
-                    Candidate::new("export as json", "Export JSON output"),
-                ];
+                return choices(&[
+                    ("export as html", "Export offline HTML report"),
+                    ("export as json", "Export JSON output"),
+                ]);
             }
-            return vec![
-                Candidate::new("cpu profiling", "Include CPU sampling"),
-                Candidate::new("memory profiling", "Include memory profiling"),
-                Candidate::new("warnings", "Include warning logs"),
-                Candidate::new("policy", "Include policy logs"),
-            ];
+            return choices(&[
+                ("cpu profiling", "Include CPU sampling"),
+                ("memory profiling", "Include memory profiling"),
+                ("warnings", "Include warning logs"),
+                ("policy", "Include policy logs"),
+            ]);
         }
         "for" if matches!(verb, "allow" | "deny" | "reset" | "show" | "list") => {
-            return dynamic_apps();
+            return dynamic_apps(current);
         }
         _ => {}
     }
 
     match (verb, prev.len()) {
         ("run" | "open" | "stop" | "resolve" | "uninstall" | "reset" | "benchmark" | "profile", 1) => {
-            let mut items = dynamic_apps();
+            let mut items = dynamic_apps(current);
             if verb == "run" || verb == "profile" {
                 items.extend(complete_paths(current, &["apk", "aet"]));
             }
             items
         }
-        ("run", _) => vec![
-            Candidate::new("on", "Select execution regime"),
-            Candidate::new("in", "Select execution mode or environment"),
-            Candidate::new("with", "Enable additional capabilities"),
-            Candidate::new("without", "Disable optional capabilities"),
-            Candidate::new("for", "Set execution duration"),
-            Candidate::new("--bench", "Measure startup performance"),
-            Candidate::new("--profile", "Analyze runtime behavior"),
-        ],
-        ("open", _) => vec![
-            Candidate::new("on", "Select execution regime"),
-            Candidate::new("with", "Enable logs"),
-            Candidate::new("for", "Set execution duration"),
-        ],
+        ("run", _) => choices(&[
+            ("on", "Select execution regime"),
+            ("in", "Select execution mode or environment"),
+            ("with", "Enable additional capabilities"),
+            ("without", "Disable optional capabilities"),
+            ("for", "Set execution duration"),
+            ("--bench", "Measure startup performance"),
+            ("--profile", "Analyze runtime behavior"),
+        ]),
+        ("open", _) => choices(&[
+            ("on", "Select execution regime"),
+            ("with", "Enable logs"),
+            ("for", "Set execution duration"),
+        ]),
         ("profile", _) => {
-            let mut items: Vec<Candidate> = vocabulary::PROFILE_FOCUSES
-                .iter()
-                .map(|(v, d)| Candidate::new(*v, *d))
-                .collect();
-            items.push(Candidate::new("with", "Enable full diagnostics"));
-            items.push(Candidate::new("and", "Export report"));
+            let mut items: Vec<Candidate> = choices(vocabulary::PROFILE_FOCUSES);
+            for (value, description) in [("with", "Enable full diagnostics"), ("and", "Export report")] {
+                if matches_prefix(value, current) {
+                    items.push(Candidate::new(value, description));
+                }
+            }
             items
         }
         ("install" | "doctor" | "diagnose" | "inspect", 1) => {
@@ -178,89 +182,88 @@ fn compute_raw(prev: &[String], current: &str) -> Vec<Candidate> {
         }
         ("probe", 1) => complete_paths(current, &["so", "apk"]),
         ("call", 1) => complete_paths(current, &["so"]),
-        ("allow" | "deny", 1) => vocabulary::PERMISSION_MAP
-            .iter()
-            .map(|(a, o)| Candidate::new(*a, *o))
-            .collect(),
-        ("show" | "list", 1) => vec![
-            Candidate::new("installed apps", "List installed containers"),
-            Candidate::new("apps", "List admitted apps"),
-            Candidate::new("permissions", "List app permissions"),
-            Candidate::new("environments", "List named environments"),
-            Candidate::new("accounts", "List local account metadata"),
-            Candidate::new("dashboard", "Open monitoring dashboard"),
-            Candidate::new("display zoom", "Show current display zoom"),
-            Candidate::new("microg status", "Show ADR 104 compatibility status"),
-            Candidate::new("available tests", "List available M06 tests"),
-        ],
-        ("completion", 1) => vec![
-            Candidate::new("zsh", "Print Zsh completion script"),
-            Candidate::new("bash", "Print Bash completion script"),
-            Candidate::new("fish", "Print Fish completion script"),
-            Candidate::new("install", "Install completion into shell config"),
-            Candidate::new("uninstall", "Remove installed completion block"),
-            Candidate::new("status", "Show completion installation status"),
-        ],
-        ("completion", 2) if matches!(last, "install" | "uninstall") => vec![
-            Candidate::new("zsh", "Zsh"),
-            Candidate::new("bash", "Bash"),
-            Candidate::new("fish", "Fish"),
-        ],
-        ("help", 1) => vec![
-            Candidate::new("run", "Run command help"),
-            Candidate::new("profile", "Profiler command help"),
-            Candidate::new("permissions", "Permissions help"),
-            Candidate::new("benchmark", "Benchmark help"),
-            Candidate::new("natural", "Natural grammar reference"),
-            Candidate::new("examples", "Curated CLI examples"),
-        ],
-        ("test", 1) => vocabulary::TEST_SUITES
-            .iter()
-            .map(|(v, d)| Candidate::new(*v, *d))
-            .collect(),
-        ("microg", 1) => vec![
-            Candidate::new("status", "Show ADR 104 status"),
-            Candidate::new("enable", "Enable (requires --accept-warning)"),
-            Candidate::new("disable", "Disable ADR 104 compatibility"),
-        ],
-        ("gapps", 1) => vec![Candidate::new("inspect", "List the content of a distribution ZIP")],
-        ("accounts", 1) => vec![
-            Candidate::new("list", "List local accounts"),
-            Candidate::new("remove", "Remove account by type and name"),
-            Candidate::new("show", "Let an app see an account"),
-            Candidate::new("hide", "Hide an account from an app"),
-        ],
-        ("display", 1) => vec![
-            Candidate::new("zoom", "Get or set display zoom"),
-            Candidate::new("graphics", "Get or set the graphics engine"),
-            Candidate::new("window", "Get or set the shape of new windows"),
-        ],
-        ("display", 2) if last == "window" => vec![
-            Candidate::new("16:9", "New windows open wide"),
-            Candidate::new("9:16", "New windows open tall"),
-            Candidate::new("size", "The size kept for an app"),
-            Candidate::new("reset", "Back to the initial size of an app"),
-        ],
+        ("allow" | "deny", 1) => choices(vocabulary::PERMISSION_MAP),
+        ("show" | "list", 1) => choices(&[
+            ("installed apps", "List installed containers"),
+            ("apps", "List admitted apps"),
+            ("permissions", "List app permissions"),
+            ("environments", "List named environments"),
+            ("accounts", "List local account metadata"),
+            ("dashboard", "Open monitoring dashboard"),
+            ("display zoom", "Show current display zoom"),
+            ("microg status", "Show ADR 104 compatibility status"),
+            ("available tests", "List available M06 tests"),
+        ]),
+        ("completion", 1) => choices(&[
+            ("zsh", "Print Zsh completion script"),
+            ("bash", "Print Bash completion script"),
+            ("fish", "Print Fish completion script"),
+            ("install", "Install completion into shell config"),
+            ("uninstall", "Remove installed completion block"),
+            ("status", "Show completion installation status"),
+        ]),
+        ("completion", 2) if matches!(last, "install" | "uninstall") => choices(&[
+            ("zsh", "Zsh"),
+            ("bash", "Bash"),
+            ("fish", "Fish"),
+        ]),
+        ("help", 1) => choices(&[
+            ("run", "Run command help"),
+            ("profile", "Profiler command help"),
+            ("permissions", "Permissions help"),
+            ("benchmark", "Benchmark help"),
+            ("natural", "Natural grammar reference"),
+            ("examples", "Curated CLI examples"),
+        ]),
+        ("test", 1) => choices(vocabulary::TEST_SUITES),
+        ("microg", 1) => choices(&[
+            ("status", "Show ADR 104 status"),
+            ("enable", "Enable (requires --accept-warning)"),
+            ("disable", "Disable ADR 104 compatibility"),
+        ]),
+        ("gapps", 1) => choices(&[("inspect", "List the content of a distribution ZIP")]),
+        ("accounts", 1) => choices(&[
+            ("list", "List local accounts"),
+            ("remove", "Remove account by type and name"),
+            ("show", "Let an app see an account"),
+            ("hide", "Hide an account from an app"),
+        ]),
+        ("display", 1) => choices(&[
+            ("zoom", "Get or set display zoom"),
+            ("graphics", "Get or set the graphics engine"),
+            ("window", "Get or set the shape of new windows"),
+        ]),
+        ("display", 2) if last == "window" => choices(&[
+            ("16:9", "New windows open wide"),
+            ("9:16", "New windows open tall"),
+            ("size", "The size kept for an app"),
+            ("reset", "Back to the initial size of an app"),
+        ]),
         ("display", 2) if last == "zoom" => vocabulary::ZOOM_LEVELS
             .iter()
-            .map(|z| Candidate::new(z.to_string(), "Display zoom percent"))
+            .map(u16::to_string)
+            .filter(|z| matches_prefix(z, current))
+            .map(|z| Candidate::new(z, "Display zoom percent"))
             .collect(),
         _ => Vec::new(),
     }
 }
 
-fn dynamic_apps() -> Vec<Candidate> {
+fn dynamic_apps(current: &str) -> Vec<Candidate> {
+    // Deduplicate only matching names, preserving registry precedence and
+    // exact spelling. The set borrows names for this request only.
     let mut items = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for app in aether::android::admission::AdmittedApp::all() {
-        if seen.insert(app.stem().to_owned()) {
-            items.push(Candidate::new(app.stem(), app.package()));
+        let stem = app.stem();
+        if matches_prefix(stem, current) && seen.insert(stem) {
+            items.push(Candidate::new(stem, app.package()));
         }
     }
     #[cfg(feature = "keystore")]
     if let Ok(containers) = aether::activity::container_states() {
-        for (pkg, _) in containers {
-            if seen.insert(pkg.clone()) {
+        for (pkg, _) in &containers {
+            if matches_prefix(pkg, current) && seen.insert(pkg.as_str()) {
                 items.push(Candidate::new(pkg, "installed .aet container"));
             }
         }
@@ -268,11 +271,14 @@ fn dynamic_apps() -> Vec<Candidate> {
     items
 }
 
-fn dynamic_environments() -> Vec<Candidate> {
+fn dynamic_environments(current: &str) -> Vec<Candidate> {
+    #[cfg(not(feature = "keystore"))]
+    let _ = current;
     #[cfg(feature = "keystore")]
     if let Ok(names) = aether::activity::environments() {
         return names
             .into_iter()
+            .filter(|n| matches_prefix(n, current))
             .map(|n| Candidate::new(n, "named environment"))
             .collect();
     }
@@ -303,14 +309,18 @@ fn complete_paths(prefix: &str, exts: &[&str]) -> Vec<Candidate> {
             } else {
                 format!("{}/", path.display())
             };
-            out.push(Candidate::new(shown, "directory"));
+            if matches_prefix(&shown, prefix) {
+                out.push(Candidate::new(shown, "directory"));
+            }
         } else if path.extension().and_then(|e| e.to_str()).is_some_and(|ext| exts.contains(&ext)) {
             let shown = if dir == Path::new(".") && !prefix.starts_with("./") {
                 name
             } else {
                 path.display().to_string()
             };
-            out.push(Candidate::new(shown, "file"));
+            if matches_prefix(&shown, prefix) {
+                out.push(Candidate::new(shown, "file"));
+            }
         }
     }
     out

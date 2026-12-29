@@ -1,0 +1,20 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.aether.parcelinfo">
+    <permission android:name="dev.aether.parcelinfo.permission.FIRST"
+        android:permissionGroup="android.permission-group.CAMERA"
+        android:label="First fixture" android:description="@string/first_description"
+        android:protectionLevel="normal" />
+    <permission android:name="dev.aether.parcelinfo.permission.SECOND"
+        android:permissionGroup="android.permission-group.LOCATION"
+        android:label="Second fixture" android:description="@string/second_description"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="dev.aether.parcelinfo.permission.FIRST" />
+    <application android:label="Aether PIF5" android:allowBackup="false">
+        <activity android:name=".ParcelActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

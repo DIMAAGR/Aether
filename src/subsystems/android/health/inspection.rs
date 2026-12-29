@@ -46,6 +46,7 @@ impl<'a, P: Peers, F: FnMut(Observation)> Observed<'a, P, F> {
         }
     }
 
+    /// Last representable report, not authority for a trim or a registration.
     pub(super) fn snapshot(&self) -> Observation {
         self.last
     }
@@ -56,8 +57,14 @@ impl<'a, P: Peers, F: FnMut(Observation)> Observed<'a, P, F> {
         if next == before {
             return;
         }
-        if before.consumers == 0 && next.consumers == 1 {
-            next.generation += 1;
+        if before.consumers == 0 && next.consumers > 0 {
+            // Keep the last released report on overflow. Every later nonempty
+            // set, including shared use, must pass this same check. Losing
+            // diagnostics cannot abort or roll back a successful registration.
+            let Some(generation) = before.generation.checked_add(1) else {
+                return;
+            };
+            next.generation = generation;
         }
         self.last = next;
         (self.observe)(next);

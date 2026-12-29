@@ -110,7 +110,21 @@ pub(crate) struct SettingsAuthority {
     keys: [std::sync::OnceLock<Keys>; 3],
     /// What a store wrote under names that Android does not have, for itself
     /// alone and until the session ends (ADR 117). `None` for any other app.
-    kept: Option<BTreeMap<(&'static str, String), Vec<u16>>>,
+    kept: Option<Kept>,
+}
+
+// Two namespaces, one store-wide quota. Borrow names for reads and
+// removals. At capacity only an existing name may be updated.
+#[derive(Default)]
+struct Kept {
+    global: BTreeMap<String, Vec<u16>>,
+    secure: BTreeMap<String, Vec<u16>>,
+}
+
+impl Kept {
+    fn len(&self) -> usize {
+        self.global.len() + self.secure.len()
+    }
 }
 
 enum Refusal {
@@ -214,29 +228,43 @@ impl SettingsAuthority {
             _ => return None,
         };
         self.kept.as_ref()?;
-        if self.keys(table).get(name).is_some() || self.store(table).get(name).is_some() {
+        let global = table == Table::Global;
+        let store = if global { &self.global } else { &self.secure };
+        if self.keys(table).get(name).is_some() || store.get(name).is_some() {
             return None;
         }
         let kept = self.kept.as_mut()?;
-        let place = if table == Table::Global { "global" } else { "secure" };
-        let key = (place, name.to_owned());
+        let full = writes && kept.len() >= KEPT_NAMES;
+        let names = if global {
+            &mut kept.global
+        } else {
+            &mut kept.secure
+        };
         if !writes {
             // Without a generation, so that the client asks again.
-            let value = kept.get(&key).map(Vec::as_slice);
+            let value = names.get(name).map(Vec::as_slice);
             return Some(Self::reply(Reply::String(value), None));
         }
         let value = extras?.iter().find(|(key, _)| key == VALUE);
         match value.map(|(_, value)| value) {
             Some(bundle::Value::String(value)) => {
-                let units: Vec<u16> = value.encode_utf16().collect();
-                if !kept.contains_key(&key) && kept.len() >= KEPT_NAMES || units.len() > KEPT_UNITS
-                {
+                let current = if full {
+                    Some(names.get_mut(name)?)
+                } else {
+                    None
+                };
+                let units: Vec<u16> = value.encode_utf16().take(KEPT_UNITS + 1).collect();
+                if units.len() > KEPT_UNITS {
                     return None;
                 }
-                kept.insert(key, units);
+                if let Some(slot) = current {
+                    *slot = units;
+                } else {
+                    names.insert(name.to_owned(), units);
+                }
             }
             Some(bundle::Value::Null) => {
-                kept.remove(&key);
+                names.remove(name);
             }
             _ => return None,
         }
@@ -291,14 +319,6 @@ impl SettingsAuthority {
             Table::System => Keys::system(),
             Table::Secure => Keys::secure(),
         })
-    }
-
-    fn store(&self, table: Table) -> &Store {
-        match table {
-            Table::Global => &self.global,
-            Table::System => &self.system,
-            Table::Secure => &self.secure,
-        }
     }
 
     /// `enforceSettingReadable`.
@@ -430,35 +450,48 @@ impl SettingsAuthority {
         let table = Table::of(&method).ok_or_else(|| unanswered(format!("method {method}")))?;
         let name = name.ok_or_else(|| unanswered("null name"))?;
         self.enforce_readable(call.uid, table, &name)?;
-        if table == Table::Secure && name == ANDROID_ID && self.secure.get(ANDROID_ID).is_none() {
+        let tracking = extras
+            .as_ref()
+            .is_some_and(|extras| extras.iter().any(|(key, _)| key == TRACK_GENERATION));
+        self.value_reply(table, &name, tracking)
+    }
+
+    /// `packageValueForCallResult`. Borrow the immutable row once, including
+    /// for identity and index selection, while publishing to a separate registry.
+    fn value_reply(&mut self, table: Table, name: &str, tracking: bool) -> Result<Parcel, Refusal> {
+        let store = match table {
+            Table::Global => &self.global,
+            Table::System => &self.system,
+            Table::Secure => &self.secure,
+        };
+        let covered = store.covers(name);
+        let identity = table == Table::Secure && name == ANDROID_ID;
+        let value = if covered || identity {
+            store.get(name)
+        } else {
+            None
+        };
+        if identity && value.is_none() {
             return Err(unanswered("android_id needs a per-app identity"));
         }
         // The caller chose the name, so only a declared key is logged.
-        if !self.store(table).covers(&name) {
-            return Err(unanswered(match self.keys(table).get(&name) {
+        if !covered {
+            return Err(unanswered(match self.keys(table).get(name) {
                 Some(_) => format!("unmodelled initial {table:?} setting {name}"),
                 None => format!("unmodelled initial {table:?} setting"),
             }));
         }
-        let tracking = extras
-            .as_ref()
-            .is_some_and(|extras| extras.iter().any(|(key, _)| key == TRACK_GENERATION));
-        Ok(self.value_reply(table, &name, tracking))
-    }
-
-    /// `packageValueForCallResult`.
-    fn value_reply(&mut self, table: Table, name: &str, tracking: bool) -> Parcel {
-        let predefined = tracking
-            && (self.store(table).get(name).is_some() || self.keys(table).get(name).is_some());
+        let predefined = tracking && (value.is_some() || self.keys(table).get(name).is_some());
         let key = if predefined { name } else { UNSET };
         let tracker = tracking
             .then(|| self.generations.as_mut()?[table as usize].track(key))
             .flatten();
-        Self::reply(Reply::String(self.store(table).get(name)), tracker)
+        Ok(Self::reply(Reply::String(value), tracker))
     }
 
     fn reply(value: Reply<'_>, tracker: Option<(usize, i32, generation::Region)>) -> Parcel {
-        let mut entries = vec![(VALUE, value)];
+        let mut entries = Vec::with_capacity(if tracker.is_some() { 4 } else { 1 });
+        entries.push((VALUE, value));
         let mut region = None;
         if let Some((index, generation, exported)) = tracker {
             entries.push((TRACK_GENERATION, Reply::IntArray));

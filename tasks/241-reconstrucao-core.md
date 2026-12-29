@@ -110,3 +110,7 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_cli_workflows.md). CW1–4 passaram. Busca ordenada nos recibos, validação UTF-8 única por saída e prompt falível.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_zip.md). ZIP1–4 passaram. Controle adicional ZIP5 confirmou zero visitas após mudança de tamanho. Uma busca por prévia, nomes emprestados apenas durante validação. CLI com e sem recursos passou com avisos.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_host_events.md). HE1–2 passaram em simulação. Uma referência compartilhada a FSEvents entre streams independentes, drenagem em blocos.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_cli_language.md). CL1–6 passaram. Preservar argumentos depois da duração e recusar perfil substituído antes da escrita. CLI com e sem recursos passou com avisos.

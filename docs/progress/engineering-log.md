@@ -95,6 +95,16 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-247](../../tasks/247-admissao-identidade.md) · [PermissionInfo differential fixture](../research/reconstrucao/tdd_parcel_info.md).** Unsigned Android 35 fixture built and alignment verified. PIF6 passed with synthetic captures only. Device comparison pending.
+
+**2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [Settings reads and generation slots](../research/reconstrucao/tdd_settings_table.md).** STB1–5 passed. Slot accesses fell from 527873 to 2049, tracked reads use a single lookup. No Android run.
+
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [CLI translation and shell profiles](../research/reconstrucao/tdd_cli_language.md).** CL1–6 passed on synthetic arguments and private profiles. Preserved post-timeout arguments and rejected replaced startup files. Both offline locked CLI checks passed with warnings.
+
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Host change observers](../research/reconstrucao/tdd_host_events.md).** HE1–2 passed in isolation. 256 markers drained in two reads. Successful library references are shared and released after the final stream.
+
+**2026-12-29 · [AET-165](../../tasks/165-contrato-gates.md) · [Health replies and trace exhaustion](../research/reconstrucao/tdd_health_reply.md).** COST5–6 and four controls passed. Six replies avoid a second buffer. Generation exhaustion stops reports while callbacks still run and release normally.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [ZIP directory and preview](../research/reconstrucao/tdd_zip.md).** ZIP1–4 passed. A follow-up control ZIP5 rejects a changed file length before mapping. In-memory allocations fell from 259 to 130 for 128 ordered entries. Offline locked CLI checks passed with warnings in both configurations.
 
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [CLI lookups and child output](../research/reconstrucao/tdd_cli_workflows.md).** CW1–4 passed. One UTF-8 decode per successful child, one package lookup per admitted row and no answer read on prompt failure.

@@ -114,7 +114,13 @@ impl Generations {
         let index = match self.indices.get(key) {
             Some(&index) => index,
             None => {
-                let index = (0..SLOTS).find(|&i| array.slot(i).load(Ordering::Acquire) == 0)?;
+                // This registry starts zeroed, owns the sole writable mapping
+                // and never retires individual keys. Its dense prefix therefore
+                // ends at the first free slot, even after a failed acquisition.
+                let index = self.indices.len();
+                if index == SLOTS {
+                    return None;
+                }
                 array.slot(index).store(1, Ordering::Release);
                 self.indices.insert(key.into(), index);
                 index
