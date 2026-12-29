@@ -14,7 +14,10 @@ pub(super) struct Binding {
 }
 
 fn key(file: &File) -> io::Result<(u64, u64)> {
-    let m = file.metadata()?;
+    checked_key(&file.metadata()?)
+}
+
+fn checked_key(m: &std::fs::Metadata) -> io::Result<(u64, u64)> {
     // SAFETY: geteuid takes no arguments and transfers no ownership.
     if !m.is_dir() || m.mode() & 0o7777 != 0o700 || m.uid() != unsafe { libc::geteuid() } {
         return Err(DENIED.into());
@@ -112,7 +115,9 @@ impl Lease {
         proof.check_volume(&self.root)?;
         let user = user_directory(&self.root)?;
         let before = user.metadata()?;
-        key(&user)?;
+        // Authorize the very snapshot compared against the reopened user
+        // directory after all table and recovery names have been probed.
+        checked_key(&before)?;
         for name in [
             "settings_global.xml",
             "settings_secure.xml",

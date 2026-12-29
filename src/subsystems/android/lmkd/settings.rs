@@ -37,22 +37,26 @@ fn integer(value: &str) -> Option<i32> {
 
 impl Settings {
     pub(super) fn load(property: impl Fn(&str) -> Option<String>) -> Self {
-        let find = |name: &str| {
-            let overriding = property(&format!("persist.device_config.lmkd_native.{name}"));
-            [overriding, property(&format!("ro.lmk.{name}"))]
-                .into_iter()
-                .flatten()
-        };
-        let number = |name, default| find(name).find_map(|v| integer(&v)).unwrap_or(default);
-        let flag = |name, default| find(name).find_map(|v| parse_bool(&v)).unwrap_or(default);
+        // Each lookup can cross the authority channel. Ask for the image
+        // property only if the runtime override is absent or malformed.
+        macro_rules! setting {
+            ($name:literal, $parse:ident, $default:expr) => {
+                property(concat!("persist.device_config.lmkd_native.", $name))
+                    .and_then(|v| $parse(&v))
+                    .or_else(|| property(concat!("ro.lmk.", $name)).and_then(|v| $parse(&v)))
+                    .unwrap_or($default)
+            };
+        }
         Self {
-            medium: number("medium", 800),
-            critical: number("critical", 0),
-            kill_heaviest: flag("kill_heaviest_task", false),
+            medium: setting!("medium", integer, 800),
+            critical: setting!("critical", integer, 0),
+            kill_heaviest: setting!("kill_heaviest_task", parse_bool, false),
             // Upstream reads a negative time as one that never ends.
-            kill_timeout: Duration::from_millis(u64::from(number("kill_timeout_ms", 100) as u32)),
-            use_minfree: flag("use_minfree_levels", false),
-            wait_for_boot: flag("delay_monitors_until_boot", false),
+            kill_timeout: Duration::from_millis(u64::from(
+                setting!("kill_timeout_ms", integer, 100) as u32,
+            )),
+            use_minfree: setting!("use_minfree_levels", parse_bool, false),
+            wait_for_boot: setting!("delay_monitors_until_boot", parse_bool, false),
             send_statistics: property("ro.lmk.log_stats")
                 .and_then(|v| parse_bool(&v))
                 .unwrap_or(true),

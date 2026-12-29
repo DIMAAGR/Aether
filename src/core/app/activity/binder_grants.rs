@@ -258,8 +258,14 @@ fn validate_mounts(manifest: &str, mounts: &str) -> io::Result<()> {
     let mut data = false;
     let mut readonly = false;
     for row in mounts.lines() {
-        let fields: Vec<_> = row.split_whitespace().collect();
-        if fields.len() != 6 {
+        // The vold grant requires exactly six fields. Reject a seventh
+        // without collecting the rest of an untrusted row.
+        let mut columns = row.split_whitespace();
+        let mut fields = [""; 6];
+        for field in &mut fields {
+            *field = columns.next().ok_or(io::ErrorKind::InvalidData)?;
+        }
+        if columns.next().is_some() {
             return Err(io::ErrorKind::InvalidData.into());
         }
         if fields[1] == "/data" {

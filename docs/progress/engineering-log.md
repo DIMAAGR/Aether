@@ -95,6 +95,14 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [SQLite authorization and result limits](../research/reconstrucao/tdd_host_queries.md).** HQ1–2 passed against an in-memory database. Denied authorizer setup stopped preparation. Rejected results stopped after 0, 1, 4 and 2 cells instead of 5, 3, 6 and 3. Serial offline CLI checks with profiling and without defaults passed with warnings. Frozen hashes match.
+
+**2026-12-29 · [AET-247](../../tasks/247-admissao-identidade.md) · [Direct session shutdown](../research/reconstrucao/tdd_worker_domains.md).** WD1–4 passed. Closed both audio channels on launch failure and unwind. Kept the original launch result on a broken diagnostic pipe. Stream tests used local private peers.
+
+**2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [Focus, alarms and media queues](../research/reconstrucao/tdd_audio_alarm.md).** AAM1–7 passed. Failed dispatcher acquisition releases only the new focus handle. Alarm replacement dropped from 507 to 7 comparisons for the seventh of 500 listeners. Late queue writes after session end remain open.
+
+**2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [Session ownership and LMKD](../research/reconstrucao/tdd_lmkd_state.md).** LMK1–10 passed with synthetic process records. Two startup loads became one per service. Fully overridden settings made seven property lookups instead of thirteen. The idle watchdog releases its session on shutdown.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Darwin mappings and interface enumeration](../research/reconstrucao/tdd_memory_maps.md).** NET1 and MAP1–2 passed with controlled adapters. Single RW transition on RW load and one page-size lookup per placement. Offline serial CLI checks passed with profiling and without defaults. Frozen test hashes match.
 
 **2026-12-28 · [AET-250](../../tasks/250-apresentacao-controle.md) · [Keyboard and action parsing](../research/reconstrucao/tdd_window_inputs.md).** W7–8 passed in isolated Rust code. Key-down allocations fell from 16 to 3. AppKit was outside the measurement.

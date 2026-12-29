@@ -83,8 +83,18 @@ fn run(
     ) = Direct::prepare(display, logs, arrivals)?;
     let open = move || {
         std::thread::scope(|scope| {
+            // The scope joins both services even if launch unwinds or the
+            // ANGLE join fails. Wake their reads while peers may still live.
+            struct StopAudio([UnixStream; 2]);
+            impl Drop for StopAudio {
+                fn drop(&mut self) {
+                    for channel in &self.0 {
+                        let _ = channel.shutdown(std::net::Shutdown::Both);
+                    }
+                }
+            }
             let mut provider = None;
-            let stop = [audio.try_clone()?, media.try_clone()?];
+            let stop = StopAudio([audio.try_clone()?, media.try_clone()?]);
             let silent = scope.spawn(move || crate::android::audio::serve_silent(audio, media));
             let activity = launch.open(
                 session.store,
@@ -125,14 +135,13 @@ fn run(
                         None => Ok(()),
                     }),
             };
-            for channel in stop {
-                let _ = channel.shutdown(std::net::Shutdown::Both);
-            }
+            drop(stop);
             let silent = silent
                 .join()
                 .map_err(|_| io::Error::other("silent audio services"))?;
             if let Err(error) = silent {
-                eprintln!("audio: silent services ended: {error}");
+                // A closed diagnostic sink must not replace the launch result.
+                let _ = writeln!(io::stderr(), "audio: silent services ended: {error}");
             }
             operation.and(release)
         })

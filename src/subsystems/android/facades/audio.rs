@@ -144,6 +144,11 @@ impl Holder {
         true
     }
 
+    /// A dispatcher may be the callback itself. Watch that binder only once.
+    fn handles(&self) -> impl Iterator<Item = u32> {
+        std::iter::once(self.callback).chain(self.dispatcher.filter(|h| *h != self.callback))
+    }
+
     fn holds(&self, handle: u32) -> bool {
         self.callback == handle || self.dispatcher == Some(handle)
     }
@@ -238,15 +243,17 @@ impl Audio {
         Ok(())
     }
 
+    fn unused(&self, holder: &Holder) -> impl Iterator<Item = u32> {
+        holder
+            .handles()
+            .filter(|&handle| !self.stack.iter().any(|other| other.holds(handle)))
+    }
+
     /// Releases what no holder names anymore.
     fn drop_unused<A: App>(&self, app: &A, holder: &Holder, dead: Option<u32>) -> io::Result<()> {
-        let mut handles = vec![holder.callback];
-        handles.extend(holder.dispatcher.filter(|h| *h != holder.callback));
         let mut result = Ok(());
-        for handle in handles {
-            if !self.stack.iter().any(|other| other.holds(handle)) {
-                result = result.and(app.forget(handle, dead == Some(handle)));
-            }
+        for handle in self.unused(holder) {
+            result = result.and(app.forget(handle, dead == Some(handle)));
         }
         result
     }
@@ -310,14 +317,6 @@ impl Audio {
         {
             return Ok(REQUEST_GRANTED);
         }
-        let mut handles = vec![callback];
-        handles.extend(dispatcher.filter(|h| *h != callback));
-        for handle in handles {
-            if !self.stack.iter().any(|holder| holder.holds(handle)) {
-                app.watch(handle)
-                    .map_err(|_| unanswered("audio focus client not watched"))?;
-            }
-        }
         let holder = Holder {
             client,
             gain,
@@ -327,6 +326,20 @@ impl Audio {
             lost: 0,
             notified: false,
         };
+        // There are at most two distinct binders. On the second failure only
+        // the first new watch belongs to this request, never a shared one.
+        let mut acquired = None;
+        for handle in self.unused(&holder) {
+            if app.watch(handle).is_err() {
+                if let Some(first) = acquired
+                    && let Err(error) = app.forget(first, false)
+                {
+                    eprintln!("facades: audio focus rollback failed: {error}");
+                }
+                return Err(unanswered("audio focus client not watched"));
+            }
+            acquired = Some(handle);
+        }
         // The new one goes first, so removing its older entry keeps the
         // references the two share.
         let old = self.position(&holder.client);

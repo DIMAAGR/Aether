@@ -1,7 +1,10 @@
 //! The processes lmkd knows, the order it would end them in, and how many it
 //! ended. Ported from `lmkd.cpp`.
 use crate::platforms::process_identity::{ProcessIdentity, Usage};
-use std::{collections::BTreeMap, io};
+use std::{
+    collections::{BTreeMap, btree_map::Entry},
+    io,
+};
 
 pub(super) const MIN_ADJ: i32 = -1000;
 pub(super) const MAX_ADJ: i32 = 1000;
@@ -81,9 +84,9 @@ impl<P> Record<P> {
 }
 
 impl<P: Process> Registry<P> {
-    fn tick(&mut self) -> u64 {
-        self.clock += 1;
-        self.clock
+    fn tick(clock: &mut u64) -> u64 {
+        *clock += 1;
+        *clock
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -98,24 +101,26 @@ impl<P: Process> Registry<P> {
         adj: i32,
         client: u32,
     ) -> Option<Result<(), NotOwner>> {
-        if !self.records.get(&pid)?.process.is_alive() {
-            // The PID may belong to a new process.
-            self.records.remove(&pid);
+        let Entry::Occupied(mut slot) = self.records.entry(pid) else {
+            return None;
+        };
+        let record = slot.get_mut();
+        if !record.process.is_alive() {
+            // The PID may belong to a new process. Admission must run again.
+            slot.remove();
             return None;
         }
-        let entered = self.tick();
-        let record = self.records.get_mut(&pid)?;
         if !record.claim(client) {
             return Some(Err(NotOwner));
         }
-        // Upstream keeps the UID of the first registration.
+        // Only accepted changes affect tie-breaking. Keep the original UID.
         record.adj = adj;
-        record.entered = entered;
+        record.entered = Self::tick(&mut self.clock);
         Some(Ok(()))
     }
 
     pub(super) fn register(&mut self, pid: i32, uid: i32, adj: i32, client: u32, process: P) {
-        let entered = self.tick();
+        let entered = Self::tick(&mut self.clock);
         self.records.insert(
             pid,
             Record {
@@ -129,12 +134,12 @@ impl<P: Process> Registry<P> {
     }
 
     pub(super) fn remove(&mut self, pid: i32, client: u32) -> Result<(), NotOwner> {
-        if let Some(record) = self.records.get_mut(&pid)
-            && !record.claim(client)
-        {
-            return Err(NotOwner);
+        if let Entry::Occupied(mut slot) = self.records.entry(pid) {
+            if !slot.get_mut().claim(client) {
+                return Err(NotOwner);
+            }
+            slot.remove();
         }
-        self.records.remove(&pid);
         Ok(())
     }
 

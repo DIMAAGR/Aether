@@ -258,13 +258,13 @@ fn set<A: App>(
         return Err(illegal(format!("Invalid alarm type {kind}")));
     }
     let now = Now::read().map_err(|error| unanswered(error.to_string()))?;
-    // The same target replaces its alarm, and a listener keeps its watch.
-    if let Target::Listener(handle) = target
-        && !alarms.armed.iter().any(|alarm| alarm.target == target)
-    {
+    // set is the sole insertion path. Each target has at most one alarm.
+    // Append a replacement last so ties still fire in registration order.
+    if let Some(at) = alarms.armed.iter().position(|alarm| alarm.target == target) {
+        alarms.armed.remove(at);
+    } else if let Target::Listener(handle) = target {
         (app.watch(handle)).map_err(|_| unanswered("dead alarm listener"))?;
     }
-    alarms.armed.retain(|alarm| alarm.target != target);
     if alarms.armed.len() >= MAX_ALARMS_PER_UID {
         if let Target::Listener(handle) = target {
             let _ = app.forget(handle, false);
@@ -317,12 +317,14 @@ pub(super) fn answer<A: App>(
                 Target::Sender(sender) => Some(*sender) == node,
                 Target::Listener(listener) => Some(*listener) == handle,
             });
+            return Ok(());
         }
         REMOVE_ALL => {
             let name = request.nullable_string().map_err(malformed)?;
             owned(name.as_deref(), package, call.uid)?;
             finish(request)?;
             alarms.clear(app);
+            return Ok(());
         }
         GET_NEXT_WAKE_FROM_IDLE => {
             reply.i64(i64::MAX);

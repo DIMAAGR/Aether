@@ -9,8 +9,16 @@ use std::{
 const TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
+enum Work {
+    #[default]
+    Idle,
+    Busy(Instant),
+    Closed,
+}
+
+#[derive(Default)]
 struct State {
-    busy_since: Mutex<Option<Instant>>,
+    work: Mutex<Work>,
     changed: Condvar,
 }
 
@@ -26,59 +34,68 @@ impl Watchdog {
 
     fn with_timeout(timeout: Duration, bite: impl Fn() + Send + 'static) -> io::Result<Self> {
         let state = Arc::new(State::default());
-        let watched = Arc::downgrade(&state);
+        let watched = Arc::clone(&state);
         thread::Builder::new()
             .name("lmkd_watchdog".into())
             .spawn(move || {
-                while let Some(state) = watched.upgrade() {
-                    if state.expired(timeout) {
-                        eprintln!("lmkd: watchdog timed out");
-                        bite();
-                    }
+                while watched.expired(timeout) {
+                    eprintln!("lmkd: watchdog timed out");
+                    bite();
                 }
             })?;
         Ok(Self(state))
     }
 
     pub(super) fn watch(&self) -> Busy<'_> {
-        self.0.set(Some(Instant::now()));
+        self.0.set(Work::Busy(Instant::now()));
         Busy(&self.0)
     }
 }
 
+impl Drop for Watchdog {
+    fn drop(&mut self) {
+        // Wake an idle worker immediately so its callback releases the session
+        // registry. Do not wait here for an already running recovery action.
+        self.0.set(Work::Closed);
+    }
+}
+
 impl State {
-    fn set(&self, busy: Option<Instant>) {
-        *self.busy_since.lock().unwrap_or_else(|e| e.into_inner()) = busy;
+    fn set(&self, work: Work) {
+        *self.work.lock().unwrap_or_else(|e| e.into_inner()) = work;
         self.changed.notify_one();
     }
 
-    /// Wait for a change, or for the current work to take too long. Work that
-    /// goes on counts again from here.
+    /// Only busy work needs a timer. Testing the predicate under the same
+    /// lock as shutdown also covers a close before the first wait.
     fn expired(&self, timeout: Duration) -> bool {
-        let mut busy = self.busy_since.lock().unwrap_or_else(|e| e.into_inner());
-        let wait = match *busy {
-            // Also the time to notice that the service is gone.
-            None => timeout,
-            Some(since) => timeout.saturating_sub(since.elapsed()),
-        };
-        busy = self
-            .changed
-            .wait_timeout(busy, wait)
-            .unwrap_or_else(|e| e.into_inner())
-            .0;
-        match *busy {
-            Some(since) if since.elapsed() >= timeout => {
-                *busy = Some(Instant::now());
-                true
+        let mut work = self.work.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            match *work {
+                Work::Closed => return false,
+                Work::Idle => {
+                    work = self.changed.wait(work).unwrap_or_else(|e| e.into_inner());
+                }
+                Work::Busy(since) => {
+                    let left = timeout.saturating_sub(since.elapsed());
+                    if left.is_zero() {
+                        *work = Work::Busy(Instant::now());
+                        return true;
+                    }
+                    work = self
+                        .changed
+                        .wait_timeout(work, left)
+                        .unwrap_or_else(|e| e.into_inner())
+                        .0;
+                }
             }
-            _ => false,
         }
     }
 }
 
 impl Drop for Busy<'_> {
     fn drop(&mut self) {
-        self.0.set(None);
+        self.0.set(Work::Idle);
     }
 }
 

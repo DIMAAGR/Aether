@@ -63,3 +63,7 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_network_follow.md). JBR1–11 passaram com fonte controlada, serialização Binder e ciclos de cancelamento e reativação. [Filas e broadcasts](../docs/research/reconstrucao/tdd_jobs_broadcasts.md). Confirmar PF_ROUTE no host e executar o diferencial em lote.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_notifications.md). NTF1–6 passaram. Validar integralmente antes de remover. Grupos ainda percorrem os canais e o limite da resposta continua posterior à montagem.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_lmkd_state.md). LMK1–10 passaram com processos simulados. Despertar na saída libera a captura ociosa. Uma recuperação em andamento ainda pode concluir depois do retorno. Não houve sinal a processo do host.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_audio_alarm.md). AAM1–7 passaram. Metadados inválidos conservam a duração. AAM8 reproduziu retenção por entrega tardia após encerrar a sessão. Comportamento mantido até comparação diferencial, fora dos casos aprovados.

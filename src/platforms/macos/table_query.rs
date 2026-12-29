@@ -322,7 +322,10 @@ pub(crate) fn select(
     // SAFETY: `left` outlives the statement below, and the progress handler
     // runs only inside a step or a prepare of this thread.
     unsafe {
-        sqlite3_set_authorizer(db.0, Some(authorize), std::ptr::null_mut());
+        // Never prepare application SQL without the per-connection read policy.
+        if sqlite3_set_authorizer(db.0, Some(authorize), std::ptr::null_mut()) != OK {
+            return Err(Failure::Host(io::Error::other("authorizer unavailable")));
+        }
         sqlite3_progress_handler(db.0, STEPS, Some(spend), (&raw mut left).cast());
     }
     let statement = db.prepare(sql)?;
@@ -343,7 +346,7 @@ pub(crate) fn select(
     for (at, value) in arguments.iter().enumerate() {
         statement.bind(at, value)?;
     }
-    let names = (0..count)
+    let names: Vec<_> = (0..count)
         .map(|at| {
             // SAFETY: `at` is below the column count and the name is copied.
             let name = unsafe { sqlite3_column_name(statement.0, at) };
@@ -356,15 +359,21 @@ pub(crate) fn select(
                 .into_owned())
         })
         .collect::<Result<_, _>>()?;
-    let (mut found, mut size) = (Vec::new(), 0);
+    let too_large = || Failure::Statement("the answer is too large".into());
+    // Charge the fixed slots only for actual rows, before copying any cells.
+    // Text is charged after UTF-8 conversion, which can expand invalid input.
+    let slots = names.len().checked_mul(16).ok_or_else(too_large)?;
+    let mut remaining = MAX_ANSWER;
+    let mut found = Vec::new();
     while statement.step()? {
-        let row: Vec<_> = (0..count).map(|at| statement.column(at)).collect();
-        size += row.iter().fold(row.len() * 16, |size, value| match value {
-            Value::Text(text) => size + text.len(),
-            _ => size,
-        });
-        if size > MAX_ANSWER {
-            return Err(Failure::Statement("the answer is too large".into()));
+        remaining = remaining.checked_sub(slots).ok_or_else(too_large)?;
+        let mut row = Vec::with_capacity(names.len());
+        for at in 0..count {
+            let value = statement.column(at);
+            if let Value::Text(text) = &value {
+                remaining = remaining.checked_sub(text.len()).ok_or_else(too_large)?;
+            }
+            row.push(value);
         }
         found.push(row);
     }

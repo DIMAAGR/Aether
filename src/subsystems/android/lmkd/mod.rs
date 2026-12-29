@@ -165,7 +165,7 @@ pub fn serve(config: Config) -> io::Result<()> {
         }
     })?;
     let mut service = Service {
-        settings: Settings::load(|_| None),
+        settings: Service::load_settings(&domain, reader.as_ref()),
         domain,
         reader,
         writer,
@@ -178,7 +178,6 @@ pub fn serve(config: Config) -> io::Result<()> {
         dying: None,
         settle: None,
     };
-    service.settings = service.load_settings();
     service.monitoring = !service.settings.wait_for_boot || service.booted();
     service.set_property("sys.lmk.reportkills", "1");
     println!("lmkd: ready");
@@ -427,7 +426,7 @@ impl Service {
             }
             Request::Subscribe(event) => self.clients[index].events |= event,
             Request::UpdateProperties => {
-                self.settings = self.load_settings();
+                self.settings = Self::load_settings(&self.domain, self.reader.as_ref());
                 self.reply(index, &protocol::properties_updated());
             }
             Request::StartMonitoring => {
@@ -506,25 +505,27 @@ impl Service {
         self.set_property("sys.lmk.minfree_levels", &levels);
     }
 
-    fn property(&self, name: &str) -> Option<String> {
+    fn property(domain: &Domain, reader: Option<&PropertyReader>, name: &str) -> Option<String> {
         // Class file of the policy: read, getattr, map and open.
         const FILE: u16 = 6;
         const READ: u32 = (1 << 1) | (1 << 4) | (1 << 10) | (1 << 18);
-        let reader = self.reader.as_ref()?;
+        let reader = reader?;
         let tid = i64::from(crate::platforms::process::pid());
-        match self.domain.permits(tid, reader.context(name)?, FILE, READ) {
+        match domain.permits(tid, reader.context(name)?, FILE, READ) {
             Ok(true) => reader.get(name),
             _ => None,
         }
     }
 
     fn booted(&self) -> bool {
-        self.property("sys.boot_completed")
+        Self::property(&self.domain, self.reader.as_ref(), "sys.boot_completed")
             .is_some_and(|value| value == "1")
     }
 
-    fn load_settings(&self) -> Settings {
-        Settings::load(|name| self.property(name))
+    /// Initial construction and UPDATE_PROPERTIES use the same checks.
+    /// Neither the settings nor a permission decision outlive a reload.
+    fn load_settings(domain: &Domain, reader: Option<&PropertyReader>) -> Settings {
+        Settings::load(|name| Self::property(domain, reader, name))
     }
 
     fn set_property(&mut self, name: &str, value: &str) {
@@ -599,15 +600,18 @@ impl Service {
             name: &kill.process.name,
         };
         if self.settings.send_statistics {
-            self.notify(EVENT_STATISTICS, &statistics.encode());
+            self.notify(EVENT_STATISTICS, || statistics.encode());
         }
-        self.notify(EVENT_KILL, &protocol::killed(kill.pid, kill.uid));
+        self.notify(EVENT_KILL, || protocol::killed(kill.pid, kill.uid));
     }
 
-    fn notify(&mut self, event: u8, packet: &[u8]) {
+    /// A failed reply can remove a client. Traverse the live list backwards
+    /// for each event and only encode on the first matching subscription.
+    fn notify<P: AsRef<[u8]>>(&mut self, event: u8, encode: impl FnOnce() -> P) {
+        let packet = std::cell::LazyCell::new(encode);
         for index in (0..self.clients.len()).rev() {
             if self.clients[index].events & event != 0 {
-                self.reply(index, packet);
+                self.reply(index, packet.as_ref());
             }
         }
     }

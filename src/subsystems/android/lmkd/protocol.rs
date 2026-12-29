@@ -62,10 +62,14 @@ pub(super) enum Request {
 impl Request {
     /// None for what upstream logs and ignores.
     pub(super) fn parse(packet: &[u8]) -> Option<Self> {
-        let words: Vec<_> = packet
-            .chunks_exact(4)
-            .map(|word| i32::from_be_bytes(word.try_into().expect("word")))
-            .collect();
+        // Service::command reads at most MAX_REQUEST. Ignore only the
+        // incomplete final word, as the Android socket reader does.
+        let mut storage = [0; MAX_REQUEST / 4];
+        let chunks = packet.chunks_exact(4);
+        let words = storage.get_mut(..chunks.len())?;
+        for (slot, bytes) in words.iter_mut().zip(chunks) {
+            *slot = i32::from_be_bytes(bytes.try_into().expect("word"));
+        }
         let (command, arguments) = words.split_first()?;
         let priority = |fields: &[i32]| Priority {
             pid: fields[0],
@@ -100,16 +104,19 @@ impl Request {
     }
 }
 
-fn words(words: &[i32]) -> Vec<u8> {
-    words.iter().flat_map(|word| word.to_be_bytes()).collect()
+fn response(kind: i32, value: i32) -> [u8; 8] {
+    let mut packet = [0; 8];
+    packet[..4].copy_from_slice(&kind.to_be_bytes());
+    packet[4..].copy_from_slice(&value.to_be_bytes());
+    packet
 }
 
-pub(super) fn kill_count(count: i32) -> Vec<u8> {
-    words(&[KILL_COUNT, count])
+pub(super) fn kill_count(count: i32) -> [u8; 8] {
+    response(KILL_COUNT, count)
 }
 
-pub(super) fn properties_updated() -> Vec<u8> {
-    words(&[UPDATE_PROPERTIES, 0])
+pub(super) fn properties_updated() -> [u8; 8] {
+    response(UPDATE_PROPERTIES, 0)
 }
 
 #[derive(Clone, Copy)]
@@ -119,12 +126,15 @@ pub(super) enum BootStatus {
     NotCompleted = -1,
 }
 
-pub(super) fn boot_completed(status: BootStatus) -> Vec<u8> {
-    words(&[BOOT_COMPLETED, status as i32])
+pub(super) fn boot_completed(status: BootStatus) -> [u8; 8] {
+    response(BOOT_COMPLETED, status as i32)
 }
 
-pub(super) fn killed(pid: i32, uid: i32) -> Vec<u8> {
-    words(&[KILLED, pid, uid])
+pub(super) fn killed(pid: i32, uid: i32) -> [u8; 12] {
+    let mut packet = [0; 12];
+    packet[..8].copy_from_slice(&response(KILLED, pid));
+    packet[8..].copy_from_slice(&uid.to_be_bytes());
+    packet
 }
 
 /// The LmkKillOccurred statistics of one kill.
@@ -146,7 +156,10 @@ impl Statistics<'_> {
         const UNKNOWN: i64 = -1;
         // Strategies without PSI give no reason and measure no thrashing.
         const NO_REASON: i32 = -1;
-        let mut packet = words(&[KILL_STATISTICS]);
+        let name = &self.name.as_bytes()[..self.name.len().min(MAX_NAME - 1)];
+        // Command, six 64-bit counters, eight 32-bit fields, name length and NUL.
+        let mut packet = Vec::with_capacity(4 + 6 * 8 + 8 * 4 + 2 + name.len() + 1);
+        packet.extend_from_slice(&KILL_STATISTICS.to_be_bytes());
         for value in [
             self.usage.faults as i64,
             self.usage.pageins as i64,
@@ -158,7 +171,7 @@ impl Statistics<'_> {
             packet.extend_from_slice(&value.to_be_bytes());
         }
         let kilobytes = |bytes: u64| i32::try_from(bytes / 1024).unwrap_or(i32::MAX);
-        packet.extend(words(&[
+        for value in [
             self.uid,
             self.adj,
             self.min_adj,
@@ -167,13 +180,19 @@ impl Statistics<'_> {
             NO_REASON,
             0,
             0,
-        ]));
-        let name = &self.name.as_bytes()[..self.name.len().min(MAX_NAME - 1)];
+        ] {
+            packet.extend_from_slice(&value.to_be_bytes());
+        }
         packet.extend_from_slice(&(name.len() as u16).to_be_bytes());
         packet.extend_from_slice(name);
         packet.push(0);
         packet
     }
+}
+
+#[cfg(test)]
+fn words(words: &[i32]) -> Vec<u8> {
+    words.iter().flat_map(|word| word.to_be_bytes()).collect()
 }
 
 #[cfg(test)]

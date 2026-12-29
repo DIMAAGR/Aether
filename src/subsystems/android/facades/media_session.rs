@@ -160,8 +160,9 @@ pub(super) fn known(code: u32) -> bool {
     )
 }
 
-/// A typed object to the end of the request, kept as it came.
-fn rest(call: &Call<'_>, request: &mut Reader<'_>) -> Result<Vec<u8>, Refusal> {
+/// Validate the final typed object in place. Only fields kept beyond this
+/// call need an owned copy of the parcel bytes.
+fn rest<'a>(call: &Call<'a>, request: &mut Reader<'_>) -> Result<&'a [u8], Refusal> {
     if !call.objects.is_empty() {
         return Err(unanswered("object inside what a media session tells"));
     }
@@ -169,7 +170,7 @@ fn rest(call: &Call<'_>, request: &mut Reader<'_>) -> Result<Vec<u8>, Refusal> {
     let there = request.i32().map_err(malformed)?;
     let body = request.take(request.remaining()).map_err(malformed)?;
     match (there, body.is_empty()) {
-        (0, true) | (1, false) => Ok(call.parcel[start..].to_vec()),
+        (0, true) | (1, false) => Ok(&call.parcel[start..]),
         _ => Err(invalid()),
     }
 }
@@ -228,10 +229,10 @@ fn items(mut bytes: &[u8]) -> Option<Vec<Vec<u8>>> {
 }
 
 /// `ParceledListSlice`, all of it in one parcel.
-fn slice(queue: Option<&Vec<Vec<u8>>>) -> Vec<u8> {
-    let mut w = Writer::default();
+fn write_queue(w: &mut Writer, queue: Option<&[Vec<u8>]>) {
     let Some(queue) = queue else {
-        return w.i32(0).bytes.clone();
+        w.i32(0);
+        return;
     };
     w.i32(1).i32(queue.len() as i32);
     if !queue.is_empty() {
@@ -240,10 +241,18 @@ fn slice(queue: Option<&Vec<Vec<u8>>>) -> Vec<u8> {
             w.i32(1).bytes.extend_from_slice(item);
         }
     }
-    w.bytes
 }
 
 impl Session {
+    /// Serialize one body for all current subscribers, none for an idle queue.
+    fn tell_queue<A: App>(&self, app: &A) {
+        if !self.controllers.is_empty() {
+            let mut w = Writer::default();
+            write_queue(&mut w, self.queue.as_deref());
+            self.tell(app, ON_QUEUE_CHANGED, &w.bytes);
+        }
+    }
+
     fn node(&self, part: u64) -> u64 {
         FIRST_NODE + self.number * PER_SESSION + part
     }
@@ -362,33 +371,33 @@ impl Session {
                     request.i32().map_err(malformed)?; // largest picture
                 }
                 let end = request.position() as usize;
-                self.duration = request.i64().map_err(malformed)?;
+                let duration = request.i64().map_err(malformed)?;
                 request.nullable_string().map_err(malformed)?;
                 finish(request)?;
                 if !call.objects.is_empty() {
                     return Err(unanswered("object inside what a media session tells"));
                 }
-                self.metadata = match bundle::without_pictures(&call.parcel[start..end]) {
-                    Ok(metadata) => metadata,
-                    Err(_) => return Err(unanswered("metadata of an unknown type")),
-                };
+                // A refused update must not change the playback clamp either.
+                let metadata = bundle::without_pictures(&call.parcel[start..end])
+                    .map_err(|_| unanswered("metadata of an unknown type"))?;
+                (self.metadata, self.duration) = (metadata, duration);
                 self.tell(app, ON_METADATA_CHANGED, told(&self.metadata));
             }
             SET_PLAYBACK_STATE => {
-                self.state = rest(call, request)?;
+                self.state = rest(call, request)?.to_vec();
                 self.tell(app, ON_PLAYBACK_STATE_CHANGED, told(&self.state));
             }
             RESET_QUEUE => {
                 finish(request)?;
                 self.queue = None;
-                self.tell(app, ON_QUEUE_CHANGED, &slice(None));
+                self.tell_queue(app);
             }
             SET_QUEUE_TITLE => {
-                self.title = rest(call, request)?;
+                self.title = rest(call, request)?.to_vec();
                 self.tell(app, ON_QUEUE_TITLE_CHANGED, told(&self.title));
             }
             SET_EXTRAS => {
-                self.extras = rest(call, request)?;
+                self.extras = rest(call, request)?.to_vec();
                 self.tell(app, ON_EXTRAS_CHANGED, told(&self.extras));
             }
             SET_RATING_TYPE => self.rating = word(request)?,
@@ -454,7 +463,7 @@ impl Session {
             return Ok(());
         }
         self.queue = Some(queue);
-        self.tell(app, ON_QUEUE_CHANGED, &slice(self.queue.as_ref()));
+        self.tell_queue(app);
         Ok(())
     }
 
@@ -555,7 +564,7 @@ impl Session {
                 let state = moved(told(&self.state), self.duration, now);
                 reply.bytes.extend_from_slice(&state);
             }
-            GET_QUEUE => reply.bytes.extend(slice(self.queue.as_ref())),
+            GET_QUEUE => write_queue(reply, self.queue.as_deref()),
             GET_QUEUE_TITLE => reply.bytes.extend_from_slice(told(&self.title)),
             GET_EXTRAS => reply.bytes.extend_from_slice(told(&self.extras)),
             GET_RATING_TYPE => {
