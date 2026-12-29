@@ -81,3 +81,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_package_records.md). Quatro origens de estado e assinatura redistribuídas. Permanecem avisos de formatação no legado.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_package_admission.md). Cinco redistribuições adicionais cobertas por APX1–10, controles dependentes e compilação integrada.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_container_owners.md). Container e pacotes com variantes preservadas. Ainda parciais launcher, microG e instalador.

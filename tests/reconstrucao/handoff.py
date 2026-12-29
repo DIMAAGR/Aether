@@ -31,7 +31,7 @@ def exercise(main):
           + f'#[path="{binder}/wire.rs"] pub mod wire;\n'
           + f'#[path="{binder}/kept.rs"] mod kept;\n'
           + f'#[allow(unfulfilled_lint_expectations)] #[path="{binder}/bundle/mod.rs"] pub mod bundle;\n'
-          + f'#[path="{android}/intent.rs"] mod intent;\n'
+          + f'#[path="{android}/intent/mod.rs"] mod intent;\n'
           + "pub mod android { pub mod binder {pub use crate::{wire,bundle};pub(crate) use crate::MAX_PARCEL;}\n"
           + "pub mod display {pub const MAX_WINDOWS:usize=8;} }\n"
           + "mod subsystems {pub use crate::android;} use intent::Intent;\n"

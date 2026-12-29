@@ -12,7 +12,7 @@ O [cliente Android](https://developer.android.com/reference/android/webkit/WebVi
 - A prova do WebView real e o diferencial de compatibilidade ainda dependem da fase de validação. Sem opção nova do Settings. A entrega da barreira visual de Page é separada, pois [a API de desenho](https://developer.android.com/reference/android/webkit/WebView#postVisualStateCallback(long,%20android.webkit.WebView.VisualStateCallback)) pede disponibilidade do conteúdo, distinta da resposta JavaScript.
 ## Execução em macOS 27 ARM64, 29/12/2026
 
-Python 3.11.6, JDK 25, D8 36.1.0 e Swift do SDK local. Para repetir, executar `python3 -B tools/architecture/focused.py R249-WF1` e substituir o número individualmente. Os recibos locais sob run-20261229- usam a entrada exata de unittest. A tentativa 050501.JpEsxxsr de restringir heap por JAVA_TOOL_OPTIONS interferiu na identificação da versão de javac antes do build. A referência 050508.x4YRwlTl com ambiente normal reproduziu o DEX 7dd600b6… já admitido.
+Python 3.11.6, JDK 25, D8 36.1.0 e Swift do SDK local. Para repetir, executar `python3 -B -m unittest "$(awk -F '\t' '$1=="R249-WF1" {print $3}' tests/reconstrucao/cases.tsv)"` e substituir o número individualmente. Os recibos locais sob run-20261229- usam a entrada exata de unittest. A tentativa 050501.JpEsxxsr de restringir heap por JAVA_TOOL_OPTIONS interferiu na identificação da versão de javac antes do build. A referência 050508.x4YRwlTl com ambiente normal reproduziu o DEX 7dd600b6… já admitido.
 
 | Controle | Red | Green | Após Page |
 | --- | --- | --- | --- |

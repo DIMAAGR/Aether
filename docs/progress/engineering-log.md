@@ -95,6 +95,18 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Method inventory and two independent build views](../research/reconstrucao/metodos_08662da8.md).** Reconciled 7,766 methods and registered 1,237 selectors. Both feature checks and four public pilots passed. Three of 130 redistributions remain partial.
+
+**2026-12-29 · [AET-251](../../tasks/251-recursos-host.md) · [Descriptor operations](../research/reconstrucao/tdd_descriptor_owners.md).** Preserved both variants of descriptor opening. The public contract pilot passed.
+
+**2026-12-29 · [AET-250](../../tasks/250-apresentacao-controle.md) · [Frame presentation and resource selection](../research/reconstrucao/tdd_presentation_owners.md).** Preserved presentation tests and local changes. Four resource selectors passed with the moved direct presenter.
+
+**2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [Android service costs and neighbor identity](../research/reconstrucao/metodos_08662da8.md).** Checked audio misses, Zygote allocation counts and neighbor exhaustion. The 64-entry fixture dropped from 2,087 inspections to 64.
+
+**2026-12-29 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Supervisor and session controls](../research/reconstrucao/tdd_service_owners.md).** Supervision pilots preserve termination. CS2 and CS4 now exercise the moved Activity facade.
+
+**2026-12-29 · [AET-247](../../tasks/247-admissao-identidade.md) · [Installed container and Android package owners](../research/reconstrucao/tdd_container_owners.md).** Checked both variants without absorbing local changes. Rechecked the 41 affected selectors after moving container operations.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Integrated ownership review](../research/reconstrucao/metodos_e8b1e115.md).** 114 of 130 source transfers complete. Preserved 1,521 compiled test names and 22 ignored names. Feature check and four public controls passed.
 
 **2026-12-29 · [AET-253](../../tasks/253-preservacao-isolamento.md) · [WebView response isolation](../research/reconstrucao/tdd_web_page.md).** A cross-page reply no longer consumes the caller’s callback. Evidence uses controlled peers.

@@ -3,6 +3,7 @@ import re
 import textwrap
 import unittest
 
+from .container_source import container_source
 from .selecao import ROOT, function, pilot
 
 
@@ -169,8 +170,10 @@ fn main()->io::Result<()> {
 
 def exercise(case):
     visual = ROOT / "src/core/app/activity/visual"
-    source = (visual / "neighbors.rs").read_text()
-    container = (visual / "container.rs").read_text()
+    peers = visual / "neighbors"
+    source = "\n".join((peers / f"{part}.rs").read_text() for part in ("mod", "identity", "discovery"))
+    source = source.replace("pub(super) fn ", "fn ")
+    container = container_source("location")
     private = (ROOT / "src/platforms/macos/private_files/mod.rs").read_text()
 
     def method(name):

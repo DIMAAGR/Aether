@@ -9,7 +9,7 @@ from .selecao import ROOT, function, pilot
 
 CORE = ROOT / "src/core/app"
 ADMIT = (CORE / "admission_check.rs").read_text()
-OTHER = (CORE / "activity/visual/neighbors.rs").read_text()
+OTHER = (CORE / "activity/visual/neighbors/mod.rs").read_text()
 
 
 class AdmissionNeighbors(unittest.TestCase):

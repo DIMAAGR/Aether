@@ -61,3 +61,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_activity_identity.md). Fachada de activity, bootstrap e provision com seis controles e igualdade de catálogos. Pendente a divisão da composição.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_session_transfer.md). Composição, preparação e coleta separadas, sem diferença de catálogo da biblioteca.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_service_owners.md). Supervisão e pilotos de sessão atualizados. A prova sintética não substitui saída fatal de processo real.

@@ -111,7 +111,7 @@ fn main(){
     assert_eq!(CLONES.load(SeqCst),1);
 }
 """)
-        for file in ["binding_check.rs", "neighbors.rs", "permission_choices.rs"]:
+        for file in ["binding_check.rs", "neighbors/identity.rs", "permission_choices.rs"]:
             text = (ACTIVITY / "visual" / file).read_text()
             self.assertIn("system_profile::platform_splits(", text)
             self.assertNotIn("?.take_splits()", text)

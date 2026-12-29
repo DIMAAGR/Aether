@@ -39,3 +39,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_packet_cost.md). Envio de pacotes, [nomes e notas](../docs/research/reconstrucao/tdd_private_objects.md) e [comparador ppoll](../docs/research/reconstrucao/revisao_ppoll_reference.md) com controles focais. O diferencial efetivo fica para a fase autorizada.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_host_owners.md). Seis origens e dezesseis controles, incluindo a escrita efetiva em temporário privado.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_descriptor_owners.md). Abertura e leitura com variantes distintas. Investigar ordem de travas na saída de threads.

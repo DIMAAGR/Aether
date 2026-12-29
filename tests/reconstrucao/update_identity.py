@@ -1,6 +1,7 @@
 """Run the installation decision on invented receipts, with no APK, OS lock or disk I/O."""
 import unittest
 
+from .container_source import container_source
 from .selecao import ROOT, pilot
 
 SOURCE = ROOT / "src/core/app/activity/visual/container.rs"
@@ -12,10 +13,11 @@ def fragment(text, start, end):
 
 
 def decision():
-    source = SOURCE.read_text()
+    source = container_source("publication") + "\n" + SOURCE.read_text()
     # Retain both route choices and all admission/locking decisions under review.
     # Constructors stand in for parsing and the unrelated launcher side effects.
-    silent = fragment(source, "pub(super) fn silent_update_from_store(", "pub fn install_confirmed(")
+    approval = container_source("approval")
+    silent = approval[approval.index("pub(super) fn silent_update_from_store("):]
     silent = silent.replace("pub(super) fn", "fn")
     install = fragment(source, "pub fn install_with_options(", "    let admitted =")
     install += r'''

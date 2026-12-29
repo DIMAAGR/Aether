@@ -36,7 +36,7 @@ class SessionSplit(unittest.TestCase):
         self.suite("regime.rs", "tests", 5924,
                    "3394a3ae9c367efffa62d67620fc467b77db50dbe2b3a07baf8c58a50cc9aaa9")
         self.assertIn("pub use crate::core::domain::regime::Regime;", (ACT / "regime.rs").read_text())
-        self.assertIn("mod quickcore;", (ACT.parent / "activity.rs").read_text())
+        self.assertIn("mod quickcore;", (ACT / "mod.rs").read_text())
         self.assertNotIn("::app::", path.read_text())
         pilot(r'''
 mod core {
@@ -74,7 +74,7 @@ fn main(){core::check()}
                    "69ca7b0aae27354f16d1bbe8c106cda7077775549d8a040660fb848e2e500a71")
         facade = (ACT / "app_worker.rs").read_text()
         self.assertIn('#[path = "processes/mod.rs"]\nmod processes;', facade)
-        self.assertNotIn("mod processes;", (ACT.parent / "activity.rs").read_text())
+        self.assertNotIn("mod processes;", (ACT / "mod.rs").read_text())
         children = (PROCESSES / "mod.rs").read_text()
         for module, symbol in [("profile", "fn command<T>"), ("initial", "impl InitialActivity"),
                                ("companions", "impl Companions"), ("direct", "impl ReservedLaunch"),

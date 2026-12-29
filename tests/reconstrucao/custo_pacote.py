@@ -72,7 +72,7 @@ fn main() {
         self.assertNotIn("android.join(name).join(package)",profile)
 
     def test_channel_revocation_after_an_accepted_check(self):
-        source = (ROOT / "src/subsystems/android/vold.rs").read_text()
+        source = (ROOT / "src/subsystems/android/vold/session.rs").read_text()
         storage = source.split("impl InternalStorage {",1)[1]
         check = re.search(r"    pub\(crate\) fn check\(&self\).*?\n    }", storage, re.S).group()
         pilot(r"""

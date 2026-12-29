@@ -1,13 +1,14 @@
 """AET-247. Ordered admission, borrowed ABI names, and peak split mappings."""
 import unittest
 
+from .container_source import container_source
 from .admitted_read import exercise
 from .allocations import FRESH_COUNTER
 from .selecao import ROOT, function, pilot
 
 
 def inventory_test(case):
-    source = (ROOT / "src/core/app/activity/visual/container.rs").read_text()
+    source = container_source("publication")
     inventory = (ROOT / "src/subsystems/android/package/inventory.rs").read_text()
     methods = source.split("impl Apks<'_> {", 1)[1].split("    fn publish(", 1)[0]
     abis = inventory.split("impl Inventory {", 1)[1].split("\n}", 1)[0]

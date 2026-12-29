@@ -8,6 +8,8 @@ import warnings
 import zipfile
 
 
+from .container_source import container_source
+
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "src/subsystems/android/package"
 
@@ -30,7 +32,7 @@ def pilot(body, setup=lambda directory: None):
 
 class Selection(unittest.TestCase):
     def test_receipt_replaced_during_hash(self):
-        container = (ROOT / "src/core/app/activity/visual/container.rs").read_text()
+        container = container_source("location")
         files = (ROOT / "src/platforms/macos/private_files/mod.rs").read_text()
         names = ["receipt", "stored_with_digest", "stored_mapped_with_digest", "located"]
         for new in ["versioned_receipt", "stored_checked", "with_receipt"]:

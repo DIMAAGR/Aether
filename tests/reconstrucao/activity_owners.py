@@ -121,7 +121,10 @@ class ActivityOwners(unittest.TestCase):
         self.assertLess(picker.index(call), picker.index("folder.read_only()?"))
         self.assertLess(picker.index("folder.read_only()?"), picker.index("actions.open_installer("))
         self.assertIn("mod package_installer;", unit("authority"))
-        self.assertIn("pub(super) fn write_source_metadata(", unit("authority", "package_installer"))
+        facade = unit("authority", "package_installer")
+        self.assertRegex(facade, r"pub\(super\) use staging::[^;]*\bwrite_source_metadata\b")
+        staging = unit("authority/package_installer", "staging")
+        self.assertIn("pub(in super::super) fn write_source_metadata(", staging)
 
     def test_grants(self):
         self.owners("authority/grants", {

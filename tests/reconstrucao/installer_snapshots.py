@@ -105,7 +105,8 @@ mod android{pub mod binder{pub mod bundle{
 use android::binder::bundle::PrivateExtras;
 #[derive(Default)]struct Intent{extras:Option<PrivateExtras>,other:bool}
 ''' + region(SRC,"const EXTRA_SESSION_ID","const PRE_APPROVAL_NOT_AVAILABLE") +
-        function(SRC,"status_fill_intent").replace("pub(super) ","") + r'''
+        function((ANDROID / "activity/authority/package_installer/protocol.rs").read_text().replace(
+            "pub(in super::super) fn ", "fn "), "status_fill_intent") + r'''
 fn main(){
  let mut extra=0;
  let large="x".repeat(1000);

@@ -53,8 +53,13 @@ def exercise(case):
     table = table.replace('env!("CARGO_MANIFEST_DIR")', f'"{ROOT}"')
     table = counter(table, "fn get(&self, name: &str) -> Option<&[u16]> {", "LOOKUPS")
     core = (SETTINGS / "core_settings.rs").read_text()
-    owner = (part(mod, "use bundle::Reply;", "    /// Single ordinary process")
-             + part(mod, "    fn keys(&self", "impl Service for SettingsAuthority"))
+    # Fold just the provider pieces used by this standalone fixture.
+    retained = (SETTINGS / "retained.rs").read_text().replace("pub(super) fn ", "fn ")
+    request = (SETTINGS / "request.rs").read_text().replace("pub(in super::super)", "pub(super)")
+    owner = (part(mod, "use bundle::Reply;", "#[cfg(test)]\nmod tests;")
+             + part(retained, "impl Kept {", "    /// Single ordinary process")
+             + retained[retained.index("    fn keys(&self"):]
+             + part(request, "impl Table {", "impl Service for SettingsAuthority"))
     owner = owner.replace("let offsets = bundle::write(&mut reply, entries);",
                           "crate::ENTRY_GROW.store(crate::GROW.load(Relaxed),Relaxed);"
                           "let offsets = bundle::write(&mut reply, entries);")

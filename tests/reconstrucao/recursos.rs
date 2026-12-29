@@ -14,7 +14,12 @@ const SESSION: &str = concat!(
     include_str!("../../src/core/app/activity/session/adapter.rs"),
     include_str!("../../src/core/app/activity/session/collection.rs"),
 );
-const PRESENTER: &str = include_str!("../../src/core/app/activity/presenter.rs");
+const PRESENTER: &str = concat!(
+    include_str!("../../src/core/app/activity/binder_domain/direct/presenter/mod.rs"),
+    include_str!("../../src/core/app/activity/binder_domain/direct/presenter/command.rs"),
+    include_str!("../../src/core/app/activity/binder_domain/direct/presenter/orders.rs"),
+    include_str!("../../src/core/app/activity/binder_domain/direct/presenter/window.rs"),
+);
 
 #[test]
 fn both_consumers_use_the_same_asset_keys() {

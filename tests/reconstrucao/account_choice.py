@@ -65,7 +65,7 @@ def compose(android,binder,accounts,parent,host,bundle,adding,ask,methods,limit,
             + f'#[path="{binder}/wire.rs"] pub mod wire;\n'
             + f'#[path="{binder}/kept.rs"] mod kept;\n'
             + '#[allow(unfulfilled_lint_expectations)] pub mod bundle {\n' + bundle + '\n}\n'
-            + f'#[path="{android}/intent.rs"] mod intent;\n'
+            + f'#[path="{android}/intent/mod.rs"] mod intent;\n'
             + "pub mod android { pub mod binder {pub use crate::{wire,bundle};}\n"
             + "pub mod activity { pub mod transaction {pub(crate) use crate::ActivityResult;} } }\n"
             + "mod subsystems {pub use crate::android;}\n" + FIXTURE

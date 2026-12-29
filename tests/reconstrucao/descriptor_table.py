@@ -5,16 +5,24 @@ from .selecao import ROOT, pilot
 
 
 def probe(case):
-    table = (ROOT / "src/subsystems/linux/descriptors/mod.rs").read_text()
+    base = ROOT / "src/subsystems/linux/descriptors"
+    parent = (base / "mod.rs").read_text()
+
+    def leaf(name):
+        # The synthetic table owns the methods directly, one level higher.
+        return (base / f"{name}.rs").read_text().replace(
+            "pub(in super::super)", "pub(super)").replace("super::super::", "super::")
+
+    opening, io = leaf("opening"), leaf("io")
     src = ""
-    for first, last in (
-        ("pub(super) fn unix_connect_token(", "pub(super) fn publish_packet_pair("),
-        ("pub(super) fn connect_stream_endpoint(", "pub(super) fn publish_observer("),
-        ("fn next_fd(", "pub(super) fn publish_unix_stream("),
-        ("pub(super) fn transferable_file(", "pub(super) fn grant_binder_file("),
-        ("pub(super) fn publish_transferred(", "/// A file of the host"),
-        ("pub(super) fn writable_document(", "pub(super) fn publish_pipe("),
-        ("pub(super) fn resolve_io(", "pub(super) fn set_fd_flags("),
+    for table, first, last in (
+        (opening, "pub(super) fn unix_connect_token(", "pub(super) fn publish_packet_pair("),
+        (opening, "pub(super) fn connect_stream_endpoint(", "pub(super) fn publish_observer("),
+        (parent, "fn next_fd(", "\n}\n"),
+        (opening, "pub(super) fn transferable_file(", "pub(super) fn grant_binder_file("),
+        (opening, "pub(super) fn publish_transferred(", "/// A file of the host"),
+        (io, "pub(super) fn writable_document(", "pub(super) fn pipe_end("),
+        (io, "pub(super) fn resolve_io(", "pub(super) fn available("),
     ):
         i = table.index(first)
         src += table[i:table.index(last, i)] + "\n"

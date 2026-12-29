@@ -1,6 +1,7 @@
 """Probe the read-only catalog route and a private one-shot profile request."""
 import unittest
 
+from .container_source import container_source
 from .selecao import ROOT, pilot
 from . import volumes
 
@@ -152,7 +153,7 @@ fn main(){
 
     def test_retire(self):
         from .selecao import function
-        source = (ROOT / "src/core/app/activity/visual/container.rs").read_text()
+        source = container_source("location", "publication")
         update = function(source, "write_update")
         self.assertLess(update.index("forget_runtime"), update.index("files::publish"))
         pilot(storage() + r"""
@@ -247,7 +248,7 @@ def storage():
 def probe(case):
     from .open_reservation import STORE
     from .selecao import function
-    container = (ROOT / "src/core/app/activity/visual/container.rs").read_text()
+    container = container_source("location", "publication")
     methods = ("share", "hold_current", "profile_target", "installed_app")
     helpers = "\n".join(function(container, n) for n in methods if f"fn {n}(" in container)
     path = ROOT / "src/core/app/activity/visual/next_profile.rs"

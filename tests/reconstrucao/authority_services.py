@@ -28,7 +28,7 @@ def exercise(main):
           + f'#[path="{binder}/kept.rs"] mod kept;\n'
           + '#[allow(unfulfilled_lint_expectations)]\n'
           + f'#[path="{binder}/bundle/mod.rs"] pub mod bundle;\n'
-          + f'#[path="{android}/intent.rs"] mod intent;\n'
+          + f'#[path="{android}/intent/mod.rs"] mod intent;\n'
           + "pub mod android { pub mod binder {pub use crate::{wire,bundle};}\n"
           + "pub mod activity { pub mod transaction {pub(crate) use crate::ActivityResult;} } }\n"
           + "mod subsystems {pub use crate::android;}\n"

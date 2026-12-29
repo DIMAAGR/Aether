@@ -13,8 +13,9 @@ BINDER = FRESH_COUNTER + "const TYPE_FD:u32=0;mod wire {\n" + WIRE + "\n}\nuse w
 
 class AudioNetd(unittest.TestCase):
     def test_groups(self):
-        module = (AUDIO / "mod.rs").read_text()
-        types = module[module.index("struct Strategy {"):module.index("fn write_attributes")]
+        root = (AUDIO / "mod.rs").read_text()
+        types = root[root.index("struct Strategy {"):root.index("#[derive(Debug, PartialEq)]\nenum Request")]
+        module = (AUDIO / "attributes.rs").read_text().replace("pub(super) fn ", "fn ")
         groups = function(module, "write_volume_groups")
         probe = ".flat_map(|s| s.attributes)"
         self.assertEqual(groups.count(probe),1)

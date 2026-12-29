@@ -21,7 +21,7 @@ def base():
             + f'#[path="{BINDER}/wire.rs"] pub mod wire;\n'
             + f'#[path="{BINDER}/kept.rs"] mod kept;\n'
             + f'#[allow(unfulfilled_lint_expectations)] #[path="{BINDER}/bundle/mod.rs"] pub mod bundle;\n'
-            + f'#[path="{ANDROID}/intent.rs"] mod intent;\n'
+            + f'#[path="{ANDROID}/intent/mod.rs"] mod intent;\n'
             + "pub mod android { pub mod binder {pub use crate::{wire,bundle};}\n"
             + "pub mod package {pub mod parcel_info {pub(crate) use crate::ActivityInfo;} } }\n"
             + "mod subsystems {pub use crate::android;}\n" + BASE

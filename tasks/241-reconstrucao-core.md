@@ -168,3 +168,5 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_d2642f2a.md). Dezenove origens, 7.763 revisões, quatro provas públicas e catálogo preservado. Migração em 87 de 130.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_e8b1e115.md). 114 redistribuições, 7.765 métodos e 1.203 seletores. Sem execução do legado.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_08662da8.md). 7.766 métodos conferidos. Compilação limpa revelou import exclusivo de teste em caminho de produção. Correção conferida nas duas versões. Três redistribuições parciais.

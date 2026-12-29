@@ -1,11 +1,12 @@
 """R247-AR. Change the receipt by rename while a real file is being read."""
 import unittest
 
+from .container_source import container_source
 from .selecao import ROOT, function, pilot
 
 
 def exercise(case):
-    source = (ROOT / "src/core/app/activity/visual/container.rs").read_text()
+    source = container_source("location", "publication", "inventory")
     private = (ROOT / "src/platforms/macos/private_files/mod.rs").read_text()
     names = """located receipt versioned_receipt stored_checked checked_directory
                checked_receipt validate_admitted admitted_bytes admitted_splits
@@ -216,7 +217,7 @@ class AdmittedRead(unittest.TestCase):
 ''')
 
     def test_private_contract(self):
-        source = (ROOT / "src/core/app/activity/visual/container.rs").read_text()
+        source = container_source("location", "publication", "inventory")
         private = (ROOT / "src/platforms/macos/private_files/mod.rs").read_text()
         stream = function(source, "stream_base")
         self.assertEqual(stream.count("files::open_private_object("), 1)

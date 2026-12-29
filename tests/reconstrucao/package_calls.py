@@ -157,7 +157,7 @@ struct Declaration{name:String}
 struct Component{attributes:Vec<Attribute>}
 struct Manifest{package:String,activity_declarations:Vec<Declaration>,declared:Declared}
 #[derive(Default)]struct Declared{states:state::ComponentStates,private_services:Vec<Component>,private_receivers:Vec<Component>,private_providers:Vec<Component>}
-""" + function(source("app_info"),"class_name") + "\nmod state{\n" + code + r"""
+""" + function(source("app_info/attributes"),"class_name").replace("pub(super) ", "") + "\nmod state{\n" + code + r"""
 }
 fn main(){
  let mut m=Manifest{package:"pkg".into(),activity_declarations:vec![Declaration{name:"b".into()}],declared:Default::default()};

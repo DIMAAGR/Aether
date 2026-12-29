@@ -7,8 +7,8 @@ from .selecao import pilot
 
 def source():
     wire = (PACKAGE.parent / "binder/wire.rs").read_text()
-    others = (PACKAGE / "authority/others.rs").read_text()
-    query = region(others, "    pub(super) fn installed_list(", "    pub(super) fn everyone(")
+    others = (PACKAGE / "authority/others/listing.rs").read_text()
+    query = region(others, "    pub(in super::super) fn installed_list(", "\n}") + "\n"
     return (
         region(wire, "#[derive(Default)]\npub(crate) struct Writer", "\n#[cfg(test)]")
         + region(PARTS, "const GET_ACTIVITIES:", "const MATCH_DISABLED:")
@@ -16,7 +16,7 @@ def source():
             "pub(in crate::subsystems::android::package) ", ""
         ) + "\n}\n" + projection()
         + "\nimpl PackageAuthority {\n"
-        + query.replace("pub(super) ", "").replace("super::super::microg::", "microg::")
+        + query.replace("pub(in super::super) ", "").replace("super::super::microg::", "microg::")
         + "}\n"
     )
 

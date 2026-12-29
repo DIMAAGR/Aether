@@ -51,7 +51,7 @@ class AndroidInputs(unittest.TestCase):
               + f'#[path="{binder}/wire.rs"] pub mod wire;\n'
               + f'#[path="{binder}/kept.rs"] mod kept;\n'
               + '#[allow(unfulfilled_lint_expectations)] pub mod bundle {\n' + bundle + '\n}\n'
-              + f'#[path="{ANDROID}/intent.rs"] mod intent;\n' + r"""
+              + f'#[path="{ANDROID}/intent/mod.rs"] mod intent;\n' + r"""
 mod subsystems{pub mod android{pub mod binder{pub use crate::{wire,bundle};}}}
 static ASK:AtomicUsize=AtomicUsize::new(0);
 use wire::{Reader,Writer};
@@ -282,8 +282,8 @@ pub(crate) fn run(){
 """)
 
     def test_probe(self):
-        src = production("zygote")
-        methods = part(src,"const SYSTEM_UI:", "fn exchange(")
+        src = production("zygote/profile").replace("super::super::admission::", "super::admission::")
+        methods = src[src.index("pub(super) const SYSTEM_UI:"):]
         pilot(METER + r"""
 mod admission{
     #[derive(Clone,Copy)]pub struct AdmittedApp;
@@ -327,7 +327,7 @@ fn main(){zygote::run()}
     def test_exchange(self):
         pilot(METER + r"""
 use std::{io::{self,Read,Write},net::Shutdown,os::unix::net::UnixStream};
-""" + function(production("zygote"),"exchange") + r"""
+""" + function(production("zygote/channel"),"exchange") + r"""
 fn main(){
     let (mut own,mut peer)=UnixStream::pair().unwrap();
     let frame=[0x12345678_abcdef01,2,3,u64::MAX];

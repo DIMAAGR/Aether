@@ -9,7 +9,9 @@ def grants(body):
     table = (base / "mod.rs").read_text()
     policy = (base / "protected.rs").read_text()
     getters = policy[policy.index("impl FileResource {"):policy.index("fn snapshot(")]
-    methods = table[table.index("pub(super) fn private_reader("):table.index("/// Static refusal class")]
+    io = (base / "io.rs").read_text().replace(
+        "pub(in super::super)", "pub(super)").replace("super::super::", "super::")
+    methods = io[io.index("pub(super) fn private_reader("):io.index("/// Static refusal class")]
     pilot(r"""
 use std::{
     collections::BTreeMap, fs::File, io::{Read,Seek,SeekFrom},

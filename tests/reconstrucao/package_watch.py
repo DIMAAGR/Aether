@@ -1,17 +1,19 @@
 """AET-247. At each publication boundary, only signal registered descriptors."""
 import unittest
 
+from .container_source import container_source
 from .selecao import ROOT, function, pilot
 
 
 def run(case):
     root = ROOT / "src/core/app/activity/visual"
-    source = (root / "container.rs").read_text().replace("pub fn container_states", "pub(super) fn container_states")
-    peers = (root / "neighbors.rs").read_text()
+    source = container_source("location", "inventory").replace("pub fn container_states", "pub(super) fn container_states")
+    peers = (root / "neighbors/mod.rs").read_text()
     methods = "\n".join(function(source, n) for n in (
         "folder", "candidate_name", "installed_now", "container_states"
     ) if f"fn {n}" in source)
-    watch = peers[peers.index("struct Watch {"):peers.index("fn hex_to_32(")]
+    watch = peers[peers.index("struct Watch {"):peers.index("fn unavailable(")]
+    watch += (root / "neighbors/changes.rs").read_text().split("use super::*;", 1)[1].replace("pub(super) ", "")
     notify = peers[peers.index("    fn changed_packages("):peers.index("    fn packages_signal(")]
     pilot(r'''
 use std::{cell::{Cell,RefCell},collections::BTreeMap,fs::{self,File},io::{self, ErrorKind},

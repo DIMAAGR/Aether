@@ -20,11 +20,11 @@ def production(name):
 def app_types():
     app = source("app_info")
     manifest = source("manifest")
-    launcher = source("launcher")
+    launcher = source("launcher/eligibility").replace("pub(in super::super) fn ", "fn ")
     attrs = part(app, "const fn attr(", "// <manifest>")
     attrs = re.sub(r"^pub\(super\) ", "", attrs, flags=re.M)
-    element = part(app, "struct Element<", "fn class_name(").split("/// " + chr(96) + "ParsingPackageUtils")[0]
-    element = element[:element.rfind("\n}")+2]
+    element = part(app, "struct Element<", "\n}") + "\n}\n"
+    element += part(source("app_info/attributes"), "impl Element<", "\n}").replace("pub(super) fn ", "fn ") + "\n}"
     return r"""
 use std::io::{self,ErrorKind};
 mod axml{
@@ -37,7 +37,7 @@ const EXPORTED:AndroidAttr=attr("exported",0x01010010);
 fn field(attr:AndroidAttr,value:Value)->Attribute{
     Attribute{namespace:Some(ANDROID_NS.into()),name:attr.name.into(),resource_id:Some(attr.id),value}
 }
-""" + function(manifest, "find").replace("pub(super) ", "") + function(app,"unsupported") + function(app,"invalid") + element + "\n" + function(launcher,"label").replace("pub(super) ","") + function(launcher,"known") + function(launcher,"check_attributes").replace("pub(super) ","")
+""" + function(manifest, "find").replace("pub(super) ", "") + function(app,"unsupported") + function(app,"invalid") + element + "\n" + function(launcher,"label") + function(launcher,"known") + function(launcher,"check_attributes")
 
 
 class PackageSnapshots(unittest.TestCase):
@@ -45,7 +45,7 @@ class PackageSnapshots(unittest.TestCase):
         app = source("app_info")
         pilot("use std::io::{self,ErrorKind};\n" + function(app, "unsupported")
               + part(app, "pub(crate) const GET_META_DATA:", "/// " + chr(96) + "StorageManager")
-              .replace("pub(super) ", "") + function(app, "check_flags") + r"""
+              .replace("pub(super) ", "") + function(source("app_info/projection"), "check_flags").replace("pub(super) ", "") + r"""
 fn main(){
     for allowed in [0,0x80,0x200,0x400,0xc0000,0x10000000]{check_flags(allowed).unwrap()}
     for bad in [1,1<<34,1<<50,i64::MIN,-1]{
@@ -163,7 +163,8 @@ fn main(){
         launcher = source("launcher")
         attrs = part(launcher, "const PARENT_ACTIVITY:", "/// Keys that change")
         attrs = re.sub("^const (ALLOW_TASK_REPARENTING|UI_OPTIONS):.*$", "", attrs, flags=re.M)
-        checks = part(launcher,"fn check_activity(", "pub(crate) fn launcher_info(")
+        eligible = source("launcher/eligibility").replace("pub(super) fn ", "fn ")
+        checks = eligible[eligible.index("fn check_activity("):] + part(launcher, "fn check_alias(", "pub(crate) fn launcher_info(")
         checks = checks[:checks.rfind("\n}")+2]
         pilot(app_types() + attrs.replace("pub(super) ","") + r"""
 const TARGET_ACTIVITY:AndroidAttr=attr("targetActivity",0x01010202);

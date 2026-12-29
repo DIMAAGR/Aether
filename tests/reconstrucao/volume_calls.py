@@ -103,7 +103,8 @@ fn main(){
 """)
 
     def test_vold(self):
-        src = (ANDROID / "vold.rs").read_text()
+        src = (ANDROID / "vold/mod.rs").read_text() + (ANDROID / "vold/endpoint.rs").read_text().replace(
+            "pub(super) fn request(", "fn request(")
         end = src.index("\n", src.index("const ILLEGAL_STATE:"))
         body = src[src.index("const DESCRIPTOR:"):end]
         body += function(src, "request") + "impl Vold<'_>{" + method(src, "volume") + method(src, "dispatch") + method(src, "answer") + "}"

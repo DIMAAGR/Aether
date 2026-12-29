@@ -5,7 +5,14 @@ from .allocations import FRESH_COUNTER
 from .selecao import ROOT, function, pilot
 
 ANDROID = ROOT / "src/subsystems/android"
-SRC = (ANDROID / "display/surface_flinger/presentation.rs").read_text()
+PRESENTATION = ANDROID / "display/surface_flinger/presentation"
+SRC = PRESENTATION.with_suffix(".rs").read_text().split("#[test]", 1)[0]
+
+
+def leaf(name):
+    # Each synthetic owner is one module shallower than the source.
+    src = (PRESENTATION / (name + ".rs")).read_text()
+    return src.replace("pub(in super::super)", "pub(super)").replace("super::super::", "super::")
 
 
 def section(text, start, stop):
@@ -13,12 +20,13 @@ def section(text, start, stop):
     return text[i:text.index(stop, i)]
 
 
-def method(name):
-    start = SRC.index("fn " + name + "(")
-    return SRC[start:SRC.index("\n    }", start)+6]
+def method(src, name):
+    start = src.index("fn " + name + "(")
+    return src[start:src.index("\n    }", start)+6]
 
 
 def queue(body):
+    methods = leaf("control") + leaf("pacing")
     pilot(r'''
 use std::{collections::{VecDeque,BTreeMap},io,sync::{Arc,atomic::{AtomicUsize,Ordering::Relaxed}}};
 struct SharedSlot;
@@ -44,9 +52,9 @@ mod q{
    buffer:u64,generation:i32,producer_id:i32,number:i64,slot:Option<Arc<SharedSlot>>
  }
 ''' + section(SRC,"pub(super) type Credit", "#[derive(Debug, PartialEq)]") +
-        section(SRC,"#[derive(Clone, Copy, Default)]\nstruct Ahead", "impl Pace") +
+        section(SRC,"#[derive(Clone, Copy, Default)]\nstruct Ahead", "/// What the presenter says") +
         section(SRC,"pub(super) struct Queue", "\n}") + "\n}\nimpl Queue {\n" +
-        "\n".join(method(name) for name in (
+        "\n".join(method(methods, name) for name in (
             "new", "authorize", "may_draw", "check", "supersede", "enqueue_charged",
             "unreturned", "frames_ahead")) + r'''
 }
@@ -168,7 +176,7 @@ mod sf{pub mod presentation{
  }
 ''' + section(wire,"#[derive(Default)]\npub(crate) struct Writer","\n#[cfg(test)]") +
         function(host,"push_binder") + function(host,"push_stable_binder") +
-        function(SRC,"stats") + r'''
+        function(leaf("metrics"),"stats") + r'''
 fn expected(ids:&[(i64,i32)],commit:bool,release:bool,previous:Option<(u64,i64)>)->Option<Parcel>{
  let ids=ids.iter().filter(|x|x.1==i32::from(commit)).collect::<Vec<_>>();
  if ids.is_empty(){return None}
