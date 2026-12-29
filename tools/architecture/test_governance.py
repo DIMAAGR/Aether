@@ -33,6 +33,10 @@ class Governance(unittest.TestCase):
         (root / "Cargo.toml").write_text("[features]\ntelemetry=[]\nkeystore=[]\n")
         for interface in ("admin", "settings", "studio"):
             (root / "interfaces" / interface).mkdir(parents=True)
+        for relative in governance.site_catalog.ROOTS.values():
+            source = root / relative
+            source.parent.mkdir(exist_ok=True, parents=True)
+            source.write_bytes(b"fn f(){}")
         commands = []
 
         def run(cmd, *, cwd, stdout, stderr, check):
@@ -43,6 +47,12 @@ class Governance(unittest.TestCase):
             data = b"call-file\tfile.rs\t4\n"
             if cmd[0] == "cargo":
                 result = build
+            elif "--sites" in cmd:
+                target, *features = cmd[2:]
+                relative = governance.site_catalog.ROOTS[target]
+                data = (f"site-run\t1\t{target}\t{','.join(features)}\n"
+                        f"site-file\t{relative}\t8\t\n"
+                        f"site-body\t{relative}\t1:4\tf\t1:8\tfn\t-\nsite-end\t3\n").encode()
             elif any(str(x).endswith("consumers.py") for x in cmd):
                 self.assertEqual(cmd[-1], "check")
                 result = consumers

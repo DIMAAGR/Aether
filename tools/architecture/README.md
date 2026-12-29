@@ -61,3 +61,13 @@ After reconstruction, use a clean checkout and Python 3.11 or newer. Choose a fr
 ```
 
 Read `results.jsonl` for exit codes and blocked steps. Each producer keeps its own stdout and stderr. The four method queues must be complete. `profiles.json` groups equivalent sets of local features for source analysis. This report cannot establish runtime behavior or compiler coverage. The [manual workflow](../../.github/workflows/architecture.yml) also checks the frozen manifest digest and records tool versions. Leave it idle until validation is authorized.
+
+## Instrumentation coverage
+
+Run the architecture executable from the repository root with `--sites lib keystore telemetry` or `--sites bin keystore telemetry` for a focused inspection. Pass the selected feature closure. Use `--sites admin`, `--sites studio` or `--sites settings` for each independent interface. Keep the raw TSV and exit status together. An opaque macro, a missing decision and a point marker carry different evidence. None proves a measured interval.
+
+The manual governance report includes separate JSON summaries for each variant. Supply `--site-decisions FILE` to bind [reviewed bodies](../../docs/research/reconstrucao/tdd_site_catalog.md) to source and receipt digests. Use `--require-sites` to fail on incomplete reviews. Keep sources immutable while scanning. Refer to the [scanner controls](../../docs/research/reconstrucao/tdd_catalogo_sites.md) for known limits.
+
+## Comparing duplicate groups
+
+Use `python3 -B tools/architecture/duplicates.py --history` to inspect the opening groups. With the [pinned grammars](../../docs/research/reconstrucao/tdd_copy_audit.md) available, run `--parser-check` then `--compare` against the staged tree. Keep parser errors and unresolved mappings in the report. A missing group can result from moving, splitting or shortening a function. Check the callers and the contract before attributing a reduction to shared work.

@@ -95,6 +95,16 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Method and instrumentation inventories](../research/reconstrucao/metodos_fe76cecc.md).** Reviewed 7,780 methods across four scopes. The staged scan found 19 textual and 30 structural groups. Legacy integrity passed after restoring formatting in the manifest tests.
+
+**2026-12-29 · [AET-253](../../tasks/253-preservacao-isolamento.md) · [Measurement receipts](../research/reconstrucao/tdd_bench_capture.md).** Eight synthetic controls checked measurement sources, replica binding and preservation of the original logs. No timing campaign ran.
+
+**2026-12-29 · [AET-252](../../tasks/252-adaptadores-comuns.md) · [Array output and allocation tracking](../research/reconstrucao/tdd_residual_groups.md).** Ten array writes now share a delimiter loop. Two allocator entry points share post-allocation tracking. The two focal checks passed, including a null result and balanced releases.
+
+**2026-12-29 · [AET-244](../../tasks/244-perfil-hierarquico.md) · [Instrumentation discovery](../research/reconstrucao/tdd_site_catalog.md).** The two Rust scans located 50 positions in 23 bodies. All 6,315 bodies await instrumentation decisions. Ten focal controls cover resolution and receipts.
+
+**2026-12-29 · [AET-165](../../tasks/165-contrato-gates.md) · [Bounded Gate history](../research/reconstrucao/inspecao_33b7.md).** Three focal checks cover a crowded journal and validated policy labels. Admin and Studio compiled. The last slot may represent the other owner when at least two rows fit.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Projection owners and content audit](../research/reconstrucao/metodos_33b766c6.md).** 7,778 methods reviewed and 1,282 selectors registered. Both feature checks passed. The revised plan retains two existing owners.
 
 **2026-12-29 · [AET-252](../../tasks/252-adaptadores-comuns.md) · [Residual groups by origin](../research/reconstrucao/metodos_33b766c6.md).** Seven new structural groups require contract review. Allocation tracking and list formatting are the next candidates.

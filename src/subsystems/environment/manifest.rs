@@ -3,7 +3,7 @@
 use super::container::{Failure, Rule};
 use crate::shared::codecs::json::Json;
 #[cfg(feature = "keystore")]
-use crate::shared::codecs::json::quoted;
+use crate::shared::codecs::json::{quoted, write_array};
 use crate::subsystems::android::admission::{package_name, split_name};
 
 pub const MANIFEST_NAME: &str = "manifest.json";
@@ -220,19 +220,6 @@ impl Manifest {
         use std::borrow::Cow;
         use std::fmt::Write as _;
 
-        // Keep only the active field and the output. The two lineage arrays
-        // traverse the same slice in order, without cloning certificates.
-        fn list<T>(out: &mut String, values: &[T], item: impl Fn(&mut String, &T)) {
-            out.push('[');
-            for (i, value) in values.iter().enumerate() {
-                if i != 0 {
-                    out.push(',');
-                }
-                item(out, value);
-            }
-            out.push(']');
-        }
-
         let optional = |value: Option<&str>| match value {
             Some(text) => Cow::Owned(quoted(text)),
             None => Cow::Borrowed("null"),
@@ -258,11 +245,15 @@ impl Manifest {
             optional(details.version_name.as_deref()),
         );
         let string = |out: &mut String, value: &String| out.push_str(&quoted(value));
-        list(&mut record, &details.signers, string);
+        write_array(&mut record, &details.signers, string);
         record.push_str(",\"lineage\":");
-        list(&mut record, &details.lineage, |out, (cert, _)| string(out, cert));
+        // Keep the same order in lineage_capabilities below. The reader
+        // pairs each flag with a certificate by position.
+        write_array(&mut record, &details.lineage, |out, (cert, _)| {
+            string(out, cert)
+        });
         record.push_str(",\"abis\":");
-        list(&mut record, &details.abis, string);
+        write_array(&mut record, &details.abis, string);
         write!(record, ",\"installed_at\":{}", details.installed_at).unwrap();
         if let Some(src) = &details.install_source {
             write!(
@@ -279,15 +270,20 @@ impl Manifest {
         if !details.lineage.is_empty() {
             record.push_str(",\"lineage_capabilities\":");
             // Schema 1.3 and later require flags only for a nonempty lineage.
-            list(&mut record, &details.lineage, |out, (_, may)| {
+            write_array(&mut record, &details.lineage, |out, (_, may)| {
                 write!(out, "{may}").unwrap();
             });
         }
         if !details.splits.is_empty() {
             record.push_str(",\"splits\":");
-            list(&mut record, &details.splits, |out, (name, digest)| {
-                write!(out, "{{\"name\":{},\"sha256\":{}}}", quoted(name), quoted(digest))
-                    .unwrap();
+            write_array(&mut record, &details.splits, |out, (name, digest)| {
+                write!(
+                    out,
+                    "{{\"name\":{},\"sha256\":{}}}",
+                    quoted(name),
+                    quoted(digest)
+                )
+                .unwrap();
             });
         }
         record.push_str("}\n");

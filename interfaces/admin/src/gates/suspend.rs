@@ -104,6 +104,15 @@ impl SuspendEndpoint {
         }
     }
 
+    /// Closed schema literals validated by parse for every endpoint.
+    pub fn policy(&self) -> &'static str {
+        POLICY
+    }
+
+    pub fn resource(&self) -> &'static str {
+        RESOURCE
+    }
+
     fn follows(&self, last: &Self) -> bool {
         if last.closed
             || last.pid != self.pid

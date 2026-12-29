@@ -94,6 +94,19 @@ impl Selection {
     }
 }
 
+/// Preserve the same precedence for an inactive branch with an unsupported cfg.
+pub(crate) fn site_selection(
+    attrs: &[Attribute],
+    features: &[&str],
+) -> Option<(bool, Option<String>)> {
+    let mut selection = Selection::default();
+    let mut known = true;
+    for attr in attrs {
+        known &= selection.apply(&attr.meta, features).is_some();
+    }
+    (known || selection.disabled).then_some((!selection.disabled, selection.path))
+}
+
 impl Collector<'_> {
     pub(super) fn selected(&mut self, attrs: &[Attribute]) -> Selection {
         let mut selection = Selection::default();

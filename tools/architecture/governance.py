@@ -10,8 +10,10 @@ import sys
 import tomllib
 
 if __package__:
+    from . import site_catalog
     from .review import QUEUE_HEADER, SCOPES
 else:
+    import site_catalog
     from review import QUEUE_HEADER, SCOPES
 
 
@@ -58,7 +60,7 @@ def complete(data):
     return count > 0
 
 
-def collect(root, out, run=subprocess.run):
+def collect(root, out, run=subprocess.run, *, require_sites=False, site_decisions=None):
     """Write one immutable set of receipts. Never read a failed producer's output."""
     out.mkdir(mode=0o700)
     tools = root / "tools/architecture"
@@ -66,7 +68,7 @@ def collect(root, out, run=subprocess.run):
     binary = tools / "target/debug/architecture"
     failed = False
 
-    def step(name, command, cwd=root, *, ready=True, require_review=False):
+    def step(name, command, cwd=root, *, ready=True, require_review=False, variant=None):
         nonlocal failed
         destination = out / (name + ".stdout")
         result = dict(name=name, cwd=str(cwd.relative_to(root)), argv=list(map(str, command)),
@@ -85,6 +87,17 @@ def collect(root, out, run=subprocess.run):
                     if not complete(destination.read_bytes()):
                         result["status"] = "incomplete"
                 except (UnicodeError, csv.Error) as error:
+                    result.update(status="incomplete", error=str(error))
+            if variant is not None and result["code"] == 0:
+                try:
+                    report = site_catalog.inspect(sources, *variant, destination.read_bytes(),
+                                                  decisions.get(variant))
+                    (out / (name + ".json")).write_text(json.dumps(report) + "\n")
+                    result.update(pending=report["pending"], gaps=report["gaps"],
+                                  complete=report["complete"])
+                    if require_sites and not report["complete"]:
+                        result["status"] = "incomplete"
+                except (ValueError, OSError) as error:
                     result.update(status="incomplete", error=str(error))
         with (out / "results.jsonl").open("a", encoding="utf-8") as stream:
             print(json.dumps(result, sort_keys=True), file=stream)
@@ -118,11 +131,42 @@ def collect(root, out, run=subprocess.run):
     (out / "profiles.json").write_text(json.dumps(matrix, indent=2) + "\n")
     for name, entry in matrix.items():
         step(name, [binary, *entry["features"]], ready=built)
+
+    # The executable imports the library but has its own lexical namespace.
+    # Do not inject runtime feature names into independent interface crates.
+    scans = {f"sites-{target}-{index}": (target, features)
+             for index, features in enumerate(groups) for target in ("lib", "bin")}
+    scans.update({f"sites-{scope}": (scope, ()) for scope in SCOPES})
+    decisions = {}
+    integrity = {"stable": False, "require_sites": require_sites}
+    if site_decisions is not None:
+        try:
+            decisions = site_catalog.load(site_decisions)
+            if set(decisions) - set(scans.values()):
+                raise ValueError("orphan site variants")
+        except (ValueError, OSError) as error:
+            # A bad review must fail the report without hiding fresh scans.
+            decisions = {}
+            integrity["review_error"] = str(error)
+            failed = True
+    try:
+        sources = site_catalog.snapshot(root) if built else {}
+        for name, variant in scans.items():
+            target, features = variant
+            step(name, [binary, "--sites", target, *features], ready=built, variant=variant)
+        integrity["stable"] = built and sources == site_catalog.snapshot(root)
+    except (ValueError, OSError) as error:
+        integrity["error"] = str(error)
+    (out / "site-integrity.json").write_text(json.dumps(integrity) + "\n")
+    failed |= not integrity["stable"]
     return int(failed)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path, help="new directory outside the source tree")
+    parser.add_argument("--site-decisions", type=Path, help="reviewed site decisions JSON")
+    parser.add_argument("--require-sites", action="store_true", help="require complete site review")
     args = parser.parse_args()
-    sys.exit(collect(Path(__file__).resolve().parents[2], args.report.absolute()))
+    sys.exit(collect(Path(__file__).resolve().parents[2], args.report.absolute(),
+                     site_decisions=args.site_decisions, require_sites=args.require_sites))

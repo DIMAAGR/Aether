@@ -164,18 +164,31 @@ pub fn session(s: &Session, per_worker: usize) -> Vec<Record> {
             task_agent: None,
         })
         .collect();
-    // Like a worker log, keep only the newest owner reports. Select before
-    // formatting, then restore journal order even for equal timestamps.
-    // These are historical reports. Only gates::tree derives current state.
+    // One budget for the entire activation journal, independent of the
+    // endpoint count. Keep the newest N-1 reports. For N >= 2 the last
+    // slot prefers the newest missing owner, falling back to the next
+    // report. Only format selected rows, then restore journal order.
     let first = rows.len();
-    for event in s
+    let mut reports = s
         .events
         .iter()
         .rev()
-        .filter(|event| event.snapshot.is_some() || event.suspend.is_some())
-        .take(per_worker)
-    {
+        .filter(|event| event.snapshot.is_some() || event.suspend.is_some());
+    let (mut health, mut suspend) = (false, false);
+    for remaining in (0..per_worker).rev() {
+        let Some(mut event) = reports.next() else {
+            break;
+        };
+        if remaining == 0 && health != suspend {
+            // Only one type has appeared. Search farther only if this
+            // candidate would repeat it. No rescans or endpoint table.
+            let repeats = |e: &sessions::Event| e.snapshot.is_some() == health;
+            if repeats(event) {
+                event = reports.find(|other| !repeats(other)).unwrap_or(event);
+            }
+        }
         let (id, pid, text) = if let Some(report) = event.snapshot.as_ref() {
+            health = true;
             let text = format!(
                 "qgk.snapshot schema=1 monotonic_ns={} pid={} generation={} state={} consumers={} resources={} policy={} resource={} reason={}",
                 report.monotonic_ns, report.pid, report.generation, report.state.name(),
@@ -183,6 +196,7 @@ pub fn session(s: &Session, per_worker: usize) -> Vec<Record> {
             );
             (report.gate_id(), report.pid, text)
         } else if let Some(report) = event.suspend.as_ref() {
+            suspend = true;
             (crate::gates::SUSPEND_ID, report.pid, report.trace_text())
         } else {
             continue;

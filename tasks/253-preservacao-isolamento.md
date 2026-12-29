@@ -31,3 +31,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_web_page.md). Resposta de outra página recusada em WP3. Desenho Android real ainda pendente.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_consumer_links.md). Sete controles e verificação estática do índice. Entradas geradas e mutáveis são informativas.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_bench_capture.md). BEN9 a BEN16 com dados sintéticos. A aquisição nativa depende de coordenação e cobertura dos donos.

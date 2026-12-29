@@ -224,6 +224,26 @@ impl Reader<'_> {
     }
 }
 
+/// Stream a manifest field or an inventory array into its parent.
+/// Alternatives can be one-shot iterators. Separators depend only on
+/// position, so no lookahead, collection or per-array buffer is needed.
+/// The caller writes exactly one complete JSON value for each item.
+#[cfg(feature = "keystore")]
+pub(crate) fn write_array<T>(
+    out: &mut String,
+    items: impl IntoIterator<Item = T>,
+    one: impl Fn(&mut String, T),
+) {
+    out.push('[');
+    for (index, item) in items.into_iter().enumerate() {
+        if index != 0 {
+            out.push(',');
+        }
+        one(out, item);
+    }
+    out.push(']');
+}
+
 /// One JSON string literal for installation records and CLI output.
 /// All ASCII controls use lowercase four-digit escapes, even newlines.
 #[cfg(any(test, feature = "keystore"))]

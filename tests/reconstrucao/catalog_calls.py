@@ -3,7 +3,7 @@ import json
 import unittest
 
 from .allocations import FRESH_COUNTER
-from .selecao import PACKAGE, ROOT, pilot
+from .selecao import PACKAGE, ROOT, function, pilot
 
 
 def replace_once(body, marker, value):
@@ -62,7 +62,8 @@ def gapps(main):
             ("REASON", "pub fn reason(self) -> &'static str {")]:
         inventory = replace_once(inventory, marker, marker + "crate::" + name + ".fetch_add(1,crate::Relaxed);")
     render = (root / "render.rs").read_text()
-    quoted = (ROOT / "src/shared/codecs/json.rs").read_text().split("pub fn quoted(")[1].split("\n}")[0]
+    codec = (ROOT / "src/shared/codecs/json.rs").read_text()
+    writer = function(codec, "write_array") + "\n" + function(codec.replace("pub fn quoted(", "pub(crate) fn quoted("), "quoted")
     pilot(FRESH_COUNTER + r"""
 static PUSH:AtomicUsize=AtomicUsize::new(0);
 static GROUP:AtomicUsize=AtomicUsize::new(0);
@@ -73,8 +74,8 @@ mod shared {
     }}
     pub mod codecs {
         pub mod zip {pub fn directory_offset(_: &[u8])->Option<u64>{Some(16)}}
-        pub mod json {pub fn quoted(""" + quoted + r"""
-        }}
+        pub mod json {""" + writer + r"""
+        }
     }
 }
 mod sha2{

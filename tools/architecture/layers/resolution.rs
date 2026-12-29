@@ -63,17 +63,33 @@ impl Graph {
     // Replace only the matched prefix. Its target is relative to the scope
     // that introduced the name, even if the caller lives in another layer.
     pub(super) fn resolve(&self, scope: &str, path: &str) -> Option<String> {
+        self.resolve_path(scope, path, false)
+    }
+
+    fn resolve_path(&self, scope: &str, path: &str, glob: bool) -> Option<String> {
         let mut full = self.qualify(scope, path);
         let mut seen = BTreeSet::new();
         loop {
             let mut prefix = full.as_str();
             loop {
                 if let Some(bindings) = self.aliases.get(prefix) {
-                    if bindings.len() != 1 || !seen.insert(prefix.to_owned()) {
+                    if bindings.len() != 1 {
                         return None;
                     }
                     let (declared, target) = bindings.first()?;
                     let next = self.qualify(declared, target);
+                    // In `mod foo; use foo::foo;`, foo() is a value but
+                    // foo::bar() and foo::* use the declared module. Only
+                    // separate the two after witnessing a function target.
+                    if let Some(functions) = &self.site_functions
+                        && (glob || prefix != full)
+                        && self.modules.contains(prefix)
+                    {
+                        return functions.contains(&next).then_some(full);
+                    }
+                    if !seen.insert(prefix.to_owned()) {
+                        return None;
+                    }
                     // An alias for the crate root consumes the separator too.
                     full = match full[prefix.len()..].strip_prefix("::") {
                         Some(tail) => join(&next, tail),
@@ -147,7 +163,7 @@ impl Graph {
     }
 
     fn glob_target(&self, glob: &Glob) -> Option<String> {
-        let target = self.resolve(&glob.scope, &glob.path)?;
+        let target = self.resolve_path(&glob.scope, &glob.path, true)?;
         (target != glob.scope && self.modules.contains(&target)).then_some(target)
     }
 

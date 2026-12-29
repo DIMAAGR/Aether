@@ -5,6 +5,7 @@ mod calls;
 mod inventory_calls;
 mod layers;
 mod metrics;
+mod sites;
 
 #[cfg(test)]
 use std::collections::BTreeSet;
@@ -113,6 +114,20 @@ fn scan_resolving(
 /// mistaken for analysis of Cargo's entire feature matrix.
 fn main() -> ExitCode {
     let features = std::env::args().skip(1).collect::<Vec<_>>();
+    if features.first().is_some_and(|flag| flag == "--sites") {
+        let Some(scope) = features.get(1) else {
+            eprintln!("--sites requires lib, bin, admin, settings or studio");
+            return ExitCode::FAILURE;
+        };
+        let names = features[2..].iter().map(String::as_str).collect::<Vec<_>>();
+        return match sites::run(Path::new("."), scope, &names) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("incomplete site inventory: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let inventory = match features.as_slice() {
         [flag] if flag == "--calls" => Some(calls::Mode::Calls),
         [flag] if flag == "--macro-arguments" => Some(calls::Mode::Arguments),

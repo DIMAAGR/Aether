@@ -1,7 +1,7 @@
 //! The inventory as text and as JSON. Both come from the same values.
 
 use super::{Component, Group, Inventory, Kind, Properties};
-use crate::shared::codecs::json::quoted;
+use crate::shared::codecs::json::{quoted, write_array};
 use std::fmt::Write;
 
 const GROUPS: [Group; 4] = [
@@ -45,18 +45,6 @@ impl Kind {
     }
 }
 
-// Stream each array into the final document, including nested alternatives.
-fn list<T>(out: &mut String, items: impl IntoIterator<Item = T>, one: impl Fn(&mut String, T)) {
-    out.push('[');
-    for (index, item) in items.into_iter().enumerate() {
-        if index != 0 {
-            out.push(',');
-        }
-        one(out, item);
-    }
-    out.push(']');
-}
-
 fn properties(p: &Properties) -> String {
     format!(
         "{{\"name\":\"Open GApps\",\"arch\":{},\"sdk\":{},\"platform\":{},\"variant\":{},\"version\":{}}}",
@@ -97,11 +85,11 @@ impl Inventory {
             self.size,
             self.opened()
         );
-        list(&mut out, &self.components, |out, c| {
+        write_array(&mut out, &self.components, |out, c| {
             out.push_str(&component(c))
         });
         out.push_str(",\"items\":");
-        list(&mut out, &self.items, |out, item| {
+        write_array(&mut out, &self.items, |out, item| {
             let _ = write!(
                 out,
                 "{{\"component\":{},\"path\":{},\"size\":{},\"sha256\":{},\"kind\":{}",
@@ -122,15 +110,15 @@ impl Inventory {
             );
         });
         out.push_str(",\"alternatives\":");
-        list(&mut out, self.alternatives(), |out, (place, items)| {
+        write_array(&mut out, self.alternatives(), |out, (place, items)| {
             let _ = write!(out, "{{\"place\":{},\"items\":", quoted(place));
-            list(out, items, |out, i| {
+            write_array(out, items, |out, i| {
                 out.push_str(&quoted(&format!("{}/{}", i.component, i.path)))
             });
             out.push('}');
         });
         out.push_str(",\"outside\":");
-        list(&mut out, &self.outside, |out, name| {
+        write_array(&mut out, &self.outside, |out, name| {
             out.push_str(&quoted(name))
         });
         out.push('}');

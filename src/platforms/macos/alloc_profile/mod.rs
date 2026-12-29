@@ -165,29 +165,33 @@ impl Drop for Guard {
 
 pub struct TrackingAlloc;
 
+/// Both allocation paths record only after System returns. A failed
+/// allocation has no owner and must not enter the profiler, even to
+/// look up the thread. This only tracks the address, never its contents.
+/// Resizing needs the identity captured *before* System can reuse it.
+#[inline]
+fn allocated(ptr: *mut u8, layout: Layout) -> *mut u8 {
+    if !ptr.is_null()
+        && let Some(guard) = Guard::active()
+    {
+        record_alloc(&guard, ptr, layout.size());
+    }
+    ptr
+}
+
 // SAFETY: delegates every allocation/deallocation verbatim to `std::alloc::System`
 // and only records metadata under an independent re-entrancy-guarded spinlock.
 unsafe impl GlobalAlloc for TrackingAlloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         // SAFETY: forwards unchanged layout to `System`.
         let ptr = unsafe { System.alloc(layout) };
-        if !ptr.is_null()
-            && let Some(guard) = Guard::active()
-        {
-            record_alloc(&guard, ptr, layout.size());
-        }
-        ptr
+        allocated(ptr, layout)
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         // SAFETY: forwards unchanged layout to `System`.
         let ptr = unsafe { System.alloc_zeroed(layout) };
-        if !ptr.is_null()
-            && let Some(guard) = Guard::active()
-        {
-            record_alloc(&guard, ptr, layout.size());
-        }
-        ptr
+        allocated(ptr, layout)
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {

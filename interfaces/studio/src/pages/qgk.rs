@@ -68,11 +68,14 @@ fn suspend_detail(
             )
         });
     let count = summary.endpoints.len();
-    if count == 0 {
+    let Some(report) = summary.endpoints.first() else {
         return panel
             .child(body("No valid report available."))
             .into_any_element();
-    }
+    };
+    let panel = panel
+        .child(metric("Reported policy", report.policy()))
+        .child(metric("Reported resource", report.resource()));
     const ROW_HEIGHT: f32 = 204.;
     let rows = uniform_list(
         SharedString::from(format!("suspend-{}", s.id)),

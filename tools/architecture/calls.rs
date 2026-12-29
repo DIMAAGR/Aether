@@ -203,7 +203,7 @@ impl Mode {
     }
 }
 
-fn arguments(mac: &syn::Macro) -> Option<Vec<Expr>> {
+pub(crate) fn arguments(mac: &syn::Macro) -> Option<Vec<Expr>> {
     use syn::{Token, parse::ParseStream, punctuated::Punctuated};
 
     let segments = &mac.path.segments;

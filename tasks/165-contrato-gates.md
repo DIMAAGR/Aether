@@ -68,3 +68,5 @@ Todos cabem no caminho já ativado por `-l`, sem custo quando ninguém pede evid
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_health_reply.md). COST5–6 e quatro controles passaram. Uma resposta sem cópia intermediária e esgotamento de geração isolado da operação do Gate.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_limited_file.md). LIM6 confirmou o limite inclusivo do selo e a recusa de confirmação com um byte extra. Prova no leitor Admin.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/inspecao_33b7.md). Amostragem por dono sob cota comum e apresentação de política e recurso. Compilações passaram, prova integrada pendente.

@@ -41,3 +41,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_157a0b7f.md). Sete pilotos, seis grupos. Preservadas políticas, efeitos e diagnósticos dos dois serviços.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_33b766c6.md). Sete novos grupos. Manter separados oráculos e rótulos distintos e conferir os dois mecanismos repetidos.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_residual_groups.md). Escritores unificados e registro das alocações iniciais compartilhado. Cinco grupos estruturais novos com decisões de preservação.

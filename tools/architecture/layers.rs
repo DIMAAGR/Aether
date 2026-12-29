@@ -9,12 +9,16 @@ use syn::{
 };
 mod conditions;
 mod resolution;
+pub(crate) use conditions::site_selection;
 
 pub(crate) type Edges = BTreeSet<(String, String)>;
 
 #[derive(Default)]
 pub(crate) struct Graph {
     modules: BTreeSet<String>,
+    // Only the site visitor gathers value declarations. Layer policy keeps
+    // its conservative lookup even if a module has a same-named import.
+    site_functions: Option<BTreeSet<String>>,
     pub(crate) children: Vec<(String, Option<String>)>,
     aliases: BTreeMap<String, BTreeSet<(String, String)>>,
     blocks: usize,
@@ -252,6 +256,38 @@ impl<'ast> Visit<'ast> for Collector<'_> {
 }
 
 impl Graph {
+    // Sites use the same alias rules without adding binary or interface
+    // modules to the runtime dependency graph. Resolve only after the walk.
+    pub(crate) fn site_item(&mut self, scope: &str, file: &str, item: &syn::Item) {
+        self.declare(scope, item);
+        let functions = self.site_functions.get_or_insert_with(BTreeSet::new);
+        if let syn::Item::Fn(f) = item {
+            functions.insert(join(scope, &f.sig.ident.unraw().to_string()));
+        }
+        if let syn::Item::Mod(m) = item {
+            self.modules.insert(join(scope, &m.ident.unraw().to_string()));
+        }
+        if let syn::Item::Use(u) = item {
+            Collector {
+                graph: self,
+                module: scope.into(),
+                file,
+                features: &[],
+            }
+            .visit_item_use(u);
+        }
+    }
+
+    pub(crate) fn site_imports(&mut self) -> impl Iterator<Item = &str> {
+        self.modules.insert(String::new());
+        self.expand_globs();
+        self.gaps.iter().map(String::as_str)
+    }
+
+    pub(crate) fn site_target(&self, scope: &str, path: &str) -> Option<String> {
+        self.resolve(scope, path)
+    }
+
     pub(crate) fn add(&mut self, module: &str, file: &str, ast: &syn::File, features: &[&str]) {
         self.modules.insert(module.into());
         let mut collector = Collector {

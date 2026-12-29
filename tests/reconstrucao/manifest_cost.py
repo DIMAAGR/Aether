@@ -25,6 +25,7 @@ def compare(samples, negatives):
     manifest = manifest.replace('#[cfg(feature = "keystore")]', "")
     codec = (src / "shared/codecs/json.rs").read_text().split("#[cfg(test)]")[0]
     codec = codec.replace('#[cfg(any(test, feature = "keystore"))]', "")
+    codec = codec.replace('#[cfg(feature = "keystore")]', "")
     admission = (src / "subsystems/android/admission/digest.rs").read_text()
     names = "\n".join(function(admission, n) for n in (
         "java_name", "package_name", "split_name", "split_file"))
