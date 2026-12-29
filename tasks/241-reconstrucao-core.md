@@ -114,3 +114,11 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_host_events.md). HE1–2 passaram em simulação. Uma referência compartilhada a FSEvents entre streams independentes, drenagem em blocos.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_cli_language.md). CL1–6 passaram. Preservar argumentos depois da duração e recusar perfil substituído antes da escrita. CLI com e sem recursos passou com avisos.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_thread_pointer.md). TP1–2 passaram. Catálogo pesquisado uma vez e consulta de página só após igualdade de identidade.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_host_context.md). HC1–2 passaram com dados inertes. Sem reserva de inventário opcional quando ausente a referência.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_core_inputs.md). CI1–5 passaram. Recusa de pipes em insumos, comparação em blocos e cópia da amostra idle apenas em novo pico.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_binder_arena.md). BA1–4 e COST4 passaram. Uma passagem por mapa do receptor, com revalidação da memória na publicação. Nenhuma autorização reutilizada. CLI com e sem recursos passou com avisos.

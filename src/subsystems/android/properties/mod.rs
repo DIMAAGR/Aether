@@ -80,7 +80,12 @@ fn find_sibling(bytes: &[u8], mut offset: usize, name: &[u8]) -> Option<usize> {
 }
 
 fn find_property(bytes: &[u8], name: &str) -> Option<usize> {
-    let bytes = data(bytes)?;
+    find_record(data(bytes)?, name)
+}
+
+/// Search the validated data slice, returning the record's file offset.
+/// Readers distinguish a malformed area header from an absent property.
+fn find_record(bytes: &[u8], name: &str) -> Option<usize> {
     let mut node = 0;
     for part in name.split('.') {
         if part.is_empty() {
@@ -153,19 +158,21 @@ struct Publisher {
     writer_lock: File,
 }
 
-fn validate_area(file: &File) -> io::Result<()> {
+fn validate_area(file: &File) -> io::Result<std::fs::Metadata> {
     let metadata = file.metadata()?;
     if !metadata.is_file() || metadata.len() != AREA_SIZE as u64 || metadata.nlink() != 1 {
         return Err(invalid());
     }
-    Ok(())
+    Ok(metadata)
 }
 
 impl Publisher {
     fn open(serial: File) -> io::Result<Self> {
         validate_area(&serial)?;
         memory::file::lock_exclusive(serial.as_fd())?;
-        let mut bytes = vec![0; AREA_SIZE];
+        // The serial area may contain only the root and dirty backup.
+        // data rejects a used count larger than this fixed prefix.
+        let mut bytes = [0; HEADER_SIZE + NODE_SIZE + VALUE_CAPACITY];
         serial.read_exact_at(&mut bytes, 0)?;
         if data(&bytes).map(<[u8]>::len) != Some(NODE_SIZE + VALUE_CAPACITY) {
             return Err(invalid());
@@ -178,8 +185,7 @@ impl Publisher {
     }
 
     fn map_context(&self, context: &File) -> io::Result<Area> {
-        validate_area(context)?;
-        let c = context.metadata()?;
+        let c = validate_area(context)?;
         let s = self.writer_lock.metadata()?;
         if (c.dev(), c.ino()) == (s.dev(), s.ino()) {
             return Err(invalid());

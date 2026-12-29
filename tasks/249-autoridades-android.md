@@ -71,3 +71,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_facades.md). FAC1–7 e FAC9 passaram. Manter FAC8 e FAC10 como diagnósticos de identidade e entrega tardia, sem extrapolar o modelo para uma sessão real.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_settings_table.md). STB1–5 passaram, com uma leitura da tabela no GET e preenchimento contíguo no registro do dono.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_properties_area.md). PRP1–6 passaram. Leitura mínima do serial e o mesmo plano para inserção antes e depois do mapeamento.

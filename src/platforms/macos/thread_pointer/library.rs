@@ -89,7 +89,7 @@ pub(crate) fn art_relro(hash: &str) -> Option<std::ops::Range<u64>> {
 /// O SHA identifica a biblioteca inteira. Os limites são o PT_LOAD RX
 /// observado em llvm-readelf, antes de arredondar para a página. Para o
 /// código de pacote admitido, o PT_LOAD cuja página inicial é `offset`.
-fn executable_segment(hash: &str, offset: usize) -> Option<CodeSegment> {
+fn executable_segment(hash: &str, offset: usize, art: Option<&[usize; 4]>) -> Option<CodeSegment> {
     let (offset, size) = match hash {
         // Native Probe de teste, um trecho de retorno constante.
         "b3e0f52e6e0280b689c4ce37b5dbe2afbbc3012306e943ccfe3e45e8e278df20" => (0x25c, 8),
@@ -102,8 +102,8 @@ fn executable_segment(hash: &str, offset: usize) -> Option<CodeSegment> {
         "758318a0fda5252a92a705897214a3864fdd60089a4f6bbdfa83e209fa777da3" => (0xc000, 0x11c70), // libtinyxml2
         "b49b489d32cebfb10038af34dc83fbcfba86319aa75c0532c56362ecc63d6ef6"
         | "e39eaa11ffae72d9c49d8a450719a819238a1824a1b0e645e982010fabed19a0" => (0x33c, 0x10), // Namespace Probe
-        _ => match art_image(hash) {
-            Some([start, size, ..]) => (start, size),
+        _ => match art {
+            Some(&[start, size, ..]) => (start, size),
             None => return in_admitted(|image| package_segment(image, hash, offset)),
         },
     };
@@ -115,8 +115,12 @@ fn executable_segment(hash: &str, offset: usize) -> Option<CodeSegment> {
 }
 
 fn package_segment(image: &CodeImage, hash: &str, offset: usize) -> Option<CodeSegment> {
+    if image.digest != hash {
+        return None;
+    }
     let page = page_size();
-    (image.digest == hash).then_some(&image.segments)?
+    image
+        .segments
         .iter()
         .find(|segment| segment.offset / page * page == offset)
         .copied()
@@ -154,9 +158,12 @@ pub(crate) fn inspect_fixed_code(file: &File, offset: usize, len: usize) -> io::
     let mut bytes = vec![0; usize::try_from(size).map_err(io::Error::other)?];
     file.read_exact_at(&mut bytes, 0)?;
     let hash = sha256_hex(&bytes);
-    let segment = match executable_segment(&hash, offset) {
+    // Only the embedded catalog is immutable. Check package membership
+    // separately even for a pinned segment if the digest isn't in ART.
+    let art = art_image(&hash);
+    let segment = match executable_segment(&hash, offset, art.as_ref()) {
         Some(segment) => segment,
-        None if package_non_executable_image(&hash) => {
+        None if art.is_none() && package_non_executable_image(&hash) => {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "biblioteca nativa de 4 KiB recusada no mmap RX sob W^X de 16 KiB",
@@ -164,7 +171,7 @@ pub(crate) fn inspect_fixed_code(file: &File, offset: usize, len: usize) -> io::
         }
         None => return Err(io::Error::other("ELF fora do inventário executável")),
     };
-    let package = package_image(&hash);
+    let package = art.is_none() && package_image(&hash);
     fixed_code(&bytes, hash, segment, package, offset, len)
 }
 
@@ -173,11 +180,7 @@ pub(crate) fn inspect_fixed_code(file: &File, offset: usize, len: usize) -> io::
 /// turns `mmap(PROT_EXEC)` into `-EACCES` so Bionic `dlopen` fails cleanly
 /// instead of terminating the whole process.
 fn package_non_executable_image(hash: &str) -> bool {
-    art_image(hash).is_none()
-        && in_admitted(|image| {
-            (image.digest == hash && image.segments.is_empty()).then_some(())
-        })
-        .is_some()
+    in_admitted(|image| (image.digest == hash && image.segments.is_empty()).then_some(())).is_some()
 }
 
 fn fixed_code(
@@ -222,8 +225,7 @@ fn fixed_code(
 }
 
 fn package_image(hash: &str) -> bool {
-    art_image(hash).is_none()
-        && in_admitted(|image| (image.digest == hash).then_some(())).is_some()
+    in_admitted(|image| (image.digest == hash).then_some(())).is_some()
 }
 
 // Any SVC whose immediate is not the Linux #0, such as Darwin's #0x80.

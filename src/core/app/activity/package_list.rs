@@ -57,8 +57,20 @@ pub(super) fn check_build(
     let mut seen = HashSet::new();
     let mut found = false;
     for line in text.lines() {
-        let fields: Vec<&str> = line.split(' ').collect();
-        if fields.len() < 5 || fields.iter().any(|f| f.is_empty()) {
+        // System rows may have extra columns. Validate even the discarded
+        // tail before duplicate/debug checks, but retain only the app schema.
+        let mut fields = [""; 10];
+        let mut count = 0;
+        for field in line.split(' ') {
+            if field.is_empty() {
+                return Err(denied("malformed line"));
+            }
+            if let Some(slot) = fields.get_mut(count) {
+                *slot = field;
+            }
+            count += 1;
+        }
+        if count < 5 {
             return Err(denied("malformed line"));
         }
         if !seen.insert(fields[0]) {
@@ -68,7 +80,7 @@ pub(super) fn check_build(
             return Err(denied("debuggable package"));
         }
         if fields[0] == package {
-            if fields != expected {
+            if count != expected.len() || fields != expected {
                 return Err(denied("unexpected app record"));
             }
             found = true;

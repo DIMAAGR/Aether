@@ -62,10 +62,36 @@ impl Asset {
     // Cache only the path for this process generation. Recheck the file
     // on every launch so replacement is detected and repairs take effect.
     pub(in super::super) fn verified_path(&'static self) -> io::Result<&'static Path> {
+        use std::{io::Read, os::unix::fs::OpenOptionsExt};
         let path = self.path();
-        if fs::read(path)? != self.expected {
+        // A replaced helper must not stall launch on a FIFO or determine
+        // our allocation size. Compare exactly the embedded image plus EOF.
+        let mut file = fs::File::options()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(path)?;
+        let meta = file.metadata()?;
+        if !meta.is_file() || meta.len() != self.expected.len() as u64 {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        Ok(path)
+        let mut buffer = [0; 16 * 1024];
+        for chunk in self.expected.chunks(buffer.len()) {
+            let block = &mut buffer[..chunk.len()];
+            if let Err(e) = file.read_exact(block) {
+                return Err(if e.kind() == io::ErrorKind::UnexpectedEof {
+                    io::ErrorKind::InvalidData.into()
+                } else {
+                    e
+                });
+            }
+            if block != chunk {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+        }
+        match file.read_exact(&mut buffer[..1]) {
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(path),
+            Err(e) => Err(e),
+            Ok(()) => Err(io::ErrorKind::InvalidData.into()),
+        }
     }
 }

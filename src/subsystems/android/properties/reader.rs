@@ -1,5 +1,5 @@
 //! Session properties as a service of the host reads them.
-use super::{AREA_SIZE, VALUE_CAPACITY, find_property, info::PropertyInfo, word};
+use super::{AREA_SIZE, VALUE_CAPACITY, info::PropertyInfo, word};
 use std::{
     fs::File,
     io::{self, Read},
@@ -84,8 +84,7 @@ fn parse_int(value: &str) -> Option<i32> {
 fn value(area: &File, name: &str) -> Option<Option<String>> {
     let mut bytes = vec![0; AREA_SIZE];
     area.read_exact_at(&mut bytes, 0).ok()?;
-    super::data(&bytes)?;
-    let Some(record) = find_property(&bytes, name) else {
+    let Some(record) = super::find_record(super::data(&bytes)?, name) else {
         return Some(None);
     };
     let before = bytes.get(record..record + 4 + VALUE_CAPACITY)?;

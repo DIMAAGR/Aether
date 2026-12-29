@@ -110,8 +110,11 @@ impl Persistent {
 
     fn save(&self, records: &[(String, String)]) -> io::Result<()> {
         let mut bytes = Vec::new();
+        // write_field copies each length-delimited entry into bytes.
+        // Only the largest entry needs temporary storage during this save.
+        let mut entry = Vec::new();
         for (name, value) in records {
-            let mut entry = Vec::new();
+            entry.clear();
             write_field(&mut entry, 0x0a, name.as_bytes());
             write_field(&mut entry, 0x12, value.as_bytes());
             write_field(&mut bytes, 0x0a, &entry);

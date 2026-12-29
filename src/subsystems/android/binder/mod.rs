@@ -41,6 +41,8 @@ use std::{
     sync::Arc,
 };
 
+use crate::subsystems::guest_abi::PAGE_SIZE;
+
 pub(crate) const DEVICE: &[u8] = b"/dev/binder";
 pub(crate) const HW_DEVICE: &[u8] = b"/dev/hwbinder";
 pub(crate) const VERSION: u32 = 8; // binder_uintptr_t de 64 bits.
@@ -60,7 +62,8 @@ pub(crate) enum LooperCommand {
 }
 
 const BROKER_SLOTS: usize = 32;
-const RECEIVER_BYTES: usize = 1024 * 1024 - 2 * crate::subsystems::guest_abi::PAGE_SIZE;
+const RECEIVER_BYTES: usize = 1024 * 1024 - 2 * PAGE_SIZE;
+const RECEIVER_PAGES: usize = RECEIVER_BYTES / PAGE_SIZE;
 
 pub(crate) struct Receiver {
     pub(crate) base: usize,
@@ -84,13 +87,28 @@ impl Receiver {
                 == self.capacity
     }
 
+    // Only 62 guest pages fit. Mark them once while holding the open-file
+    // lock, instead of searching both trees for every candidate page. This
+    // temporary map says nothing about backing and dies before the next call.
+    fn occupied(&self, except: Option<usize>) -> [bool; RECEIVER_PAGES] {
+        let mut busy = [false; RECEIVER_PAGES];
+        for pages in self.active.values() {
+            busy[pages.clone()].fill(true);
+        }
+        for (&id, &page) in &self.reserved {
+            if Some(id) != except {
+                busy[page] = true;
+            }
+        }
+        busy
+    }
+
     pub(crate) fn reserve(&mut self) -> Option<u32> {
         let slot = (0..BROKER_SLOTS)
             .find(|id| !self.active.contains_key(id) && !self.reserved.contains_key(id))?;
-        let page = (0..self.capacity).find(|page| {
-            !self.active.values().any(|pages| pages.contains(page))
-                && !self.reserved.values().any(|held| held == page)
-        })?;
+        let page = self.occupied(None)[..self.capacity]
+            .iter()
+            .position(|busy| !busy)?;
         self.reserved.insert(slot, page);
         Some(slot as u32)
     }
@@ -100,7 +118,7 @@ impl Receiver {
     }
 
     fn address(&self, page: usize) -> usize {
-        self.base + page * crate::subsystems::guest_abi::PAGE_SIZE
+        self.base + page * PAGE_SIZE
     }
 
     pub(crate) fn reserved_address(&self, slot: u32) -> Option<usize> {
@@ -116,8 +134,7 @@ impl Receiver {
         mapped: impl Fn(usize) -> bool,
     ) -> io::Result<usize> {
         let slot = slot as usize;
-        let page = crate::subsystems::guest_abi::PAGE_SIZE;
-        let count = bytes.len().max(1).div_ceil(page);
+        let count = bytes.len().max(1).div_ceil(PAGE_SIZE);
         if !self.reserved.contains_key(&slot)
             || self.active.contains_key(&slot)
             || count > self.capacity
@@ -126,16 +143,12 @@ impl Receiver {
         }
         // A small hole at the reserved page must not hide a larger free run.
         // Check the backing of each candidate page at most once.
+        let occupied = self.occupied(Some(slot));
         let mut run = 0;
         let mut unmapped = false;
         let end = (0..self.capacity)
             .find(|&i| {
-                if self.active.values().any(|pages| pages.contains(&i))
-                    || self
-                        .reserved
-                        .iter()
-                        .any(|(&id, &held)| id != slot && held == i)
-                {
+                if occupied[i] {
                     run = 0;
                 } else if !mapped(self.address(i)) {
                     unmapped = true;
@@ -151,11 +164,18 @@ impl Receiver {
                 io::ErrorKind::WouldBlock
             })?;
         let start = end + 1 - count;
-        let mut buffer = vec![0; count * page];
-        buffer[..bytes.len()].copy_from_slice(bytes);
-        let result = self.file.write_all_at(&buffer, (start * page) as u64);
-        parcel::wipe(&mut buffer[..bytes.len()]);
-        result?;
+        let offset = (start * PAGE_SIZE) as u64;
+        if bytes.len() == count * PAGE_SIZE {
+            // Already page-aligned. The caller retains the original Parcel
+            // and its clearing policy, so no transport copy needs wiping.
+            self.file.write_all_at(bytes, offset)?;
+        } else {
+            let mut buffer = vec![0; count * PAGE_SIZE];
+            buffer[..bytes.len()].copy_from_slice(bytes);
+            let result = self.file.write_all_at(&buffer, offset);
+            parcel::wipe(&mut buffer[..bytes.len()]);
+            result?;
+        }
         self.active.insert(slot, start..start + count);
         Ok(self.address(start))
     }
@@ -172,7 +192,6 @@ impl Receiver {
     }
 
     pub(crate) fn clear(&mut self, slot: u32) -> io::Result<()> {
-        let page = crate::subsystems::guest_abi::PAGE_SIZE;
         let slot = slot as usize;
         let pages = self.active.get(&slot).ok_or(io::ErrorKind::InvalidInput)?;
         // Slot order no longer says which extent is last in the file.
@@ -184,10 +203,16 @@ impl Receiver {
             .max()
             .unwrap_or(0);
         if pages.end > remaining {
-            self.file.set_len((remaining * page) as u64)?;
-        } else {
+            self.file.set_len((remaining * PAGE_SIZE) as u64)?;
+        } else if pages.len() == 1 {
+            static ZERO: [u8; PAGE_SIZE] = [0; PAGE_SIZE];
             self.file
-                .write_all_at(&vec![0; pages.len() * page], (pages.start * page) as u64)?;
+                .write_all_at(&ZERO, (pages.start * PAGE_SIZE) as u64)?;
+        } else {
+            self.file.write_all_at(
+                &vec![0; pages.len() * PAGE_SIZE],
+                (pages.start * PAGE_SIZE) as u64,
+            )?;
         }
         self.active.remove(&slot);
         Ok(())
@@ -247,12 +272,12 @@ impl OpenFile {
                     looper.registered = true;
                     // Includes the runtime's own thread setup (JavaVM attach in
                     // Java processes). Reported only when it delays the pool.
-                    if let Some(asked) = self.spawn_requested.take()
-                        && asked.elapsed() >= SLOW_SPAWN
+                    if let Some(delay) = self.spawn_requested.take().map(|asked| asked.elapsed())
+                        && delay >= SLOW_SPAWN
                     {
                         eprintln!(
                             "binder: thread do pool registrada {} ms depois do pedido tid={tid}",
-                            asked.elapsed().as_millis()
+                            delay.as_millis()
                         );
                     }
                 }
@@ -277,13 +302,21 @@ impl OpenFile {
                 .loopers
                 .get(&tid)
                 .is_some_and(|l| (l.entered || l.registered) && !l.exited)
-            || self
-                .loopers
-                .values()
-                .any(|l| l.waiting && !l.exited && (l.entered || l.registered))
-            || self.loopers.values().filter(|l| l.registered).count() >= self.max_threads as usize
+            || self.max_threads == 0
         {
             return false;
+        }
+        // A registered thread still counts against the limit after Exit
+        // until thread_exit removes it. An exited waiter cannot serve work.
+        let mut registered = 0;
+        for looper in self.loopers.values() {
+            if looper.waiting && !looper.exited && (looper.entered || looper.registered) {
+                return false;
+            }
+            registered += u32::from(looper.registered);
+            if registered >= self.max_threads {
+                return false;
+            }
         }
         self.spawn_pending = true;
         self.spawn_requested = Some(std::time::Instant::now());
@@ -308,7 +341,7 @@ impl OpenFile {
         self.receiver = Some(Receiver {
             base,
             file,
-            capacity: len.min(RECEIVER_BYTES) / crate::subsystems::guest_abi::PAGE_SIZE,
+            capacity: len.min(RECEIVER_BYTES) / PAGE_SIZE,
             active: Default::default(),
             reserved: Default::default(),
         });

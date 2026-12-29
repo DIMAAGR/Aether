@@ -83,7 +83,9 @@ pub(super) fn encode_at(
     });
     stubs.extend(plan.pool());
     let pool = tail;
-    let mut inventory = Vec::with_capacity(8 << 10);
+    // Only the pinned inventory check consumes these pairs. Every image
+    // still needs the site count and the same validation and adaptation.
+    let mut inventory = expected_sites.map(|expected| (expected, Vec::with_capacity(8 << 10)));
     let mut sites = 0;
     let words = file[text.clone()]
         .chunks_exact(4)
@@ -92,8 +94,10 @@ pub(super) fn encode_at(
         if !matches!(op & !31, MRS | MSR) {
             continue;
         }
-        inventory.extend((pc as u32).to_le_bytes());
-        inventory.extend(op.to_le_bytes());
+        if let Some((_, inventory)) = &mut inventory {
+            inventory.extend((pc as u32).to_le_bytes());
+            inventory.extend(op.to_le_bytes());
+        }
         sites += 1;
         let location = tail
             .checked_add(stubs.len())
@@ -116,7 +120,7 @@ pub(super) fn encode_at(
     while stubs.len() % 8 != 0 {
         stubs.extend(NOP.to_le_bytes());
     }
-    if expected_sites.is_some_and(|expected| expected != sha256_hex(&inventory)) {
+    if inventory.is_some_and(|(expected, bytes)| expected != sha256_hex(&bytes)) {
         return Err(io::Error::other("sítios TLS divergem do inventário LLVM"));
     }
     Ok(Adapted {

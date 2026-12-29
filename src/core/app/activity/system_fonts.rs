@@ -24,13 +24,16 @@ pub(super) fn map() -> io::Result<(Arc<File>, u64)> {
 }
 
 fn share(path: &Path, digest: &str, size: u64) -> io::Result<(Arc<File>, u64)> {
-    let mut bytes = Vec::with_capacity(size as usize + 1);
-    File::options()
+    // Reject a substituted pipe before the app's bind waits for a writer.
+    let input = File::options()
         .read(true)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(path)?
-        .take(size + 1)
-        .read_to_end(&mut bytes)?;
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    if !input.metadata()?.is_file() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut bytes = Vec::with_capacity(size as usize + 1);
+    input.take(size + 1).read_to_end(&mut bytes)?;
     // The checked bytes are the ones copied: the file is not read again.
     if bytes.len() as u64 != size || sha256_hex(&bytes) != digest {
         return Err(io::ErrorKind::InvalidData.into());

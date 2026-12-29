@@ -95,6 +95,16 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Binder receiver and policy frames](../research/reconstrucao/tdd_binder_arena.md).** BA1–4 and COST4 passed. Range map visits fell from 324 to 24 for reservation and 400 to 25 for publication. Policy requests retain independent decisions. Both offline locked CLI checks passed with warnings.
+
+**2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [Property publication](../research/reconstrucao/tdd_properties_area.md).** PRP1–6 passed. Serial prefix reads fell from 131072 to 240 bytes. No transient mappings for offline edits.
+
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Startup inputs and memory snapshots](../research/reconstrucao/tdd_core_inputs.md).** CI1–5 passed. Bounded helper reads, FIFO refusal and no process vector clone below the physical peak.
+
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Conditional site inventories](../research/reconstrucao/tdd_host_context.md).** HC1–2 passed on inert data. Skipped unused inventory buffers without changing required checks.
+
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Fixed image catalog](../research/reconstrucao/tdd_thread_pointer.md).** TP1–2 passed. One ART catalog lookup and 3 page size calls instead of 45 in a synthetic inspection.
+
 **2026-12-29 · [AET-247](../../tasks/247-admissao-identidade.md) · [PermissionInfo differential fixture](../research/reconstrucao/tdd_parcel_info.md).** Unsigned Android 35 fixture built and alignment verified. PIF6 passed with synthetic captures only. Device comparison pending.
 
 **2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [Settings reads and generation slots](../research/reconstrucao/tdd_settings_table.md).** STB1–5 passed. Slot accesses fell from 527873 to 2049, tracked reads use a single lookup. No Android run.

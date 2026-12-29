@@ -152,7 +152,8 @@ fn add_svc(
     expected: Option<&str>,
     thread_sites: Option<[usize; 2]>,
 ) -> io::Result<()> {
-    let mut inventory = Vec::new();
+    // The optional digest covers original sites, never the generated gates.
+    let mut inventory = expected.map(|hash| (hash, Vec::new()));
     for pc in text.step_by(4) {
         let word = u32::from_le_bytes(original[pc..pc + 4].try_into().unwrap());
         if word & 0xffe0001f != 0xd4000001 {
@@ -161,8 +162,10 @@ fn add_svc(
         if word != 0xd4000001 {
             return Err(io::Error::other("imediato SVC inesperado"));
         }
-        inventory.extend((pc as u32).to_le_bytes());
-        inventory.extend(word.to_le_bytes());
+        if let Some((_, inventory)) = &mut inventory {
+            inventory.extend((pc as u32).to_le_bytes());
+            inventory.extend(word.to_le_bytes());
+        }
         let slot = tail + code.stubs.len();
         let mut gate = stub(MRS, slot, code.text_base + pc + 4)?;
         gate[12..16].copy_from_slice(&NOP.to_le_bytes());
@@ -200,7 +203,7 @@ fn add_svc(
         code.file[pc..pc + 4].copy_from_slice(&branch(code.text_base + pc, slot)?.to_le_bytes());
         code.stubs.extend(gate);
     }
-    if expected.is_some_and(|hash| hash != sha256_hex(&inventory)) {
+    if inventory.is_some_and(|(hash, bytes)| hash != sha256_hex(&bytes)) {
         return Err(io::Error::other("inventário SVC divergente"));
     }
     Ok(())

@@ -204,7 +204,7 @@ impl Policy {
 
     pub(super) fn context_manager(&mut self, principal: FixturePrincipal) -> std::io::Result<bool> {
         let context = principal.context();
-        self.query(&format!("{context} {context} binder set_context_mgr"))
+        self.query(format_args!("{context} {context} binder set_context_mgr"))
     }
 
     pub(super) fn manage_display(&mut self, principal: FixturePrincipal) -> std::io::Result<bool> {
@@ -221,7 +221,7 @@ impl Policy {
             "u:object_r:surfaceflinger_service:s0 service_manager find",
             "u:r:surfaceflinger:s0 binder call",
         ] {
-            if !self.query(&format!("{caller} {access}"))? {
+            if !self.query(format_args!("{caller} {access}"))? {
                 return Ok(false);
             }
         }
@@ -235,7 +235,7 @@ impl Policy {
         if !matches!(principal, FixturePrincipal::SystemServer) {
             return Ok(false);
         }
-        self.query(&format!("enable-verity {}", principal.context()))
+        self.query(format_args!("enable-verity {}", principal.context()))
     }
 
     pub(super) fn suspend_blocker(&mut self, principal: FixturePrincipal) -> std::io::Result<bool> {
@@ -248,7 +248,7 @@ impl Policy {
             "u:r:system_suspend:s0 binder call",
             "u:r:system_suspend:s0 binder transfer",
         ] {
-            if !self.query(&format!("{caller} {access}"))? {
+            if !self.query(format_args!("{caller} {access}"))? {
                 return Ok(false);
             }
         }
@@ -262,7 +262,7 @@ impl Policy {
         if !matches!(caller, FixturePrincipal::SystemServer) {
             return Ok(false);
         }
-        self.query(&format!(
+        self.query(format_args!(
             "{} {} keystore2 change_user",
             caller.context(),
             FixturePrincipal::Keystore.context()
@@ -277,7 +277,7 @@ impl Policy {
         if !matches!(caller, FixturePrincipal::SystemServer) {
             return Ok(false);
         }
-        self.query(&format!(
+        self.query(format_args!(
             "{} u:object_r:locksettings_key:s0 keystore2_key {operation}",
             caller.context()
         ))
@@ -288,7 +288,7 @@ impl Policy {
         caller: FixturePrincipal,
         target: FixturePrincipal,
     ) -> std::io::Result<bool> {
-        self.query(&format!(
+        self.query(format_args!(
             "{} {} binder call",
             caller.context(),
             target.context()
@@ -300,7 +300,7 @@ impl Policy {
         caller: FixturePrincipal,
         target: FixturePrincipal,
     ) -> std::io::Result<bool> {
-        self.query(&format!(
+        self.query(format_args!(
             "{} {} binder transfer",
             caller.context(),
             target.context()
@@ -312,7 +312,7 @@ impl Policy {
         recipient: FixturePrincipal,
         opener: FixturePrincipal,
     ) -> std::io::Result<bool> {
-        self.query(&format!(
+        self.query(format_args!(
             "{} {} fd use",
             recipient.context(),
             opener.context()
@@ -321,9 +321,9 @@ impl Policy {
 
     pub(super) fn reach_zygote(&mut self) -> std::io::Result<bool> {
         let caller = FixturePrincipal::SystemServer.context();
-        Ok(self.query(&format!(
+        Ok(self.query(format_args!(
             "{caller} u:object_r:zygote_socket:s0 sock_file write"
-        ))? && self.query(&format!(
+        ))? && self.query(format_args!(
             "{caller} u:r:zygote:s0 unix_stream_socket connectto"
         ))?)
     }
@@ -331,9 +331,9 @@ impl Policy {
     /// Whether the caller may connect to the lmkd socket.
     pub(super) fn reach_lmkd(&mut self, caller: FixturePrincipal) -> std::io::Result<bool> {
         let caller = caller.context();
-        Ok(self.query(&format!(
+        Ok(self.query(format_args!(
             "{caller} u:object_r:lmkd_socket:s0 sock_file write"
-        ))? && self.query(&format!(
+        ))? && self.query(format_args!(
             "{caller} u:r:lmkd:s0 unix_stream_socket connectto"
         ))?)
     }
@@ -342,8 +342,8 @@ impl Policy {
     pub(super) fn end_process(&mut self, target: FixturePrincipal) -> std::io::Result<bool> {
         let lmkd = FixturePrincipal::Lmkd.context();
         let target = target.context();
-        Ok(self.query(&format!("{lmkd} {target} file write"))?
-            && self.query(&format!("{lmkd} {target} process sigkill"))?)
+        Ok(self.query(format_args!("{lmkd} {target} file write"))?
+            && self.query(format_args!("{lmkd} {target} process sigkill"))?)
     }
 
     pub(super) fn set_manager_readiness(
@@ -358,14 +358,14 @@ impl Policy {
         caller: FixturePrincipal,
         target: &str,
     ) -> std::io::Result<bool> {
-        self.query(&format!(
+        self.query(format_args!(
             "{} {target} property_service set",
             caller.context()
         ))
     }
 
     pub(super) fn access_vector(&mut self, query: &str) -> std::io::Result<Option<[u32; 6]>> {
-        self.exchange(query, |channel, code| match code {
+        self.exchange(format_args!("{query}"), |channel, code| match code {
             2 => Ok(None),
             3 => {
                 let mut payload = [0; 24];
@@ -379,7 +379,7 @@ impl Policy {
         })
     }
 
-    fn query(&mut self, query: &str) -> std::io::Result<bool> {
+    fn query(&mut self, query: std::fmt::Arguments<'_>) -> std::io::Result<bool> {
         self.exchange(query, |_, code| match code {
             0 => Ok(false),
             1 => Ok(true),
@@ -389,20 +389,25 @@ impl Policy {
 
     fn exchange<T>(
         &mut self,
-        query: &str,
+        query: std::fmt::Arguments<'_>,
         read_response: impl FnOnce(&mut UnixStream, u8) -> std::io::Result<T>,
     ) -> std::io::Result<T> {
         if !self.usable {
             return Err(ErrorKind::NotConnected.into());
         }
-        if query.len() >= 1024 {
-            return Err(ErrorKind::InvalidInput.into());
-        }
-        let mut frame = Vec::with_capacity(query.len() + 2);
-        frame.extend_from_slice(&(query.len() as u16).to_le_bytes());
-        frame.extend_from_slice(query.as_bytes());
+        // Endpoints share this channel under the broker's policy lock. Build
+        // one length-prefixed request in place. Reject an oversized query
+        // before sending any bytes, without poisoning subsequent decisions.
+        const MAX_QUERY: usize = 1023;
+        let mut frame = [0u8; 2 + MAX_QUERY];
+        let mut output = &mut frame[2..];
+        output
+            .write_fmt(query)
+            .map_err(|_| ErrorKind::InvalidInput)?;
+        let len = MAX_QUERY - output.len();
+        frame[..2].copy_from_slice(&(len as u16).to_le_bytes());
         let mut code = [0];
-        let result = self.channel.write_all(&frame).and_then(|()| {
+        let result = self.channel.write_all(&frame[..2 + len]).and_then(|()| {
             self.channel.read_exact(&mut code)?;
             read_response(&mut self.channel, code[0])
         });
@@ -423,9 +428,12 @@ pub(crate) fn visual_property_policy(
 ) -> std::io::Result<UnixStream> {
     let mut policy = Policy::new(channel)?;
     let mut expect = |source: &str, label: &str, perm: &str, expected: bool| {
-        let request = format!("u:r:{source}:s0 u:object_r:{label}:s0 file {perm}");
-        if policy.query(&request)? != expected {
-            return Err(std::io::Error::new(ErrorKind::PermissionDenied, request));
+        let request = format_args!("u:r:{source}:s0 u:object_r:{label}:s0 file {perm}");
+        if policy.query(request)? != expected {
+            return Err(std::io::Error::new(
+                ErrorKind::PermissionDenied,
+                request.to_string(),
+            ));
         }
         Ok(())
     };

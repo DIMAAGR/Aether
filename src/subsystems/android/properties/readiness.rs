@@ -114,14 +114,14 @@ fn number(socket: &mut UnixStream) -> io::Result<u32> {
     Ok(u32::from_le_bytes(word))
 }
 
-fn text(socket: &mut UnixStream, limit: usize) -> io::Result<Vec<u8>> {
+// Consume the entire admitted field even for a mismatch. A truncated
+// request must still fail the read instead of receiving a denial status.
+fn matches_text<const LIMIT: usize>(socket: &mut UnixStream, expected: &[u8]) -> io::Result<bool> {
     let length = number(socket)? as usize;
-    if length > limit {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
-    let mut bytes = vec![0; length];
-    socket.read_exact(&mut bytes)?;
-    Ok(bytes)
+    let mut bytes = [0; LIMIT];
+    let field = bytes.get_mut(..length).ok_or(io::ErrorKind::InvalidInput)?;
+    socket.read_exact(field)?;
+    Ok(field == expected)
 }
 
 pub(crate) fn serve_readiness(
@@ -138,7 +138,9 @@ pub(crate) fn serve_readiness(
     };
     let status = if command != SETPROP2 {
         ERROR_INVALID_CMD
-    } else if text(&mut socket, 128)? != NAME.as_bytes() || text(&mut socket, 91)? != b"true" {
+    } else if !matches_text::<128>(&mut socket, NAME.as_bytes())?
+        || !matches_text::<91>(&mut socket, b"true")?
+    {
         ERROR_PERMISSION_DENIED
     } else {
         match publish() {

@@ -16,10 +16,22 @@ pub struct Snapshot {
 
 impl Snapshot {
     fn new(processes: Vec<Process>) -> Self {
+        // A single missing FD count invalidates that total only. Keep
+        // accumulating memory and threads for the entire concurrent tree.
+        let (bytes, threads, fds) = processes.iter().fold(
+            (0, 0, Some(0)),
+            |(bytes, threads, fds), p| {
+                (
+                    bytes + p.footprint,
+                    threads + u64::from(p.threads),
+                    fds.zip(p.fds).map(|(n, value)| n + u64::from(value)),
+                )
+            },
+        );
         Self {
-            bytes: processes.iter().map(|p| p.footprint).sum(),
-            threads: processes.iter().map(|p| u64::from(p.threads)).sum(),
-            fds: processes.iter().map(|p| p.fds.map(u64::from)).sum(),
+            bytes,
+            threads,
+            fds,
             processes,
         }
     }
@@ -57,7 +69,11 @@ impl Record {
             let tree = session_usage::snapshot().map_err(|e| e.to_string())?;
             let shared = session_usage::shared_bytes(&tree)
                 .map_err(|e| {
-                    eprintln!("bench: regiões compartilhadas indisponíveis: {e}");
+                    // A closed diagnostic stream must not interrupt retirement.
+                    let _ = writeln!(
+                        io::stderr(),
+                        "bench: regiões compartilhadas indisponíveis: {e}"
+                    );
                 })
                 .ok();
             let end = uptime_ns().map_err(|e| e.to_string())?;
@@ -69,7 +85,7 @@ impl Record {
             })
         });
         if let Err(error) = result {
-            eprintln!("bench: repouso indisponível: {error}");
+            let _ = writeln!(io::stderr(), "bench: repouso indisponível: {error}");
         }
     }
 }
@@ -87,6 +103,14 @@ pub(super) struct Observer {
 
 impl Observer {
     fn add(&mut self, snapshot: Snapshot) {
+        if self.observe(&snapshot) {
+            self.peak = Some(snapshot);
+        }
+    }
+
+    // Account for every sample. Only a strict physical peak needs a new
+    // owned snapshot, and finish still owes callers the original idle tree.
+    fn observe(&mut self, snapshot: &Snapshot) -> bool {
         self.max_processes = self.max_processes.max(snapshot.processes.len());
         self.max_threads = self.max_threads.max(snapshot.threads);
         if let Some(fds) = snapshot.fds {
@@ -103,10 +127,8 @@ impl Observer {
                 })
                 .or_insert_with(|| p.clone());
         }
-        if self.peak.as_ref().is_none_or(|p| p.bytes < snapshot.bytes) {
-            self.peak = Some(snapshot);
-        }
         self.samples += 1;
+        self.peak.as_ref().is_none_or(|p| p.bytes < snapshot.bytes)
     }
 
     pub(super) fn launch(run: impl FnOnce() -> io::Result<bool>) -> io::Result<(Self, i64)> {
@@ -161,7 +183,12 @@ impl Observer {
         {
             return Err(io::Error::other("repouso incompleto ou processo ausente"));
         }
-        self.add(Snapshot::new(idle.snapshot.processes.clone()));
+        if self.observe(&idle.snapshot) {
+            self.peak = Some(Snapshot {
+                processes: idle.snapshot.processes.clone(),
+                ..idle.snapshot
+            });
+        }
         Ok(Memory {
             peak: self.peak.take().ok_or_else(invalid)?,
             max_processes: self.max_processes,
