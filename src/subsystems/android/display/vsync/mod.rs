@@ -18,6 +18,14 @@ use std::{
     time::Duration,
 };
 
+mod cadence;
+mod subscriptions;
+
+#[cfg(test)]
+use cadence::{acquired_limit, monotonic_ns};
+pub(super) use cadence::{latest, max_acquired_buffers};
+pub(super) use subscriptions::connect;
+
 const NANOS_PER_SECOND: u64 = 1_000_000_000;
 const MAX_CONNECTIONS: usize = 16;
 const REQUEST_NEXT: u8 = 1;
@@ -39,39 +47,6 @@ impl Refresh {
         frames: 60,
         seconds: 1,
     };
-
-    fn phase(self, now: u64) -> u64 {
-        let second = u128::from(self.seconds) * u128::from(NANOS_PER_SECOND);
-        (u128::from(now) * u128::from(self.frames) / second) as u64
-    }
-
-    fn deadline(self, index: u64) -> u64 {
-        let second = u128::from(self.seconds) * u128::from(NANOS_PER_SECOND);
-        (u128::from(index) * second).div_ceil(u128::from(self.frames)) as u64
-    }
-
-    /// In nanoseconds, rounded up.
-    pub(super) const fn period(self) -> i64 {
-        (self.seconds as u64 * NANOS_PER_SECOND).div_ceil(self.frames as u64) as i64
-    }
-
-    pub(super) fn hz(self) -> f32 {
-        (f64::from(self.frames) / f64::from(self.seconds)) as f32
-    }
-}
-
-// Android 15 SurfaceFlinger::calculateMaxAcquiredBufferCount. Our only
-// timeline gives the application until the next pulse and schedules no
-// separate scanout stage. The platform minimum is one acquired buffer.
-pub(super) fn max_acquired_buffers(refresh: Refresh) -> i32 {
-    let period = refresh.period() as u64;
-    let app_budget = period;
-    let compositor_budget = 0;
-    acquired_limit(period, app_budget + compositor_budget)
-}
-
-fn acquired_limit(period: u64, latency: u64) -> i32 {
-    latency.div_ceil(period).saturating_sub(1).max(1) as i32
 }
 
 #[test]
@@ -82,242 +57,15 @@ fn acquired_limit_rounds_up_partial_pipeline_stages() {
     assert_eq!(acquired_limit(10, 40), 3);
 }
 
-fn monotonic_ns() -> io::Result<u64> {
-    let (seconds, nanos) = clock_time(Clock::Monotonic)?;
-    Ok(seconds as u64 * NANOS_PER_SECOND + nanos as u64)
-}
-
 struct Connection(Arc<AtomicUsize>);
-
-impl Drop for Connection {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Relaxed);
-    }
-}
 
 // BitTube gives the consumer a dup of the sender for local events. Shut
 // down the shared write side when the service loses its grant or the node.
 pub(super) struct BitTubeSender(PacketStream);
 
-impl Drop for BitTubeSender {
-    fn drop(&mut self) {
-        let _ = self.0.shutdown(std::net::Shutdown::Write);
-    }
-}
-
-// Android 15 r1 DisplayEventReceiver::Event, ARM64. Logical display 0,
-// one predicted timeline, no claim about an actual presentation.
-fn event(timestamp: u64, index: u64, next: u64) -> [u8; 216] {
-    let mut bytes = [0; 216];
-    bytes[..4].copy_from_slice(b"nysv"); // fourcc('v','s','y','n') in little endian
-    bytes[16..24].copy_from_slice(&timestamp.to_le_bytes());
-    bytes[24..28].copy_from_slice(&(index as u32).to_le_bytes());
-    bytes[32..40].copy_from_slice(&(next - timestamp).to_le_bytes());
-    bytes[44..48].copy_from_slice(&1u32.to_le_bytes());
-    bytes[48..56].copy_from_slice(&index.to_le_bytes());
-    bytes[56..64].copy_from_slice(&next.to_le_bytes());
-    bytes[64..72].copy_from_slice(&next.to_le_bytes());
-    bytes
-}
-
-// Same logical timeline as the BitTube event, sampled synchronously.
-// ParcelableVsyncEventData has a presence marker but no AIDL size prefix.
-pub(super) fn latest(
-    view: &super::DisplayView,
-    reply: &mut crate::subsystems::android::binder::wire::Writer,
-) -> io::Result<()> {
-    let config = view.configuration().ok_or(ErrorKind::NotConnected)?;
-    let cadence = config.refresh;
-    let index = cadence.phase(monotonic_ns()?);
-    let next = cadence.deadline(index + 1);
-    reply
-        .i32(1)
-        .i64((next - cadence.deadline(index)) as i64)
-        .i32(0)
-        .i32(1)
-        .i64(index as i64)
-        .i64(next as i64)
-        .i64(next as i64);
-    Ok(())
-}
-
 pub(super) struct Events {
     control: Connected,
     pair: Option<[File; 2]>,
-}
-
-impl Events {
-    pub(super) fn new(view: &super::DisplayView) -> io::Result<Self> {
-        use std::os::fd::OwnedFd;
-        let config = view.configuration().ok_or(ErrorKind::NotConnected)?;
-        let revoked = view
-            .disconnection
-            .upgrade()
-            .ok_or(ErrorKind::NotConnected)?
-            .try_clone()?;
-        let count = view
-            .vsync_connections
-            .upgrade()
-            .ok_or(ErrorKind::NotConnected)?;
-        let (rx, tx) = UnixStream::pair()?;
-        let sender = PacketStream::new(tx.try_clone()?)?;
-        let control = connect(
-            revoked,
-            view.lifetime.clone(),
-            config.refresh,
-            &count,
-            Some(BitTubeSender(sender)),
-        )?;
-        Ok(Self {
-            control: Connected::new(control)?,
-            pair: Some([rx, tx].map(|s| File::from(OwnedFd::from(s)))),
-        })
-    }
-
-    pub(super) fn steal(&mut self) -> Option<[File; 2]> {
-        self.pair.take()
-    }
-
-    pub(super) fn request(&self) -> io::Result<()> {
-        match self.control.send(&[REQUEST_NEXT])? {
-            1 => Ok(()),
-            _ => Err(ErrorKind::BrokenPipe.into()),
-        }
-    }
-}
-
-pub(super) fn connect(
-    revoked: File,
-    lifetime: Weak<DisplayLifetime>,
-    refresh: Refresh,
-    connections: &Arc<AtomicUsize>,
-    tube: Option<BitTubeSender>,
-) -> io::Result<UnixStream> {
-    let owner = lifetime.upgrade().ok_or(ErrorKind::NotConnected)?;
-    let mut live = owner.lock().unwrap_or_else(|error| error.into_inner());
-    if live.writer.is_none() {
-        return Err(ErrorKind::NotConnected.into());
-    }
-    let mut collection = if let Some(collection) = &mut live.vsync_workers {
-        // Limit retained completions as well as live subscriptions. Join
-        // only finished workers when opening another connection.
-        while let Some(index) = collection
-            .workers
-            .iter()
-            .position(|worker| worker.is_finished())
-        {
-            if collection.workers.swap_remove(index).join().is_err() {
-                collection.failed = true;
-                return Err(io::Error::other("vsync worker"));
-            }
-        }
-        if collection.workers.len() >= MAX_CONNECTIONS {
-            return Err(ErrorKind::WouldBlock.into());
-        }
-        Some(live)
-    } else {
-        // The reference display retains its original detached workers.
-        drop(live);
-        None
-    };
-    // Keep the MSRV until AtomicUsize::try_update is available there.
-    #[allow(deprecated)]
-    let reserved = connections.fetch_update(Relaxed, Relaxed, |count| {
-        (count < MAX_CONNECTIONS).then_some(count + 1)
-    });
-    reserved.map_err(|_| ErrorKind::WouldBlock)?;
-    let connection = Connection(Arc::clone(connections));
-    let (host, guest) = UnixStream::pair()?;
-    let host = Connected::new(host)?;
-    let queue = ReadQueue::new()?;
-    queue.change(host.as_fd(), Some(CLIENT))?;
-    queue.change(revoked.as_fd(), Some(REVOKED))?;
-    let worker = std::thread::Builder::new()
-        .name("android-display-vsync".into())
-        .spawn(move || {
-            let _connection = connection;
-            let _ = serve(host, revoked, lifetime, queue, refresh, tube);
-        })?;
-    if let Some(live) = &mut collection {
-        live.vsync_workers.as_mut().unwrap().workers.push(worker);
-    }
-    Ok(guest)
-}
-
-fn serve(
-    host: Connected,
-    revoked: File,
-    lifetime: Weak<DisplayLifetime>,
-    queue: ReadQueue,
-    cadence: Refresh,
-    tube: Option<BitTubeSender>,
-) -> io::Result<()> {
-    // Keep the registered descriptor alive until after the wait loop.
-    let _revoked = revoked;
-    let mut pending = None;
-    loop {
-        let timeout = if let Some(index) = pending {
-            Some(Duration::from_nanos(
-                cadence.deadline(index).saturating_sub(monotonic_ns()?),
-            ))
-        } else {
-            None
-        };
-        let ready = match queue.wait(2, timeout) {
-            Ok(ready) => ready,
-            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error),
-        };
-        if ready
-            .iter()
-            .any(|event| event.token == REVOKED || event.error || event.hangup)
-        {
-            return Ok(());
-        }
-        if !ready.is_empty() {
-            let mut requests = [0; 64];
-            let count = host.receive(&mut requests, false, false)?.count;
-            if count == 0 {
-                return Ok(());
-            }
-            if requests[..count]
-                .iter()
-                .any(|&request| request != REQUEST_NEXT)
-            {
-                return Err(ErrorKind::InvalidData.into());
-            }
-            if pending.is_none() {
-                pending = Some(cadence.phase(monotonic_ns()?) + 1);
-            }
-        }
-        if let Some(index) = pending {
-            let current = cadence.phase(monotonic_ns()?);
-            if current >= index {
-                // Collapse a missed wakeup into the most recent elapsed pulse.
-                let timestamp = cadence.deadline(current);
-                let next = cadence.deadline(current + 1);
-                let mut record = [0; 24];
-                for (field, value) in record.chunks_exact_mut(8).zip([timestamp, current, next]) {
-                    field.copy_from_slice(&value.to_le_bytes());
-                }
-                let Some(lifetime) = lifetime.upgrade() else {
-                    return Ok(());
-                };
-                let live = lifetime.lock().unwrap_or_else(|error| error.into_inner());
-                if live.writer.is_none() {
-                    return Ok(());
-                }
-                // Serialize the nonblocking send with revocation. The queue
-                // may have timed out just before the disconnect arrived.
-                if let Some(sender) = &tube {
-                    sender.0.try_send_record(&event(timestamp, current, next))?;
-                } else if host.send(&record)? != record.len() {
-                    return Err(ErrorKind::BrokenPipe.into());
-                }
-                pending = None;
-            }
-        }
-    }
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@ import unittest
 
 from .selecao import ROOT, function, pilot
 
-SOURCE = ROOT / "src/core/app/activity.rs"
+SOURCE = ROOT / "src/core/app/activity/mod.rs"
 
 COLLECTION = r"""
 use std::{cell::RefCell,io::{self,ErrorKind},path::Path};

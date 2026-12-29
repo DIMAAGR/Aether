@@ -148,7 +148,7 @@ fn main(){
 ''')
 
     def test_callbacks(self):
-        manager = (DISPLAY / "display_manager.rs").read_text()
+        manager = (DISPLAY / "display_manager/callbacks.rs").read_text()
         pilot(BINDER + r'''
 use std::cell::RefCell;
 const EVENT_FLAG_DISPLAY_CHANGED:i64=4;

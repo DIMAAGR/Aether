@@ -6,15 +6,18 @@ from .properties_area import METER
 from .selecao import PACKAGE, function, pilot
 
 
-def settings(name=""):
-    return (PACKAGE / "settings" / name if name else PACKAGE / "settings").with_suffix(".rs").read_text()
+def settings(name="mod"):
+    return (PACKAGE / "settings" / name).with_suffix(".rs").read_text()
 
 
 def native(main):
-    src = settings("initial")
-    # Include the production helpers as well as the original adapter signatures.
-    abi = part(src, "// An admitted app", "#[test]")
-    selection = part(src, "/// NativeLibrariesIterator", "#[test]")
+    src = settings("initial/libraries")
+    adapters = settings("initial/mod")
+    # Both frozen adapters still exercise the production selectors.
+    abi = part(src, "// An admitted app", "/// NativeLibrariesIterator")
+    abi += part(adapters, "#[cfg(test)]\nfn app_abi", "#[test]")
+    selection = part(src, "/// NativeLibrariesIterator", "impl<'a> Application")
+    selection += part(adapters, "#[cfg(test)]\nfn copied_libraries", "#[test]")
     methods = part(src, "    /// The ABI of the whole app", "    pub(crate) fn inventory(")
     methods += part(src, "    /// Libraries that NativeLibraryHelper", "    pub(crate) fn code_path(")
     abi = abi.replace("#[cfg(test)]", "")
@@ -112,7 +115,7 @@ class PackageSettings(unittest.TestCase):
 """)
 
     def test_roster(self):
-        src = settings()
+        src = settings("listing")
         pilot(METER + r"""
 mod app_info {
     pub const PRIVATE_FLAG_PRIVILEGED:i32=1;
@@ -126,7 +129,7 @@ mod app_info {
 mod settings {
 use std::{io,collections::BTreeMap};
 type Attributes<'a>=BTreeMap<&'a[u8],(u8,&'a[u8])>;
-""" + part(src, "fn system_se_info", "#[derive(Clone, Debug, PartialEq)]") + r"""
+""" + src[src.index("fn system_se_info"):] + r"""
 pub fn run(){
     let flags=3u32.to_be_bytes();
     let version=7i64.to_be_bytes();
@@ -242,9 +245,11 @@ fn main(){settings::run()}
         xml = xml.replace('#[cfg(any(test, feature = "keystore"))]', '')
         xml = counter(xml, part(xml, "pub(super) fn named_records<'a>(", "\n    read_records"), "PASSES")
         projections = part(settings(), "use super::super::binary_xml", "\n#[cfg(test)]\npub(crate) use tests")
+        for unit in ("identity", "listing", "restrictions"):
+            projections += "\n" + settings(unit).split("use super::*;", 1)[1]
         projections = projections.replace("#[cfg(test)]", "")
         writer = part(settings("entry"), "#[derive(Default)]", "pub(super) fn start_package")
-        tail = part(settings("initial"), "// Reopen through", "\n    }\n}")
+        tail = part(settings("initial/publication"), "// Reopen through", "\n    }\n}")
         pilot(METER + r"""
 static PASSES:AtomicUsize=AtomicUsize::new(0);
 static CHANGE:AtomicUsize=AtomicUsize::new(0);
@@ -357,9 +362,10 @@ fn main(){android::package::settings::initial::run()}
 """)
 
     def test_stamps(self):
-        src = settings("initial")
+        src = settings("initial/mod")
         dates = part(src, "#[derive(Clone, Copy)]\nstruct Stamp {" if "#[derive(Clone, Copy)]\nstruct Stamp {" in src else "struct Stamp {", "pub(crate) struct Application")
         dates = dates.replace("#[cfg(test)]", "")
+        src = settings("initial/publication")
         fresh = part(src, "        let packages =", "        use crate::android::installd::DataRequest;")
         update = part(src, "        let domains = crate::android::binary_xml::domain_ids(before)?;", "\n    }\n}")
         writer = part(src, "impl Scan<'_> {", "            if let Some(i) = index {")

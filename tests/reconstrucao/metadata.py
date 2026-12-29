@@ -27,7 +27,7 @@ class Observations(unittest.TestCase):
             (ACTIVITY / "role_apex.rs", "fn replace(", "file.set_len(", "file", "links"),
             (ACTIVITY / "snapshot.rs", "for name in [READY, SERIAL]", "file.write_all(", "file", "exact"),
             (ACTIVITY / "visual.rs", "fn read_bounded(", "let mut bytes =", "file", "limit"),
-            (ROOT / "subsystems/android/package/signature.rs", "fn verifier(", "let mut jar = Vec::new()", "input", "limit"),
+            (ROOT / "subsystems/android/package/signature/verifier.rs", "fn verifier(", "let mut jar = Vec::new()", "input", "limit"),
         ]
         program = r"""
 use std::{cell::Cell,io};

@@ -36,7 +36,8 @@ struct LayoutParams {
 
 def geometry(case):
     text = (DISPLAY / "window_session/dialog.rs").read_text()
-    scene = (DISPLAY / "scene.rs").read_text().replace("pub(super) fn", "pub(crate) fn")
+    scene = (DISPLAY / "scene/geometry.rs").read_text().replace(
+        "pub(in super::super) fn", "pub(crate) fn").replace("super::super::", "super::")
     text = text.replace("fn is_inert_app(attrs: &LayoutParams) -> bool {",
                         "fn is_inert_app(attrs: &LayoutParams) -> bool { super::INERT_CALLS.fetch_add(1,super::Relaxed);")
     base = COMMON.replace("mod scene {", """mod scene {

@@ -33,3 +33,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_limited_file.md). E28 e histórico do Admin. Pilotos de leitura, link, FIFO, troca e limite passaram.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_400d877a.md). CLI separada e T17 conferida em oito combinações nos dois tipos. Saída Lab histórica mantém argumentos.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_android_session.md). E58 com posse do canal em erro e sucesso, pré-condições e gramática separadas e uma leitura de cada tabela na entrada.

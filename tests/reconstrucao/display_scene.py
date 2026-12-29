@@ -11,15 +11,22 @@ DISPLAY = ANDROID / "display"
 
 def exercise(case, *, wire=False):
     def setup(directory):
-        source = (DISPLAY / "scene.rs").read_text().split("#[cfg(test)]")[0]
+        scene = DISPLAY / "scene"
+        target = directory / "scene"
+        target.mkdir()
+        source = (scene / "mod.rs").read_text().split("#[cfg(test)]")[0]
         order = "PartialOrd, Ord)]\npub(super) struct LayerId"
         assert source.count(order) == 1
         source = source.replace(order, "PartialOrd)]\npub(super) struct LayerId")
-        submit = "pub(super) fn may_submit(&self, id: LayerId, uid: u32, pid: u32) -> bool {"
-        assert source.count(submit) == 1
-        source = source.replace(submit, submit + "\nSUBMITS.fetch_add(1, Relaxed);")
+        for name in ("geometry.rs", "channels.rs", "transaction.rs", "layers.rs"):
+            (target / name).write_text((scene / name).read_text())
+        producer = (scene / "producer.rs").read_text()
+        submit = "pub(in super::super) fn may_submit(&self, id: LayerId, uid: u32, pid: u32) -> bool {"
+        assert producer.count(submit) == 1
+        producer = producer.replace(submit, submit + "\nSUBMITS.fetch_add(1, Relaxed);")
+        (target / "producer.rs").write_text(producer)
         source += SCENE
-        (directory / "scene.rs").write_text(source + ("" if wire else case))
+        (target / "mod.rs").write_text(source + ("" if wire else case))
         if wire:
             raw = (ANDROID / "binder/wire.rs").read_text().split("#[cfg(test)]")[0]
             marker = "pub(crate) fn null_binder(&mut self) {"

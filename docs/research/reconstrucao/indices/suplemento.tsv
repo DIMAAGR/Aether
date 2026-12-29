@@ -49,6 +49,7 @@ tools/architecture/metrics.rs	AET-242	Análise estrutural e oráculos imutáveis
 tools/architecture/migration.py	AET-253	Reconciliação da árvore proposta com o índice
 tools/architecture/review.py	AET-242	Análise estrutural e oráculos imutáveis da campanha
 tools/architecture/test_focused.py	AET-242	Análise estrutural e oráculos imutáveis da campanha
+tools/architecture/test_activity_identity.py	AET-242	Identidade da fachada de activity e da árvore protegida do Binder
 tools/architecture/test_governance.py	AET-242	Controles negativos de governança, escopos e matriz
 tools/architecture/test_inventory.py	AET-242	Análise estrutural e oráculos imutáveis da campanha
 tools/architecture/test_migration.py	AET-253	Contraprovas da contabilidade de migração

@@ -57,3 +57,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_binder_migration.md). Corte do domínio Binder com sete origens contendo legado. Listas idênticas antes e depois, WIRE4 passou em 034148.kMItndY6.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_400d877a.md). Separados startup, regime e composição dos processos. Recibo limitado à subárvore de app_worker. Check com keystore passou.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_activity_identity.md). Fachada de activity, bootstrap e provision com seis controles e igualdade de catálogos. Pendente a divisão da composição.

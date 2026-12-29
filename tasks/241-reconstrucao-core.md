@@ -160,3 +160,5 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_d2043649.md). 7.746 decisões e 1.010 seletores registrados. 37 de 130 redistribuições têm todos os destinos e 16 estão parciais.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_400d877a.md). 7.750 decisões e 1.037 seletores registrados. 48 redistribuições completas por endereço, 12 parciais e 70 ausentes.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_08e473cb.md). 1.064 seletores, 7.753 revisões no índice e 11 variantes locais em separado. Migração em andamento.

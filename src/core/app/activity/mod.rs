@@ -17,7 +17,7 @@ use std::{
 
 use crate::android::{admission::AdmittedApp, visual_fixture::VisualFixture};
 const APK: &str = "6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826";
-const PROFILE: &str = include_str!("activity.args");
+const PROFILE: &str = include_str!("../activity.args");
 
 fn valid_name(name: &str) -> bool {
     (1..=40).contains(&name.len())
@@ -62,26 +62,6 @@ fn verify_owner(root: &Path, directory: &File, expected: &[u8; 16]) -> io::Resul
     Ok(())
 }
 
-/// The visual diagnostic uses only a previously provisioned visual volume.
-/// The Activity Probe installation and admission profile remain independent.
-/// A failed install leaves evidence and is never silently retried or replaced.
-pub fn run(name: &str, apk: &Path, install: bool) -> io::Result<bool> {
-    execute(name, apk, install, false, None)
-}
-
-/// Observe one submitted buffer only, without claiming interactive presentation.
-pub fn preview(name: &str, apk: &Path) -> io::Result<bool> {
-    execute(name, apk, false, true, None)
-}
-
-/// Run the signed visual fixture until close, optionally bounded in the lab.
-pub fn window(name: &str, apk: &Path, seconds: u16) -> io::Result<bool> {
-    if seconds > 300 {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
-    execute(name, apk, false, true, Some(seconds))
-}
-
 fn visual_environment(name: &str, app: AdmittedApp) -> bool {
     name.strip_prefix(&format!("m06-{}-", app.stem()))
         .is_some_and(|key| key.len() == 10 && key.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -97,6 +77,11 @@ mod binder_domain;
 pub use binder_domain::session_broker;
 mod binder_policy;
 mod boot_files;
+mod bootstrap;
+#[cfg(feature = "keystore")]
+#[doc(hidden)]
+pub use bootstrap::launch_client;
+pub use bootstrap::{confine_worker, preview, run, window};
 
 /// Hosted ART retains snapshot files, mutable properties and Binder endpoints
 /// concurrently. SystemServer alone exceeded 1,200 descriptors in G11.18.
@@ -111,51 +96,6 @@ pub fn prepare_art_descriptors() -> io::Result<()> {
 }
 pub(super) mod catalog;
 
-/// Called by a hosted worker before it loads the linker. When the Core
-/// composed a confinement profile for this worker, apply it or fail closed.
-/// Returns the time spent, or None when this worker has no profile.
-pub fn confine_worker() -> io::Result<Option<Duration>> {
-    let wait = match std::env::var_os(app_worker::WAIT_FOR_ACTIVITY) {
-        None => false,
-        Some(value) if value == "1" => true,
-        _ => return Err(io::ErrorKind::InvalidInput.into()),
-    };
-    match std::env::var(app_worker::CONFINEMENT) {
-        Ok(profile) => {
-            // Resolved before confinement, which denies confstr's lookup.
-            crate::platforms::memory::file::temporary_directory()?;
-            let spent = crate::platforms::confinement::apply(&profile)?;
-            if wait {
-                use std::os::fd::AsFd;
-                let input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
-                app_worker::wait_for_activity(input)?;
-            }
-            Ok(Some(spent))
-        }
-        Err(std::env::VarError::NotPresent) if !wait => Ok(None),
-        Err(_) => Err(io::ErrorKind::InvalidData.into()),
-    }
-}
-
-#[cfg(feature = "keystore")]
-#[doc(hidden)]
-pub fn launch_client(channel: UnixStream, digest: &str) -> io::Result<()> {
-    let app = AdmittedApp::from_digest(digest).ok_or(io::ErrorKind::InvalidInput)?;
-    let (signer, component) = catalog::Entry::pins(app)?;
-    let mut cert = [0; 32];
-    for (i, byte) in cert.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&signer[2 * i..2 * i + 2], 16)
-            .map_err(|_| io::ErrorKind::InvalidData)?;
-    }
-    crate::android::binder::host_service::launch::run(
-        channel,
-        app.package(),
-        app.version(),
-        component,
-        &cert,
-    )
-}
-
 mod diagnostics;
 mod gate_trace;
 #[doc(hidden)]
@@ -163,6 +103,10 @@ pub use gate_trace::traced_health;
 mod install_receipt;
 mod package_cache;
 mod package_list;
+mod provision;
+#[cfg(test)]
+use provision::settings_snapshot;
+use provision::{provision, user_directory};
 mod quickcore;
 mod readiness;
 mod regime;
@@ -284,79 +228,6 @@ fn execute(
         );
     }
     provision(&workspace, &store, &client, &digest, LaunchLogs::Full, None)
-}
-
-fn user_directory(volume: &File) -> io::Result<File> {
-    let mut dir = private_files::open_directory(volume, b"data")?;
-    for part in [b"system".as_slice(), b"users", b"0"] {
-        dir = private_files::open_directory(&dir, part)?;
-    }
-    Ok(dir)
-}
-
-fn settings_snapshot(
-    store: &Path,
-    volume: &File,
-    owner: &[u8; 16],
-    user: &File,
-) -> io::Result<Vec<u8>> {
-    verify_owner(store, volume, owner)?;
-    let current = user_directory(volume)?.metadata()?;
-    let pinned = user.metadata()?;
-    if (current.dev(), current.ino()) != (pinned.dev(), pinned.ino()) {
-        return Err(io::ErrorKind::PermissionDenied.into());
-    }
-    Ok(private_files::read_object(user, b"settings_secure.xml", 1 << 20)?.0)
-}
-
-fn provision(
-    workspace: &Path,
-    store: &Path,
-    client: &Path,
-    digest: &str,
-    logging: LaunchLogs,
-    lease: Option<&volume::Lease>,
-) -> io::Result<bool> {
-    if !session(
-        workspace,
-        store,
-        client,
-        digest,
-        Phase::Install,
-        logging,
-        lease,
-    )? {
-        return Ok(false);
-    }
-    // Android publishes its input and trust defaults only upon first unlock.
-    // Never start the app or repeat PackageInstaller to settle these writes.
-    let directory = match lease {
-        Some(lease) => lease.binding.checked(store)?,
-        None => File::open(store)?,
-    };
-    let initial = identity(&directory)?;
-    let user = user_directory(&directory)?;
-    for _ in 0..3 {
-        let previous = settings_snapshot(store, &directory, &initial, &user)?;
-        if !session(
-            workspace,
-            store,
-            client,
-            digest,
-            Phase::Prepare,
-            logging,
-            lease,
-        )? {
-            return Ok(false);
-        }
-        let current = settings_snapshot(store, &directory, &initial, &user)?;
-        if current == previous {
-            return Ok(true);
-        }
-    }
-    Err(io::Error::other(
-        "configuração do usuário ainda não estabilizada",
-    ))
 }
 
 // Darwin uptime matches Python mach_absolute_time

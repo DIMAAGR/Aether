@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Shared hosted Android session. The differential entry owns synthetic scenarios."""
-import argparse
 import errno
 import fcntl
 from array import array
-from collections import Counter
+from collections import Counter, defaultdict
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager, nullcontext
 import os
@@ -29,8 +28,16 @@ import xml.etree.ElementTree as ET
 
 HOSTED = globals().get("HOSTED")
 LAB = HOSTED is None
-HERE = Path(__file__).resolve().parents[2] / "tests/differential"
-ROOT = HERE.parents[1]
+# hosted.py and the Lab execute this file by path from different working
+# directories. Resolve siblings once without extending the module search path.
+_ADAPTER = Path(__file__).resolve().parent
+ROOT = _ADAPTER.parents[1]
+HERE = ROOT / "tests/differential"
+_launch_peer = runpy.run_path(str(_ADAPTER / "transport.py"))["launch_peer"]
+_profiles = runpy.run_path(str(_ADAPTER / "profiles.py"))
+_profile_arguments = _profiles["arguments"]
+_readiness = runpy.run_path(str(_ADAPTER / "readiness.py"))
+_classify_activity = _readiness["classify_activity"]
 
 
 def check_volume_lease(store, lease):
@@ -1470,10 +1477,7 @@ def start_audio_policy(driver, logs, stack, peers, parameters, launching_activit
         intruder, observer, revoked = checks
 
     def launch(channel, name, *args):
-        fd = channel.fileno()
-        child = stack.enter_context(process([driver, "audioserver", str(fd), *args], [fd], logs, name))
-        channel.close()
-        return child
+        return _launch_peer(stack, process, driver, "audioserver", logs, channel, name, *args)
 
     if LAB:
         check_status(launch(intruder, "audio-intruder"), 1, "audio policy registration by shell")
@@ -1572,10 +1576,7 @@ def start_netd(driver, logs, stack, peers, dnsresolver):
         intruder = observers.pop(0)
 
     def launch(channel, name, *args):
-        fd = channel.fileno()
-        child = stack.enter_context(process([driver, "netd", str(fd), *args], [fd], logs, name))
-        channel.close()
-        return child
+        return _launch_peer(stack, process, driver, "netd", logs, channel, name, *args)
 
     def observe(name, role, expected):
         stage = f"netd-{name}"
@@ -1816,10 +1817,7 @@ def start_health(driver, logs, stack, peers):
         intruder = observers.pop(0)
 
     def launch(channel, name):
-        fd = channel.fileno()
-        worker = stack.enter_context(process([driver, "health", str(fd)], [fd], logs, name))
-        channel.close()
-        return worker
+        return _launch_peer(stack, process, driver, "health", logs, channel, name)
 
     def observe(name, role, codes):
         channel = observers.pop(0)
@@ -2499,16 +2497,23 @@ VISUAL_ROOT = ROOT / "tests/fixtures/visual-probes"
 ADMITTED = ROOT / "src/subsystems/android/admitted-apps.lock"
 
 
-def admitted_rows():
+def _admission_tables():
     """The Core's admission registry (admission.rs), in the same order: the
     signed SDK fixtures, then the reviewed third-party rows. Each row is
     digest, file, signer, package, versionCode, launcher and targetSdkVersion;
     the fixtures have no seventh column and target the platform, 35."""
-    pins = [row.split(" ") for row in (VISUAL_ROOT / "verified.lock").read_text().splitlines()]
+    # Keep all matches. A last-write-wins dictionary would silently accept
+    # ambiguous pins, and unrelated pins must not change the signed order.
+    pins = defaultdict(list)
+    for line in (VISUAL_ROOT / "verified.lock").read_text().splitlines():
+        pin = line.split(" ")
+        pins[tuple(pin[:2])].append(pin)
     rows = {}
+    fixtures = {}
     for digest, file in map(str.split, (VISUAL_ROOT / "signed.lock").read_text().splitlines()):
-        row, = [pin for pin in pins if pin[:2] == [digest, file]]
+        row, = pins[digest, file]
         rows[digest] = row + ["35"]
+        fixtures[digest] = file
     for line in ADMITTED.read_text().splitlines():
         if not line or line.startswith("#"):
             continue
@@ -2517,14 +2522,18 @@ def admitted_rows():
                 or not re.fullmatch(r"[1-9][0-9]{0,4}", row[6]) or int(row[6]) > 10000):
             raise RuntimeError("admitted-apps.lock row")
         rows[row[0]] = row
-    return rows
+    return rows, fixtures
 
 
-VISUAL_ROWS = admitted_rows()
+def admitted_rows():
+    """Read the registry afresh for callers explicitly checking a new table."""
+    return _admission_tables()[0]
+
+
+# Installation rebuilds SDK fixtures only. Derive both views from the same
+# signed input so an intervening file change cannot reclassify a reviewed APK.
+VISUAL_ROWS, FIXTURE_FILES = _admission_tables()
 VISUAL_FILES = {digest: row[1] for digest, row in VISUAL_ROWS.items()}
-# Only the SDK fixtures are rebuilt from source. A third-party row is pinned
-# by digest and signer alone.
-FIXTURE_FILES = dict(map(str.split, (VISUAL_ROOT / "signed.lock").read_text().splitlines()))
 
 
 # One Core catalog record per adapter process. Outside LAB, preparation and
@@ -3290,8 +3299,7 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
 
 def hosted_visual_install(request, mode, reopen, lab):
     # Selection only. The original certificate and payload checks precede this call.
-    return bool(not lab and mode == "hosted" and not reopen and request
-                and len(request) == 2 and request[1] in VISUAL_FILES)
+    return _readiness["visual_install"](request, mode, reopen, lab, VISUAL_FILES)
 
 
 def framework_vintf_payload(keystore, companions):
@@ -3346,11 +3354,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     ready_area = areas / "u:object_r:servicemanager_prop:s0"
     serial_area = areas / "properties_serial"
     system_area = areas / "u:object_r:system_prop:s0"
-    launching_activity = bool(install_activity and len(install_activity) == 3)
-    visual_launch = bool(launching_activity and not setup and install_activity[1] in VISUAL_FILES)
-    provision = bool(not LAB and setup and launching_activity and launch_mode == "direct"
-                     and reopen_users and install_activity[1] in VISUAL_FILES and component)
-    visual_install = hosted_visual_install(install_activity, launch_mode, reopen_users, LAB)
+    launching_activity, visual_launch, provision, visual_install = _classify_activity(
+        install_activity, launch_mode, reopen_users, LAB, setup, component, VISUAL_FILES)
     install_no_metrics = visual_install and os.getenv("AETHER_TEST_NO_MEDIA_METRICS") == "1"
     if property_service and not LAB:
         cache_area = areas / "u:object_r:binder_cache_system_server_prop:s0"
@@ -4930,123 +4935,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
 
 
 def parse_profile():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--visual-window",type=int)
-    parser.add_argument("--core-admission", action="store_true")
-    parser.add_argument("--prepare-user", action="store_true")
-    parser.add_argument("--logs", required=True, type=Path)
-    modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--scheduler", action="store_true")
-    modes.add_argument("--surface-compositor", type=Path, metavar="ANDROID_PROPERTY_AREAS")
-    modes.add_argument("--surface-layers", type=Path, metavar="ANDROID_PROPERTY_AREAS")
-    modes.add_argument("--parcels", action="store_true")
-    modes.add_argument("--manager-threads", action="store_true")
-    modes.add_argument("--manager-ping", action="store_true")
-    modes.add_argument("--manager-lookup", action="store_true")
-    modes.add_argument("--transfer", action="store_true")
-    modes.add_argument("--oneway", action="store_true")
-    modes.add_argument("--callback", action="store_true")
-    modes.add_argument("--wide-parcel", action="store_true")
-    modes.add_argument("--registered-service", action="store_true")
-    modes.add_argument("--apex-service", type=Path, metavar="ANDROID_PROPERTY_AREAS")
-    modes.add_argument("--files", action="store_true")
-    modes.add_argument("--reference-properties", action="store_true")
-    modes.add_argument("--property-power-denial", type=Path, metavar="ANDROID_PROPERTY_AREAS")
-    modes.add_argument("--readiness", type=Path, metavar="ANDROID_PROPERTY_AREAS")
-    modes.add_argument("--managed", type=Path, metavar="ANDROID_PROPERTY_AREAS")
-    modes.add_argument("--managed-with-provider", type=Path, metavar="ANDROID_PROPERTY_AREAS")
-    modes.add_argument("--session-lifecycle", type=Path, metavar="ANDROID_PROPERTY_AREAS")
-    modes.add_argument("--activity-thread-no-service", type=Path, metavar="ANDROID_PROPERTY_AREAS")
-    modes.add_argument("--system-server-bootstrap", type=Path, metavar="ANDROID_PROPERTY_AREAS")
-    parser.add_argument("--apex-archive", type=Path, metavar="ART_0004_APEX")
-    parser.add_argument("--aosp-profile", type=Path, metavar="PROFILE",
-                        help="profile published by aosp-profile/build.py, with the r1 platform package")
-    parser.add_argument("--installd-death", action="store_true",
-                        help="kill installd while PackageManager scans the packages")
-    parser.add_argument("--tethering-apex", type=Path, help="verified M05 connectivity projection")
-    parser.add_argument("--role-apex", type=Path, nargs=3, default=(),
-                        metavar=("PERMISSION", "EXTSERVICES", "ADSERVICES"),
-                        help="verified projections from apex-tools/projection.py, in this order")
-    parser.add_argument("--framework-assets", type=Path)
-    parser.add_argument("--user-store", type=Path, metavar="HOST_ENVIRONMENT")
-    parser.add_argument("--permission-service", action="store_true")
-    parser.add_argument("--reopen-users", action="store_true")
-    parser.add_argument("--display-storage", action="store_true")
-    parser.add_argument("--package-storage", action="store_true",
-                        help="let PackageManager rewrite its settings under the integrity store")
-    parser.add_argument("--lmkd-death", action="store_true",
-                        help="kill lmkd after the ActivityManager connects, and start another")
-    parser.add_argument("--revoke-display", action="store_true")
-    parser.add_argument("--compiler-properties", action="store_true")
-    parser.add_argument("--system-providers", action="store_true")
-    parser.add_argument("--device-config-service", action="store_true")
-    parser.add_argument("--hint-manager-service", action="store_true")
-    parser.add_argument("--vibrator-manager-service", action="store_true")
-    parser.add_argument("--alarm-service", action="store_true")
-    parser.add_argument("--system-clock-service", action="store_true")
-    parser.add_argument("--artd-verify", action="store_true")
-    parser.add_argument("--artd", action="store_true")
-    parser.add_argument("--netd", action="store_true")
-    parser.add_argument("--dnsresolver", action="store_true")
-    parser.add_argument("--network-stats", action="store_true")
-    parser.add_argument("--connectivity-service", action="store_true")
-    parser.add_argument("--vold", action="store_true")
-    parser.add_argument("--persistent-data", action="store_true")
-    parser.add_argument("--fused-location", action="store_true")
-    parser.add_argument("--module-metadata", action="store_true")
-    parser.add_argument("--companions", action="store_true")
-    activity = parser.add_mutually_exclusive_group()
-    parser.add_argument("--launch-mode", choices=("hosted", "event", "direct", "no-home", "install-home", "transient", "window"), default="hosted")
-    activity.add_argument("--launch-activity", nargs=2, metavar=("DIRECTORY", "SHA256"))
-    activity.add_argument("--install-activity", nargs=2, metavar=("DIRECTORY", "SHA256"))
-    parser.add_argument("--keystore", choices=("create", "reopen"))
-    parser.add_argument("--gatekeeper", action="store_true")
-    parser.add_argument("--audio-parameters", action="store_true")
-    parser.add_argument("--audio-policy", action="store_true")
-    parser.add_argument("--audio-client", action="store_true", help="use the verified routing and volume JNI")
-    parser.add_argument("--window-manager-profile", type=Path, metavar="VERIFIED_PROFILE")
-    parser.add_argument("--window-manager-boundary", metavar="BOOT_LOG_MARKER")
-    parser.add_argument("--process-cpuset", action="store_true")
-    parser.add_argument("--exercise-rule-updates", action="store_true")
-    parser.add_argument("--property-service", action="store_true")
-    parser.add_argument("--property-store", type=Path, metavar="PRIVATE_USERDATA")
-    parser.add_argument("--system-server-native",
-                        choices=("stock", "selective", "hwui-policy", "power-stats", "istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi"))
-    timeouts = parser.add_mutually_exclusive_group()
-    timeouts.add_argument("--expect-ui-thread-timeout", dest="expected_timeout",
-                          action="store_const", const="ui-thread")
-    timeouts.add_argument("--expect-apex-service-timeout", dest="expected_timeout",
-                          action="store_const", const="apex-service")
-    timeouts.add_argument("--expect-istats-jni-timeout", dest="expected_timeout",
-                          action="store_const", const="istats-jni")
-    timeouts.add_argument("--expect-memtrack-jni-timeout", dest="expected_timeout",
-                          action="store_const", const="memtrack-jni")
-    parser.add_argument("--system-server-no-trace", action="store_true")
-    timeouts.add_argument("--expect-permission-class-timeout", dest="expected_timeout", action="store_const", const="permission-class")
-    timeouts.add_argument("--expect-compiler-settings-timeout", dest="expected_timeout",
-                          action="store_const", const="compiler-settings")
-    timeouts.add_argument("--expect-display-charset-jni-timeout", dest="expected_timeout",
-                          action="store_const", const="display-charset-jni")
-    timeouts.add_argument("--expect-display-enumeration-jni-timeout", dest="expected_timeout",
-                          action="store_const", const="display-enumeration-jni")
-    timeouts.add_argument("--expect-display-events-jni-timeout", dest="expected_timeout",
-                          action="store_const", const="display-events-jni")
-    timeouts.add_argument("--expect-color-space-jni-timeout", dest="expected_timeout",
-                          action="store_const", const="color-space-jni")
-    timeouts.add_argument("--expect-surface-control-jni-timeout", dest="expected_timeout",
-                          action="store_const", const="surface-control-jni")
-    timeouts.add_argument("--expect-auto-suspend-jni-timeout", dest="expected_timeout",
-                          action="store_const", const="auto-suspend-jni")
-    timeouts.add_argument("--expect-power-init-jni-timeout", dest="expected_timeout",
-                          action="store_const", const="power-init-jni")
-    timeouts.add_argument("--expect-suspend-blocker-jni-timeout", dest="expected_timeout",
-                          action="store_const", const="suspend-blocker-jni")
-    timeouts.add_argument("--expect-incremental-jni-timeout", dest="expected_timeout",
-                          action="store_const", const="incremental-jni")
-    timeouts.add_argument("--expect-ams-cpuset-jni-timeout", dest="expected_timeout",
-                          action="store_const", const="ams-cpuset-jni")
-    timeouts.add_argument("--expect-file-observer-stop", action="store_true")
-    args = parser.parse_args()
+    parser, args = _profile_arguments(__doc__)
     if args.prepare_user and (args.core_admission or not args.launch_activity or args.launch_mode != "direct"
                               or not args.reopen_users or os.getenv("AETHER_TEST_LATE_RESET")):
         parser.error("setup requires a dedicated direct session")
@@ -5062,34 +4951,7 @@ def parse_profile():
             os.dup2(empty.fileno(), 0)
     if LAB and args.reference_properties:
         return parser, args
-    if args.installd_death and not args.aosp_profile:
-        parser.error("--installd-death requires --aosp-profile")
-    if args.system_providers and not args.package_storage:
-        parser.error("--system-providers requires --package-storage")
-    if args.system_clock_service and not args.alarm_service:
-        parser.error("--system-clock-service requires --alarm-service")
-    if args.network_stats and not args.connectivity_service:
-        parser.error("--network-stats requires --connectivity-service")
-    if args.connectivity_service and not (args.netd and args.device_config_service):
-        parser.error("--connectivity-service requires --netd and --device-config-service")
-    if args.dnsresolver and not args.netd:
-        parser.error("--dnsresolver requires --netd")
-    if args.netd and not args.vold:
-        parser.error("--netd follows the IVold bootstrap boundary")
-    if args.vold and not (args.persistent_data and args.artd):
-        parser.error("--vold requires the persistent directory and verified mount inventory")
-    if args.persistent_data and not (args.package_storage and args.user_store and args.aosp_profile):
-        parser.error("--persistent-data requires --package-storage, --user-store and --aosp-profile")
-    if args.artd_verify and not (args.artd and args.persistent_data):
-        parser.error("--artd-verify requires --artd and --persistent-data")
-    if args.artd and not (args.window_manager_profile and args.property_service and args.apex_archive):
-        parser.error("--artd requires the WindowManager session, property service and ART archive")
-    if args.fused_location and not args.module_metadata:
-        parser.error("--fused-location requires the module metadata profile")
-    if args.module_metadata and not (args.companions and args.aosp_profile and args.persistent_data):
-        parser.error("--module-metadata requires the persistent companion profile")
-    if args.companions and not (args.connectivity_service and args.role_apex):
-        parser.error("--companions requires connectivity and verified role APEXes")
+    _profiles["validate_dependencies"](parser, args)
     if args.launch_mode in ("install-home", "transient", "window") and not HOME_PROFILE:
         parser.error("requires separate HOME profile")
     if args.launch_mode == "install-home" and (not args.install_activity or not args.reopen_users):
@@ -5135,109 +4997,7 @@ def parse_profile():
             certificate = verify_activity(Path(args.install_activity[0]), args.install_activity[1])
         if args.launch_activity:
             args.install_activity = [*args.install_activity, certificate]
-    if args.keystore and not (args.gatekeeper and (args.reopen_users or args.keystore == "create") and args.system_server_no_trace):
-        parser.error("--keystore requires GateKeeper, a persistent user and disabled guest traces")
-    if args.gatekeeper and not (args.audio_parameters and args.persistent_data):
-        parser.error("--gatekeeper requires persistent data and audio parameters")
-    if args.audio_parameters and (not args.audio_policy or args.window_manager_boundary == AUDIO_FLINGER_WAIT):
-        parser.error("--audio-parameters requires --audio-policy and a later boundary")
-    if args.audio_policy and (not args.audio_client or args.window_manager_boundary == AUDIO_POLICY_WAIT):
-        parser.error("--audio-policy requires --audio-client and a boundary after policy lookup")
-    if args.audio_client and not args.tethering_apex:
-        parser.error("--audio-client requires --tethering-apex")
-    if args.window_manager_profile and not (args.system_server_bootstrap and args.system_clock_service):
-        parser.error("--window-manager-profile requires --system-server-bootstrap and --system-clock-service")
-    if bool(args.window_manager_profile) != bool(args.window_manager_boundary or core_visual):
-        parser.error("--window-manager-profile and --window-manager-boundary must be supplied together")
-    if args.alarm_service and not args.vibrator_manager_service:
-        parser.error("--alarm-service requires --vibrator-manager-service")
-    if args.vibrator_manager_service and not args.hint_manager_service:
-        parser.error("--vibrator-manager-service requires --hint-manager-service")
-    if args.hint_manager_service and not args.device_config_service:
-        parser.error("--hint-manager-service requires --device-config-service")
-    if args.device_config_service and not args.system_providers:
-        parser.error("--device-config-service requires --system-providers")
-    if args.lmkd_death and not args.package_storage:
-        parser.error("--lmkd-death requires --package-storage")
-    if args.package_storage and not (args.aosp_profile and args.display_storage and args.user_store):
-        parser.error("--package-storage requires --aosp-profile, --display-storage and --user-store")
-    if args.aosp_profile and not (args.role_apex and args.permission_service
-                                  and args.system_server_native == "package-abi"):
-        parser.error("--aosp-profile requires --role-apex and the package-abi profile with --permission-service")
-    if args.tethering_apex:
-        if not (args.role_apex and args.network_stats and args.dnsresolver and args.window_manager_profile):
-            parser.error("--tethering-apex requires the WindowManager profile with role APEX, NetworkStats and DNS")
-        args.role_apex.append(args.tethering_apex)
-    if args.role_apex and not args.apex_archive:
-        parser.error("--role-apex requires --apex-archive")
-    if args.apex_service and not args.apex_archive:
-        parser.error("--apex-service requires --apex-archive")
-    if args.apex_archive and not (
-        args.apex_service or args.system_server_native in ("hwui-policy", "power-stats", "istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi")
-    ):
-        parser.error("--apex-archive requires the isolated service or an advanced SystemServer profile")
-    if args.apex_archive and args.expected_timeout in ("ui-thread", "apex-service"):
-        parser.error("--apex-archive cannot be combined with a historical bootstrap timeout control")
-    if args.property_service and not args.system_server_bootstrap:
-        parser.error("--property-service requires --system-server-bootstrap")
-    if (args.property_store or args.system_server_native) and not args.property_service:
-        parser.error("--property-store and --system-server-native require --property-service")
-    if args.expected_timeout in ("ui-thread", "apex-service") and args.system_server_native != "hwui-policy":
-        parser.error("bootstrap timeout controls require --system-server-native hwui-policy")
-    if args.expected_timeout == "istats-jni" and not (
-        args.system_server_native == "power-stats" and args.apex_archive
-    ):
-        parser.error("--expect-istats-jni-timeout requires the power-stats profile and --apex-archive")
-    if args.expected_timeout == "memtrack-jni" and not (
-        args.system_server_native == "istats" and args.apex_archive
-    ):
-        parser.error("--expect-memtrack-jni-timeout requires the istats profile and --apex-archive")
-    if args.expected_timeout == "permission-class" and not (args.user_store and args.system_server_native == "user-verity"):
-        parser.error("--expect-permission-class-timeout requires --user-store and its JNI profile")
-    if args.permission_service and (args.system_server_native not in ("user-verity", "package-signature", "package-abi") or not args.user_store or args.expected_timeout=="permission-class"):
-        parser.error("--permission-service requires the user-verity profile and user store")
-    if args.reopen_users and not args.user_store:
-        parser.error("--reopen-users requires --user-store")
-    if args.user_store and not (args.system_server_bootstrap and args.compiler_properties):
-        parser.error("--user-store requires SystemServer and the compiler properties")
-    if args.display_storage and (not args.system_server_bootstrap or args.system_server_native not in ("display-xml", "user-verity", "package-signature", "package-abi")):
-        parser.error("--display-storage requires the display-xml SystemServer")
-    if args.revoke_display and (not args.system_server_bootstrap or args.expected_timeout != "compiler-settings"):
-        parser.error("--revoke-display requires the compiler-settings control after phase 100")
-    if args.compiler_properties and (not args.system_server_bootstrap or args.system_server_native not in ("display-xml", "user-verity", "package-signature", "package-abi")):
-        parser.error("--compiler-properties requires the display-xml SystemServer")
-    if args.expected_timeout == "compiler-settings" and (args.system_server_native != "display-xml" or args.compiler_properties):
-        parser.error("--expect-compiler-settings-timeout requires the display-xml profile")
-    if args.expected_timeout == "display-charset-jni" and args.system_server_native != "display-device":
-        parser.error("--expect-display-charset-jni-timeout requires the display-device profile")
-    if args.expected_timeout == "display-enumeration-jni" and args.system_server_native != "display-events":
-        parser.error("--expect-display-enumeration-jni-timeout requires the display-events profile")
-    if args.expected_timeout == "display-events-jni" and args.system_server_native != "display-color":
-        parser.error("--expect-display-events-jni-timeout requires the display-color profile")
-    if args.expected_timeout == "color-space-jni" and args.system_server_native != "private-display":
-        parser.error("--expect-color-space-jni-timeout requires the private-display profile")
-    if args.expected_timeout == "surface-control-jni" and args.system_server_native != "power-bootstrap":
-        parser.error("--expect-surface-control-jni-timeout requires the power-bootstrap profile")
-    if args.expected_timeout == "auto-suspend-jni" and args.system_server_native != "power-init":
-        parser.error("--expect-auto-suspend-jni-timeout requires the power-init profile")
-    if args.expected_timeout == "power-init-jni" and args.system_server_native != "suspend-blocker":
-        parser.error("--expect-power-init-jni-timeout requires the suspend-blocker profile")
-    if args.expected_timeout == "suspend-blocker-jni" and args.system_server_native != "incremental":
-        parser.error("--expect-suspend-blocker-jni-timeout requires the incremental profile")
-    if args.system_server_native in ("incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi") and (not args.process_cpuset or args.expected_timeout == "incremental-jni"):
-        parser.error("incremental requires --process-cpuset and a compatible oracle")
-    if args.expected_timeout == "incremental-jni" and not args.process_cpuset:
-        parser.error("--expect-incremental-jni-timeout requires --process-cpuset")
-    if args.process_cpuset and (args.system_server_native not in ("memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi") or not args.apex_archive or args.expected_timeout == "ams-cpuset-jni"):
-        parser.error("--process-cpuset requires the advanced bootstrap and a compatible oracle")
-    if args.exercise_rule_updates and args.expected_timeout != "ams-cpuset-jni":
-        parser.error("--exercise-rule-updates requires the AMS cpuset diagnostic")
-    if args.system_server_no_trace and not args.system_server_bootstrap:
-        parser.error("--system-server-no-trace requires --system-server-bootstrap")
-    if (args.expect_file_observer_stop or args.expected_timeout == "ams-cpuset-jni") and not (
-        args.system_server_native == "memory-pressure" and args.apex_archive
-    ):
-        parser.error("the IntentFirewall controls require the memory-pressure profile and --apex-archive")
+    _profiles["validate_services"](parser, args, core_visual, AUDIO_FLINGER_WAIT, AUDIO_POLICY_WAIT)
     return parser, args
 
 

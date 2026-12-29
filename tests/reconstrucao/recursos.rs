@@ -1,6 +1,14 @@
 //! Compile with rustc against synthetic OUT_DIR artifacts. No application
 //! bundle is read or executed by this pilot.
-const SESSION: &str = include_str!("../../src/core/app/activity.rs");
+// The standalone build has no Cargo dependencies. Supply only the platform
+// flag used by Asset::verified_path, keeping the actual open and reads.
+extern crate self as libc;
+#[cfg(target_os = "macos")]
+pub const O_NONBLOCK: i32 = 4;
+#[cfg(target_os = "linux")]
+pub const O_NONBLOCK: i32 = 0x800;
+
+const SESSION: &str = include_str!("../../src/core/app/activity/mod.rs");
 const PRESENTER: &str = include_str!("../../src/core/app/activity/presenter.rs");
 
 #[test]

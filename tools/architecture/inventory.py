@@ -149,6 +149,10 @@ def freeze(root, output):
 # migration table describes physical work, not a Rust name or permission to
 # substitute an arbitrary source for an oracle.
 ACTIVITY = "src/core/app/activity/"
+ACTIVITY_ROOT = "src/core/app/activity.rs"
+ACTIVITY_FILES = tuple(ACTIVITY + name for name in (
+    "mod.rs", "bootstrap.rs", "provision.rs", "session/mod.rs",
+    "session/adapter.rs", "session/collection.rs", "session/assets.rs"))
 BINDER = ACTIVITY + "binder_domain/"
 DIRECT = ACTIVITY + "direct_domain.rs"
 BINDER_ROUTES = {
@@ -212,23 +216,49 @@ def present(path):
     return path.is_symlink() or path.exists()
 
 
-def require_binder_plan(plan, destinations):
+def require_routes(plan, routes):
     # Also reject aliases from unrelated rows on case-insensitive volumes.
     seen = set()
-    reserved = {name.casefold() for name in destinations}
+    reserved = {name.casefold() for group in routes.values() for name in group}
     for row in plan:
         old = row["origem"]
         targets = tuple(row["destinos"].split(","))
-        if old not in BINDER_ROUTES:
-            if any(os.path.normpath(name).casefold() in reserved for name in targets):
+        if old not in routes:
+            if (os.path.normpath(old).casefold() in routes
+                    or any(os.path.normpath(name).casefold() in reserved for name in targets)):
                 raise ValueError(old)
             continue
-        if (old in seen or targets != BINDER_ROUTES[old]
+        if (old in seen or targets != routes[old]
                 or row.get("tarefa") != "AET-248" or row.get("decisão") != "redistribuir"):
             raise ValueError(old)
         seen.add(old)
-    if seen != BINDER_ROUTES.keys():
-        raise ValueError(BINDER)
+    if seen != routes.keys():
+        raise ValueError(routes.keys() - seen)
+
+
+def activity_target(root, plan, suite):
+    """Binder and the inline root tests must follow the same declaration."""
+    name = ACTIVITY_ROOT
+    if present(root / ACTIVITY_FILES[0]):
+        require_routes(plan, {ACTIVITY_ROOT: ACTIVITY_FILES})
+        name = ACTIVITY_FILES[0]
+    ancestors = {
+        "src/lib.rs": "mod core;",
+        "src/core/mod.rs": "pub(crate) mod app;",
+        "src/core/app/mod.rs": '#[cfg(feature="keystore")] pub mod activity;',
+        name: "mod binder_domain;",
+    }
+    for path, header in ancestors.items():
+        unique_module(root, path)
+        declarations(source(root, path), [header], ancestor=True, suite=suite and path == name)
+    return name
+
+
+def unique_module(root, name):
+    alternate = (name.removesuffix("/mod.rs") + ".rs" if name.endswith("/mod.rs")
+                 else name.removesuffix(".rs") + "/mod.rs")
+    if present(root / alternate):
+        raise ValueError(alternate)
 
 
 def binder_targets(root, plan):
@@ -238,7 +268,7 @@ def binder_targets(root, plan):
         # Keep the pre-migration contract. A new table row alone cannot
         # authorize a different facade for a missing historical module.
         return {name: name for name in BINDER_ROUTES}
-    require_binder_plan(plan, destinations)
+    require_routes(plan, BINDER_ROUTES)
 
     # Direct can be transferred independently after its parent. In either
     # state forbid competing Rust default candidates and stale originals.
@@ -254,22 +284,11 @@ def binder_targets(root, plan):
         if present(root / name):
             raise ValueError(name)
 
-    ancestors = {
-        "src/lib.rs": "mod core;",
-        "src/core/mod.rs": "pub(crate) mod app;",
-        "src/core/app/mod.rs": '#[cfg(feature="keystore")] pub mod activity;',
-        "src/core/app/activity.rs": "mod binder_domain;",
-    }
     active = destinations | set(targets.values())
-    for name in active | ancestors.keys():
-        alternate = (name.removesuffix("/mod.rs") + ".rs" if name.endswith("/mod.rs")
-                     else name.removesuffix(".rs") + "/mod.rs")
-        if present(root / alternate):
-            raise ValueError(alternate)
+    for name in active:
+        unique_module(root, name)
     if partial and present(root / (BINDER + "direct.rs")):
         raise ValueError(DIRECT)
-    for name, header in ancestors.items():
-        declarations(source(root, name), [header], ancestor=True)
 
     for sibling in ("broker_trace", "broker_layout", "angle", "presenter"):
         source(root, ACTIVITY + sibling + ".rs")
@@ -311,20 +330,23 @@ def check(root, output):
     migrations = root / "docs/research/reconstrucao/indices/migracao.tsv"
     plan = rows(migrations) if migrations.exists() else []
     moves = {r["origem"]: r["destinos"].split(",") for r in plan}
-    binder = {}
-    if inline.keys() & BINDER_ROUTES.keys():
+    resolved = {}
+    has_binder = not inline.keys().isdisjoint(BINDER_ROUTES)
+    if ACTIVITY_ROOT in inline or has_binder:
         try:
-            binder = binder_targets(root, plan)
+            resolved[ACTIVITY_ROOT] = activity_target(root, plan, ACTIVITY_ROOT in inline)
+            if has_binder:
+                resolved.update(binder_targets(root, plan))
         except (OSError, ValueError):
             # Reject the group but still report unrelated regressions.
             pass
     errors = []
     for name, original in saved["files"].items():
         try:
-            if name in BINDER_ROUTES and name in inline:
-                if name not in binder:
+            if (name == ACTIVITY_ROOT or name in BINDER_ROUTES) and name in inline:
+                if name not in resolved:
                     raise ValueError(name)
-                target = binder[name]
+                target = resolved[name]
             else:
                 target = destination(root, name, moves) if name in inline else name
             path = source(root, target)

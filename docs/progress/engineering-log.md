@@ -95,6 +95,16 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Activity, Package, Display and hosted sessions](../research/reconstrucao/metodos_08e473cb.md).** Four serial Cargo checks passed with warnings. The staged source ledger covers 7,753 methods. 57 of 130 migration plans have all target paths.
+
+**2026-12-29 · [AET-252](../../tasks/252-adaptadores-comuns.md) · [Session peer ownership](../research/reconstrucao/tdd_android_session.md).** Eight focused checks passed. Three hosted roles closed the parent endpoint on refusal. The signed fixture table was read once per startup.
+
+**2026-12-29 · [AET-250](../../tasks/250-apresentacao-controle.md) · [Display ownership](../research/reconstrucao/tdd_display_split.md).** Seven focused checks passed. Anchor and producer lookup used at most one comparison in the pilot, down from two.
+
+**2026-12-29 · [AET-247](../../tasks/247-admissao-identidade.md) · [Package records](../research/reconstrucao/tdd_package_records.md).** Six new checks and six affected controls passed. Frozen test tails stayed intact across 17 files.
+
+**2026-12-29 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Activity module identity](../research/reconstrucao/tdd_activity_identity.md).** Six focused checks passed. Matching keystore catalogs preserved 1,521 names and 22 ignored tests without running them.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Session and CLI integration](../research/reconstrucao/metodos_400d877a.md).** 7,750 method decisions and 1,037 distinct registered cases. 48 of 130 redistributions have every destination. Migration still returns 1.
 
 **2026-12-29 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Startup, worker and binding](../research/reconstrucao/metodos_400d877a.md).** 127 splits used one fresh allocation instead of 129, excluding reallocations. The worker owns the launch receipt.

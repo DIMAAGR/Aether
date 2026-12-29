@@ -42,7 +42,7 @@ class SystemSplit(unittest.TestCase):
         self.assertEqual(sha256(facade[facade.index(b"#[cfg(test)]\nmod tests {"):]).hexdigest(),
                          INLINE)
         self.assertIn(b'include_str!("../compat_config.lock")', facade)
-        self.assertIn("mod system_profile;", (APP.parent / "activity.rs").read_text())
+        self.assertIn("mod system_profile;", (APP / "mod.rs").read_text())
         for module, functions in CONTENTS.items():
             source = (PROFILE / f"{module}.rs").read_text().split("#[cfg(test)]\nmod tests {")[0]
             if module != "mod":
