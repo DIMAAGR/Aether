@@ -2,7 +2,7 @@
 import sys
 import unittest
 
-from .installd import BASE, IDENTITY, OWNER, STORAGE, part
+from .installd import BASE, IDENTITY, STORAGE, part
 from .selecao import ROOT, function, pilot
 
 
@@ -11,14 +11,14 @@ PREPARE = (part(LAYOUT, "const USER_DATA:", "pub(super) fn prepared_ce(")
            + part(LAYOUT, "fn identity(", "/// A reopened volume")
            + function(LAYOUT, "prepare"))
 STORAGE_ROOT = part(STORAGE, "pub(super) struct Directory", "    pub(super) fn open(")
-BOOT = function(OWNER, "prepare_empty")
+BOOT = function((BASE / "contexts.rs").read_text(), "prepare_empty")
 
 
 @unittest.skipUnless(sys.platform == "darwin", "Aether uses Darwin xattrs")
 class InstalldRoot(unittest.TestCase):
     def test_real_attribute(self):
         inode = (BASE.parent / "inode.rs").read_text()
-        files = (ROOT / "src/platforms/macos/private_files.rs").read_text()
+        files = (ROOT / "src/platforms/macos/private_files/allocation.rs").read_text()
         pilot(r"""
 use std::{fs::{self,File},io::{self,ErrorKind},os::unix::fs::{DirBuilderExt,MetadataExt,PermissionsExt}};
 use std::os::fd::AsRawFd;

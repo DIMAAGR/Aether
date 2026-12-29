@@ -138,7 +138,8 @@ def broker_program():
                   "pub mod suspend_blocker {\n" + code + "\n}")
     source = once(source, "LIVE.fetch_add", "CREATED.fetch_add(1,SeqCst);LIVE.fetch_add")
     source = once(source, "LIVE.fetch_sub", "RELEASED.fetch_add(1,SeqCst);LIVE.fetch_sub")
-    policy = (suspend_broker.ANDROID / "binder/policy.rs").read_text()
+    policy = (suspend_broker.ANDROID / "binder/policy/access.rs").read_text().replace(
+        "pub(in super::super)", "pub(super)")
     section = suspend_broker.section
     methods = (section(policy, "pub(super) struct Policy", "    pub(super) fn context_manager")
                + section(policy, "    pub(super) fn suspend_blocker", "    pub(super) fn change_keystore_user")

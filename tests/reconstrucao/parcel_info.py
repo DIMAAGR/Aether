@@ -20,7 +20,7 @@ def example(case):
     source += "\nuse crate::{bundle,wire::Writer,manifest::ServiceFilter};\n"
     source += "use {primitives::Out, resolution::write_filter};\n"
     wire = (binder / "wire.rs").read_text()
-    limit = next(l for l in (binder / "parcel.rs").read_text().splitlines() if "const MAX_PARCEL:" in l)
+    limit = next(l for l in (binder / "parcel/mod.rs").read_text().splitlines() if "const MAX_PARCEL:" in l)
     wire = counter(wire, "pub(crate) fn string8(&mut self, value: Option<&str>) -> &mut Self {", "STRINGS")
     source = counter(source, "fn typed<T>(&mut self, items: Option<&[T]>, mut write: impl FnMut(&mut Self, &T)) {", "ARRAYS")
     value = part((package / "axml.rs").read_text(), "pub(super) enum Value {", "\n}")
@@ -31,7 +31,7 @@ def example(case):
     body = (HARNESS.split("const VALUES:")[0] + limit + "\n"
             + "pub(crate) mod wire{\n" + wire + "}\n"
             + f'#[path="{binder}/kept.rs"] mod kept;\n'
-            + f'#[allow(unfulfilled_lint_expectations)] #[path="{binder}/bundle.rs"] pub(crate) mod bundle;\n'
+            + f'#[allow(unfulfilled_lint_expectations)] #[path="{binder}/bundle/mod.rs"] pub(crate) mod bundle;\n'
             + "mod subsystems{pub mod android{pub mod binder{pub(crate) use crate::{bundle,wire};}}}\n"
             + "mod axml{" + value + "}}\n"
             + "mod manifest{use super::axml::Value;#[derive(Default)]" + filter_type + "}}\n"

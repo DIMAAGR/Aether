@@ -12,13 +12,13 @@ BINDER = ANDROID / "binder"
 
 
 def base():
-    parcel = (BINDER / "parcel.rs").read_text()
+    parcel = (BINDER / "parcel/mod.rs").read_text()
     limit = next(l for l in parcel.splitlines() if "const MAX_PARCEL:" in l)
     parent = AUTHORITY.with_suffix(".rs").read_text()
     return (HARNESS.split("const VALUES:")[0] + limit + "\n"
             + f'#[path="{BINDER}/wire.rs"] pub mod wire;\n'
             + f'#[path="{BINDER}/kept.rs"] mod kept;\n'
-            + f'#[allow(unfulfilled_lint_expectations)] #[path="{BINDER}/bundle.rs"] pub mod bundle;\n'
+            + f'#[allow(unfulfilled_lint_expectations)] #[path="{BINDER}/bundle/mod.rs"] pub mod bundle;\n'
             + f'#[path="{ANDROID}/intent.rs"] mod intent;\n'
             + "pub mod android { pub mod binder {pub use crate::{wire,bundle};}\n"
             + "pub mod package {pub mod parcel_info {pub(crate) use crate::ActivityInfo;} } }\n"

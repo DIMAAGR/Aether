@@ -7,7 +7,7 @@ from .selecao import ROOT, function, pilot
 
 def run_case(case, *, foreign_parent=False):
     container = (ROOT / "src/core/app/activity/visual/container.rs").read_text()
-    private = (ROOT / "src/platforms/macos/private_files.rs").read_text()
+    private = (ROOT / "src/platforms/macos/private_files/mod.rs").read_text()
     admission = function(private, "open_private_object")
     if foreign_parent:
         # Exercise the production object check without changing file ownership.

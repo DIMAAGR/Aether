@@ -7,7 +7,7 @@ from .selecao import ROOT, pilot
 
 def run(body):
     base = ROOT / "src/platforms/macos/window"
-    state = (base / "state.rs").read_text().split("#[cfg(test)]\nmod tests;")[0]
+    from .window import state_source as state
     pilot(FRESH_COUNTER + "\nmod pacing {\n" + (base / "pacing.rs").read_text()
           + "\n}\nmod state {\n" + state + r"""
 use Action::*;

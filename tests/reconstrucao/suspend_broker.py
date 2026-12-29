@@ -7,7 +7,7 @@ from .selecao import ROOT, function, pilot
 
 
 ANDROID = ROOT / "src/subsystems/android"
-SOURCE = ANDROID / "binder/context_transport.rs"
+SOURCE = ANDROID / "binder/context_transport/mod.rs"
 
 
 def section(source, start, end):
@@ -16,7 +16,8 @@ def section(source, start, end):
 
 
 def run(body):
-    transport = SOURCE.read_text()
+    transport = (SOURCE.read_text()
+                 + SOURCE.with_name("endpoint.rs").read_text().replace("pub(super) fn ", "fn "))
     observed = "fn supervise_observed(" in transport
     handshake = function(transport, "serve_with_observer" if observed else "serve")
     endpoint = function(transport, "run_endpoint" if observed else "serve_endpoint")

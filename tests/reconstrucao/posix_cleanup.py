@@ -5,7 +5,7 @@ import unittest
 from .volume_roots import SOURCE, extract, run_harness
 
 
-HUB = SOURCE.parents[3] / "platforms/macos/iosurface_hub.rs"
+HUB = SOURCE.parents[3] / "platforms/macos/iosurface_hub/mod.rs"
 
 PILOT = r"""
 use std::{ffi::c_int, io, os::unix::process::ExitStatusExt, process::ExitStatus};

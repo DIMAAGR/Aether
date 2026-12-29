@@ -83,7 +83,7 @@ fn main() {
 
     def test_environment_precheck_streams_without_trusting_length(self):
         source = (ROOT / "src/core/app/activity/visual/environment.rs").read_text()
-        private = (ROOT / "src/platforms/macos/private_files.rs").read_text()
+        private = (ROOT / "src/platforms/macos/private_files/mod.rs").read_text()
         check = source[source.index("    pub(super) fn check(&self, app:"):]
         check = check[:check.index("\n    }") + 6]
         methods = [function(private, name) for name in [
@@ -175,7 +175,7 @@ fn main()->io::Result<()>{
 """)
 
     def test_read_and_map_share_admission_but_not_empty_content(self):
-        private = (ROOT / "src/platforms/macos/private_files.rs").read_text()
+        private = (ROOT / "src/platforms/macos/private_files/mod.rs").read_text()
         methods = "\n".join(function(private, name) for name in [
             "open_private_object", "read_versioned_object", "map_versioned_object", "same_version",
         ])

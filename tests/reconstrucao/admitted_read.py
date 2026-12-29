@@ -6,7 +6,7 @@ from .selecao import ROOT, function, pilot
 
 def exercise(case):
     source = (ROOT / "src/core/app/activity/visual/container.rs").read_text()
-    private = (ROOT / "src/platforms/macos/private_files.rs").read_text()
+    private = (ROOT / "src/platforms/macos/private_files/mod.rs").read_text()
     names = """located receipt versioned_receipt stored_checked checked_directory
                checked_receipt validate_admitted admitted_bytes admitted_splits
                base base_with_digest base_mapped_with_digest others check_stored verify_admitted stream_base""".split()
@@ -217,7 +217,7 @@ class AdmittedRead(unittest.TestCase):
 
     def test_private_contract(self):
         source = (ROOT / "src/core/app/activity/visual/container.rs").read_text()
-        private = (ROOT / "src/platforms/macos/private_files.rs").read_text()
+        private = (ROOT / "src/platforms/macos/private_files/mod.rs").read_text()
         stream = function(source, "stream_base")
         self.assertEqual(stream.count("files::open_private_object("), 1)
         self.assertLess(stream.index("open_private_object("), stream.index("sha256_stream_hex("))

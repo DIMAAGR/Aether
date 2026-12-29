@@ -177,7 +177,7 @@ fn main()->io::Result<()> {
         launch = domain.split("pub(in super::super) fn launch(", 1)[1]
         self.assertLess(launch.index("Service::prepare"), launch.index("grant_trace("))
         self.assertLess(launch.index("grant_trace("), launch.index("command.spawn()"))
-        source = (ROOT / "src/platforms/macos/process.rs").read_text()
+        source = (ROOT / "src/platforms/macos/process/mod.rs").read_text()
         start = source.index("pub(crate) unsafe fn adopt_broker_fds")
         probe(source[start:source.index("\n}", start) + 2] + r'''
     use std::os::fd::IntoRawFd;

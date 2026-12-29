@@ -133,7 +133,7 @@ fn main(){
 
     def test_services(self):
         bind=source("activity/bind")
-        java=function(source("binder/bundle"),"java_hash")
+        java=function(source("binder/bundle/validation"),"java_hash")
         harness(r"""
 static HASH:AtomicUsize=AtomicUsize::new(0);
 mod bundle{use super::*;

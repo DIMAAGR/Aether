@@ -45,7 +45,7 @@ static ENTRY_GROW:AtomicUsize=AtomicUsize::new(0);
 
 def exercise(case):
     binder = SETTINGS.parent / "binder"
-    limit = next(l for l in (binder / "parcel.rs").read_text().splitlines() if "const MAX_PARCEL:" in l)
+    limit = next(l for l in (binder / "parcel/mod.rs").read_text().splitlines() if "const MAX_PARCEL:" in l)
     mod = (SETTINGS / "mod.rs").read_text()
     table = (SETTINGS / "table.rs").read_text()
     table = (part(table, "use std::{", "    /// " + chr(96) + "SettingsState.readStateSyncLocked")
@@ -61,7 +61,7 @@ def exercise(case):
     pilot(HARNESS.split("const VALUES:")[0] + COUNTERS + limit + "\n"
           + f'#[path="{binder}/wire.rs"] pub(crate) mod wire;\n'
           + f'#[path="{binder}/kept.rs"] mod kept;\n'
-          + f'#[allow(unfulfilled_lint_expectations)] #[path="{binder}/bundle.rs"] pub(crate) mod bundle;\n'
+          + f'#[allow(unfulfilled_lint_expectations)] #[path="{binder}/bundle/mod.rs"] pub(crate) mod bundle;\n'
           + r"""
 use subsystems::android;
 mod subsystems{pub mod android{

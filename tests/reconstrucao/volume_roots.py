@@ -263,6 +263,15 @@ fn apk_child_borrows_pinned_directory_and_rechecks_authority() {
 '''
 
 
+def volume_text():
+    # SOURCE remains the logical path for pilots locating peer directories.
+    folder = SOURCE.with_suffix("")
+    root = (folder / "mod.rs").read_text()
+    opening = (folder / "opening.rs").read_text().replace("pub(super) fn ", "fn ")
+    publication = (folder / "publication.rs").read_text()
+    return root + opening + publication
+
+
 def extract(source, begin, end):
     at = source.index(begin)
     return source[at:source.index(end, at)]
@@ -277,10 +286,10 @@ def apk_harness(source):
                             "DIRECTORY", "SEARCH", "GETATTR", "EACCES", "EBADF")
     definitions += extract(source, "struct Directory", "/// What stat reports")
     definitions += extract(source, "fn apk_tree_child(", "// The class of a published")
-    enter = extract(source, "    fn enter", "    /// The directory that holds")
+    enter = extract(source, "    fn enter", "\n}\n")
     apk = extract(source, "    pub(in crate::subsystems::linux) fn apk_child_status",
                   "    // prepareStageDir").replace("pub(in crate::subsystems::linux) ", "")
-    apk += extract(source, "    fn volume_file(", "    /// fchmod of")
+    apk += extract(source, "    fn volume_file(", "    /// An app maps")
     return (APK_FIXTURE.replace("/* DEFINITIONS */", definitions)
             .replace("/* ENTER */", enter).replace("/* APK */", apk))
 
@@ -293,7 +302,7 @@ def roots_harness(source):
         + extract(source, "fn scoped<", "fn is_root(")
     )
     walk = (
-        extract(source, "    fn enter", "    /// The directory that holds")
+        extract(source, "    fn enter", "\n}\n")
         + extract(source, "    fn parent_below", "    fn find(")
     )
     return FIXTURE.replace("/* WALK */", walk).replace("/* DEFINITIONS */", definitions)
@@ -302,7 +311,7 @@ def roots_harness(source):
 def run_case(case):
     if sys.platform != "darwin" or case not in (CASE, APK_CASE):
         raise ValueError("expected a registered macOS volume case")
-    source = SOURCE.read_text()
+    source = volume_text()
     harness = (roots_harness if case == CASE else apk_harness)(source)
     return run_harness(case, harness)
 

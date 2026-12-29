@@ -3,6 +3,7 @@ import unittest
 
 from .account_choice import counter, part
 from .properties_area import METER
+from .bundle import bundle_source
 from .selecao import ROOT, function, pilot
 from .settings_table import exercise
 
@@ -43,9 +44,9 @@ pub fn run(){
 class AndroidInputs(unittest.TestCase):
     def test_intent(self):
         binder = ANDROID / "binder"
-        bundle = counter((binder/"bundle.rs").read_text(),
+        bundle = counter(bundle_source(binder),
                          "pub(crate) fn asked_entries(&self) -> io::Result<Vec<(String, Extra<'_>)>> {", "ASK")
-        limit = next(l for l in (binder / "parcel.rs").read_text().splitlines() if "const MAX_PARCEL:" in l)
+        limit = next(l for l in (binder / "parcel/mod.rs").read_text().splitlines() if "const MAX_PARCEL:" in l)
         pilot(METER + limit + "\n"
               + f'#[path="{binder}/wire.rs"] pub mod wire;\n'
               + f'#[path="{binder}/kept.rs"] mod kept;\n'

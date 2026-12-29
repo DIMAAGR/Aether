@@ -14,7 +14,7 @@ def arena(run):
               "}\nuse buffers::Receiver;\nmod device {\n" + device +
               "impl OpenFile {pub(super) fn take_receiver(&mut self)->Receiver{self.receiver.take().unwrap()}}\n" +
               "}\nuse device::{OpenFile,LooperCommand};\nuse std::{fs::File, io, sync::Arc,os::unix::fs::FileExt};\n")
-    wipe = function((BINDER / "parcel.rs").read_text(), "wipe")
+    wipe = function((BINDER / "parcel/lifetime.rs").read_text().replace("pub(in super::super)", "pub(super)"), "wipe")
     pilot(FRESH_COUNTER + r"""
 mod subsystems { pub mod guest_abi {pub const PAGE_SIZE:usize=16384;} }
 mod parcel {
@@ -64,16 +64,13 @@ fn main() {
 
 class BinderArena(unittest.TestCase):
     def test_frames(self):
-        source = (BINDER / "policy.rs").read_text().split("#[cfg(all(test,")[0]
-        source = source[source.index("use std::{"):]
+        source = BINDER / "policy/mod.rs"
         pilot(FRESH_COUNTER + r"""
 mod android {pub mod admission {
     #[derive(Clone,Copy)] pub struct AdmittedApp;
     impl AdmittedApp {pub fn package(self)->&'static str{"example.app"}}
 }}
-mod policy {
-""" + source + r"""
-}
+""" + f'#[path="{source}"] mod policy;' + r"""
 use policy::{Policy,FixturePrincipal::*};
 use std::io::{Read,Write,ErrorKind};
 use std::os::unix::net::UnixStream;

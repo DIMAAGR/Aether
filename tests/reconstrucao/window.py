@@ -1,8 +1,11 @@
 """Isolate the real window state machine and count searches without a live screen."""
 from pathlib import Path
 base = Path(__file__).resolve().parents[2] / "src/platforms/macos/window"
-state=(base/"state.rs").read_text().split("#[cfg(test)]\nmod tests;")[0]
-state=state.replace("f.number == number","{ crate::VISITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed); f.number == number }")
+state_source = (base / "state/mod.rs").read_text().split("#[cfg(test)]\nmod tests;")[0]
+for child in ("panels", "presentation"):
+    body = (base / "state" / (child + ".rs")).read_text()
+    state_source = state_source.replace(f"mod {child};", f"mod {child} {{\n{body}\n}}")
+state=state_source.replace("f.number == number","{ crate::VISITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed); f.number == number }")
 src='''
 #![allow(dead_code)]
 static VISITS: std::sync::atomic::AtomicUsize=std::sync::atomic::AtomicUsize::new(0);

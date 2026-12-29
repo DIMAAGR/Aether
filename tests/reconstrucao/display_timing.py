@@ -104,7 +104,8 @@ fn main(){
 class DisplayTiming(unittest.TestCase):
     def test_layout(self):
         config = (DISPLAY.parent / "activity/configuration.rs").read_text()
-        display = DISPLAY.with_suffix(".rs").read_text()
+        display = (DISPLAY / "mod.rs").read_text()
+        geometry = (DISPLAY / "geometry.rs").read_text()
         full = (DISPLAY / "fullscreen.rs").read_text()
         pilot(FRESH_COUNTER + "use std::io;\n" + '\n'.join(
             definition(config,n) for n in ["Rect","WindowConfiguration","Configuration"])
@@ -113,7 +114,8 @@ const LAYOUT_DIRECTION:i32=0xc0;
 struct ActivityWindowInfo {embedded:bool,task_bounds:Rect,task_fragment_bounds:Rect}
 mod vsync {#[derive(Clone,Copy,PartialEq,Eq,Debug)]pub struct Refresh;
 impl Refresh{pub const DEFAULT:Self=Self;}}
-''' + display[display.index("#[derive(",display.index("impl VsyncReceipt")):display.index("pub(crate) struct WindowPublication")].replace("pub(super) ", "")
+''' + display[display.index("#[derive(", display.index("struct VsyncReceipt")):display.index("/// One startup")]
+              + geometry[geometry.index("impl DisplayConfiguration"):].replace("pub(in super::super) ", "")
               + full[full.index("const WINDOWING"):full.index("#[cfg(test)]")].replace("pub(super) ", "") + r'''
 fn main(){
     let mut costs=vec![];
@@ -201,7 +203,8 @@ fn main(){
         drawing(False)
 
     def test_panel(self):
-        panel = (DISPLAY / "surface_flinger/presentation/panel.rs").read_text()
+        folder = DISPLAY / "surface_flinger/presentation/panel"
+        panel = (folder / "mod.rs").read_text() + (folder / "overlays.rs").read_text()
         packet = PACKET.read_text()
         overlays = panel.index("self.serial += 1;")
         popup = panel.index("self.serial += 1;",overlays+1)

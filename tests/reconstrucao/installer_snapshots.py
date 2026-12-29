@@ -7,7 +7,8 @@ from .selecao import ROOT, function, pilot
 ANDROID = ROOT / "src/subsystems/android"
 SRC = (ANDROID / "activity/authority/package_installer.rs").read_text()
 WIRE = (ANDROID / "binder/wire.rs").read_text()
-BUNDLE = (ANDROID / "binder/bundle.rs").read_text()
+BUNDLE = ((ANDROID / "binder/bundle/objects.rs").read_text()
+          + (ANDROID / "binder/bundle/validation.rs").read_text().replace("pub(super) fn ", "fn "))
 
 
 def region(text, start, stop):

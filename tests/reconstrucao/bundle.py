@@ -8,10 +8,20 @@ from .wire_text import HARNESS
 ANDROID = ROOT / "src/subsystems/android"
 
 
+def bundle_source(directory):
+    # Keep the real child scope when injecting counters in the synthetic crate.
+    root = directory / "bundle"
+    source = (root / "mod.rs").read_text()
+    for name in ("objects", "images", "validation"):
+        inner = (root / (name + ".rs")).read_text()
+        source = source.replace(f"mod {name};", f"mod {name} {{\n{inner}\n}}")
+    return source
+
+
 def check(main, *, choice=False, unique=False):
     directory = ANDROID / "binder"
-    bundle = (directory / "bundle.rs").read_text()
-    parcel = (directory / "parcel.rs").read_text().splitlines()
+    bundle = bundle_source(directory)
+    parcel = (directory / "parcel/mod.rs").read_text().splitlines()
     limit = next(line for line in parcel if "const MAX_PARCEL:" in line)
     # Count bytes requested in large blocks. A growing allocation contributes
     # only its size increase, shrinking an allocation adds zero. No heap walks.
@@ -31,12 +41,12 @@ def check(main, *, choice=False, unique=False):
         extra += code[start:end]
         marker = "fn spans(&self, nested: bool) -> io::Result<Vec<Entry<'_>>> {"
         assert bundle.count(marker) == 1
-        bundle = bundle.replace(marker, marker + " super::VISITS.fetch_add(1, super::Relaxed);")
+        bundle = bundle.replace(marker, marker + " crate::VISITS.fetch_add(1, crate::Relaxed);")
     if unique:
         marker = "entries.iter().any(|(k, _)| *k == key)"
         assert bundle.count(marker) == 1
         bundle = bundle.replace(marker,
-            "entries.iter().any(|(k, _)| {super::VISITS.fetch_add(1,super::Relaxed); *k == key})")
+            "entries.iter().any(|(k, _)| {crate::VISITS.fetch_add(1,crate::Relaxed); *k == key})")
     pilot(meter + limit + '\n'
           + f'#[path="{directory}/wire.rs"] mod wire;\n'
           + f'#[path="{directory}/kept.rs"] mod kept;\n'

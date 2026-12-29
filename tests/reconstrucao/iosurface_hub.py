@@ -4,13 +4,13 @@ import unittest
 from .selecao import ROOT, function, pilot
 
 
-SOURCE = ROOT / "src/platforms/macos/iosurface_hub.rs"
+SOURCE = ROOT / "src/platforms/macos/iosurface_hub"
 
 
 class IosurfaceHub(unittest.TestCase):
     def test_registration_probe(self):
-        code = SOURCE.read_text()
-        start = code.index("    fn registered(")
+        code = (SOURCE / "relay.rs").read_text()
+        start = code.index("fn registered(")
         registered = code[start:code.index("\n}", start)]
         pilot(r"""
 use std::{time::Duration,sync::{Arc,Mutex,MutexGuard},collections::HashMap,
@@ -89,10 +89,10 @@ fn main() {
 """)
 
     def test_retirement_work(self):
-        code = SOURCE.read_text()
+        code = (SOURCE / "mod.rs").read_text() + (SOURCE / "publication.rs").read_text()
         protocol = code[code.index("pub(crate) const IOSURFACE_MAGIC"):code.index('unsafe extern "C"')]
         state = code[code.index("type Key ="):code.index("impl Drop for HubState")]
-        relay = function(code, "relay_loop")
+        relay = function((SOURCE / "relay.rs").read_text(), "relay_loop")
         self.assertIn("Instant::now()", relay)
         pilot(r"""
 use std::{time::{Instant,Duration},collections::{HashMap,VecDeque},

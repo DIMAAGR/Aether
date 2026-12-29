@@ -2,7 +2,7 @@
 import sys
 import unittest
 
-from .volume_roots import SOURCE, FIXTURE, constants, extract, run_harness
+from .volume_roots import volume_text, SOURCE, FIXTURE, constants, extract, run_harness
 
 PRELUDE = r'''
 #![allow(dead_code)]
@@ -247,7 +247,7 @@ fn shared_pin() {
 
 
 def harness(case):
-    source = SOURCE.read_text()
+    source = volume_text()
     shared = SOURCE.with_suffix("").joinpath("shared.rs").read_text()
     recovery = SOURCE.with_suffix("").joinpath("recovery.rs").read_text()
     memory = SOURCE.parents[1].joinpath("memory/mod.rs").read_text()
@@ -271,12 +271,12 @@ def harness(case):
     )
     methods = (
         extract(source, "    fn attach_app_volume(", "    #[cfg(test)]")
-        + extract(source, "    fn attach_volume(", "    // Called only")
+        + extract(source, "    fn attach_volume(", "\n}\n")
         + extract(source, "    fn volume_at(", "    pub(in crate::subsystems::linux) fn volume_open")
         + extract(source, "    pub(super) fn data_mapping(", "    pub(super) fn volume_sync")
     ).replace("pub(super) ", "")
     walk = (
-        extract(source, "    fn enter", "    /// The directory that holds")
+        extract(source, "    fn enter", "\n}\n")
         + extract(source, "    fn parent_below", "    fn find(")
         + extract(recovery, "    fn app_index(", "\n}\n")
     )

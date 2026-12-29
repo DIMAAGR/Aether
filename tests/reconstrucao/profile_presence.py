@@ -12,7 +12,7 @@ from .selecao import ROOT, function
 
 def probe(case):
     # Keep the pre-change branch executable so Red counts the old allocation.
-    host = (ROOT / "src/platforms/macos/private_files.rs").read_text()
+    host = (ROOT / "src/platforms/macos/private_files/directory.rs").read_text().replace("pub(super) fn component(", "fn component(")
     activation = (ROOT / "src/core/services/telemetry/activation.rs").read_text()
     names = activation[activation.index("use crate::core::contracts::profile_storage::"):activation.index("const LOCK:")]
     storage = ROOT / "src/core/contracts/profile_storage.rs"

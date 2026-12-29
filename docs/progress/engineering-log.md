@@ -95,6 +95,16 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Source ownership and compiled test catalog](../research/reconstrucao/metodos_d2642f2a.md).** 19 origins, 7,763 method records across four inventories. Integrated compilation and four public probes passed. All 1,521 listed tests and 22 ignored names preserved without running the legacy suite.
+
+**2026-12-29 · [AET-253](../../tasks/253-preservacao-isolamento.md) · [Manual comparison and measurement controls](../research/reconstrucao/tdd_manual_evidence.md).** Ten focused controls on synthetic inputs. No Android run or production cost measurement.
+
+**2026-12-29 · [AET-251](../../tasks/251-recursos-host.md) · [Shared directory entries and file I/O](../research/reconstrucao/tdd_host_owners.md).** Six source splits and sixteen controls including a real private file after an isolated double missed an integration failure.
+
+**2026-12-29 · [AET-250](../../tasks/250-apresentacao-controle.md) · [Frame preparation and recovery](../research/reconstrucao/tdd_display_owners.md).** Seven source splits and nine controls. The recovery fixture prepares one frame and preserves CPU fallback.
+
+**2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [Binder responsibilities](../research/reconstrucao/tdd_binder_owners.md).** Six ownership boundaries and twelve new focused controls. Corrected the service reference exposed by the integrated build.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Public contracts and session integration](../research/reconstrucao/metodos_2da69784.md).** The staged review covers 7,760 methods. All 1,521 keystore entries and 22 ignored names were preserved. Cargo check passed with warnings.
 
 **2026-12-29 · [AET-250](../../tasks/250-apresentacao-controle.md) · [Display and window protocol](../research/reconstrucao/tdd_display_windows.md).** The response buffer dropped from 2,472 to 32 bytes. Ten broken relative fixture paths were fixed by retaining the original scene_wire facade.

@@ -17,7 +17,7 @@ def instrument(extra):
     fixture = (android / "health/reconstrucao_health.rs").read_text()
     power = (ROOT / "src/platforms/macos/power_source.rs").read_text()
     trace = (ROOT / "src/core/app/activity/gate_trace.rs").read_text()
-    parcel = (android / "binder/parcel.rs").read_text()
+    parcel = (android / "binder/parcel/mod.rs").read_text()
 
     # Omit only process setup and registration. Both paths use the real
     # Service implementations, including death handling, dispatch and trim.

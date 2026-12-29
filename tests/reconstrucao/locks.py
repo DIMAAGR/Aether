@@ -73,13 +73,13 @@ fn two_readers_exclude_writer_until_last_guard_drops() -> io::Result<()> {
 
 def fixture():
     file = (ROOT / "memory/file.rs").read_text()
-    private = (ROOT / "private_files.rs").read_text()
+    private = (ROOT / "private_files/mod.rs").read_text()
     imports = "use std::{fs::File, io};"
     acquire = file[file.index(imports) + len(imports):file.index("/// Exclusive ownership")]
     start = file.index("pub(crate) fn unlock(")
     unlock = file[start:file.index("/// # Safety", start)]
     held = private[private.index("#[derive(Debug)]\npub(crate) struct Held"):
-                   private.index("/// Removes the directories a dead operation left")]
+                   private.index("fn read_attribute(")]
     source = (HARNESS.replace("/* OPERATIONS */", acquire + unlock)
               .replace("/* HELD */", held).replace("/* ACQUISITION */", acquire))
     return source

@@ -7,8 +7,10 @@ from .switch_cost import method
 
 ANDROID = ROOT / "src/subsystems/android"
 DISPLAY = ANDROID / "display"
-LAYERS = (DISPLAY / "surface_flinger/app_layers.rs").read_text()
-MATERIAL = LAYERS[LAYERS.index("enum Source<"):LAYERS.index("impl Item<")]
+LAYER_DIR = DISPLAY / "surface_flinger/app_layers"
+TYPES = (LAYER_DIR / "mod.rs").read_text()
+MATERIAL = TYPES[TYPES.index("enum Source<"):TYPES.index("#[cfg(test)]", TYPES.index("enum Source<"))]
+LAYERS = (LAYER_DIR / "pixels.rs").read_text().replace("pub(super) fn ", "fn ")
 
 PIXELS = r'''
 use std::io;
@@ -112,7 +114,7 @@ impl Layer{
 }
 struct AppLayers {layers:std::collections::BTreeMap<u32,Layer>}
 impl AppLayers {
-''' + method(LAYERS, "picture") + r'''
+''' + method((LAYER_DIR / "picture.rs").read_text(), "picture") + r'''
 }
 fn main(){
     let mut layer=Layer{image:tile(),crop:[1,0,3,4]};
@@ -167,7 +169,7 @@ fn main(){
 ''')
 
     def test_switch(self):
-        source = (DISPLAY / "surface_flinger.rs").read_text()
+        source = (DISPLAY / "surface_flinger/endpoint.rs").read_text()
         start = source.index("let presented_base = self.offered.filter")
         decision = source[start:source.index("let before = self.offered;", start)]
         pilot(FRESH_COUNTER + r'''

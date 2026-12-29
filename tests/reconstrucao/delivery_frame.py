@@ -6,10 +6,11 @@ from .transport_buffer import check
 
 
 def probe(main):
-    source = (ROOT / "src/subsystems/android/binder/context_transport.rs").read_text()
+    source = (ROOT / "src/subsystems/android/binder/context_transport/delivery.rs").read_text()
+    source = source.replace("pub(super) fn send_received", "fn send_received")
     sender = function(source, "send_received").replace("UnixStream", "Channel")
 
-    codec = (ROOT / "src/subsystems/android/binder/parcel.rs").read_text()
+    codec = (ROOT / "src/subsystems/android/binder/parcel/rights.rs").read_text()
     i = codec.index("    pub(crate) fn check_tube(")
     tube = codec[i:codec.index("\n    }", i)+6]
     def setup(code):
@@ -144,7 +145,9 @@ assert!(max_calls<=46,"{max_calls}");
     # Exercise the outer protocol separately. A response callback can fail
     # after a successful status with the very same kind as a complete refusal.
     def test_response(self):
-        source = (ROOT / "src/subsystems/android/binder/context_transport.rs").read_text()
+        root = ROOT / "src/subsystems/android/binder/context_transport"
+        source = ((root / "mod.rs").read_text()
+                  + (root / "client.rs").read_text().replace("pub(super) fn exchange<", "fn exchange<"))
         start = source.index("    fn exchange<T>(")
         end = source.index("\n}", start)
         constants = source[source.index("const INSTALL"):source.index("pub(super) struct RemoteContext")]

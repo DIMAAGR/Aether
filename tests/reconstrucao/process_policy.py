@@ -5,8 +5,8 @@ from .selecao import ROOT, pilot
 
 
 def exercise(main):
-    source = (ROOT / "src/platforms/macos/process.rs").read_text()
-    body = source[source.index("pub(crate) fn limit_memory("):source.index("/// How a child ended.")]
+    source = (ROOT / "src/platforms/macos/process/limits.rs").read_text()
+    body = source[source.index("pub(crate) fn limit_memory("):]
     for old, new in [
         ("command.pre_exec(move || {", "capture(move || {"),
         ("CString::new(value.as_bytes())", "counted(value.as_bytes())"),

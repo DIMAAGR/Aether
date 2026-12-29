@@ -14,7 +14,7 @@ def exercise(main):
     authority = (activity / "authority.rs").read_text()
     transaction = (activity / "transaction.rs").read_text()
     source = (activity / "authority/handoff.rs").read_text()
-    limit = next(l for l in (binder / "parcel.rs").read_text().splitlines() if "const MAX_PARCEL:" in l)
+    limit = next(l for l in (binder / "parcel/mod.rs").read_text().splitlines() if "const MAX_PARCEL:" in l)
     methods = part(source, "    /// Place an admitted launch", "    fn deliver_to_top(")
     methods = counter(methods, "fn reuse(&self, launch: &LaunchActivity) -> Result<Reuse, Refusal> {", "handoff::REUSE")
     methods += part(source, "    /// The top Activity is on screen", "    pub(super) fn takes_another")
@@ -27,7 +27,7 @@ def exercise(main):
     pilot(HARNESS.split("const VALUES:")[0] + limit + "\n"
           + f'#[path="{binder}/wire.rs"] pub mod wire;\n'
           + f'#[path="{binder}/kept.rs"] mod kept;\n'
-          + f'#[allow(unfulfilled_lint_expectations)] #[path="{binder}/bundle.rs"] pub mod bundle;\n'
+          + f'#[allow(unfulfilled_lint_expectations)] #[path="{binder}/bundle/mod.rs"] pub mod bundle;\n'
           + f'#[path="{android}/intent.rs"] mod intent;\n'
           + "pub mod android { pub mod binder {pub use crate::{wire,bundle};pub(crate) use crate::MAX_PARCEL;}\n"
           + "pub mod display {pub const MAX_WINDOWS:usize=8;} }\n"

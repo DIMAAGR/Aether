@@ -7,7 +7,7 @@ from .selecao import ROOT, pilot
 
 SRC = ROOT / "src"
 Z = SRC / "subsystems/zephyr"
-MIXER = SRC / "subsystems/android/display/surface_flinger/app_layers/mixer.rs"
+MIXER = SRC / "subsystems/android/display/surface_flinger/app_layers/mixer"
 
 
 def run(body, *, intercept=False):
@@ -211,8 +211,9 @@ fn main(){
 """)
 # A real join and a controlled provider, with no GPU calls.
     def test_prepare_error(self):
-        src = MIXER.read_text()
-        owner = part(src, "pub(super) struct Mixing", "    /// Open from the first frame")
+        owner = part((MIXER / "mod.rs").read_text(), "pub(super) struct Mixing", "impl Mixing")
+        methods = part((MIXER / "composition.rs").read_text(), "impl Mixing", "    pub(super) fn suspend")
+        owner += methods.replace("pub(in super::super)", "pub(super)")
         run(r"""
 mod mixer{
 use super::*;

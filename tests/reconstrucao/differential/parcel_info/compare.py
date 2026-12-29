@@ -1,12 +1,20 @@
 """Compare PIF5 offline after both disposable sessions have closed."""
 import argparse
+import os
 from pathlib import Path
 import re
 import sys
 from uuid import UUID
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "support"))
-from batch import FATAL
+TESTS = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(TESTS / "support"))
+sys.path.insert(0, str(TESTS.parent / "tools/architecture"))
+from batch import FATAL as BATCH_FATAL
+from focused import FATAL as CAMPAIGN_FATAL
+
+# Retain all historical categories and also reject campaign-specific
+# failures such as a lost capability after the successful probe marker.
+FATAL = (*BATCH_FATAL, ("reconstruction", CAMPAIGN_FATAL))
 
 
 def read(folder):
@@ -27,15 +35,20 @@ def read(folder):
     if not re.fullmatch(r"[a-f0-9]{64}", digest):
         raise ValueError("invalid digest")
     markers = []
+    sources = set()
     for name in ("probe.log", "stderr.log"):
         with (folder / name).open("rb") as stream:
+            # Inspect the stream actually scanned. Equal content is expected,
+            # but two directory entries for one capture are not two runs.
+            info = os.fstat(stream.fileno())
+            sources.add((info.st_dev, info.st_ino))
             for index, line in enumerate(stream, 1):
                 for label, pattern in FATAL:
                     if pattern.search(line):
                         raise ValueError(f"{name} line {index} fatal category {label}")
                 if name == "probe.log" and b"AETHER_PIF5=" in line:
                     markers.append(line.split(b"AETHER_PIF5=", 1)[1].strip())
-    return result(digest, markers)
+    return instance, sources, result(digest, markers)
 
 
 def result(digest, markers):
@@ -55,7 +68,11 @@ def compare(root):
     try:
         if root.is_symlink() or not root.is_dir():
             raise ValueError("invalid capture root")
-        if read(root / "android") != read(root / "aether"):
+        android, reference_logs, reference = read(root / "android")
+        aether, candidate_logs, candidate = read(root / "aether")
+        if android == aether or reference_logs & candidate_logs:
+            raise ValueError("capture reused across instances")
+        if reference != candidate:
             raise ValueError("different APK or public query observations")
     except (OSError, ValueError) as error:
         reason = type(error).__name__ if isinstance(error, (UnicodeError, OSError)) else str(error)

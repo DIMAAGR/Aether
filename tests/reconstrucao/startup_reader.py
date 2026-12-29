@@ -5,7 +5,7 @@ from .selecao import ROOT, function, pilot
 
 SOURCE = ROOT / "src/core/app/activity/startup/mod.rs"
 RECEIPT = SOURCE.with_name("receipt.rs")
-HOST = ROOT / "src/platforms/macos/private_files.rs"
+HOST = ROOT / "src/platforms/macos/private_files"
 CACHE = ROOT / "src/core/app/activity/package_cache/mod.rs"
 
 COMMON = r"""
@@ -109,7 +109,7 @@ fn parse(pid:u32,broker:&str,preview:&str)->io::Result<[i64;6]> {
 
 def source_reader(body):
     text = SOURCE.read_text()
-    files = HOST.read_text()
+    files = (HOST / "mod.rs").read_text() + (HOST / "directory.rs").read_text()
     methods = text[text.index("    pub(super) fn collect("):text.index("    fn finish(")]
     host = "".join(function(files, name) for name in (
         "same_directory", "same_version", "validate_component", "component", "open", "open_with"

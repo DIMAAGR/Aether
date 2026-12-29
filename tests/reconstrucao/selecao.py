@@ -31,7 +31,7 @@ def pilot(body, setup=lambda directory: None):
 class Selection(unittest.TestCase):
     def test_receipt_replaced_during_hash(self):
         container = (ROOT / "src/core/app/activity/visual/container.rs").read_text()
-        files = (ROOT / "src/platforms/macos/private_files.rs").read_text()
+        files = (ROOT / "src/platforms/macos/private_files/mod.rs").read_text()
         names = ["receipt", "stored_with_digest", "stored_mapped_with_digest", "located"]
         for new in ["versioned_receipt", "stored_checked", "with_receipt"]:
             if f"fn {new}" in container:

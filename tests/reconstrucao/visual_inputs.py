@@ -265,7 +265,8 @@ fn main()->io::Result<()>{
 
 def recovery(body):
     source = (VISUAL / "update.rs").read_text()
-    files = (ROOT / "src/platforms/macos/private_files.rs").read_text()
+    host = ROOT / "src/platforms/macos/private_files"
+    files = (host / "mod.rs").read_text() + (host / "directory.rs").read_text()
     contracts = function(files, "same_directory") + function(files, "same_version")
     methods = source[source.index("fn leave_only("):source.index("/// Who signed")]
     methods = methods.replace(".concat()", ".measured_concat()")

@@ -164,3 +164,5 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_08e473cb.md). 1.064 seletores, 7.753 revisões no índice e 11 variantes locais em separado. Migração em andamento.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_2da69784.md). 1.104 seletores e 68 de 130 redistribuições presentes. Restam oito parciais, 54 ausentes e dois novos destinos de teste.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_d2642f2a.md). Dezenove origens, 7.763 revisões, quatro provas públicas e catálogo preservado. Migração em 87 de 130.

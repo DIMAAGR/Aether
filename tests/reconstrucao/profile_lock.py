@@ -60,7 +60,7 @@ fn main() {
     def test_single_open(self):
         source = ACTIVATION.read_text()
         profile = (ROOT / "src/core/app/profile.rs").read_text()
-        private = (ROOT / "src/platforms/macos/private_files.rs").read_text()
+        private = (ROOT / "src/platforms/macos/private_files/directory.rs").read_text().replace("pub(super) fn component(", "fn component(")
         decisions = (ROOT / "src/subsystems/android/permissions/decisions.rs").read_text()
         opens = [function(private, n) for n in ("validate_component", "component", "open", "open_with")]
         if "fn open_lock(" in private:

@@ -13,7 +13,7 @@ AUTH = ANDROID / "activity/authority"
 
 def media(case, observe=False):
     src = (AUTH / "media.rs").read_text()
-    h = function((ANDROID / "binder/bundle.rs").read_text(), "java_hash")
+    h = function((ANDROID / "binder/bundle/validation.rs").read_text(), "java_hash")
     h = counter(h, "fn java_hash(key: &str) -> i32 {", "HASHES")
     real = part(src, "const ROOT:", "/// \x60ModernMediaScanner")
     real += part(src, "#[derive(Clone, Copy, Debug, PartialEq)]\nenum Collection", "impl Selection {")

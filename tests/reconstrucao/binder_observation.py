@@ -10,7 +10,7 @@ def observe(case):
     def source(name):
         return (directory / (name + ".rs")).read_text().split("#[cfg(test)]\nmod tests")[0]
 
-    domain = source("domain")
+    domain = source("domain/request")
     start = domain.index("        let lookup =", domain.index("let offer = if packages"))
     end = domain.index("        if let Some(capture)", start)
     wire = source("wire")

@@ -68,7 +68,7 @@ mod copy{
 
 class FileEntry(unittest.TestCase):
     def test_path_pages(self):
-        code = function((LINUX / "file_syscalls.rs").read_text(), "with_path")
+        code = function((LINUX / "file_syscalls/mod.rs").read_text(), "with_path")
         pilot(GUARDS + r"""
 struct Table;
 static FILES:Guard<Table>=Guard::new(Table);
@@ -202,7 +202,7 @@ fn main(){
 """)
 
     def test_access_route(self):
-        code = function((LINUX / "file_syscalls.rs").read_text(), "faccessat")
+        code = function((LINUX / "file_syscalls/mod.rs").read_text(), "faccessat")
         pilot(GUARDS + r"""
 struct Table{system_mode:Option<u32>,private_mode:Option<u32>}
 static FILES:Guard<Table>=Guard::new(Table{system_mode:Some(4),private_mode:Some(0o200)});

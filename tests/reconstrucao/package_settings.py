@@ -58,7 +58,7 @@ pub fn run(){
 
 
 def java_hash():
-    return function((PACKAGE.parent / "binder/bundle.rs").read_text(), "java_hash")
+    return function((PACKAGE.parent / "binder/bundle/validation.rs").read_text(), "java_hash")
 
 
 class PackageSettings(unittest.TestCase):

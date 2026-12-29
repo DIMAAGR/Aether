@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def sample_prelude():
-    platform = (ROOT / "src/platforms/macos/process.rs").read_text()
+    platform = (ROOT / "src/platforms/macos/process/mod.rs").read_text()
     start = platform.index("pub(crate) fn child_usage(")
     observe = platform[start:platform.index("\n}", start) + 2]
     app = (ROOT / "src/core/app/activity/binder_domain/child_sample.rs").read_text()

@@ -11,12 +11,12 @@ def example(module, case):
     binder = android / "binder"
     root = android / "facades"
     facade = root.with_suffix(".rs").read_text()
-    parcel = (binder / "parcel.rs").read_text()
+    parcel = (binder / "parcel/mod.rs").read_text()
     limit = next(l for l in parcel.splitlines() if "const MAX_PARCEL:" in l)
     body = (HARNESS.split("const VALUES:")[0] + limit + "\n"
             + f'#[path="{binder}/wire.rs"] pub mod wire;\n'
             + f'#[path="{binder}/kept.rs"] mod kept;\n'
-            + f'#[allow(unfulfilled_lint_expectations)] #[path="{binder}/bundle.rs"] pub mod bundle;\n'
+            + f'#[allow(unfulfilled_lint_expectations)] #[path="{binder}/bundle/mod.rs"] pub mod bundle;\n'
             + FIXTURE
             + function(facade, "malformed") + "\n" + function(facade, "unanswered") + "\n"
             + function(facade, "finish") + "\n")

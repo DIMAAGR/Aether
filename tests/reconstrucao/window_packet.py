@@ -36,7 +36,7 @@ impl Shell {
 
 class WindowPacket(unittest.TestCase):
     def test_turn_work(self):
-        state = (BASE / "state.rs").read_text().split("#[cfg(test)]\nmod tests;")[0]
+        from .window import state_source as state
         machine = ("\nmod pacing {\n" + (BASE / "pacing.rs").read_text()
                    + "\n}\nmod state {\n" + state + "\n}\nuse state::*;\n")
         run(machine, r"""

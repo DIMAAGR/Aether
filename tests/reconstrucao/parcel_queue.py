@@ -6,10 +6,12 @@ from .selecao import ROOT, pilot
 
 def check(body):
     binder = ROOT / "src/subsystems/android/binder"
-    source = (binder / "parcel.rs").read_text()
+    owner = (binder / "parcel/mod.rs").read_text()
+    source = (binder / "parcel/inbox.rs").read_text().replace("pub(in super::super)", "pub(super)")
     refs = (binder / "node_refs.rs").read_text()
-    queue = source[source.index("impl Message {"):source.index("impl Inbox {")]
-    methods = source[source.index("    pub(super) fn cancel_thread"):source.index("pub(crate) const ONE_WAY")]
+    queue = (source[source.index("impl Message {"):source.index("impl Inbox {")]
+             + owner[owner.index("struct Inbox {"):owner.index("pub(super) struct Endpoint")])
+    methods = source[source.index("    pub(super) fn cancel_thread"):]
     post = "pub fn post(&self, message: Message) -> io::Result<()> {"
     assert methods.count(post) == 1
     # An actual recursive lock could hang the process. Only intercept attempts

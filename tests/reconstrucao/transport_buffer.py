@@ -13,8 +13,11 @@ def method(source, name):
 
 def check(body, adapt=lambda source: source):
     binder = ROOT / "src/subsystems/android/binder"
-    transport = (binder / "context_transport.rs").read_text()
-    codec = (binder / "parcel.rs").read_text()
+    transport = ((binder / "context_transport/mod.rs").read_text()
+                 + (binder / "context_transport/client.rs").read_text().replace(
+                     "pub(in super::super) fn ", "pub(super) fn "))
+    codec = "\n".join((binder / "parcel" / f"{name}.rs").read_text()
+                      for name in ("mod", "codec", "lifetime")).replace("pub(in super::super)", "pub(super)")
     counter = FRESH_COUNTER.replace(
         "unsafe { System.realloc(ptr, layout, size) }",
         "GROW.fetch_add(1, Relaxed); unsafe { System.realloc(ptr, layout, size) }",

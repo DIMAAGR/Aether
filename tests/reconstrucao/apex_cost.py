@@ -203,7 +203,7 @@ fn main(){
 
     def test_both_scans_preserve_order_and_reject_mutation(self):
         source = "\n".join(profile_source(module) for module in ("libraries", "staging", "mod"))
-        private = (ROOT / "src/platforms/macos/private_files.rs").read_text()
+        private = (ROOT / "src/platforms/macos/private_files/mod.rs").read_text()
         names = ["visit_reviewed_manifests", "visit_reviewed_packages"]
         names.extend(["visit_pinned_files", "with_verified_apk"])
         methods = "\n".join(function(source, name).removeprefix("pub(super) ") for name in names)

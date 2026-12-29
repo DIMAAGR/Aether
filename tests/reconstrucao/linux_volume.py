@@ -34,7 +34,7 @@ unsafe impl GlobalAlloc for Meter {
 
 class LinuxVolume(unittest.TestCase):
     def test_policy_hits(self):
-        v = (BASE / "volume.rs").read_text()
+        v = (BASE / "volume/mod.rs").read_text()
         vectors = next(l for l in v.splitlines() if l.startswith("    vectors: RefCell<"))
         pilot(METER + r"""
 use std::{cell::RefCell,collections::BTreeMap,io};
@@ -122,7 +122,7 @@ fn main(){scope::check()}
     def test_descendant_range(self):
         src = (BASE / "unowned.rs").read_text()
         exports = (BASE / "exports.rs").read_text()
-        private = (BASE / "private_directory.rs").read_text()
+        private = (BASE / "private_directory/mappings.rs").read_text().replace("super::super::", "super::")
         remove = method(private, "private_remove")
         guard = remove[remove.index("if path.starts_with"):remove.index("let (parent, name)")]
         methods = (method(src, "unowned_entry") + method(exports, "has_path")
@@ -338,7 +338,8 @@ fn main(){scope::check()}
 """)
 
     def test_private_file(self):
-        source = (BASE / "private_directory.rs").read_text()
+        source = (BASE / "private_directory/mod.rs").read_text()
+        source += (BASE / "private_directory/opening.rs").read_text().replace("super::super::", "super::")
         methods = "".join(method(source, n) for n in ("private_child", "private_open", "open_private_file"))
         methods = methods.replace(".private_child(path)", ".private_child(child(path))")
         methods = re.sub(r"(\.exports\s*\.(?:get|contains_key)\()path\)", r"\1lookup(path))", methods)

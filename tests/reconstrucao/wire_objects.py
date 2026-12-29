@@ -11,13 +11,13 @@ def objects(main):
     marker = "self.objects.iter()"
     assert wire.count(marker) == 1
     wire = wire.replace(marker, marker + ".inspect(|_| { super::VISITS.fetch_add(1, super::Relaxed); })")
-    parcel = (directory / "parcel.rs").read_text().splitlines()
+    parcel = (directory / "parcel/mod.rs").read_text().splitlines()
     limit = next(line for line in parcel if "const MAX_PARCEL:" in line)
     # Use the allocation meter from WIRE1–3, with the real codec instrumented
     # only at the point where each position of the broker's table is visited.
     pilot(HARNESS.split("const VALUES:")[0] + limit + '\nmod wire {\n' + wire + '\n}\n'
           + f'#[path="{directory}/kept.rs"] mod kept;\n'
-          + f'#[allow(unfulfilled_lint_expectations)] #[path="{directory}/bundle.rs"] mod bundle;\n'
+          + f'#[allow(unfulfilled_lint_expectations)] #[path="{directory}/bundle/mod.rs"] mod bundle;\n'
           + FIXTURE + main)
 
 

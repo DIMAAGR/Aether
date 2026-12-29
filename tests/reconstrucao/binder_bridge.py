@@ -6,13 +6,25 @@ from .selecao import ROOT, function, pilot
 
 
 def fixture(*, transport=True):
-    source = (ROOT / "src/subsystems/android/binder/bridge.rs").read_text()
+    root = ROOT / "src/subsystems/android/binder/bridge"
+    front = (root / "mod.rs").read_text()
+
+    def child(name):
+        return (root / (name + ".rs")).read_text().split("use super::*;")[1].replace("pub(super) fn ", "fn ")
+
+    wire = child("wire")
+    # Reassemble the owning impls in the order expected by the injected transport.
+    source = (front[:front.index("#[derive(Default)]")]
+              + wire[:wire.index("/// Read and rewrite")]
+              + front[front.index("#[derive(Default)]"):front.index("/// Name the caller")]
+              + wire[wire.index("/// Read and rewrite"):] + front[front.index("/// Name the caller"):front.index("#[cfg(test)]")]
+              + child("lifecycle") + child("outgoing") + front[front.index("#[cfg(test)]"):])
     part = source[source.index("use std::{"):source.index("/// Name the caller")]
     if not transport:
         end = part.rindex("\n    }", 0, part.index("    fn write("))
         part = part[:end] + "\n    }\n}\n" + part[part.index("#[derive(Default)]"):]
     elif "write_parts(stream" in part:
-        codec = (ROOT / "src/subsystems/android/binder/parcel.rs").read_text()
+        codec = (ROOT / "src/subsystems/android/binder/parcel/codec.rs").read_text().replace("pub(in super::super)", "pub(super)")
         part += function(codec, "write_parts").replace("pub(super) ", "")
     return source, FRESH_COUNTER + part
 

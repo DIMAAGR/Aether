@@ -12,7 +12,8 @@ SUBMISSION = PARENT.parent / "submission.rs"
 
 def fixture():
     parent = PARENT.read_text()
-    android = (SUBSYSTEMS / "android/binder/parcel.rs").read_text()
+    android = "\n".join((SUBSYSTEMS / "android/binder/parcel" / f"{name}.rs").read_text()
+                        for name in ("mod", "rights", "codec"))
     # Keep the pre-move baseline runnable and compile the complete child after the move.
     if SUBMISSION.exists():
         child = SUBMISSION.read_text()

@@ -171,7 +171,7 @@ def exercise(case):
     visual = ROOT / "src/core/app/activity/visual"
     source = (visual / "neighbors.rs").read_text()
     container = (visual / "container.rs").read_text()
-    private = (ROOT / "src/platforms/macos/private_files.rs").read_text()
+    private = (ROOT / "src/platforms/macos/private_files/mod.rs").read_text()
 
     def method(name):
         found = re.search(r"^    fn " + name + r"\b.*?^    }", source, re.M | re.S)

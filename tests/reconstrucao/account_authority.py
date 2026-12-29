@@ -14,7 +14,7 @@ def exercise(main):
     wire = counter((binder / "wire.rs").read_text(),
                    "pub(crate) fn interface(&mut self, descriptor: &str) -> &mut Self {",
                    "HEADERS")
-    limit = next(line for line in (binder / "parcel.rs").read_text().splitlines()
+    limit = next(line for line in (binder / "parcel/mod.rs").read_text().splitlines()
                  if "const MAX_PARCEL:" in line)
     defs = part(parent, "pub(super) const FIRST_ACCOUNT_NODE:", "pub(crate) fn answers")
     defs += function(parent, "searches") + "\n"
@@ -29,7 +29,7 @@ def exercise(main):
     methods += part(parent, "    fn account_outcome(", "    /// Who asked is gone")
     pilot(HARNESS.split("const VALUES:")[0] + limit + "\nstatic HEADERS:AtomicUsize=AtomicUsize::new(0);\nmod wire {\n" + wire + "\n}\n"
           + f'#[path="{binder}/kept.rs"] mod kept;\n'
-          + f'#[allow(unfulfilled_lint_expectations)] #[path="{binder}/bundle.rs"] mod bundle;\n'
+          + f'#[allow(unfulfilled_lint_expectations)] #[path="{binder}/bundle/mod.rs"] mod bundle;\n'
           + "mod authority { use super::*;\n" + defs + FIXTURE + methods
           + "\n}\n" + main + "\n}\nfn main(){authority::run()}\n")
 

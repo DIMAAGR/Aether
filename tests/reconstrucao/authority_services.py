@@ -11,12 +11,12 @@ def exercise(main):
     binder = android / "binder"
     source = (android / "activity/authority/services.rs").read_text()
     host = (binder / "host_service.rs").read_text()
-    limit = next(l for l in (binder / "parcel.rs").read_text().splitlines() if "const MAX_PARCEL:" in l)
+    limit = next(l for l in (binder / "parcel/mod.rs").read_text().splitlines() if "const MAX_PARCEL:" in l)
     pilot(HARNESS.split("const VALUES:")[0] + limit + '\n'
           + f'#[path="{binder}/wire.rs"] pub mod wire;\n'
           + f'#[path="{binder}/kept.rs"] mod kept;\n'
           + '#[allow(unfulfilled_lint_expectations)]\n'
-          + f'#[path="{binder}/bundle.rs"] pub mod bundle;\n'
+          + f'#[path="{binder}/bundle/mod.rs"] pub mod bundle;\n'
           + f'#[path="{android}/intent.rs"] mod intent;\n'
           + "pub mod android { pub mod binder {pub use crate::{wire,bundle};}\n"
           + "pub mod activity { pub mod transaction {pub(crate) use crate::ActivityResult;} } }\n"

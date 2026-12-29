@@ -24,7 +24,7 @@ def block(text, start):
 
 def run(body):
     parent, code = sources()
-    host = (ROOT / "src/platforms/macos/private_files.rs").read_text()
+    host = (ROOT / "src/platforms/macos/private_files/mod.rs").read_text()
     names = ["installed_directory", "installed_file", "verify_apk", "verified_splits",
              "verified_package", "revalidate_setup", "revalidate_code", "checked_package_path"]
     code = code.replace("pub(in super::super) ", "").replace("pub(super) ", "")

@@ -6,7 +6,8 @@ from .selecao import ROOT, function, pilot
 
 def check(body):
     binder = ROOT / "src/subsystems/android/binder"
-    domain = (binder / "domain.rs").read_text()
+    domain = ((binder / "domain/request.rs").read_text().replace("pub(in super::super)", "pub(super)")
+              + (binder / "domain/authorization.rs").read_text().replace("pub(super) fn ", "fn "))
     call = domain[domain.index("    pub(super) fn send_call("):domain.index("    pub(super) fn send_reply(")]
     block = call[call.index("        // Hosted ISurfaceComposer"):call.index("        source.settings_read =")]
     helpers = []

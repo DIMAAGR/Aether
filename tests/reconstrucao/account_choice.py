@@ -1,6 +1,7 @@
 """AET-249. Account choice, consent and return paths with synthetic callers only."""
 import unittest
 
+from .bundle import bundle_source
 from .selecao import ROOT, function, pilot
 from .wire_text import HARNESS
 
@@ -21,7 +22,7 @@ def exercise(main):
     accounts = android / "activity/authority/accounts"
     parent = accounts.with_suffix(".rs").read_text()
     host = (binder / "host_service.rs").read_text()
-    bundle = (binder / "bundle.rs").read_text()
+    bundle = bundle_source(binder)
     bundle = counter(bundle, "pub(crate) fn with(&self, removed: &[&str], added: &[(&str, Extra<'_>)]) -> io::Result<Self> {", "BUILDS")
     bundle = counter(bundle, "pub(crate) fn write(&self, writer: &mut Writer) {", "COPIES")
     adding = counter((accounts / "adding.rs").read_text(),
@@ -34,7 +35,7 @@ def exercise(main):
     methods += part(parent, "    pub(super) fn tell(&mut self, asker:", "    /// `IAccountManagerResponse`")
     lookup = part(parent, "    fn authenticator(", "    /// `IAccountManager`")
     methods += counter(lookup, "fn authenticator(&self, account_type: &str) -> Option<Registered> {", "LOOKUPS")
-    limit = next(l for l in (binder / "parcel.rs").read_text().splitlines() if "const MAX_PARCEL:" in l)
+    limit = next(l for l in (binder / "parcel/mod.rs").read_text().splitlines() if "const MAX_PARCEL:" in l)
     pilot(compose(android,binder,accounts,parent,host,bundle,adding,ask,methods,limit,main))
 
 

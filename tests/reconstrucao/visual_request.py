@@ -120,7 +120,7 @@ const ALL:[&str;4]=["split_a.apk","split_b.apk","split_c.apk","base.apk"];
 def run(body):
     parent = (SOURCE / "mod.rs").read_text()
     text = (SOURCE / "code.rs").read_text().replace("pub(in super::super)", "pub(super)")
-    host = (ROOT / "src/platforms/macos/private_files.rs").read_text()
+    host = (ROOT / "src/platforms/macos/private_files/mod.rs").read_text()
     checks = text[text.index("pub(super) fn verify_apk"):text.index("impl VerifiedPackage {")]
     code = parent[parent.index("pub(super) struct InstalledCode"):parent.index("/// A stopped package")]
     start = text.index("impl InstalledCode {")

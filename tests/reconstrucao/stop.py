@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def exercise(script):
-    backend = (ROOT / "src/platforms/macos/process.rs").read_text()
+    backend = (ROOT / "src/platforms/macos/process/watch.rs").read_text()
     policy = (ROOT / "src/core/app/activity/binder_policy.rs").read_text()
     stop = policy[policy.index("    pub(super) fn stop("):policy.index("    pub(super) fn finish(")]
     signal = backend[backend.index("fn terminate_child("):backend.index("/// Ends this process")]

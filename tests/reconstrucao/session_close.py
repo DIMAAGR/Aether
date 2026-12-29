@@ -16,7 +16,7 @@ def fixture(directory):
 
 def source():
     control = (MAC / "session_control.rs").read_text()
-    private = (MAC / "private_files.rs").read_text()
+    private = (MAC / "private_files/directory.rs").read_text().replace("pub(super) fn component(", "fn component(")
     events = (MAC / "fd_events.rs").read_text()
     # Use the host headers exposed by os for the standalone rustc fixture.
     flags = ("O_RDWR", "O_RDONLY", "O_WRONLY", "O_CREAT", "O_EXCL",
