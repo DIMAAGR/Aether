@@ -19,6 +19,12 @@ impl ProfileOptions {
         super::request::canonical(args)
     }
 
+    pub(in crate::interfaces::cli) fn parse_without_extensions(
+        args: &[String],
+    ) -> Result<Option<super::ProfileRequest>, String> {
+        Self::parse_base(args, Source::Lab).map(|options| options.map(super::ProfileRequest::Lab))
+    }
+
     pub(super) fn parse_base(args: &[String], source: Source) -> Result<Option<Self>, String> {
         if !args.iter().any(|a| a == "--profile") {
             return Ok(None);

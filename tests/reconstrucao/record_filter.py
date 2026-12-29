@@ -52,6 +52,7 @@ pub struct Record {
     file:PathBuf, number:usize, at:u64, time:String, observe:Observe,
 }
 impl Record {
+    fn task_agent(&self)->Option<&str>{None}
 ''' + method(record, "matches") + method(record, "line") + r'''
 }
 fn row(n:usize, text:&str)->Record {
@@ -65,7 +66,7 @@ fn row(n:usize, text:&str)->Record {
 #[derive(Default)]
 struct View {
     source:Option<Source>, severity:u8, paused:Option<Arc<Vec<Record>>>,
-    record:Option<(PathBuf,usize,u64)>,
+    record:Option<RecordKey>,
 }
 #[derive(Default)]
 struct Input(String);

@@ -366,3 +366,17 @@ R241-FOC2	python	tests.reconstrucao.focus_version.FocusVersion.test_balanced	-
 R241-FOC3	python	tests.reconstrucao.focus_version.FocusVersion.test_ownership	-
 R241-FOC4	python	tests.reconstrucao.focus_version.FocusVersion.test_refusal	-
 R241-FOC5	python	tests.reconstrucao.focus_version.FocusVersion.test_delivery	-
+R249-OBS1	python	tests.reconstrucao.binder_observation.BinderObservation.test_budget	-
+R249-OBS2	python	tests.reconstrucao.binder_observation.BinderObservation.test_boundaries	-
+R249-OBS3	python	tests.reconstrucao.binder_observation.BinderObservation.test_index	-
+R241-META1	python	tests.reconstrucao.session_metadata.SessionMetadata.test_regime	-
+R241-META2	python	tests.reconstrucao.session_metadata.SessionMetadata.test_precedence	-
+R241-META3	python	tests.reconstrucao.session_metadata.SessionMetadata.test_failure	-
+R241-META4	python	tests.reconstrucao.session_metadata.SessionMetadata.test_refusal	-
+R241-META5	python	tests.reconstrucao.session_metadata.SessionMetadata.test_reuse	-
+R241-META6	python	tests.reconstrucao.session_metadata.SessionMetadata.test_short	-
+R245-PARSE1	python	tests.reconstrucao.profile_parse.ProfileParse.test_scan_budget	-
+R245-PARSE2	python	tests.reconstrucao.profile_parse.ProfileParse.test_dispatch_equivalence	-
+R241-LOG1	python	tests.reconstrucao.studio_scope.StudioScope.test_scope_switch	-
+R241-LOG2	python	tests.reconstrucao.studio_scope.StudioScope.test_frozen_empty	-
+R241-LOG3	python	tests.reconstrucao.studio_scope.StudioScope.test_task_identity	-

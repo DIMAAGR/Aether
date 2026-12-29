@@ -80,7 +80,7 @@ pub struct View {
     pub severity: u8,
     pub scope: Scope,
     pub paused: Option<Arc<Vec<Record>>>,
-    pub record: Option<(PathBuf, usize, u64)>,
+    pub record: Option<RecordKey>,
     pub milestone: Option<String>,
     pub task: Option<String>,
     pub task_view: usize,
@@ -144,6 +144,12 @@ pub struct LogsCache {
     pub(crate) base: Arc<Vec<Record>>,
     pub(crate) filter: (Option<Source>, u8, String),
     pub(crate) positions: Option<Vec<usize>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum RecordKey {
+    File(PathBuf, usize, u64),
+    Task(String, String),
 }
 
 pub struct Studio {
@@ -407,6 +413,14 @@ impl Studio {
         // surviving set so the collector will reload anything just evicted.
         want.held.retain(|feed| self.data.loaded.contains_key(feed));
         self.pump = None;
+        // Scope changes keep the page mounted. Retire the previous view
+        // before its replacement arrives, even if the window is hidden.
+        if self.page == Page::Logs && !self.data.seen.contains(&Feed::Logs) {
+            self.shown_logs = None;
+            self.view.paused = None;
+            self.view.record = None;
+            self.tail = 0;
+        }
         self.feeding = false;
         if self.root.is_none() || !self.visible {
             return;
@@ -1236,11 +1250,21 @@ async fn pump(
                 })
                 .await;
             this.update(cx, |this, cx| {
+                if feed == Feed::Logs && this.turn != want.turn {
+                    return;
+                }
                 this.data.loaded.insert(feed, now());
                 this.data.seen.insert(feed);
                 this.updated = now();
                 if let Some(change) = change {
                     change(&mut this.data);
+                    if feed == Feed::Logs {
+                        // release clears the binding on a scope change.
+                        // An ordinary beat can keep the original path.
+                        this.data
+                            .log_scope
+                            .get_or_insert_with(|| want.scope.clone());
+                    }
                     // Sessions precede Focus in this acquisition. Resolve a CLI
                     // prefix against the published list before either reader.
                     if feed == Feed::Sessions && want.page == Page::Qgk

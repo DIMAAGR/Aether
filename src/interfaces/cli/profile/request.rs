@@ -235,7 +235,7 @@ impl Extensions {
 
 pub(super) fn canonical(args: &[String]) -> Result<Option<ProfileRequest>, String> {
     let Some((ext, clean)) = Extensions::split(args)? else {
-        return Ok(ProfileOptions::parse_base(args, Source::Lab)?.map(ProfileRequest::Lab));
+        return ProfileOptions::parse_without_extensions(args);
     };
     ext.resolve(&clean).map(Some)
 }

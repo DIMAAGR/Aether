@@ -1,4 +1,4 @@
-//! Optional fixture-only observations. Registration is an offer, lookup
+//! Optional session observations. Registration is an offer, lookup
 //! is interest, and dispatch is use. None grants a handle or authorizes IPC.
 use super::{FixturePrincipal, Parcel, offers::Offer, wire::Reader};
 use std::{
@@ -83,7 +83,20 @@ impl FirstUse {
         if !reader.is_empty() {
             return None;
         }
-        match name.as_str() {
+        Self::listed(&name)
+    }
+
+    /// Counted lookups can include extensions. Never expose a dynamic name
+    /// or relax the first-use shape just because the counter decoded it.
+    pub(super) fn interest(parcel: &Parcel, name: &str, complete: bool) -> Option<&'static str> {
+        if !complete || !parcel.offsets.is_empty() || parcel.bytes.len() > 512 {
+            return None;
+        }
+        Self::listed(name)
+    }
+
+    fn listed(name: &str) -> Option<&'static str> {
+        match name {
             "android.service.gatekeeper.IGateKeeperService" => Some("gatekeeper"),
             "android.system.keystore2.IKeystoreService/default" => Some("keystore"),
             "package" => Some("package"),
@@ -134,15 +147,16 @@ impl FirstUse {
         let Ok(mut state) = self.observed.lock() else {
             return;
         };
-        let now = self.origin.elapsed().as_micros();
+        // Duplicate lookups and dispatches do not produce a line. Read
+        // the clock only on emission, still ordered by the same mutex.
         let (pid, role) = sender;
         let consumer = (pid, role.name());
-        let target = (target.0, target.1.name());
         if let Some(name) = lookup {
             if state.lookups.len() < 1024 && state.lookups.insert((consumer, code, name)) {
+                let now = self.origin.elapsed().as_micros();
                 self.emit(format_args!(
                     "binder-interest us={now} pid={pid} role={} name={name} code={code}",
-                    role.name()
+                    consumer.1
                 ));
             }
         } else if let Some(Offer {
@@ -153,20 +167,29 @@ impl FirstUse {
         {
             let publisher = (pid, principal.name());
             if state.offered.len() < 1024 {
+                let now = self.origin.elapsed().as_micros();
                 self.emit(format_args!("binder-offer us={now} pid={pid} name={name}"));
-                state.offered.insert((publisher, id), (name, now));
-                state
-                    .used
-                    .retain(|&(_, owner, node, _)| (owner, node) != (publisher, id));
+                // An unseen node cannot have first-use entries. Only
+                // replacement starts another generation at the same key.
+                if state.offered.insert((publisher, id), (name, now)).is_some() {
+                    state
+                        .used
+                        .retain(|&(_, owner, node, _)| (owner, node) != (publisher, id));
+                }
             }
-        } else if state.offered.contains_key(&(target, binder))
-            && state.used.len() < 8192
-            && state.used.insert((consumer, target, binder, code))
-        {
-            let (name, start) = &state.offered[&(target, binder)];
+        } else {
+            let target = (target.0, target.1.name());
+            let Observed { offered, used, .. } = &mut *state;
+            let Some((name, start)) = offered.get(&(target, binder)) else {
+                return;
+            };
+            if used.len() >= 8192 || !used.insert((consumer, target, binder, code)) {
+                return;
+            }
+            let now = self.origin.elapsed().as_micros();
             self.emit(format_args!(
                 "binder-first us={now} pid={pid} role={} name={name} code={code} since_offer_us={}",
-                role.name(),
+                consumer.1,
                 now - start
             ));
         }

@@ -131,8 +131,16 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
         );
         return ExitCode::from(exit::OK as u8);
     }
+    #[cfg(feature = "keystore")]
+    let mut translated = false;
     let args: Vec<String> = match natural::translate(&raw_args) {
-        Ok(Some(t)) => t.argv,
+        Ok(Some(t)) => {
+            #[cfg(feature = "keystore")]
+            {
+                translated = true;
+            }
+            t.argv
+        }
         Ok(None) => raw_args,
         Err(msg) => return ExitCode::from(usage_error(&msg) as u8),
     };
@@ -231,7 +239,9 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
             _ => usage_error("aether env list [--json] ou aether env reset [--yes] <nome>"),
         },
         #[cfg(feature = "keystore")]
-        Some("run" | "open" | "install" | "resolve") => visual(&args[0], &args[1..], entry),
+        Some("run" | "open" | "install" | "resolve") => {
+            visual(&args[0], &args[1..], entry, translated)
+        }
         #[cfg(feature = "keystore")]
         Some("activity") => match &args[1..] {
             [action, environment, apk, options @ ..]
@@ -317,7 +327,7 @@ fn usage_error(message: &str) -> i32 {
 }
 
 #[cfg(feature = "keystore")]
-fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
+fn visual(action: &str, args: &[String], entry: std::io::Result<i64>, translated: bool) -> i32 {
     const HELP: &str = "aether resolve <nome|pacote|pasta.aet>, aether run <nome|pacote|pasta.aet|caminho.apk> [--env <nome> | --ephemeral] [--automation] [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold segundos | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore], aether open <nome|pacote|pasta.aet> [-l] [--hold segundos] [--regime systemserver|hybrid|quickcore] ou aether install [--yes | --check | --preflight | --prepare-stopped] <caminho.apk> ou aether install --verify <pacote>";
     let from_launcher = action == "open"
         && std::env::var("AETHER_LAUNCHER_CONTROL").as_deref() == Ok("1")
@@ -378,7 +388,15 @@ fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
             _ => return usage_error(HELP),
         },
         ("run", args) => {
-            match profile::ProfileOptions::parse_run_args(args) {
+            // An original run gets here only after parse_run_command found
+            // no extension. Translation creates a new argv and can even
+            // change a different verb (benchmark) into run.
+            let request = if translated {
+                profile::ProfileOptions::parse_run_args(args)
+            } else {
+                profile::ProfileOptions::parse_without_extensions(args)
+            };
+            match request {
                 Ok(Some(opts)) => return run_profile_request(&opts),
                 Ok(None) => {}
                 Err(msg) => return usage_error(&msg),

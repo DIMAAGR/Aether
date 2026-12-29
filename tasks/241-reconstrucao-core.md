@@ -76,3 +76,7 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_collector_paths.md). Limite por fila e retorno à linha de base de descritores. A atualização completa deixou de repetir a coleta de agentes na mesma passagem.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_focus_version.md). Focus detecta renomeações, substituições de mesmo tamanho e mudanças isoladas em regime.json. Ainda relê o grupo após alteração confirmada. A atualização de Frames e dados derivados de sessões segue aberta.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_session_metadata.md). META1–6 e SC1–4 verdes. Anexos tardios e mudanças de precedência sem reconstruir o vetor histórico.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_studio_scope.md). LOG1–3 e FILTER1–2 verdes. Escopo, pausa e chave tarefa/agente. Studio compilado sem prova visual.

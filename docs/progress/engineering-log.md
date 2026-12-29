@@ -95,6 +95,14 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Studio logs by scope](../research/reconstrucao/tdd_studio_scope.md).** Three new pilots and two filter controls passed. The Studio check succeeded. No graphical run.
+
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Late session metadata](../research/reconstrucao/tdd_session_metadata.md).** Six new pilots and four session controls passed. Ancillary changes reused the retained 4096-event vector. Abbreviations stop at UTF-8 boundaries.
+
+**2026-12-28 · [AET-245](../../tasks/245-perfil-controles.md) · [Run extension parsing](../research/reconstrucao/tdd_profile_parse.md).** Two new pilots and four controls passed. Original run arguments skip one repeated scan. Translated arguments keep canonical validation.
+
+**2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Binder request observation](../research/reconstrucao/tdd_binder_observation.md).** Three new pilots and three dispatch controls passed. With both observers, service lookups decoded two strings instead of five. A first dispatch required one offer probe instead of two.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Focus file identity](../research/reconstrucao/tdd_focus_version.md).** Five new pilots and 18 targeted controls passed. Binder and compositor analysis now share one pass over each broker log. Studio and both CLI checks passed.
 
 **2026-12-28 · [AET-245](../../tasks/245-perfil-controles.md) · [Profile evidence validation](../research/reconstrucao/tdd_lab_evidence.md).** Seven synthetic pilots passed. The collector rejected 18 invalid pairs, kept missing memory separate from zero, and classified four processes four times instead of eight. Raw files are isolated per attempt. No benchmark ran.

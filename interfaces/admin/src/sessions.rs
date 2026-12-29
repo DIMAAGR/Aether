@@ -378,10 +378,12 @@ impl Journal {
 
 impl Session {
     pub fn load(dir: &Path) -> Option<Self> {
-        Self::from_journal(dir, Journal::probe(dir)?)
+        let (mut session, mut details) = Self::from_journal(dir, Journal::probe(dir)?)?;
+        details.refresh(&mut session);
+        Some(session)
     }
 
-    fn from_journal(dir: &Path, journal: Journal) -> Option<Self> {
+    fn from_journal(dir: &Path, journal: Journal) -> Option<(Self, Details)> {
         let (text, meta) = journal.read()?;
         let (events, mut workers) = parse(&text);
         // Only an accepted event can establish the clock used by parse.
@@ -417,22 +419,27 @@ impl Session {
         let refused = seen("session.core.collected")
             && !seen("session.readiness.withdrawn")
             && events.iter().any(|e| e.name.starts_with("worker."));
-        let failure = failure(dir).or_else(|| refused.then(|| COLLECTED.into()));
+        let details = Details {
+            refused,
+            app_pid: workers.iter().rfind(|w| w.name == APP).map(|w| w.pid),
+            ..Details::default()
+        };
         let (id, origin) = identity(dir)?;
-        Some(Self {
+        let session = Self {
             id,
             path: dir.to_owned(),
-            package: package(dir, &workers),
+            package: String::new(),
             origin,
             started: meta.created().map(unix).unwrap_or(meta.ctime() as u64),
             events,
             workers,
             state,
             duration,
-            regime: regime(dir),
+            regime: None,
             origin_ns,
-            failure,
-        })
+            failure: None,
+        };
+        Some((session, details))
     }
     /// Adds the processes of the run that owns this session. A journal of the
     /// core-only regimes names one process, and the run has all of them.
@@ -461,7 +468,11 @@ impl Session {
         self.events.iter().find(|e| e.name == name).map(|e| e.ms)
     }
     pub fn short(&self) -> &str {
-        &self.id[..self.id.len().min(8)]
+        let mut end = self.id.len().min(8);
+        while !self.id.is_char_boundary(end) {
+            end -= 1;
+        }
+        &self.id[..end]
     }
     /// Milliseconds so far. A quiet journal does not stop a live session.
     pub fn elapsed(&self) -> f64 {
@@ -528,26 +539,156 @@ fn open(dir: &Path) -> bool {
         .any(|p| p.to_str().is_some_and(|p| p.ends_with(".scratch")))
 }
 
-fn small(path: &Path, limit: u64) -> Option<String> {
-    if !path.symlink_metadata().ok()?.is_file() {
-        return None;
-    }
-    let mut text = Vec::new();
-    File::open(path)
-        .ok()?
-        .take(limit)
-        .read_to_end(&mut text)
-        .ok()?;
-    Some(String::from_utf8_lossy(&text).into_owned())
+/// A positive cache entry uses the value already owned by Session. Negative
+/// entries remember that this version did not provide a usable value.
+#[derive(Default)]
+struct Attachment {
+    version: Option<FileVersion>,
+    supplied: bool,
 }
 
-fn regime(dir: &Path) -> Option<Regime> {
-    let v: Value = serde_json::from_str(&small(&dir.join("regime.json"), 1 << 18)?).ok()?;
+enum Sampled<T> {
+    Retained,
+    New(T),
+}
+
+impl Attachment {
+    fn sample<T>(
+        &mut self,
+        path: PathBuf,
+        read: impl FnOnce(io::Take<File>) -> io::Result<Option<T>>,
+    ) -> Option<Sampled<T>> {
+        let current = path.symlink_metadata().ok().filter(|m| m.is_file());
+        let stamp = current.as_ref().map(FileVersion::of);
+        if self.version == stamp {
+            return self.supplied.then_some(Sampled::Retained);
+        }
+        // A failed replacement cannot inherit a prior success. A transient
+        // error leaves no version, so a regular file is retried next turn.
+        *self = Self::default();
+        let stamp = stamp?;
+        let (file, _) = stamp.open(&path).ok()?;
+        let value = read(file.take(stamp.length)).ok()?;
+        let after = path.symlink_metadata().ok()?;
+        if !after.is_file() || FileVersion::of(&after) != stamp {
+            return None;
+        }
+        self.version = Some(stamp);
+        self.supplied = value.is_some();
+        value.map(Sampled::New)
+    }
+
+    fn prefix<T>(
+        &mut self,
+        path: PathBuf,
+        limit: u64,
+        parse: impl FnOnce(&[u8]) -> Option<T>,
+    ) -> Option<Sampled<T>> {
+        self.sample(path, |file| {
+            let mut bytes = Vec::new();
+            file.take(limit).read_to_end(&mut bytes)?;
+            Ok(parse(&bytes))
+        })
+    }
+}
+
+#[derive(Default)]
+struct Details {
+    refused: bool,
+    app_pid: Option<i32>,
+    manifest: Attachment,
+    supervision: Attachment,
+    activity: Attachment,
+    registration: Attachment,
+    broker: Attachment,
+}
+
+impl Details {
+    /// Query only the dependencies that can affect the visible answer.
+    /// A promoted source invalidates lower stamps: Session no longer owns
+    /// their strings if this answer is later withdrawn.
+    fn package(&mut self, dir: &Path) -> Option<Sampled<String>> {
+        if let Some(value) = self
+            .activity
+            .prefix(dir.join("activity-probe.stdout"), 65536, package)
+        {
+            if matches!(value, Sampled::New(_)) {
+                self.registration = Attachment::default();
+                self.broker = Attachment::default();
+            }
+            return Some(value);
+        }
+        if let Some(pid) = self.app_pid
+            && let Some(value) = self
+                .registration
+                .sample(dir.join("lmkd.stderr"), |file| registration(file, pid))
+        {
+            if matches!(value, Sampled::New(_)) {
+                self.broker = Attachment::default();
+            }
+            return Some(value);
+        }
+        self.broker
+            .prefix(dir.join("authority.stderr"), 1 << 20, |bytes| {
+                role(&String::from_utf8_lossy(bytes))
+            })
+    }
+
+    fn refresh(&mut self, s: &mut Session) -> bool {
+        let mut changed = false;
+        let dir = &s.path;
+        let manifest = self
+            .manifest
+            .prefix(dir.join("regime.json"), 1 << 18, regime);
+        let reason = self
+            .supervision
+            .prefix(dir.join("supervision.stderr"), 4096, failure);
+        let app = self.package(dir);
+        // A live row was just adopted and may have a run-provided target
+        // and regime. Only a retained row can have stale attachment values.
+        let retained = s.state == State::Ended;
+        if let Some(Sampled::New(value)) = manifest {
+            changed |= s.regime != Some(value);
+            s.regime = Some(value);
+        } else if manifest.is_none() && retained {
+            changed |= s.regime.take().is_some();
+        }
+        match reason {
+            Some(Sampled::New(value)) => {
+                changed |= s.failure.as_ref() != Some(&value);
+                s.failure = Some(value);
+            }
+            None => {
+                let fallback = self.refused.then_some(COLLECTED);
+                if s.failure.as_deref() != fallback {
+                    s.failure = fallback.map(str::to_owned);
+                    changed = true;
+                }
+            }
+            Some(Sampled::Retained) => (),
+        }
+        match app {
+            Some(Sampled::New(value)) => {
+                changed |= s.package != value;
+                s.package = value;
+            }
+            None if retained => {
+                changed |= !s.package.is_empty();
+                s.package.clear();
+            }
+            Some(Sampled::Retained) | None => (),
+        }
+        changed
+    }
+}
+
+fn regime(bytes: &[u8]) -> Option<Regime> {
+    let v: Value = serde_json::from_str(&String::from_utf8_lossy(bytes)).ok()?;
     Regime::parse(v["regime"].as_str()?)
 }
 
-fn failure(dir: &Path) -> Option<String> {
-    let text = small(&dir.join("supervision.stderr"), 4096)?;
+fn failure(bytes: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(bytes);
     let line = text.lines().find(|l| !l.trim().is_empty())?;
     Some(
         clean(line)
@@ -592,14 +733,9 @@ fn identity(dir: &Path) -> Option<(String, String)> {
 ///
 /// That output is buffered until the Activity ends. While it runs, the name
 /// comes from the registration of the same process with the memory daemon.
-fn package(dir: &Path, workers: &[Worker]) -> String {
-    let find = |file: &str, needle: &str| {
-        let mut text = String::new();
-        File::open(dir.join(file))
-            .ok()?
-            .take(65536)
-            .read_to_string(&mut text)
-            .ok()?;
+fn package(bytes: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let find = |needle: &str| {
         text.lines()
             .find_map(|l| {
                 let (_, p) = l.split_once(needle)?;
@@ -607,15 +743,32 @@ fn package(dir: &Path, workers: &[Worker]) -> String {
             })
             .filter(|p| p.contains('.') && !p.contains(' '))
     };
-    find("activity-probe.stdout", "visual: observing ")
-        .or_else(|| find("activity-probe.stdout", "observing "))
-        .or_else(|| {
-            let w = workers.iter().rfind(|w| w.name == APP)?;
-            let text = fs::read_to_string(dir.join("lmkd.stderr")).ok()?;
-            registered(&text, w.pid)
-        })
-        .or_else(|| role(&small(&dir.join("authority.stderr"), 1 << 20)?))
-        .unwrap_or_default()
+    find("visual: observing ").or_else(|| find("observing "))
+}
+
+/// Keep the last registration for this PID. Invalid UTF-8 anywhere
+/// invalidates the stream just as with the former full-file string.
+fn registration(file: io::Take<File>, pid: i32) -> io::Result<Option<String>> {
+    use std::io::{BufRead, BufReader};
+    let mut input = BufReader::new(file);
+    let mut line = String::new();
+    let mut last = None;
+    let end = format!("' ({pid})");
+    loop {
+        match input.read_line(&mut line) {
+            Ok(0) => break,
+            Ok(_) => (),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => return Ok(None),
+            Err(e) => return Err(e),
+        }
+        if line.contains(&end)
+            && let Some(name) = registered(&line, pid)
+        {
+            last = Some(name);
+        }
+        line.clear();
+    }
+    Ok(last)
 }
 
 /// `lmkd: registered 'dev.example.app' (75778) at 0`
@@ -709,7 +862,7 @@ impl Default for Scan {
 pub struct Sessions {
     // The visible items own the event vectors. Only a finished, retained
     // journal can be reused without another liveness and ownership check.
-    cache: HashMap<PathBuf, (FileVersion, usize)>,
+    cache: HashMap<PathBuf, (FileVersion, usize, Details)>,
     dirs: Vec<PathBuf>,
     /// Lists the runs of the host. Tests replace it, because another checkout
     /// may be running an app at the same time.
@@ -752,7 +905,7 @@ impl Sessions {
                 continue;
             };
             let version = journal.version;
-            if let Some((path, (prior, index))) = self.cache.remove_entry(dir)
+            if let Some((path, (prior, index, mut details))) = self.cache.remove_entry(dir)
                 && prior == version
                 && let Some(s) = self.items.get_mut(index)
                 && s.path == path
@@ -762,18 +915,24 @@ impl Sessions {
                 // A cache entry is consumed once. Keep old indexes stable
                 // until all remaining rows have been compared.
                 changed |= index != items.len();
-                seen.insert(path, (version, items.len()));
+                changed |= details.refresh(s);
+                seen.insert(path, (version, items.len(), details));
                 items.push(std::mem::take(s));
                 continue;
             }
-            let Some(s) = Session::from_journal(dir, journal).and_then(|s| owned(s, &runs)) else {
+            let Some((s, mut details)) = Session::from_journal(dir, journal) else {
                 continue;
             };
+            // Resolve private ownership before opening any ancillary file.
+            let Some(mut s) = owned(s, &runs) else {
+                continue;
+            };
+            details.refresh(&mut s);
             if !changed {
                 changed = self.items.get(items.len()) != Some(&s);
             }
             if s.state == State::Ended && !open(dir) {
-                seen.insert(dir.clone(), (version, items.len()));
+                seen.insert(dir.clone(), (version, items.len(), details));
             }
             items.push(s);
         }

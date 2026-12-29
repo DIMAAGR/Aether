@@ -86,9 +86,16 @@ pub struct Record {
     // Only typed owner events may populate this. A worker can print the
     // entire JSON line without proving that it owns the corresponding gate.
     owner_gate: Option<&'static str>,
+    task_agent: Option<Box<str>>,
 }
 
 impl Record {
+    /// Together with scope, identifies a task presence across refreshes.
+    /// Its display text joins fields and cannot recover this boundary.
+    pub fn task_agent(&self) -> Option<&str> {
+        self.task_agent.as_deref()
+    }
+
     pub fn matches(&self, needle: &str) -> bool {
         needle.is_empty()
             || [&self.text, &self.scope, &self.tag, &self.app]
@@ -154,6 +161,7 @@ pub fn session(s: &Session, per_worker: usize) -> Vec<Record> {
             file: l.file,
             number: l.number,
             owner_gate: None,
+            task_agent: None,
         })
         .collect();
     // Like a worker log, keep only the newest owner reports. Select before
@@ -198,6 +206,7 @@ pub fn session(s: &Session, per_worker: usize) -> Vec<Record> {
             file: s.path.join(sessions::JOURNAL),
             number: event.journal_line,
             owner_gate: Some(id),
+            task_agent: None,
         });
     }
     rows[first..].reverse();
@@ -223,6 +232,7 @@ pub fn batch(name: &str) -> Vec<Record> {
         file: file.clone(),
         number,
         owner_gate: None,
+        task_agent: None,
     };
     let short = history::short(name).to_string();
     let mut out = vec![];
@@ -298,6 +308,7 @@ pub fn administrative(agents: &[Presence]) -> Vec<Record> {
             file: crate::journal::TASKS.into(),
             number: 0,
             owner_gate: None,
+            task_agent: Some(p.agent.as_str().into()),
         })
         .collect()
 }

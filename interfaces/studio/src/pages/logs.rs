@@ -2,7 +2,7 @@ use super::{choice, when};
 use crate::{
     collect::{Page, Scope, SessionChoice},
     overlay::severity,
-    studio::{LogsCache, Studio},
+    studio::{LogsCache, RecordKey, Studio},
     theme::{MONO, t},
     ui::*,
 };
@@ -23,13 +23,19 @@ fn color(s: Source) -> Hsla {
         Source::Administrative => t().amber,
     }
 }
-fn key(r: &Record) -> (std::path::PathBuf, usize, u64) {
-    (r.file.clone(), r.number, r.at)
+fn key(r: &Record) -> RecordKey {
+    match r.task_agent() {
+        Some(agent) => RecordKey::Task(r.scope.clone(), agent.to_owned()),
+        None => RecordKey::File(r.file.clone(), r.number, r.at),
+    }
 }
 
-// Only a selection that outlives this render needs an owned path.
-fn selected(r: &Record, k: &(std::path::PathBuf, usize, u64)) -> bool {
-    r.number == k.1 && r.at == k.2 && r.file == k.0
+// Compare borrowed fields. Only a persistent selection needs an owned key.
+fn selected(r: &Record, k: &RecordKey) -> bool {
+    match k {
+        RecordKey::File(path, n, at) => r.number == *n && r.at == *at && r.file == *path,
+        RecordKey::Task(task, agent) => r.scope == *task && r.task_agent() == Some(agent.as_str()),
+    }
 }
 
 impl LogsCache {
@@ -53,7 +59,7 @@ impl LogsCache {
         (0..self.len()).filter_map(|at| self.get(at))
     }
 
-    fn position(&self, selection: Option<&(std::path::PathBuf, usize, u64)>) -> Option<usize> {
+    fn position(&self, selection: Option<&RecordKey>) -> Option<usize> {
         let k = selection?;
         self.iter().position(|r| selected(r, k))
     }
@@ -260,7 +266,8 @@ impl Studio {
                 .w(px(w))
         };
         let body_rows = if list.is_empty() {
-            let (title, text) = if self.data.logs.is_empty() {
+            // A paused view may outlive multiple publications by the collector.
+            let (title, text) = if list.base.is_empty() {
                 (
                     "No record yet",
                     "Sessions, test batches and task updates appear here as their files grow.",

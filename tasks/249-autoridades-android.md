@@ -39,3 +39,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_binder_domain.md). DOM1 a DOM3 verdes. Filtrar pelo formato da chamada antes de consultar pares e decodificar strings. Preservadas as autorizações por objeto.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_lmkd_poll.md). R249-LMK1 a 3 verificaram rotação, retirada de referências e reaproveitamento de vetores entre esperas. Sem ensaio de pressão real.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_binder_observation.md). OBS1–3 e DOM1–3 verdes. Consulta aos dois observadores com duas leituras de texto em vez de cinco. Revogação por instância ainda aberta.

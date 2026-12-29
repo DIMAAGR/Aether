@@ -413,6 +413,9 @@ pub struct Data {
     pub plan: Arc<Vec<Planned>>,
     pub docs: Arc<Vec<Document>>,
     pub logs: Arc<Vec<Record>>,
+    /// The origin of logs already published, independent of the requested
+    /// scope until its first read completes.
+    pub log_scope: Option<Scope>,
     pub issues: Option<Result<Issues, String>>,
     pub own: Own,
     /// The command of the checkout did not list the applications.
@@ -446,9 +449,11 @@ impl Data {
     /// Drops what only the previous page used.
     pub fn release(&mut self, want: &Want) {
         let keep = want.feeds();
-        if !keep.contains(&Feed::Logs) {
+        if !keep.contains(&Feed::Logs) || self.log_scope.as_ref() != Some(&want.scope) {
             self.logs = Arc::default();
+            self.log_scope = None;
             self.seen.remove(&Feed::Logs);
+            self.loaded.remove(&Feed::Logs);
         }
         if !keep.contains(&Feed::Usage) {
             self.usage.clear();

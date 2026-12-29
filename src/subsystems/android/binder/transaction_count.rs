@@ -31,6 +31,19 @@ pub(super) struct TransactionCount(Mutex<Totals>);
 // Bounded key space: a misbehaving guest cannot grow the table without limit.
 const MAX_KEYS: usize = 4096;
 
+/// A full table still accepts increments of existing keys. Use one
+/// descent for both cases and let the report remember any lost key.
+fn increment<K: Ord>(table: &mut BTreeMap<K, u64>, key: K) -> bool {
+    let full = table.len() >= MAX_KEYS;
+    match table.entry(key) {
+        std::collections::btree_map::Entry::Vacant(_) if full => false,
+        entry => {
+            *entry.or_default() += 1;
+            true
+        }
+    }
+}
+
 impl TransactionCount {
     pub(super) fn enabled() -> Option<Box<Self>> {
         (std::env::var_os("AETHER_TEST_BINDER_COUNT").as_deref() == Some("1".as_ref())).then(|| {
@@ -48,39 +61,52 @@ impl TransactionCount {
         bytes: &[u8],
         code: u32,
         one_way: bool,
-    ) {
-        let interface = Reader::new(bytes)
+    ) -> Option<(String, bool)> {
+        // send_call needs the name again for a possible absent reply. Reuse
+        // the same cursor even if the counter is full or its lock is poisoned.
+        let mut reader = Reader::new(bytes);
+        let interface = reader
             .descriptor()
-            .map_or_else(|_| "-".to_owned(), |name| shown(&name, platform_interface));
+            .map_or_else(|_| "-".to_owned(), |name| shown(name, platform_interface));
+        let lookup = Self::read_lookup(target, code, &interface, reader);
         let key = (sender.name(), target.name(), interface, code, one_way);
         if let Ok(mut totals) = self.0.lock() {
-            if totals.calls.len() >= MAX_KEYS && !totals.calls.contains_key(&key) {
-                totals.incomplete = true;
-                return;
-            }
-            *totals.calls.entry(key).or_default() += 1;
+            totals.incomplete |= !increment(&mut totals.calls, key);
         }
+        lookup
     }
 
-    /// The name of an Android 15 `getService`/`checkService` request, kept
-    /// for the reply. Other names are reduced before they are stored.
-    pub(super) fn lookup(target: FixturePrincipal, code: u32, bytes: &[u8]) -> Option<String> {
-        if !matches!(target, FixturePrincipal::ServiceManager) || !matches!(code, 1 | 2) {
+    /// A counter accepts a prefix. First-use evidence additionally requires
+    /// the end of the parcel and checks its offsets and size separately.
+    fn read_lookup(
+        target: FixturePrincipal,
+        code: u32,
+        interface: &str,
+        mut reader: Reader<'_>,
+    ) -> Option<(String, bool)> {
+        if !matches!(target, FixturePrincipal::ServiceManager)
+            || !matches!(code, 1 | 2)
+            || interface != "android.os.IServiceManager"
+        {
             return None;
         }
+        Some((
+            shown(reader.string().ok()?, service_name),
+            reader.is_empty(),
+        ))
+    }
+
+    #[cfg(test)]
+    pub(super) fn lookup(target: FixturePrincipal, code: u32, bytes: &[u8]) -> Option<String> {
         let mut reader = Reader::new(bytes);
-        reader.interface("android.os.IServiceManager").ok()?;
-        Some(shown(&reader.string().ok()?, service_name))
+        let interface = reader.descriptor().ok()?;
+        Self::read_lookup(target, code, &interface, reader).map(|(name, _)| name)
     }
 
     pub(super) fn absent(&self, sender: FixturePrincipal, name: String) {
         let key = (sender.name(), name);
         if let Ok(mut totals) = self.0.lock() {
-            if totals.absent.len() >= MAX_KEYS && !totals.absent.contains_key(&key) {
-                totals.incomplete = true;
-                return;
-            }
-            *totals.absent.entry(key).or_default() += 1;
+            totals.incomplete |= !increment(&mut totals.absent, key);
         }
     }
 }
@@ -123,9 +149,9 @@ impl TransactionCount {
     }
 }
 
-fn shown(name: &str, allowed: fn(&str) -> bool) -> String {
-    if allowed(name) {
-        name.to_owned()
+fn shown(name: String, allowed: fn(&str) -> bool) -> String {
+    if allowed(&name) {
+        name
     } else {
         "<other>".to_owned()
     }

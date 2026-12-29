@@ -1252,20 +1252,25 @@ impl Authority {
         } else {
             None
         };
-        let lookup = self
-            .first_use
-            .as_ref()
-            .and_then(|_| FirstUse::lookup(target.principal, code, &parcel));
-        if let Some(count) = &self.transactions {
-            count.call(
+        let lookup = if let Some(count) = &self.transactions {
+            let request = count.call(
                 endpoint.principal,
                 target.principal,
                 &parcel.bytes,
                 code,
                 flags & super::parcel::ONE_WAY != 0,
             );
-            source.lookup = TransactionCount::lookup(target.principal, code, &parcel.bytes);
-        }
+            let interest = self.first_use.as_ref().and_then(|_| {
+                let (name, complete) = request.as_ref()?;
+                FirstUse::interest(&parcel, name, *complete)
+            });
+            source.lookup = request.map(|(name, _)| name);
+            interest
+        } else {
+            self.first_use
+                .as_ref()
+                .and_then(|_| FirstUse::lookup(target.principal, code, &parcel))
+        };
         if let Some(capture) = &self.capture {
             source.capture = capture.request(
                 endpoint.principal,
