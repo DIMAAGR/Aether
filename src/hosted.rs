@@ -1,7 +1,9 @@
 //! Private hosted worker entry points. The differential harness reuses the
 //! adapters with its own dispatch and Android reference transport.
 use sha2::{Digest, Sha256};
-use std::{fmt::Write, path::Path, process::ExitCode};
+#[cfg(test)]
+use std::fmt::Write;
+use std::{path::Path, process::ExitCode};
 
 const DEVICE_DIR: &str = "/data/local/tmp/aether-diff";
 fn root() -> &'static Path {
@@ -11,10 +13,9 @@ fn sha256(bytes: &[u8]) -> String {
     digest_hex(&Sha256::digest(bytes))
 }
 fn digest_hex(bytes: &[u8]) -> String {
-    bytes.iter().fold(String::new(), |mut s, b| {
-        let _ = write!(s, "{b:02x}");
-        s
-    })
+    let mut output = Vec::with_capacity(bytes.len() * 2);
+    aether::append_hex(&mut output, bytes);
+    String::from_utf8(output).expect("hexadecimal digits are ASCII")
 }
 
 // These four LAB entry points share the base property image. Hosted ART

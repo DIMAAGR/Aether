@@ -77,7 +77,7 @@ pub fn call(
 ) -> Result<i64, RunnerError> {
     invocation.check().map_err(RunnerError::Arity)?;
     let bytes = input::read_limited(path)?;
-    execute(
+    execute_checked(
         &path.display().to_string(),
         path.parent(),
         &bytes,
@@ -100,10 +100,17 @@ pub fn call_image(
     invocation: Invocation<'_>,
     out: &mut impl Write,
 ) -> Result<i64, RunnerError> {
-    execute(source, None, bytes, symbol, invocation, out)
+    invocation.check().map_err(RunnerError::Arity)?;
+    if bytes.len() as u64 > MAX_FILE_SIZE {
+        return Err(RunnerError::TooLarge(bytes.len() as u64));
+    }
+    execute_checked(source, None, bytes, symbol, invocation, out)
 }
 
-fn execute(
+// Both public entries check arity first. The file entry also bounds the
+// actual read, while call_image checks the supplied slice. The separate
+// guard at the FFI boundary still applies to every caller of LoadedImage.
+fn execute_checked(
     source: &str,
     directory: Option<&Path>,
     bytes: &[u8],
@@ -111,10 +118,6 @@ fn execute(
     invocation: Invocation<'_>,
     out: &mut impl Write,
 ) -> Result<i64, RunnerError> {
-    invocation.check().map_err(RunnerError::Arity)?;
-    if bytes.len() as u64 > MAX_FILE_SIZE {
-        return Err(RunnerError::TooLarge(bytes.len() as u64));
-    }
     writeln!(out, "arquivo: {source} ({} bytes)", bytes.len()).ok();
     writeln!(out, "sha256: {}", sha256_hex(bytes)).ok();
 

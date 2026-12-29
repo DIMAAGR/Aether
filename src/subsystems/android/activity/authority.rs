@@ -978,10 +978,12 @@ fn published_providers(
     // binding order. ContentProviderHolder writes its ProviderInfo
     // inline and unsquashed. Compare the entire canonical form before
     // accepting any binder.
-    let mut offsets = vec![caller_offset];
-    let mut handles = vec![0, caller];
+    let mut offsets = Vec::with_capacity(providers.len() + 1);
+    offsets.push(caller_offset);
+    let mut handles = Vec::with_capacity(providers.len());
+    let mut expected = Writer::default();
     for provider in providers {
-        let mut expected = Writer::default();
+        expected.bytes.clear();
         expected.i32(1);
         provider.write_to(&mut expected);
         if request.take(expected.bytes.len()).map_err(malformed)? != expected.bytes {
@@ -989,7 +991,9 @@ fn published_providers(
         }
         offsets.push(request.position());
         let handle = request.handle().map_err(malformed)?;
-        if handles.contains(&handle)
+        if handle == 0
+            || handle == caller
+            || handles.contains(&handle)
             || request.nullable_handle().map_err(malformed)?.is_some()
             || request.i32().map_err(malformed)? != 1
             || request.i32().map_err(malformed)? != 0
@@ -1002,7 +1006,7 @@ fn published_providers(
         return Err(denied());
     }
     finish(request)?;
-    Ok(handles.split_off(2))
+    Ok(handles)
 }
 
 impl ActivityAuthority<'_, HostService> {
@@ -1201,10 +1205,13 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         self.neighbors.close(self.app);
         self.services.close(self.app);
         self.companions.close(self.app);
+        // Each successful watch owns a distinct cookie. Do not retry a
+        // failed release or skip unrelated watches because one failed.
+        let mut released = Ok(());
         for (_, provider) in std::mem::take(&mut self.providers) {
-            self.app.forget(provider, false)?;
+            released = released.and(self.app.forget(provider, false));
         }
-        self.release_thread(false)?;
+        released.and(self.release_thread(false))?;
         callbacks?;
         clients?;
         if self.state != State::Destroyed {

@@ -93,9 +93,10 @@ pub(crate) fn process_providers(
         })
         .collect::<io::Result<Vec<_>>>()?;
     for (i, provider) in providers.iter().enumerate() {
+        // Conflicts are package-wide, even for providers in another process.
+        let authority = provider.authority.as_deref().unwrap_or_default();
         if providers[..i].iter().any(|other| {
-            let names = |info: &ProviderInfo| info.authority.clone().unwrap_or_default();
-            shares(&names(other), &names(provider))
+            shares(other.authority.as_deref().unwrap_or_default(), authority)
                 || other.component.item.name == provider.component.item.name
         }) {
             return Err(unsupported("repeated provider class or authority"));

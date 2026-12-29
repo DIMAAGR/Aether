@@ -45,10 +45,12 @@ fn write(domain: &Domain, owner: i64, address: usize, count: u64) -> Result<i64,
     if count > MAX_LABEL as u64 + 1 {
         return Ok(-EINVAL);
     }
-    let mut bytes = vec![0; count as usize];
+    // Only the accepted, decoded label needs to outlive this call.
+    let mut buffer = [0; MAX_LABEL + 1];
+    let bytes = &mut buffer[..count as usize];
     if !bytes.is_empty() {
         let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-        if !space.accessible(address, bytes.len(), false)? || !copy::read(address, &mut bytes) {
+        if !space.accessible(address, bytes.len(), false)? || !copy::read(address, bytes) {
             return Ok(-EFAULT);
         }
     }
@@ -66,7 +68,7 @@ fn write(domain: &Domain, owner: i64, address: usize, count: u64) -> Result<i64,
         Ok(false) => return Ok(-EACCES),
         Err(errno) => return Ok(errno),
     }
-    let label = match requested(&bytes) {
+    let label = match requested(bytes) {
         Ok(label) => label,
         Err(errno) => return Ok(errno),
     };

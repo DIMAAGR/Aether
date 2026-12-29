@@ -39,10 +39,14 @@ fn refused(reason: &str, name: &[u8]) -> io::Error {
 fn changed_names(before: &[u8], current: &[u8]) -> io::Result<String> {
     let (before, after) = (secure(before)?, secure(current)?);
     let mut names: Vec<_> = before
-        .keys()
-        .chain(after.keys())
-        .filter(|name| before.get(*name) != after.get(*name))
-        .map(|name| shown(name))
+        .iter()
+        .filter_map(|(&name, row)| (after.get(name) != Some(row)).then(|| shown(name)))
+        .chain(
+            after
+                .keys()
+                .filter(|name| !before.contains_key(*name))
+                .map(|name| shown(name)),
+        )
         .collect();
     names.sort_unstable();
     names.dedup();
@@ -59,14 +63,12 @@ fn field<'a>(row: &Attributes<'a>, key: &[u8]) -> Option<(u8, &'a [u8])> {
 
 pub(crate) fn audio(bytes: &[u8]) -> io::Result<()> {
     let records = named_records(bytes, b"setting", None)?;
-    let music: Vec<_> = records
+    let mut count = 0;
+    for (&name, row) in records
         .iter()
         .filter(|(name, _)| name.starts_with(b"volume_music"))
-        .collect();
-    if !matches!(music.len(), 1 | 6) || !records.contains_key(b"volume_music".as_slice()) {
-        return Err(INVALID.into());
-    }
-    for (&name, row) in music {
+    {
+        count += 1;
         let expected: &[u8] = match name {
             b"volume_music" => b"5",
             b"volume_music_usb_headset" => b"3",
@@ -81,6 +83,9 @@ pub(crate) fn audio(bytes: &[u8]) -> io::Result<()> {
         {
             return Err(INVALID.into());
         }
+    }
+    if !matches!(count, 1 | 6) || !records.contains_key(b"volume_music".as_slice()) {
+        return Err(INVALID.into());
     }
     Ok(())
 }
@@ -149,8 +154,11 @@ fn provision(before: &Records<'_>, after: &Records<'_>, trace: &str) -> io::Resu
             }
         } else if old.is_none() {
             return Err(refused("added", name));
-        } else if old != Some(row) {
-            return Err(refused("changed", name));
+        } else {
+            if old != Some(row) {
+                return Err(refused("changed", name));
+            }
+            continue;
         }
         if old != Some(row) {
             // Only pinned names and known field labels can enter the trace.

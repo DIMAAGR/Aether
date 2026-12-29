@@ -161,6 +161,13 @@ fn parse_feature_group(group: &FeatureGroupDeclaration) -> io::Result<FeatureGro
     })
 }
 
+impl PackageInfo {
+    /// Keep the query and its serializer in agreement about certificate fields.
+    pub(in crate::subsystems::android::package) fn requests_signing(flags: i64) -> bool {
+        flags & (GET_SIGNATURES | GET_SIGNING_CERTIFICATES) != 0
+    }
+}
+
 /// `requested` is what the package asks for, with the state of the session.
 pub(crate) fn complete(
     info: &mut PackageInfo,
@@ -170,7 +177,9 @@ pub(crate) fn complete(
     low_ram: bool,
     flags: i64,
 ) -> io::Result<()> {
-    let app = (info.application_info.clone()).ok_or_else(|| invalid("no application"))?;
+    // Validate even for a plain query. Only components retaining their own
+    // ApplicationInfo need a copy, so borrow the common source here.
+    let app = info.application_info.as_ref().ok_or_else(|| invalid("no application"))?;
     let shared = flags & !PARTS;
     if flags & GET_PERMISSIONS != 0 {
         let mut declared = Vec::new();
@@ -190,7 +199,7 @@ pub(crate) fn complete(
             info.requested_permissions_flags = Some(states);
         }
     }
-    if flags & (GET_SIGNATURES | GET_SIGNING_CERTIFICATES) != 0 {
+    if PackageInfo::requests_signing(flags) {
         let signing = signing.ok_or_else(|| unsupported("an unread signature"))?;
         info.signature = (flags & GET_SIGNATURES != 0).then(|| signing.oldest().to_vec());
         info.signing = (flags & GET_SIGNING_CERTIFICATES != 0).then(|| signing.clone());
@@ -229,7 +238,7 @@ pub(crate) fn complete(
             }
             found.extend(activity_info(
                 manifest,
-                &app,
+                app,
                 low_ram,
                 &activity.name,
                 shared,

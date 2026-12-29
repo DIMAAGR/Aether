@@ -289,7 +289,7 @@ fn utf8_string(data: &[u8]) -> Option<String> {
     let (len, skip8) = utf8_length(data, skip16)?;
     let start = skip16 + skip8;
     let bytes = data.get(start..start + len)?;
-    String::from_utf8(bytes.to_vec()).ok()
+    std::str::from_utf8(bytes).ok().map(str::to_owned)
 }
 
 fn utf16_string(data: &[u8]) -> Option<String> {

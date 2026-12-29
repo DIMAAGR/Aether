@@ -136,3 +136,7 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_native_admission.md). NA1–2 e [LR5](../docs/research/reconstrucao/revisao_linux_entry.md) com arquivos locais. 5418 decisões e 2128 pendências no índice Git, 2139 na árvore ativa.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_native_admission.md). Compilação da CLI em dois perfis e dos alvos de teste com avisos. Os hashes do legado conferiram em 013843.wo1H2EIT.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_descriptor_grants.md). DG1–6 e [FE1–4](../docs/research/reconstrucao/tdd_file_entry.md). Revisão em duas versões sem incluir mudanças locais. open_inner segue pendente por divergência de flags.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_runner_entry.md). ER1–4 e [EL1–4](../docs/research/reconstrucao/tdd_elf_loader.md). Compilação sem executar legado. Fila de 5923 decisões com 1632 pendências no índice e 1643 na ativa.

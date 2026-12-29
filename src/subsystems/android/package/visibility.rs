@@ -264,13 +264,15 @@ pub(crate) fn sees(caller: &Manifest, target: &Manifest) -> io::Result<bool> {
     }
     let queries = &caller.declared.queries;
     let mut certain = !queries.unread;
-    let mut answers = (queries.intents.iter())
-        .map(|intent| intent.matches(target))
-        .chain((!queries.authorities.is_empty()).then(|| offers(target, &queries.authorities)));
-    if answers.any(|answer| {
+    // An unknown match matters only if no later source grants visibility.
+    // Scan exported providers only when the intent checks leave work to do.
+    let mut grants = |answer: Option<bool>| {
         certain &= answer.is_some();
         answer == Some(true)
-    }) {
+    };
+    if queries.intents.iter().any(|intent| grants(intent.matches(target)))
+        || (!queries.authorities.is_empty() && grants(offers(target, &queries.authorities)))
+    {
         return Ok(true);
     }
     if !target.declared.provided_java_libraries.is_empty() {

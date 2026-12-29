@@ -21,23 +21,26 @@ pub(super) fn read_provider(
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(&path)
         .map_err(|e| RunnerError::Dependency(format!("DT_NEEDED {name}: {e}")))?;
-    if !file.metadata().map_err(RunnerError::Read)?.is_file() {
+    let metadata = file.metadata().map_err(RunnerError::Read)?;
+    if !metadata.is_file() {
         return Err(RunnerError::Dependency(format!(
             "{name}: provedor não é arquivo regular"
         )));
     }
-    let bytes = read_file(file)?;
+    let bytes = read_file(file, metadata.len())?;
     writeln!(out, "provedor: {name} sha256 {}", sha256_hex(&bytes)).ok();
     Ok(bytes)
 }
 
 pub(super) fn read_limited(path: &Path) -> Result<Vec<u8>, RunnerError> {
     let file = File::open(path).map_err(RunnerError::Read)?;
-    read_file(file)
+    let size = file.metadata().map_err(RunnerError::Read)?.len();
+    read_file(file, size)
 }
 
-fn read_file(file: File) -> Result<Vec<u8>, RunnerError> {
-    let size = file.metadata().map_err(RunnerError::Read)?.len();
+// The caller already queried this open file. Its size is an allocation
+// hint and an early limit only. Read one byte past the cap to detect growth.
+fn read_file(file: File, size: u64) -> Result<Vec<u8>, RunnerError> {
     if size > MAX_FILE_SIZE {
         return Err(RunnerError::TooLarge(size));
     }

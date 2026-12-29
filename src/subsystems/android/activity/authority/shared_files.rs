@@ -53,20 +53,30 @@ impl Folder {
 
     /// Copy `file` under a visible `name`. Returns its size.
     fn add(&self, name: &str, file: &File, limit: u64) -> io::Result<u64> {
+        self.add_buffered(name, file, limit, &mut Vec::new())
+    }
+
+    fn add_buffered(
+        &self,
+        name: &str,
+        file: &File,
+        limit: u64,
+        buffer: &mut Vec<u8>,
+    ) -> io::Result<u64> {
         let name = visible(name);
         let (stem, extension) = name.rsplit_once('.').unwrap_or((&name, ""));
         let mut target = (1..=MAX_FILES)
             .find_map(|copy| {
-                let name = match (copy, extension) {
-                    (1, _) => name.clone(),
-                    (_, "") => format!("{stem} {copy}"),
-                    _ => format!("{stem} {copy}.{extension}"),
+                let path = match (copy, extension) {
+                    (1, _) => self.path.join(&name),
+                    (_, "") => self.path.join(format!("{stem} {copy}")),
+                    _ => self.path.join(format!("{stem} {copy}.{extension}")),
                 };
                 let open = OpenOptions::new()
                     .write(true)
                     .create_new(true)
                     .mode(0o600)
-                    .open(self.path.join(name));
+                    .open(path);
                 match open {
                     Err(error) if error.kind() == io::ErrorKind::AlreadyExists => None,
                     done => Some(done),
@@ -74,9 +84,12 @@ impl Folder {
             })
             .ok_or(io::ErrorKind::AlreadyExists)??;
         // The app shares the position of this open file. Never rely on it.
-        let (mut buffer, mut at) = (vec![0; 1 << 18], 0);
+        // Allocate only after both files are open. The same scratch space
+        // serves this batch, but only freshly read bytes may be written.
+        buffer.resize(1 << 18, 0);
+        let mut at = 0;
         loop {
-            let size = file.read_at(&mut buffer, at)?;
+            let size = file.read_at(buffer, at)?;
             if size == 0 {
                 return Ok(at);
             }
@@ -215,6 +228,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let folder = Folder::create(parent)?;
+        let mut buffer = Vec::new();
         let mut left = MAX_BYTES;
         for uri in uris {
             let file = self.open_shared(uri)?;
@@ -222,7 +236,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             let name = (self.media().name(uri))
                 .or_else(|| self.documents.name(uri))
                 .unwrap_or_else(|| last_segment(uri));
-            left -= folder.add(&name, &file, left)?;
+            left -= folder.add_buffered(&name, &file, left, &mut buffer)?;
         }
         Ok(folder)
     }

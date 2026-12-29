@@ -77,3 +77,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_facade_accounts.md). FACCT1–6 e [AMED1–6](../docs/research/reconstrucao/tdd_activity_media.md) cobrem conta obsoleta, mídia e processos secundários. AMED6 diagnóstico de watch, sem mudança.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_neighbor_authority.md). NBR1–6 reduziram consultas, preservando a decisão, e corrigiram a soma de referências saturadas. NBR7 diagnóstico pendente no broker.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_android_inputs.md). AIN1–8, [PV1–7](../docs/research/reconstrucao/tdd_package_visibility.md), [ASE1–6](../docs/research/reconstrucao/tdd_activity_session.md). Fila Web zerou na desconexão. ASE6 identificou falta de forget explícito na drenagem. Sem prova de retenção após término do endpoint.

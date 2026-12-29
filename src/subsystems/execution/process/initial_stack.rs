@@ -54,11 +54,14 @@ pub(super) fn build(
     let mut data = vec![0; words.len() * 8];
     for (slot, string) in slots.clone().zip(args) {
         words[slot] = data.len();
-        data.extend_from_slice(
-            CString::new(*string)
-                .map_err(io::Error::other)?
-                .as_bytes_with_nul(),
-        );
+        // A pilha já é dona dos bytes. Só o diagnóstico de NUL precisa
+        // construir o erro de CString com a entrada original completa.
+        let bytes = string.as_bytes();
+        if bytes.contains(&0) {
+            CString::new(*string).map_err(io::Error::other)?;
+        }
+        data.extend_from_slice(bytes);
+        data.push(0);
     }
     let random_offset = data.len();
     if !cooperative {

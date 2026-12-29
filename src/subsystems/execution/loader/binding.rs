@@ -90,25 +90,29 @@ impl LoadedImage {
         let mut page_vaddr = first_page;
         while page_vaddr < last_page {
             let page_end = page_vaddr + PAGE_SIZE;
-            let has_exec = image
-                .segments()
-                .iter()
-                .any(|s| s.flags().execute && s.vaddr() < page_end && s.end() > page_vaddr);
-            let has_mut_write = image.segments().iter().any(|s| {
-                if !s.flags().write {
-                    return false;
+            let mut has_exec = false;
+            let mut has_mut_write = false;
+            // Um segmento não decide a página inteira. Mesmo após achar
+            // código, conferir escrita residual dos vizinhos fora de RELRO.
+            for s in image.segments() {
+                if s.vaddr() >= page_end || s.end() <= page_vaddr {
+                    continue;
                 }
-                if let Some((r_start, r_end)) = relro
+                let flags = s.flags();
+                has_exec |= flags.execute;
+                if !flags.write {
+                    continue;
+                }
+                has_mut_write |= if let Some((r_start, r_end)) = relro
                     && r_start >= s.vaddr()
                     && r_end <= s.end()
                 {
-                    let before = r_start > s.vaddr() && s.vaddr() < page_end && r_start > page_vaddr;
-                    let after = r_end < s.end() && r_end < page_end && s.end() > page_vaddr;
-                    before || after
+                    (r_start > s.vaddr() && r_start > page_vaddr)
+                        || (r_end < s.end() && r_end < page_end)
                 } else {
-                    s.vaddr() < page_end && s.end() > page_vaddr
-                }
-            });
+                    true
+                };
+            }
             debug_assert!(
                 !(has_exec && has_mut_write),
                 "parse_compat_4k já provou disjunção W^X em páginas de 16 KiB"

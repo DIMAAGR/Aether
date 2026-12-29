@@ -489,26 +489,37 @@ impl Descriptors {
         }
     }
 
+    // The initial token outlives the table lock during connect or bind.
+    // A reused number must never receive the previous socket's completion.
+    // Borrow the checked slot through publication, without cloning its Arc.
+    fn connection_entry<'a>(
+        current: Option<&'a mut Descriptor>,
+        token: &Arc<UnconnectedUnix>,
+    ) -> Result<&'a mut Descriptor, i64> {
+        let entry = current.ok_or(-EBADF)?;
+        match &entry.content {
+            Content::UnconnectedUnix(active) if Arc::ptr_eq(token, active) => Ok(entry),
+            Content::UnconnectedUnix(_) => Err(-EBADF),
+            _ => Err(-106), // EISCONN
+        }
+    }
+
     pub(super) fn connect_packets(
         &mut self,
         number: i32,
         token: &Arc<UnconnectedUnix>,
         connection: PacketStream,
     ) -> Result<i64, super::Pending> {
-        match self.unix_connect_token(number) {
-            Ok(current) if Arc::ptr_eq(token, &current) => {}
-            Ok(_) => return Ok(-EBADF), // The descriptor was closed and reused during connect.
+        let entry = match Self::connection_entry(self.opened.get_mut(&number), token) {
+            Ok(entry) => entry,
             Err(error) => return Ok(error),
-        }
+        };
         if token.shutdown.load(Relaxed) != 0 {
             return Err(super::Pending(
                 "connect de socket após shutdown fora do perfil",
             ));
         }
-        self.opened
-            .get_mut(&number)
-            .expect("checked descriptor")
-            .content = Content::UnixPackets(Arc::new(connection));
+        entry.content = Content::UnixPackets(Arc::new(connection));
         Ok(0)
     }
 
@@ -580,13 +591,10 @@ impl Descriptors {
         token: &Arc<UnconnectedUnix>,
         connection: Option<Endpoint>,
     ) -> Result<i64, super::Pending> {
-        let current = match self.unix_connect_token(number) {
-            Ok(current) => current,
+        let entry = match Self::connection_entry(self.opened.get_mut(&number), token) {
+            Ok(entry) => entry,
             Err(error) => return Ok(error),
         };
-        if !Arc::ptr_eq(token, &current) {
-            return Ok(-EBADF); // The descriptor was closed and reused during connect.
-        }
         if token.shutdown.load(Relaxed) != 0 {
             return Err(super::Pending(
                 "connect de socket após shutdown fora do perfil",
@@ -595,10 +603,7 @@ impl Descriptors {
         let Some(connection) = connection.or_else(|| self.property_endpoint.take()) else {
             return Ok(-2);
         };
-        self.opened
-            .get_mut(&number)
-            .expect("checked descriptor")
-            .content = Content::UnixStream(Arc::new(connection));
+        entry.content = Content::UnixStream(Arc::new(connection));
         Ok(0)
     }
 
@@ -609,13 +614,10 @@ impl Descriptors {
         token: &Arc<UnconnectedUnix>,
         server: inet::Socket,
     ) -> i64 {
-        match self.unix_connect_token(number) {
-            Ok(current) if Arc::ptr_eq(token, &current) => {}
-            // The descriptor was closed and reused during bind.
-            Ok(_) => return -EBADF,
+        let entry = match Self::connection_entry(self.opened.get_mut(&number), token) {
+            Ok(entry) => entry,
             Err(error) => return error,
-        }
-        let entry = self.opened.get_mut(&number).expect("checked descriptor");
+        };
         entry.content = Content::Inet(Arc::new(server));
         0
     }
@@ -1241,8 +1243,11 @@ impl Descriptors {
     }
 
     fn next_fd(&self) -> Option<i32> {
-        let mut number = 3i32;
-        for (&used, _) in self.opened.range(3..) {
+        self.next_fd_from(3)
+    }
+
+    fn next_fd_from(&self, mut number: i32) -> Option<i32> {
+        for (&used, _) in self.opened.range(number..) {
             if used != number {
                 break;
             }
@@ -1347,8 +1352,12 @@ impl Descriptors {
         cloexec: bool,
     ) -> Option<Vec<i32>> {
         let mut result = Vec::with_capacity(files.len());
+        // While this batch holds the table exclusively, every lower slot
+        // is occupied. A failed batch closes its own entries before return.
+        // The next independent allocation starts again at 3.
+        let mut first = 3;
         for file in files {
-            let Some(fd) = self.next_fd() else {
+            let Some(fd) = self.next_fd_from(first) else {
                 for fd in result {
                     self.close(fd);
                 }
@@ -1374,6 +1383,7 @@ impl Descriptors {
                 },
             );
             result.push(fd);
+            first = fd + 1;
         }
         Some(result)
     }
@@ -1403,10 +1413,15 @@ impl Descriptors {
     /// A regular file of the app's own data, when neither the guest nor the
     /// host opened it for writing.
     pub(super) fn private_reader(&self, number: i32) -> Option<Arc<File>> {
-        if self.opened.get(&number)?.status_flags & 3 != 0 {
+        let entry = self.opened.get(&number)?;
+        // O_PATH also has zero access bits. The host may keep a readable
+        // file for metadata, but that must not authorize a Binder reader.
+        if entry.status_flags & (O_PATH | 3) != 0 {
             return None;
         }
-        let resource = self.resource(number)?;
+        let Content::File(resource) = &entry.content else {
+            return None;
+        };
         (resource.private_regular()
             && !resource.is_sealed()
             && crate::platforms::unix_rights::read_only_regular(&resource.file).ok()?)
@@ -1422,23 +1437,26 @@ impl Descriptors {
         let access = entry.status_flags & 3;
         let file = match &entry.content {
             Content::Pipe(end, None) => File::from(end.try_clone().ok()?),
-            Content::File(resource)
-                if !resource.is_sealed()
-                    && (resource.transferable
-                        || resource.private_regular()
-                        || resource.in_volume()
-                        || access == 0 && resource.public_in_system()) =>
-            {
-                let host = crate::platforms::fd_events::status_flags(resource.file.as_fd());
+            Content::File(resource) if !resource.is_sealed() => {
+                let native_cursor = resource.transferable || resource.private_regular();
                 if entry.status_flags & O_PATH != 0
-                    || host.ok()?.access != access
-                    || !resource.file.metadata().ok()?.is_file()
+                    || !(native_cursor
+                        || resource.in_volume()
+                        || access == 0 && resource.public_in_system())
                 {
                     return None;
                 }
-                // Both sides start where the guest is now.
+                let host = crate::platforms::fd_events::status_flags(resource.file.as_fd()).ok()?;
+                if host.access != access || !resource.file.metadata().ok()?.is_file() {
+                    return None;
+                }
+                // try_clone shares the open file description. Seeking a
+                // native cursor would also rewind the sender. Only virtual
+                // exports need their guest offset projected onto the file.
                 let mut file = resource.file.try_clone().ok()?;
-                file.seek(SeekFrom::Start(entry.offset)).ok()?;
+                if !native_cursor {
+                    file.seek(SeekFrom::Start(entry.offset)).ok()?;
+                }
                 file
             }
             _ => return None,
@@ -1510,8 +1528,11 @@ impl Descriptors {
 
     /// Whether `number` is a document open for writing.
     pub(super) fn writable_document(&self, number: i32) -> Option<Arc<File>> {
-        let writes = self.opened.get(&number)?.status_flags & 3 != 0;
-        self.transferable_file(number).filter(|_| writes)
+        let entry = self.opened.get(&number)?;
+        let Content::File(file) = &entry.content else {
+            return None;
+        };
+        (entry.status_flags & 3 != 0 && file.transferable).then(|| Arc::clone(&file.file))
     }
 
     pub(super) fn publish_pipe(
@@ -1754,10 +1775,17 @@ impl Descriptors {
     }
 
     pub(super) fn resolve_io(&self, number: i32) -> Option<Arc<File>> {
-        if self.opened.get(&number)?.status_flags & O_PATH != 0 {
+        let entry = self.opened.get(&number)?;
+        let Content::File(file) = &entry.content else {
             return None;
-        }
-        self.resource(number).map(|file| Arc::clone(&file.file))
+        };
+        Self::io_file(file, entry.status_flags)
+    }
+
+    // Shared by ordinary I/O and the ordinary mapping branch. Binder, ashmem,
+    // APK snapshots and private storage retain their own admission rules.
+    fn io_file(file: &FileResource, flags: u32) -> Option<Arc<File>> {
+        (flags & O_PATH == 0).then(|| Arc::clone(&file.file))
     }
 
     pub(super) fn mapping_source(&self, number: i32) -> Option<super::memory::MappingSource> {
@@ -1770,18 +1798,18 @@ impl Descriptors {
                 region,
             )));
         }
+        let Content::File(resource) = &descriptor.content else {
+            return None;
+        };
         if descriptor.name.starts_with(b"/data/app/")
             && descriptor.name.ends_with(b".apk")
-            && self.resource(number).is_some_and(|file| file.in_volume())
+            && resource.in_volume()
         {
             return Some(super::memory::MappingSource::ApkSnapshot(
                 self.apk_snapshot(number),
             ));
         }
-        if self
-            .resource(number)
-            .is_some_and(|f| f.private_mode.is_some())
-        {
+        if resource.private_mode.is_some() {
             let source = self.recovery_mapping(number);
             if source.is_none()
                 && std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").is_some()
@@ -1796,7 +1824,7 @@ impl Descriptors {
             }
             return source.or_else(|| self.data_mapping(number));
         }
-        let file = self.resolve_io(number)?;
+        let file = Self::io_file(resource, descriptor.status_flags)?;
         Some(super::memory::MappingSource::File(
             super::memory::FileMapping {
                 file,

@@ -95,6 +95,12 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Runner admission, ABI text and loader](../research/reconstrucao/tdd_runner_entry.md).** ER1–4 verified one preflight per entry and one metadata query per provider. [EL1–4](../research/reconstrucao/tdd_elf_loader.md) used inert images. Sequential offline locked CLI checks 015325.ZUoyO9Ug and 015334.Behbmw73 and library/test compilation 015338.L5LrSou5 passed with warnings. Frozen hashes matched 015237.RvsOJAC6.
+
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Descriptor admission and allocation](../research/reconstrucao/tdd_descriptor_grants.md).** DG1–6 rejected guest path-only handles as private readers, preserved native offsets, and reduced visits from 2725 to 97 for a batch of 25 synthetic transfers. [FE1–4](../research/reconstrucao/tdd_file_entry.md) preserved page-bounded path reads. No real Binder exchange.
+
+**2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [Activity, package and Web lifetimes](../research/reconstrucao/tdd_android_inputs.md).** AIN1–8 verified that Web backlog returned to zero after disconnect. [PV1–7](../research/reconstrucao/tdd_package_visibility.md) exercised package projections and [ASE1–6](../research/reconstrucao/tdd_activity_session.md) covered cleanup and partial failure. No end-to-end Web watch lifetime claim.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [CLI and test target compilation](../research/reconstrucao/tdd_native_admission.md).** Active checkout including ASE and PV. Offline locked checks with and without default features and library/test targets compiled with warnings. Receipts 014219.70sQXBXl, 014227.Kgwe9WXC, 014232.nRDc1Xco. No test suite executed.
 
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [One whole-file hash per admitted APK](../research/reconstrucao/tdd_native_admission.md).** NA1–2 eliminated the second 32907-byte hash without losing per-library checks or changing split rejection. [LR5](../research/reconstrucao/revisao_linux_entry.md) separated the first lock from the per-call allocation, which fell from two to one.

@@ -105,9 +105,17 @@ fn invalid(what: impl Into<String>) -> io::Error {
 }
 
 fn string(attributes: &[Attribute], attr: AndroidAttr, tag: &str) -> io::Result<Option<String>> {
+    Ok(literal(attributes, attr, tag)?.map(str::to_owned))
+}
+
+fn literal<'a>(
+    attributes: &'a [Attribute],
+    attr: AndroidAttr,
+    tag: &str,
+) -> io::Result<Option<&'a str>> {
     match find(attributes, attr) {
         None => Ok(None),
-        Some(Value::Str(value)) => Ok(Some(value.clone())),
+        Some(Value::Str(value)) => Ok(Some(value)),
         Some(_) => Err(unsupported(format!(
             "<{tag}> android:{} that is not a literal",
             attr.name
@@ -215,24 +223,33 @@ pub(crate) struct PermissionTree {
 /// literal `android:name`.
 pub(crate) fn permission_trees(manifest: &Manifest) -> io::Result<Vec<PermissionTree>> {
     let mut out = Vec::new();
+    visit_trees(manifest, |name| {
+        out.push(PermissionTree {
+            name: name.to_owned(),
+            package: manifest.package.clone(),
+        });
+    })?;
+    Ok(out)
+}
+
+// Definitions reject malformed trees first, but only the permission registry
+// needs to retain their names and owners beyond the manifest borrow.
+fn visit_trees(manifest: &Manifest, mut visit: impl FnMut(&str)) -> io::Result<()> {
     for attributes in &manifest.declared.permission_trees {
         if unknown_feature_flag(attributes) {
             continue;
         }
-        let name = string(attributes, NAME, "permission-tree")?
+        let name = literal(attributes, NAME, "permission-tree")?
             .filter(|name| !name.is_empty())
             .ok_or_else(|| invalid("<permission-tree> without a name"))?;
-        out.push(PermissionTree {
-            name,
-            package: manifest.package.clone(),
-        });
+        visit(name);
     }
-    Ok(out)
+    Ok(())
 }
 
 /// The `<permission>` elements of a manifest.
 pub(crate) fn definitions(manifest: &Manifest) -> io::Result<Vec<Definition>> {
-    permission_trees(manifest)?;
+    visit_trees(manifest, |_| {})?;
     let mut out = Vec::new();
     for attributes in &manifest.declared.permissions {
         if unknown_feature_flag(attributes) {

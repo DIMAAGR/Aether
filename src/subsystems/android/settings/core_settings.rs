@@ -123,16 +123,28 @@ impl Store {
     // DeviceConfig.applyOverrides (r1) precedes typed conversion. A null
     // override leaves the stored value intact, but an empty string wins.
     fn device_flag(&self, key: &mut String, namespace: &str, name: &str) -> Option<&[u16]> {
+        self.prefixed_flag(key, namespace, "", name)
+    }
+
+    fn prefixed_flag(
+        &self,
+        key: &mut String,
+        namespace: &str,
+        prefix: &str,
+        name: &str,
+    ) -> Option<&[u16]> {
         key.clear();
-        key.reserve(super::OVERRIDES.len() + namespace.len() + 1 + name.len());
+        key.reserve(super::OVERRIDES.len() + namespace.len() + 1 + prefix.len() + name.len());
         key.push_str(super::OVERRIDES);
         key.push_str(namespace);
         key.push(':');
+        key.push_str(prefix);
         key.push_str(name);
         self.get(key).or_else(|| {
             key.clear();
             key.push_str(namespace);
             key.push('/');
+            key.push_str(prefix);
             key.push_str(name);
             self.get(key)
         })
@@ -246,11 +258,7 @@ impl SettingsAuthority {
             ("magnifier_zoom_factor", Float(1.5)),
             ("magnifier_aspect_ratio", Float(5.5)),
         ] {
-            let value = device.device_flag(
-                &mut lookup,
-                "widget",
-                &format!("CursorControlFeature__{name}"),
-            );
+            let value = device.prefixed_flag(&mut lookup, "widget", "CursorControlFeature__", name);
             result.push((format!("widget__{name}"), default.resolve(value)?));
         }
         result.push((
@@ -286,9 +294,9 @@ impl SettingsAuthority {
                 defaults.fix_misaligned_context_menu,
             ),
         ] {
-            let key = format!("com.android.text.flags.{name}");
-            let value = device.device_flag(&mut lookup, "text", &key);
-            result.push((format!("text__{key}"), Boolean(default).resolve(value)?));
+            const PREFIX: &str = "com.android.text.flags.";
+            let value = device.prefixed_flag(&mut lookup, "text", PREFIX, name);
+            result.push((format!("text__{PREFIX}{name}"), Boolean(default).resolve(value)?));
         }
         Ok(result)
     }

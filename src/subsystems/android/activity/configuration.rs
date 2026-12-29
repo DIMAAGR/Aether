@@ -141,11 +141,12 @@ pub(crate) const LAYOUT_DIRECTION: i32 = 0xc0;
 
 /// LocaleOverlayHelper places the override before the system languages.
 pub(crate) fn locale_overlay(selected: &str, base: &str) -> String {
-    let mut result = selected.to_owned();
     let base = base.trim_end_matches(',');
     if base.is_empty() {
-        return result;
+        return selected.to_owned();
     }
+    let mut result = String::with_capacity(selected.len() + base.len() + 1);
+    result.push_str(selected);
     for tag in base.split(',') {
         // Preserve malformed inner entries so Configuration rejects them.
         if tag != selected {
@@ -254,6 +255,9 @@ impl Configuration {
                 };
                 if locales.is_empty() {
                     rtl |= right_to_left;
+                    // Reserve a short list after validation. Long inputs
+                    // can be mostly duplicate tags.
+                    locales.reserve(input.len().min(128));
                 }
                 locales.push_str(tag);
                 // LocaleList appends according to the original position,

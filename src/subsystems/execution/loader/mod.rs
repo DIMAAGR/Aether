@@ -85,10 +85,6 @@ impl LoadedImage {
         };
         let mut loaded = Self::map(image)?;
         loaded.dependency = dependency;
-        let (base, first_page) = (loaded.base(), loaded.first_page);
-        let resolve = |vaddr: &u64| binding::relocated_value(base, first_page, *vaddr as i64);
-        loaded.initializers = image.initializers().iter().map(resolve).collect();
-        loaded.finalizers = image.finalizers().iter().map(resolve).collect();
         if let Err(error) = loaded.bind(image, provider) {
             let (main, dependency) = loaded.release()?;
             return Err(match error {
@@ -99,6 +95,12 @@ impl LoadedImage {
                 other => other,
             });
         }
+        // A vinculação não muda a base e o rollback só usa as reservas.
+        // As listas de ciclo de vida pertencem à imagem já vinculada.
+        let (base, first_page) = (loaded.base(), loaded.first_page);
+        let resolve = |vaddr: &u64| binding::relocated_value(base, first_page, *vaddr as i64);
+        loaded.initializers = image.initializers().iter().map(resolve).collect();
+        loaded.finalizers = image.finalizers().iter().map(resolve).collect();
         Ok(loaded)
     }
 

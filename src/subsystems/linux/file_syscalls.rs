@@ -16,37 +16,48 @@ pub(super) fn with_path(
     use_path: impl FnOnce(&[u8]) -> Result<i64, Pending>,
 ) -> Result<i64, Pending> {
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    let mut name = Vec::new();
+    let mut buffer = [0u8; 4096];
+    let mut used = 0;
     // PATH_MAX do Linux. Cada bloco fica em uma única página e a leitura
     // termina no primeiro NUL, inclusive no último byte de uma página.
-    while name.len() < 4096 {
-        let Some(next) = at.checked_add(name.len()) else {
+    while used < buffer.len() {
+        let Some(next) = at.checked_add(used) else {
             return Ok(-EFAULT);
         };
-        let len = (PAGE_SIZE - next % PAGE_SIZE).min(4096 - name.len());
-        let mut block = [0u8; 4096];
-        let block = &mut block[..len];
+        let len = (PAGE_SIZE - next % PAGE_SIZE).min(buffer.len() - used);
+        let block = &mut buffer[used..used + len];
         if !space.accessible(next, len, false)? || !copy::read(next, block) {
             return Ok(-EFAULT);
         }
         if let Some(n) = block.iter().position(|&b| b == 0) {
-            name.extend_from_slice(&block[..n]);
             drop(space);
-            // Neighboring slashes count as one.
-            name.dedup_by(|a, b| [*a, *b] == *b"//");
+            // Compact only after the first duplicate, including a pair
+            // split across pages. Never change the offset of the next read.
+            let mut end = used + n;
+            if let Some(first) = buffer[..end].windows(2).position(|pair| pair == b"//") {
+                let input = first + 2..end;
+                end = first + 1;
+                for i in input {
+                    if buffer[i] != b'/' || buffer[end - 1] != b'/' {
+                        buffer[end] = buffer[i];
+                        end += 1;
+                    }
+                }
+            }
+            let name = &buffer[..end];
             if !name.is_empty() && name.first() != Some(&b'/') && dir != -100 {
                 let child = FILES
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .directory_child(dir, &name)?;
+                    .directory_child(dir, name)?;
                 return match child {
                     Ok(path) => use_path(&path),
                     Err(errno) => Ok(errno),
                 };
             }
-            return use_path(&name);
+            return use_path(name);
         }
-        name.extend_from_slice(block);
+        used += len;
     }
     Ok(-36)
 }
@@ -488,24 +499,21 @@ pub(super) fn faccessat(args: [u64; 6]) -> Result<i64, Pending> {
         return Ok(-22);
     }
     with_path(args[1] as usize, args[0] as i32, |name| {
-        if FILES
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .admits_binder_path(name)
-        {
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if files.admits_binder_path(name) {
             return Ok(if mode & 1 == 0 { 0 } else { -EACCES });
         }
-        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
         let resolved = files.data_lookup(name);
         let name = resolved.as_ref();
         if let Some(outcome) = files.volume_access(name, mode)? {
             return Ok(outcome);
         }
-        if let Some(bits) = files.by_path(name).and_then(|f| f.system_mode) {
+        let resource = files.by_path(name);
+        if let Some(bits) = resource.and_then(|f| f.system_mode) {
             // UID 1000 accesses the immutable system partition as a non-owner.
             return Ok(if mode & !(bits & 7) == 0 { 0 } else { -EACCES });
         }
-        if let Some(mode_bits) = files.by_path(name).and_then(|f| f.private_mode) {
+        if let Some(mode_bits) = resource.and_then(|f| f.private_mode) {
             // Private grants are owned by the authenticated system_server UID.
             return Ok(if mode & !(mode_bits >> 6) & 7 == 0 {
                 0
@@ -513,13 +521,13 @@ pub(super) fn faccessat(args: [u64; 6]) -> Result<i64, Pending> {
                 -EACCES
             });
         }
-        if CharacterDevice::at(name) == Some(CharacterDevice::Null) {
+        let device = CharacterDevice::at(name);
+        if device == Some(CharacterDevice::Null) {
             return Ok(if mode & 1 == 0 { 0 } else { -EACCES });
         }
         // O dispositivo virtual corresponde ao gerador que atende getrandom.
-        let exists = CharacterDevice::at(name).is_some()
-            || procfs::Node::at(name, &files).is_some()
-            || files.has_path(name);
+        let exists =
+            device.is_some() || procfs::Node::at(name, &files).is_some() || files.has_path(name);
         if !exists {
             return Ok(-2);
         }

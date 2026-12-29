@@ -147,33 +147,23 @@ impl PreparedProcess {
             ("pilha", stack.regions()?),
         ] {
             if label == "pilha" {
+                // Exigir guardas sem acesso e interior RW sem execução já
+                // cobre W^X e a proibição de código na pilha.
                 let page = PAGE_SIZE as usize;
-                // A pilha nunca é MAP_JIT, então a efetiva coincide com a crua.
-                let layout: Vec<_> = regions
-                    .iter()
-                    .map(|r| (r.range.clone(), r.effective_protection().to_string()))
-                    .collect();
-                if layout
-                    != [
-                        (0..page, "---".into()),
-                        (page..(1 + invocation.stack_pages) * page, "rw-".into()),
-                        (
-                            (1 + invocation.stack_pages) * page
-                                ..(2 + invocation.stack_pages) * page,
-                            "---".into(),
-                        ),
-                    ]
+                let end = (1 + invocation.stack_pages) * page;
+                let expected = [(0..page, false), (page..end, true), (end..end + page, false)];
+                if regions.len() != expected.len()
+                    || regions.iter().zip(expected).any(|(region, (range, rw))| {
+                        let p = region.effective_protection();
+                        region.range != range || p.read != rw || p.write != rw || p.execute
+                    })
                 {
                     return Err("pilha ou guardas com proteção inesperada".into());
                 }
-            }
-            // O PIE e o intérprete podem ter código em MAP_JIT (kernel rwx): a
-            // verificação é sobre a proteção efetiva por thread.
-            if regions.is_empty()
-                || regions.iter().any(|r| {
-                    let effective = r.effective_protection();
-                    effective.violates_wx() || (label == "pilha" && effective.execute)
-                })
+            // PIE e intérprete podem usar MAP_JIT. Conferir os bits
+            // efetivos para a thread, não a máscara bruta do kernel.
+            } else if regions.is_empty()
+                || regions.iter().any(|r| r.effective_protection().violates_wx())
             {
                 return Err("proteções do processo incompatíveis".into());
             }

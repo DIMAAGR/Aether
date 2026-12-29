@@ -819,19 +819,25 @@ impl PackageAuthority {
         if call.code == GET_PACKAGE_INFO {
             let mut info =
                 (package.package_info(flags & !app_info::PARTS, now)).map_err(refused)?;
-            let effective = package.signing.as_ref().map(|signing| {
-                super::microg::effective_signing(
-                    self.microg_compat_enabled,
-                    &package.manifest.package,
-                    signing,
-                )
-            });
             if factory
                 && (info.application_info.as_ref())
                     .is_none_or(|app| app.flags & app_info::FLAG_SYSTEM == 0)
             {
                 return Ok(parcel_info::package_reply(None));
             }
+            // This is the read-only certificate projection for PackageInfo.
+            // Admission and visibility have already selected the installed package.
+            let effective = package
+                .signing
+                .as_ref()
+                .filter(|_| parcel_info::PackageInfo::requests_signing(flags))
+                .map(|signing| {
+                    super::microg::effective_signing(
+                        self.microg_compat_enabled,
+                        &package.manifest.package,
+                        signing,
+                    )
+                });
             app_info::complete(
                 &mut info,
                 &package.manifest,
@@ -1164,14 +1170,18 @@ impl PackageAuthority {
         if !call.objects.is_empty() && call.code != QUERY_INTENT_ACTIVITIES {
             return Err(unanswered("objects in a request"));
         }
-        let mut reply = Writer::default();
-        reply.i32(0);
+        // These routes own their whole reply, including the status word.
         match call.code {
             GET_PACKAGE_INFO | GET_APPLICATION_INFO | GET_ACTIVITY_INFO | GET_RECEIVER_INFO
             | GET_SERVICE_INFO | GET_PROVIDER_INFO => {
                 return self.info(call, &mut request);
             }
             code if NAMED.contains(&code) => return self.named(call, &mut request),
+            _ => {}
+        }
+        let mut reply = Writer::default();
+        reply.i32(0);
+        match call.code {
             RESOLVE_CONTENT_PROVIDER => {
                 self.own_provider(call, &mut request, &mut reply)?;
             }

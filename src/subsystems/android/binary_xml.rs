@@ -226,18 +226,21 @@ pub(super) fn intern<'a>(
     out: &mut Vec<u8>,
     text: &'a [u8],
 ) -> io::Result<()> {
-    if let Some(index) = strings.get(text) {
-        out.extend(u16::to_be_bytes(*index));
-    } else {
-        out.extend(u16::MAX.to_be_bytes());
-        out.extend(
-            u16::try_from(text.len())
-                .map_err(|_| INVALID)?
-                .to_be_bytes(),
-        );
-        out.extend_from_slice(text);
-        if strings.len() < usize::from(u16::MAX) {
-            strings.insert(text, strings.len() as u16);
+    use std::collections::btree_map::Entry;
+    let next = strings.len();
+    match strings.entry(text) {
+        Entry::Occupied(entry) => out.extend(entry.get().to_be_bytes()),
+        Entry::Vacant(entry) => {
+            out.extend(u16::MAX.to_be_bytes());
+            out.extend(
+                u16::try_from(text.len())
+                    .map_err(|_| INVALID)?
+                    .to_be_bytes(),
+            );
+            out.extend_from_slice(text);
+            if next < usize::from(u16::MAX) {
+                entry.insert(next as u16);
+            }
         }
     }
     Ok(())
@@ -322,7 +325,14 @@ pub(super) fn domain_ids(bytes: &[u8]) -> io::Result<BTreeMap<&[u8], [u8; 16]>> 
                 return Err(INVALID.into());
             }
             let id = std::str::from_utf8(input.text()?).map_err(|_| INVALID)?;
-            let bytes = u128::from_str_radix(&id.replace('-', ""), 16)
+            let compact;
+            let digits = if id.contains('-') {
+                compact = id.replace('-', "");
+                compact.as_str()
+            } else {
+                id
+            };
+            let bytes = u128::from_str_radix(digits, 16)
                 .map_err(|_| INVALID)?
                 .to_be_bytes();
             if ids.insert(name, bytes).is_some() {

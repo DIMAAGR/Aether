@@ -219,6 +219,13 @@ impl Intent {
                 && only_shown(kind))
             .then(|| HostRequest::View(uri.clone(), kind.clone(), false));
         }
+        let action = self.action.as_deref()?.strip_prefix("android.intent.action.")?;
+        if !matches!(
+            action,
+            "CHOOSER" | "SEND" | "SEND_MULTIPLE" | "OPEN_DOCUMENT" | "GET_CONTENT" | "CREATE_DOCUMENT"
+        ) {
+            return None;
+        }
         // An app adds its own choices to the chooser as an array of intents. The
         // sheet of the Mac has no place for them, and the sharing goes on.
         let extras = match &self.extras {
@@ -234,11 +241,7 @@ impl Intent {
             Some(bundle::Extra::Strings(types)) => types.clone(),
             _ => vec![self.mime_type.clone().unwrap_or_else(|| "*/*".into())],
         };
-        match self
-            .action
-            .as_deref()?
-            .strip_prefix("android.intent.action.")?
-        {
+        match action {
             "CHOOSER" => {
                 let bundle::Extra::Parcelable(bytes) = find("android.intent.extra.INTENT")? else {
                     return None;
@@ -456,11 +459,19 @@ impl Intent {
             }
         }
         writer.i32(0);
-        let mut categories: Vec<_> = self.categories.iter().collect();
-        categories.sort_by_key(|category| bundle::java_hash(category));
-        writer.i32(categories.len() as i32);
-        for category in categories {
-            writer.string8(Some(category));
+        writer.i32(self.categories.len() as i32);
+        match self.categories.as_slice() {
+            [] => {}
+            [category] => {
+                writer.string8(Some(category));
+            }
+            many => {
+                let mut categories: Vec<_> = many.iter().collect();
+                categories.sort_by_key(|category| bundle::java_hash(category));
+                for category in categories {
+                    writer.string8(Some(category));
+                }
+            }
         }
         writer.i32(0).i32(0).i32(self.content_user_hint);
         if let Some(extras) = &self.extras {

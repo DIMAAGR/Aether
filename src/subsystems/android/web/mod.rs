@@ -100,10 +100,23 @@ pub(crate) struct Pages {
     stream: UnixStream,
     read: Vec<u8>,
     /// A thread writes, so the session never waits for the window.
-    writer: Option<Sender<Vec<u8>>>,
+    writer: Option<Sender<Pending>>,
     backlog: Arc<AtomicUsize>,
     /// The app that attached, by its Binder.
     app: Option<u32>,
+}
+
+// The channel owns one reservation per frame. Dropping a failed send or
+// the receiver's remaining queue releases the same charge as a completed write.
+struct Pending {
+    bytes: Vec<u8>,
+    backlog: Arc<AtomicUsize>,
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.backlog.fetch_sub(self.bytes.len(), Ordering::Relaxed);
+    }
 }
 
 impl Pages {
@@ -131,17 +144,15 @@ impl Pages {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
         let mut stream = self.stream.try_clone()?;
-        let backlog = Arc::clone(&self.backlog);
-        let (writer, pieces) = channel::<Vec<u8>>();
+        let (writer, pieces) = channel::<Pending>();
         std::thread::Builder::new()
             .name("web-writer".into())
             .stack_size(128 * 1024)
             .spawn(move || {
                 for piece in pieces {
-                    if stream.write_all(&piece).is_err() {
+                    if stream.write_all(&piece.bytes).is_err() {
                         break;
                     }
-                    backlog.fetch_sub(piece.len(), Ordering::Relaxed);
                 }
             })?;
         self.writer = Some(writer);
@@ -165,12 +176,30 @@ impl Pages {
 
     fn write(&self, piece: &Piece) -> io::Result<()> {
         let writer = self.writer.as_ref().ok_or(io::ErrorKind::NotConnected)?;
-        let bytes = piece.encode();
-        let size = bytes.len();
-        if self.backlog.fetch_add(size, Ordering::Relaxed) + size > BACKLOG {
-            return Err(io::ErrorKind::StorageFull.into());
+        let size = HEAD + piece.text.len();
+        // The channel publishes the bytes. Only the capacity check and
+        // charge must be atomic here, including concurrent senders.
+        let mut queued = self.backlog.load(Ordering::Relaxed);
+        loop {
+            let total = queued
+                .checked_add(size)
+                .filter(|&total| total <= BACKLOG)
+                .ok_or(io::ErrorKind::StorageFull)?;
+            match self.backlog.compare_exchange_weak(
+                queued,
+                total,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => break,
+                Err(actual) => queued = actual,
+            }
         }
-        (writer.send(bytes)).map_err(|_| io::ErrorKind::BrokenPipe.into())
+        let pending = Pending {
+            bytes: piece.encode(),
+            backlog: Arc::clone(&self.backlog),
+        };
+        writer.send(pending).map_err(|_| io::ErrorKind::BrokenPipe.into())
     }
 
     /// What the window sent, without waiting. The end of the channel is an

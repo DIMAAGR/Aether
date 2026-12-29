@@ -259,9 +259,12 @@ fn u64_field(data: &[u8], field: usize) -> u64 {
 }
 
 fn read_bytes(address: usize, bytes: &mut [u8]) -> Result<bool, Pending> {
+    // An empty payload or offset table has no guest range to protect.
+    if bytes.is_empty() {
+        return Ok(true);
+    }
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    Ok(bytes.is_empty()
-        || (space.accessible(address, bytes.len(), false)? && copy::read(address, bytes)))
+    Ok(space.accessible(address, bytes.len(), false)? && copy::read(address, bytes))
 }
 
 fn write_bytes(address: usize, bytes: &[u8]) -> Result<bool, Pending> {

@@ -96,16 +96,17 @@ fn probe(args: &[String]) -> Option<[u64; 4]> {
     // primary ABI, that is, with native code. It follows --seinfo. The only
     // ABI this worker announces is arm64-v8a, so arm64 is the only value.
     let native = head.len() == PROBE.len() + 1 && head[9] == INSTRUCTION_SET;
-    let head = &if native {
-        [&head[..9], &head[10..]].concat()
-    } else {
-        head.to_vec()
-    }[..];
+    if head.len() != PROBE.len() + usize::from(native) {
+        return None;
+    }
+    let (front, rest) = head.split_at(9);
     // The full package tuple must match. Only the supervisor with the
     // corresponding pinned APK may consume the distinct visual launch tag.
     let visual = super::admission::AdmittedApp::all().find(|app| {
-        head.len() == PROBE.len()
-            && head.iter().zip(PROBE).all(|(given, expected)| {
+        front.iter()
+            .chain(&rest[usize::from(native)..])
+            .zip(PROBE)
+            .all(|(given, expected)| {
                 if let Some(prefix) = expected.strip_suffix("dev.aether.activityprobe") {
                     given.strip_prefix(prefix) == Some(app.package())
                 } else if expected.starts_with("--target-sdk-version=") {
@@ -131,7 +132,8 @@ fn probe(args: &[String]) -> Option<[u64; 4]> {
     {
         return None;
     }
-    let sequence = seq.strip_prefix("seq=")?.parse::<i64>().ok()?;
+    let seq = seq.strip_prefix("seq=")?;
+    let sequence = seq.parse::<i64>().ok()?;
     let package = match visual {
         Some(app) => app.package(),
         None if head == HOME => "dev.aether.home",
@@ -142,10 +144,10 @@ fn probe(args: &[String]) -> Option<[u64; 4]> {
         .strip_prefix(package)?
         .strip_prefix(",null,")?;
     let inode = field.parse::<u64>().ok()?;
-    if sequence <= 0
-        || *seq != format!("seq={sequence}")
-        || inode == 0
-        || field != inode.to_string()
+    // Parsing checked the remaining digits and range. The leading byte
+    // excludes signs and zero padding without reformatting either field.
+    if !matches!(seq.as_bytes().first(), Some(b'1'..=b'9'))
+        || !matches!(field.as_bytes().first(), Some(b'1'..=b'9'))
     {
         return None;
     }
@@ -222,8 +224,12 @@ fn system_ui(args: &[String]) -> Option<[u64; 4]> {
 
 fn exchange(control: &mut UnixStream, request: [u64; 4]) -> io::Result<i32> {
     let mut result = [0; 4];
+    let mut frame = [0; 32];
+    for (slot, word) in frame.chunks_exact_mut(8).zip(request) {
+        slot.copy_from_slice(&word.to_le_bytes());
+    }
     if let Err(error) = control
-        .write_all(&request.map(u64::to_le_bytes).concat())
+        .write_all(&frame)
         .and_then(|()| control.read_exact(&mut result))
     {
         // A partial frame must never leak into the next connection.

@@ -71,30 +71,25 @@ impl<A: App> ActivityAuthority<'_, A> {
                 reply.i32(1);
             }
             GET_CURRENT_PACKAGE_NAME => {
-                if self.web_package(call)?.is_some() {
+                if self.web_package(call, None)? {
                     reply.string(provider::PACKAGE);
                 } else {
                     reply.i32(-1);
                 }
             }
-            GET_CURRENT_PACKAGE => match self.web_package(call)? {
-                Some(info) => reply.bytes.extend_from_slice(&info),
-                None => {
+            GET_CURRENT_PACKAGE => {
+                if !self.web_package(call, Some(reply))? {
                     reply.i32(0);
                 }
-            },
+            }
             // The provider becomes visible to who asks for it, as
             // grantVisibilityToCaller does.
             WAIT_FOR_AND_GET_PROVIDER => {
                 reply.i32(1);
-                match self.web_package(call)? {
-                    Some(info) => {
-                        reply.bytes.extend_from_slice(&info);
-                        reply.i32(LIBLOAD_SUCCESS);
-                    }
-                    None => {
-                        reply.i32(0).i32(LIBLOAD_FAILED_LISTING_WEBVIEW_PACKAGES);
-                    }
+                if self.web_package(call, Some(reply))? {
+                    reply.i32(LIBLOAD_SUCCESS);
+                } else {
+                    reply.i32(0).i32(LIBLOAD_FAILED_LISTING_WEBVIEW_PACKAGES);
                 }
             }
             _ => return Err(io::ErrorKind::Unsupported.into()),
@@ -102,15 +97,15 @@ impl<A: App> ActivityAuthority<'_, A> {
         Ok(())
     }
 
-    /// The `PackageInfo` of the provider, as the package manager writes it
-    /// after the exception code, with the flag that says it is there.
-    fn web_package(&mut self, call: &Call<'_>) -> io::Result<Option<Vec<u8>>> {
+    /// Even a name-only query must admit the provider and validate the
+    /// package manager's reply. Only full queries need the PackageInfo bytes.
+    fn web_package(&mut self, call: &Call<'_>, reply: Option<&mut Writer>) -> io::Result<bool> {
         let (Some(packages), Some(others)) = (&mut self.start.packages, &mut self.start.others)
         else {
-            return Ok(None);
+            return Ok(false);
         };
         let Some(other) = others.web_provider()? else {
-            return Ok(None);
+            return Ok(false);
         };
         packages.admit(other);
         let mut question = Writer::default();
@@ -128,7 +123,10 @@ impl<A: App> ActivityAuthority<'_, A> {
         });
         match answer.bytes.split_first_chunk::<4>() {
             Some((&[0, 0, 0, 0], info)) if info.starts_with(&[1, 0, 0, 0]) => {
-                Ok(Some(info.to_vec()))
+                if let Some(reply) = reply {
+                    reply.bytes.extend_from_slice(info);
+                }
+                Ok(true)
             }
             _ => Err(io::Error::other(
                 "the package manager did not describe the provider",

@@ -97,13 +97,24 @@ impl Invocation<'_> {
     pub fn declaration(&self, symbol: &str) -> String {
         match self {
             Self::Int64(args) => {
-                let params = vec!["int64_t"; args.len()];
-                let params = if params.is_empty() {
-                    "void".to_owned()
+                // The report is public even for arities the runner rejects.
+                // Build it without a temporary vector or a joined String.
+                let mut text = String::with_capacity(
+                    "int64_t (void)".len() + symbol.len() + "int64_t, ".len() * args.len(),
+                );
+                text.push_str("int64_t ");
+                text.push_str(symbol);
+                text.push('(');
+                if args.is_empty() {
+                    text.push_str("void");
                 } else {
-                    params.join(", ")
-                };
-                format!("int64_t {symbol}({params})")
+                    text.push_str("int64_t");
+                    for _ in &args[1..] {
+                        text.push_str(", int64_t");
+                    }
+                }
+                text.push(')');
+                text
             }
             Self::Int32NoArgs => format!("int32_t {symbol}(void)"),
             Self::Mixed(_) => format!(
@@ -117,8 +128,20 @@ impl Invocation<'_> {
     pub fn render(&self, symbol: &str) -> String {
         match self {
             Self::Int64(args) => {
-                let values: Vec<String> = args.iter().map(i64::to_string).collect();
-                format!("{symbol}({})", values.join(", "))
+                use std::fmt::Write;
+                // Include the sign of i64::MIN and room for a separator.
+                const SLOT: usize = "-9223372036854775808, ".len();
+                let mut text = String::with_capacity(symbol.len() + 2 + SLOT * args.len());
+                text.push_str(symbol);
+                text.push('(');
+                for (i, value) in args.iter().enumerate() {
+                    if i > 0 {
+                        text.push_str(", ");
+                    }
+                    write!(text, "{value}").expect("String accepts formatted integers");
+                }
+                text.push(')');
+                text
             }
             Self::Int32NoArgs => format!("{symbol}()"),
             Self::Mixed(args) => {
