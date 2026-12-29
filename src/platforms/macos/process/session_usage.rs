@@ -23,21 +23,34 @@ impl Process {
 const PPID_ONLY: u32 = 6; // <sys/proc_info.h> PROC_PPID_ONLY
 
 fn children(pid: u32, buffer: &mut Vec<i32>) -> io::Result<&[i32]> {
+    // SAFETY: Darwin's errno slot stays on this thread throughout the
+    // synchronous retries. Preserve the caller's value even after growth.
+    let (slot, previous) = unsafe {
+        let slot = libc::__error();
+        (slot, *slot)
+    };
     loop {
         let capacity = i32::try_from(size_of_val(buffer.as_slice()))
             .map_err(|_| io::ErrorKind::InvalidData)?;
-        // SAFETY: proc_listpids writes at most capacity bytes to this live
-        // pid_t array. The return value is bytes, not the number of PIDs.
-        let bytes =
-            unsafe { libc::proc_listpids(PPID_ONLY, pid, buffer.as_mut_ptr().cast(), capacity) };
-        if bytes < 0 {
-            return Err(io::Error::last_os_error());
+        // libproc returns zero for both an empty list and a failed syscall.
+        // SAFETY: proc_listpids writes at most capacity bytes to the live
+        // pid_t array. Only this thread's errno is cleared and restored.
+        let (bytes, errno) = unsafe {
+            *slot = 0;
+            let bytes = libc::proc_listpids(PPID_ONLY, pid, buffer.as_mut_ptr().cast(), capacity);
+            let errno = *slot;
+            *slot = previous;
+            (bytes, errno)
+        };
+        if bytes <= 0 && errno != 0 {
+            return Err(io::Error::from_raw_os_error(errno));
         }
-        if bytes > capacity || bytes % 4 != 0 {
+        let pid_bytes = size_of::<i32>() as i32;
+        if bytes < 0 || bytes > capacity || bytes % pid_bytes != 0 {
             return Err(io::ErrorKind::InvalidData.into());
         }
         if bytes < capacity {
-            return Ok(&buffer[..bytes as usize / 4]);
+            return Ok(&buffer[..(bytes / pid_bytes) as usize]);
         }
         buffer.resize(buffer.len() * 2, 0);
     }
@@ -232,12 +245,19 @@ pub(crate) fn shared_bytes(tree: &[Process]) -> io::Result<u64> {
 // Require identical object offsets and sizes in distinct processes, then
 // take a single maximum per object even if two views overlap.
 fn shared_pages(objects: BTreeMap<(u32, u64, u64), (u32, u32)>) -> u64 {
-    let mut unique = BTreeMap::<u32, u32>::new();
+    // Tuple ordering already groups every view of the same object.
+    let mut previous = None;
+    let mut largest = 0;
+    let mut total = 0u64;
     for ((object, _, _), (_, common)) in objects {
-        let pages = unique.entry(object).or_default();
-        *pages = (*pages).max(common);
+        if previous != Some(object) {
+            total += u64::from(largest);
+            largest = 0;
+            previous = Some(object);
+        }
+        largest = largest.max(common);
     }
-    unique.values().copied().map(u64::from).sum()
+    total + u64::from(largest)
 }
 
 #[cfg(test)]

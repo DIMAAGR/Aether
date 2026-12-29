@@ -1,6 +1,6 @@
 # Tarefas do Aether
 
-**28/12/2026 · [AET-241 · Reconstrução do Core e revisão do QGK](241-reconstrucao-core.md)** · [AET-165 · inspeção de Gates](165-contrato-gates.md) incluída · [Fase 3 autorizada](../docs/research/reconstrucao/plano.md). Evolução funcional do M07.5 suspensa. [Diagnóstico dos 3.642 arquivos](../docs/research/reconstrucao/diagnostico.md). [Revisão por método](../docs/research/reconstrucao/indices/revisoes.tsv) · 1410 de 7475 com decisão, 6065 pendentes na árvore ativa. Descontados os 11 métodos locais anteriores, 1410 de 7464 e 6054 pendentes.
+**28/12/2026 · [AET-241 · Reconstrução do Core e revisão do QGK](241-reconstrucao-core.md)** · [AET-165 · inspeção de Gates](165-contrato-gates.md) incluída · [Fase 3 autorizada](../docs/research/reconstrucao/plano.md). Evolução funcional do M07.5 suspensa. [Diagnóstico dos 3.642 arquivos](../docs/research/reconstrucao/diagnostico.md). [Revisão por método](../docs/research/reconstrucao/indices/revisoes.tsv) · 1522 de 7478 com decisão, 5956 pendentes na árvore ativa. Descontados os 11 métodos locais anteriores, 1522 de 7467 e 5945 pendentes.
 
 O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 aplicativos distintos com Perfect no QuickCore](../docs/roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local).
 

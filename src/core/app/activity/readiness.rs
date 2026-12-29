@@ -56,12 +56,19 @@ fn wait_for(
     if marker.is_empty() || marker.contains(&b'\n') || pid == 0 || !log.metadata()?.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let search = trace_match::Marker::new(marker);
+    // The installer needs exact records. Only substring waits with a
+    // long enough candidate pay to prepare the 256 Horspool shifts.
+    let mut search = None;
     observe(log, pid, None, deadline, |line, _| {
         let ready = match mode {
             Match::Exact => line == marker,
             Match::Suffix => line.trim_ascii_end().ends_with(marker),
-            Match::Contains => search.found(line),
+            Match::Contains => {
+                line.len() >= marker.len()
+                    && search
+                        .get_or_insert_with(|| trace_match::Marker::new(marker))
+                        .found(line)
+            }
         };
         if !ready && fail_main && line.starts_with(b"Exception in thread \"main\" ") {
             return Err(io::Error::other("main terminated before readiness"));
@@ -113,11 +120,19 @@ pub(super) fn observe(
             if line.len() + bytes.len() > MAX_LINE {
                 return Err(io::ErrorKind::InvalidData.into());
             }
-            line.extend_from_slice(bytes);
-            if part.len() == bytes.len() {
-                continue;
-            }
-            if receive(&line, &mut deadline)? {
+            // A complete line borrows this read buffer only for receive.
+            // Keep the scratch vector for records that cross read boundaries.
+            let complete = part.len() != bytes.len();
+            let record = if complete && line.is_empty() {
+                bytes
+            } else {
+                line.extend_from_slice(bytes);
+                if !complete {
+                    continue;
+                }
+                line.as_slice()
+            };
+            if receive(record, &mut deadline)? {
                 return Ok(());
             }
             line.clear();

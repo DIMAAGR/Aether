@@ -95,6 +95,18 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Readiness and producer lifetime](../research/reconstrucao/tdd_readiness.md).** RDY1–3 passed. Complete lines were borrowed and a split input copied five bytes instead of 32,775. The Darwin queue returned to the initial descriptor set. Both CLI checks and the Studio check passed.
+
+**2026-12-28 · [AET-244](../../tasks/244-perfil-hierarquico.md) · [Process accounting](../research/reconstrucao/tdd_session_usage.md).** VM1–2 passed. A failed child enumeration no longer produces an empty leaf. The ordered reduction of shared views made no extra allocations on four controlled inputs.
+
+**2026-12-28 · [AET-244](../../tasks/244-perfil-hierarquico.md) · [Allocation accounting](../research/reconstrucao/tdd_darwin_alloc.md).** DAR1–3 passed with controlled allocation failures, address reuse and shutdown. The CLI check included alloc-profile. Real concurrent peaks remain unmeasured.
+
+**2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Package cache ownership](../research/reconstrucao/tdd_package_cache.md).** PC1–3 passed. The two root descriptor clones and one manifest clone were removed. Named entries and copies remain checked across publication.
+
+**2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Bundle reconstruction](../research/reconstrucao/tdd_bundle.md).** BND1–4 passed. Account choice parsed the body once. BND5 kept the existing duplicate check after observing quadratic movement of sorted positions.
+
+**2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [Service attribution](../research/reconstrucao/tdd_titular.md).** OWN1–3 passed. A 1,024-service projection ran 1,024 usage classifications, down from 9,374. The first offer PID no longer borrows another client's role. Studio check passed.
+
 **2026-12-28 · [AET-244](../../tasks/244-perfil-hierarquico.md) · [Gate profiling boundaries](../research/reconstrucao/tdd_profile_gate.md).** GATE1–2 passed with controlled clocks and grants. Points alone could not attribute child time. No native latency measurement.
 
 **2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Binder object traversal](../research/reconstrucao/tdd_wire_objects.md).** WIRE4–5 passed. One traversal visited 13 positions instead of 26. The 64-FD fixture used one allocation and no reallocations.

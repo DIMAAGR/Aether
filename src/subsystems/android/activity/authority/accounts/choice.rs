@@ -54,11 +54,10 @@ fn account(value: &[u8]) -> io::Result<Key> {
 impl Accepts {
     fn read(intent: &Intent) -> io::Result<Self> {
         let mut accepts = Self::default();
-        let entries = match &intent.extras {
-            Some(extras) => extras.whole_entries()?,
-            None => Vec::new(),
+        let Some(extras) = &intent.extras else {
+            return Ok(accepts);
         };
-        for (key, value) in entries {
+        accepts.options = extras.visit_with_inner("addAccountOptions", |key, value| {
             match (key.as_str(), value) {
                 ("allowableAccounts", Extra::Parcelables(list)) => {
                     let list = list.into_iter().map(account);
@@ -78,10 +77,8 @@ impl Accepts {
                 }
                 _ => {}
             }
-        }
-        if let Some(extras) = &intent.extras {
-            accepts.options = extras.inner("addAccountOptions")?;
-        }
+            Ok(())
+        })?;
         Ok(accepts)
     }
 }

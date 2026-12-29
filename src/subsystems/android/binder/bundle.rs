@@ -226,7 +226,10 @@ pub(crate) fn without_pictures(object: &[u8]) -> io::Result<Vec<u8>> {
         return Ok(object.to_vec());
     };
     let mut body = Reader::new(data);
-    let (mut kept, mut entries) = (0, Writer::default());
+    // Preserve opaque values byte for byte. Recording only rejected ranges
+    // lets us allocate the final output once, even if every picture is gone.
+    let mut removed = Vec::new();
+    let mut size = data.len();
     let count = body.i32()?;
     for _ in 0..count {
         let start = body.position() as usize;
@@ -245,20 +248,29 @@ pub(crate) fn without_pictures(object: &[u8]) -> io::Result<Vec<u8>> {
             }
             _ => return Err(ErrorKind::Unsupported.into()),
         }
-        if !picture {
-            kept += 1;
-            (entries.bytes).extend_from_slice(&data[start..body.position() as usize]);
+        if picture {
+            let span = start..body.position() as usize;
+            size -= span.len();
+            removed.push(span);
         }
     }
     if !body.is_empty() {
         return Err(invalid());
     }
-    let mut whole = Writer::default();
-    whole.i32(1);
-    let mut bundle = Writer::default();
-    bundle.i32(kept).bytes.extend(entries.bytes);
-    PrivateExtras::of(bundle.bytes).write(&mut whole);
     let rest = request.take(request.remaining())?;
+    let mut whole = Writer::default();
+    whole.bytes.reserve_exact(12 + size + rest.len());
+    whole
+        .i32(1)
+        .i32(size as i32)
+        .i32(MAGIC)
+        .i32(count - removed.len() as i32);
+    let mut start = 4;
+    for span in removed {
+        whole.bytes.extend_from_slice(&data[start..span.start]);
+        start = span.end;
+    }
+    whole.bytes.extend_from_slice(&data[start..]);
     whole.bytes.extend_from_slice(rest);
     Ok(whole.bytes)
 }
@@ -339,20 +351,27 @@ impl PrivateExtras {
         if self.body.is_empty() {
             return Some(other);
         }
-        let mut body = self.body.to_vec();
-        {
+        // Validate both bodies even when every incoming key is shadowed.
+        // Keep the original allocation and references until a key is added.
+        let mut body = None;
+        let count = {
             let own = self.spans(true).ok()?;
             let mut count = own.len();
             for entry in other.spans(true).ok()? {
                 if own.iter().all(|kept| kept.key != entry.key) {
-                    body.extend_from_slice(&other.body[entry.span]);
+                    body.get_or_insert_with(|| self.body.to_vec())
+                        .extend_from_slice(&other.body[entry.span]);
                     count += 1;
                 }
             }
-            let count = i32::try_from(count).ok().filter(|count| *count <= MAX_ENTRIES)?;
+            i32::try_from(count)
+                .ok()
+                .filter(|count| *count <= MAX_ENTRIES)?
+        };
+        if let Some(mut body) = body {
             body[..4].copy_from_slice(&count.to_le_bytes());
+            self.body = body.into();
         }
-        self.body = body.into();
         Some(self)
     }
 
@@ -451,28 +470,39 @@ impl PrivateExtras {
         Ok(entries)
     }
 
-    /// The Bundle under `key`. One with objects is an error, because they are
-    /// not followed there.
-    pub(crate) fn inner(&self, key: &str) -> io::Result<Option<Self>> {
+    /// Visit present values before opening the first child with this key.
+    /// A null first occurrence still wins. Resolve it after the visitor so
+    /// filter errors precede rejection of any objects inside the child.
+    pub(crate) fn visit_with_inner(
+        &self,
+        key: &str,
+        mut visit: impl FnMut(String, Extra<'_>) -> io::Result<()>,
+    ) -> io::Result<Option<Self>> {
+        let mut child = None;
         for entry in self.spans(true)? {
-            if entry.key != key {
-                continue;
+            if child.is_none() && entry.key == key {
+                child = Some(entry.span);
             }
-            let span = entry.span.start as u64..entry.span.end as u64;
-            let mut places = (self.local_binders.iter().map(|(at, _)| at))
-                .chain(self.handles.iter().map(|(at, _)| at));
-            if places.any(|at| span.contains(at)) {
-                return Err(ErrorKind::Unsupported.into());
+            if let Some(value) = entry.value {
+                visit(entry.key, value)?;
             }
-            let mut value = Reader::new(&self.body[entry.span]);
-            value.string()?;
-            return match value.i32()? {
-                VAL_BUNDLE => Self::read(&mut value),
-                VAL_NULL => Ok(None),
-                _ => Err(invalid()),
-            };
         }
-        Ok(None)
+        let Some(range) = child else {
+            return Ok(None);
+        };
+        let span = range.start as u64..range.end as u64;
+        let mut places = (self.local_binders.iter().map(|(at, _)| at))
+            .chain(self.handles.iter().map(|(at, _)| at));
+        if places.any(|at| span.contains(at)) {
+            return Err(ErrorKind::Unsupported.into());
+        }
+        let mut value = Reader::new(&self.body[range]);
+        value.string()?;
+        match value.i32()? {
+            VAL_BUNDLE => Self::read(&mut value),
+            VAL_NULL => Ok(None),
+            _ => Err(invalid()),
+        }
     }
 
     /// Where the objects of `value` are in it, one of the parcelables here.
@@ -493,23 +523,34 @@ impl PrivateExtras {
     /// in place of what they had. The rest stays byte for byte, and nobody
     /// keeps its references yet.
     pub(crate) fn with(&self, removed: &[&str], added: &[(&str, Extra<'_>)]) -> io::Result<Self> {
-        type Places<T> = Vec<(u64, T)>;
-        let mut entries: Vec<(i32, Vec<u8>, Places<u64>, Places<u32>)> = Vec::new();
+        // A retained entry may change position after the stable hash sort.
+        // Rebase each occurrence directly into the final tables in wire order.
+        fn relocate<T: Copy>(
+            original: &[(u64, T)],
+            target: &mut Vec<(u64, T)>,
+            span: &std::ops::Range<u64>,
+            start: u64,
+        ) {
+            for &(at, id) in original {
+                if span.contains(&at) {
+                    target.push((start + (at - span.start), id));
+                }
+            }
+        }
+
+        enum Part {
+            Original(std::ops::Range<usize>),
+            Added(Vec<u8>),
+        }
+        let mut entries = Vec::new();
+        let mut size = 4;
         for entry in self.spans(true)? {
             let key = entry.key.as_str();
             if removed.contains(&key) || added.iter().any(|(other, _)| *other == key) {
                 continue;
             }
-            let span = entry.span.start as u64..entry.span.end as u64;
-            let binders = (self.local_binders.iter())
-                .filter(|(at, _)| span.contains(at))
-                .map(|(at, node)| (at - span.start, *node))
-                .collect();
-            let handles = (self.handles.iter())
-                .filter(|(at, _)| span.contains(at))
-                .map(|(at, handle)| (at - span.start, *handle))
-                .collect();
-            entries.push((java_hash(key), self.body[entry.span].to_vec(), binders, handles));
+            size += entry.span.len();
+            entries.push((java_hash(key), Part::Original(entry.span)));
         }
         for (key, value) in added {
             let mut w = Writer::default();
@@ -521,17 +562,25 @@ impl PrivateExtras {
                 Extra::Boolean(yes) => w.i32(VAL_BOOLEAN).i32((*yes).into()),
                 _ => return Err(ErrorKind::Unsupported.into()),
             };
-            entries.push((java_hash(key), w.bytes, Vec::new(), Vec::new()));
+            size += w.bytes.len();
+            entries.push((java_hash(key), Part::Added(w.bytes)));
         }
         entries.sort_by_key(|(hash, ..)| *hash);
         let (mut w, mut local_binders) = (Writer::default(), Vec::new());
         let mut handles = Vec::new();
+        w.bytes.reserve_exact(size);
         w.i32(entries.len() as i32);
-        for (_, bytes, binders, others) in entries {
-            let start = w.bytes.len() as u64;
-            local_binders.extend(binders.into_iter().map(|(at, node)| (start + at, node)));
-            handles.extend(others.into_iter().map(|(at, handle)| (start + at, handle)));
-            w.bytes.extend(bytes);
+        for (_, part) in entries {
+            match part {
+                Part::Added(bytes) => w.bytes.extend(bytes),
+                Part::Original(range) => {
+                    let start = w.bytes.len() as u64;
+                    let span = range.start as u64..range.end as u64;
+                    relocate(&self.local_binders, &mut local_binders, &span, start);
+                    relocate(&self.handles, &mut handles, &span, start);
+                    w.bytes.extend_from_slice(&self.body[range]);
+                }
+            }
         }
         Ok(Self {
             body: w.bytes.into(),

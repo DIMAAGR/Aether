@@ -3,7 +3,7 @@ use crate::{studio::Studio, theme::t, ui::*};
 use aether_admin::{
     gates::State,
     services::{Service, Services, Use},
-    sessions::{APP, Session},
+    sessions::Session,
 };
 use gpui::{AnyElement, Context, Hsla, SharedString, div, prelude::*, px};
 
@@ -18,29 +18,72 @@ fn tone(u: Use) -> Hsla {
 fn time(us: u64) -> String {
     format!("{:.1} ms", us as f64 / 1e3)
 }
-/// Name of a process of the session. The broker names its own clients, the
-/// journal names the workers, and any other stays a number.
-fn owner(pid: i32, all: &Services, s: &Session) -> String {
-    let role = || {
-        all.items
-            .iter()
-            .flat_map(|x| &x.clients)
-            .find(|c| c.pid == pid && !c.role.is_empty())
-            .map(|c| c.role.clone())
+/// The first offer records an object owner's PID. A client role or a
+/// journal worker can share this PID without owning that particular node.
+fn first_offer_pid(service: &Service) -> String {
+    service
+        .offer
+        .map_or_else(|| "not recorded".into(), |(pid, _)| pid.to_string())
+}
+
+struct ServiceRow<'a> {
+    index: usize,
+    service: &'a Service,
+    usage: Use,
+    pid: String,
+    first: Option<u64>,
+    codes: usize,
+}
+
+struct ServiceMap<'a> {
+    rows: Vec<ServiceRow<'a>>,
+    counts: [usize; Use::ALL.len()],
+    published: usize,
+}
+
+/// The filters describe the whole session. Keep the original service
+/// position for release evidence after sorting just the visible rows.
+fn project<'a>(all: &'a Services, only: Option<Use>, needle: &str) -> ServiceMap<'a> {
+    let mut map = ServiceMap {
+        rows: Vec::new(),
+        counts: [0; Use::ALL.len()],
+        published: 0,
     };
-    s.workers
-        .iter()
-        .find(|w| w.pid == pid && w.name != APP)
-        .map(|w| w.name.clone())
-        .or_else(role)
-        .map(|r| {
-            if r == "quickcore_activity" {
-                "Aether Core".into()
-            } else {
-                r
-            }
-        })
-        .unwrap_or_else(|| format!("pid {pid}"))
+    for (index, service) in all.items.iter().enumerate() {
+        let usage = service.usage();
+        map.counts[usage as usize] += 1;
+        map.published += usize::from(service.offer.is_some());
+        if only.is_some_and(|u| u != usage) {
+            continue;
+        }
+        // Binder service names are restricted to ASCII by the Admin reader.
+        if !needle.is_empty()
+            && !service
+                .name
+                .as_bytes()
+                .windows(needle.len())
+                .any(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
+        {
+            continue;
+        }
+        let mut first: Option<u64> = None;
+        let mut codes = 0;
+        for client in &service.clients {
+            first = Some(first.map_or(client.first, |us| us.min(client.first)));
+            codes += client.codes.len();
+        }
+        map.rows.push(ServiceRow {
+            index,
+            service,
+            usage,
+            pid: first_offer_pid(service),
+            first,
+            codes,
+        });
+    }
+    map.rows
+        .sort_by_key(|r| (r.usage, r.service.offer.map_or(u64::MAX, |o| o.1)));
+    map
 }
 
 impl Studio {
@@ -57,9 +100,10 @@ impl Studio {
         }
         let all = &focus.services;
         if all.items.is_empty() {
-            return empty("No Binder record", "The broker of this session left no log. It exists while a session runs and stays when the session is kept with -l.").into_any_element();
+            return empty("No Binder record", "No service observations were available for this session.").into_any_element();
         }
         let only = self.view.service_use;
+        let map = project(all, only, needle);
         let counts = row().flex_wrap().gap(px(8.)).children(Use::ALL.map(|u| {
             let on = only == Some(u);
             row()
@@ -71,28 +115,20 @@ impl Studio {
                 .bg(if on { t().raised } else { t().field })
                 .cursor_pointer()
                 .child(dot(tone(u), 7.))
-                .child(strong(all.count(u).to_string(), 14.))
+                .child(strong(map.counts[u as usize].to_string(), 14.))
                 .child(div().text_color(t().muted).child(u.name()))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.view.service_use = (!on).then_some(u);
                     cx.notify();
                 }))
         }));
-        let mut list: Vec<(usize, &Service)> = all
-            .items
-            .iter()
-            .enumerate()
-            .filter(|(_, x)| only.is_none_or(|u| x.usage() == u))
-            .filter(|(_, x)| x.name.to_lowercase().contains(needle))
-            .collect();
-        list.sort_by_key(|(_, x)| (x.usage(), x.offer.map_or(u64::MAX, |o| o.1)));
+        let list = &map.rows;
         let current = self
             .view
             .service
             .as_ref()
-            .and_then(|n| list.iter().find(|(_, x)| &x.name == n))
-            .or(list.first())
-            .copied();
+            .and_then(|n| list.iter().find(|r| &r.service.name == n))
+            .or(list.first());
         let head = |text: &'static str, w: f32| label(text).flex_none().w(px(w)).text_right();
         let table = col()
             .child(
@@ -100,7 +136,7 @@ impl Studio {
                     .h(px(30.))
                     .px(px(8.))
                     .child(label("Service").flex_1())
-                    .child(label("Provider").w(px(150.)))
+                    .child(label("First offer PID").w(px(150.)))
                     .child(head("Published", 86.))
                     .child(head("First call", 86.))
                     .child(head("Clients", 62.))
@@ -109,8 +145,9 @@ impl Studio {
             .when(list.is_empty(), |d| {
                 d.child(body("No service matches.").px(px(8.)))
             })
-            .children(list.iter().map(|(_, x)| {
-                let u = x.usage();
+            .children(list.iter().map(|entry| {
+                let x = entry.service;
+                let u = entry.usage;
                 let key = x.name.clone();
                 let cell = |text: String, w: f32| {
                     mono(text)
@@ -124,7 +161,7 @@ impl Studio {
                     .h(tall(28.))
                     .px(px(8.))
                     .rounded(px(4.))
-                    .when(current.is_some_and(|(_, c)| c.name == x.name), |d| {
+                    .when(current.is_some_and(|c| c.index == entry.index), |d| {
                         d.bg(t().raised)
                     })
                     .cursor_pointer()
@@ -137,28 +174,24 @@ impl Studio {
                         ),
                     )
                     .child(
-                        mono(x.offer.map_or("nobody".into(), |o| owner(o.0, all, s)))
+                        mono(entry.pid.clone())
                             .w(px(150.))
                             .truncate()
                             .text_color(t().muted),
                     )
-                    .child(cell(x.offer.map_or("—".into(), |o| time(o.1)), 86.))
+                    .child(cell(x.offer.map_or_else(|| "—".into(), |o| time(o.1)), 86.))
                     .child(cell(
-                        x.clients
-                            .iter()
-                            .map(|c| c.first)
-                            .min()
-                            .map_or("never".into(), time),
+                        entry.first.map_or_else(|| "—".into(), time),
                         86.,
                     ))
                     .child(cell(x.clients.len().to_string(), 62.))
-                    .child(cell(x.codes().to_string(), 66.))
+                    .child(cell(entry.codes.to_string(), 66.))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.view.service = Some(key.clone());
                         cx.notify();
                     }))
             }));
-        let detail = current.map(|(index, x)| self.service_detail(index, x, all, s));
+        let detail = current.map(|entry| self.service_detail(entry));
         let owners = focus.ownership.as_ref().map(|o| {
             let part = |title: &'static str, note: &'static str, names: &[String]| {
                 (!names.is_empty()).then(|| {
@@ -206,9 +239,9 @@ impl Studio {
                     &o.facades,
                 ))
         });
-        let unused = all.count(Use::Unused);
+        let unused = map.counts[Use::Unused as usize];
         let claim = (unused > 0).then(|| {
-            small(format!("{unused} of {} published services were never looked up in this session. That is one session, not proof that no app needs them.", all.published()))
+            small(format!("{unused} of {} offered services have no recorded lookup or call in this session.", map.published))
                 .pt(px(10.))
         });
         let side = col().children(detail).children(owners);
@@ -219,11 +252,12 @@ impl Studio {
             .into_any_element()
     }
 
-    fn service_detail(&self, index: usize, x: &Service, all: &Services, s: &Session) -> impl IntoElement {
+    fn service_detail(&self, entry: &ServiceRow<'_>) -> impl IntoElement {
+        let x = entry.service;
         // Use original service positions before filtering. A PID can refer
         // to several providers, so only an offer ordinal anchors a receipt.
         let report = &self.data.offer_report;
-        let mut offers = report.offers(index);
+        let mut offers = report.offers(entry.index);
         let entries = offers.by_ref().take(24).map(|e| {
             let status = e.confirmed_us.map_or_else(
                 || "unconfirmed".to_string(),
@@ -246,7 +280,7 @@ impl Studio {
             .when(further, |d| d.child(small("Showing the first 24 recorded offers.")))
             .when(report.partial(), |d| d.child(small("The authority report is partial.")));
         let methods = self.data.methods.clone();
-        let u = x.usage();
+        let u = entry.usage;
         col()
             .child(strong(x.name.clone(), 15.))
             .child(
@@ -260,20 +294,20 @@ impl Studio {
                 col()
                     .pt(px(12.))
                     .child(pair(
-                        "Provider",
-                        x.offer
-                            .map_or("nobody offered it".into(), |o| owner(o.0, all, s)),
+                        "First offer PID",
+                        entry.pid.clone(),
                         110.,
                     ))
                     .child(pair(
                         "Published",
                         x.offer
-                            .map_or("—".into(), |o| format!("{} after the broker", time(o.1))),
+                            .map_or_else(|| "—".into(), |o| format!("{} after the broker", time(o.1))),
                         110.,
                     ))
                     .child(pair(
-                        "Waited for use",
-                        x.idle().map_or("—".into(), time),
+                        "Recorded gap",
+                        entry.first.and_then(|first| first.checked_sub(x.offer?.1))
+                            .map_or_else(|| "—".into(), time),
                         110.,
                     ))
                     .child(evidence),
@@ -287,7 +321,7 @@ impl Studio {
                     .child(
                         row()
                             .child(grow().truncate().child(if c.role.is_empty() {
-                                owner(c.pid, all, s)
+                                format!("PID {}", c.pid)
                             } else {
                                 c.role.clone()
                             }))
@@ -313,7 +347,7 @@ impl Studio {
             .children(
                 x.lookups
                     .iter()
-                    .filter(|_| x.clients.is_empty())
+                    .take(if x.clients.is_empty() { x.lookups.len() } else { 0 })
                     .map(|(role, at)| {
                         row()
                             .h(px(24.))
@@ -322,7 +356,7 @@ impl Studio {
                     }),
             )
             .child(
-                small("The broker records the first call of each method, not how many there were.")
+                small("The gap compares the first recorded call and offer. They may come from different service instances. Only first calls are recorded.")
                     .pt(px(10.)),
             )
     }

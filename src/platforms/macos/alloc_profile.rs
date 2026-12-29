@@ -230,12 +230,13 @@ impl<const N: usize> Buf<N> {
     }
 }
 
-struct Guard(bool);
+// A guard is local to one synchronous allocator call. The token already
+// checked for re-entry is also the token written into that call's records.
+struct Guard(usize, std::marker::PhantomData<*const ()>);
 
 impl Guard {
     #[inline]
-    fn acquire() -> Option<Self> {
-        let me = current_tid();
+    fn acquire(me: usize) -> Option<Self> {
         if OWNER_TID.load(Ordering::Relaxed) == me {
             return None;
         }
@@ -246,16 +247,24 @@ impl Guard {
             std::hint::spin_loop();
         }
         OWNER_TID.store(me, Ordering::Relaxed);
-        Some(Self(true))
+        Some(Self(me, std::marker::PhantomData))
+    }
+
+    #[inline]
+    fn active() -> Option<Self> {
+        if STATE.load(Ordering::Relaxed) != STATE_ON {
+            return None;
+        }
+        let guard = Self::acquire(current_tid())?;
+        // finish may have closed the output while we waited for LOCK.
+        (STATE.load(Ordering::Relaxed) == STATE_ON).then_some(guard)
     }
 }
 
 impl Drop for Guard {
     fn drop(&mut self) {
-        if self.0 {
-            OWNER_TID.store(0, Ordering::Relaxed);
-            LOCK.store(false, Ordering::Release);
-        }
+        OWNER_TID.store(0, Ordering::Relaxed);
+        LOCK.store(false, Ordering::Release);
     }
 }
 
@@ -359,10 +368,14 @@ unsafe fn insert_alloc(entry: AllocEntry) {
     }
 }
 
-/// SAFETY: caller holds `LOCK`.
-unsafe fn remove_alloc(ptr: usize) -> Option<AllocEntry> {
-    // SAFETY: caller holds `LOCK`.
-    let tables = unsafe { &mut *std::ptr::addr_of_mut!(TABLES) };
+/// Copy under LOCK without vacating the slot. A failed resize must preserve
+/// even the last occupied slot and its original allocation identity.
+fn tracked(_guard: &Guard, ptr: usize, size: usize) -> Option<(usize, AllocEntry)> {
+    if size < BT_MIN.load(Ordering::Relaxed) {
+        return None;
+    }
+    // SAFETY: the live guard excludes concurrent access to the tables.
+    let tables = unsafe { &*std::ptr::addr_of!(TABLES) };
     if tables.allocs.is_null() || ptr <= 1 {
         return None;
     }
@@ -370,14 +383,12 @@ unsafe fn remove_alloc(ptr: usize) -> Option<AllocEntry> {
     let mut idx = hash_ptr(ptr) & mask;
     for _ in 0..ALLOC_SLOTS {
         // SAFETY: `idx < ALLOC_SLOTS`.
-        let slot = unsafe { &mut *tables.allocs.add(idx) };
+        let slot = unsafe { &*tables.allocs.add(idx) };
         if slot.ptr == 0 {
             return None;
         }
         if slot.ptr == ptr {
-            let saved = *slot;
-            slot.ptr = 1; // tombstone
-            return Some(saved);
+            return Some((idx, *slot));
         }
         idx = (idx + 1) & mask;
     }
@@ -407,16 +418,7 @@ fn maybe_sample(fd: i32, now: u64, force: bool) {
     write_raw(fd, buf.as_bytes());
 }
 
-fn record_alloc(ptr: *mut u8, size: usize, tid: usize) {
-    if ptr.is_null() || STATE.load(Ordering::Relaxed) != STATE_ON {
-        return;
-    }
-    let Some(_guard) = Guard::acquire() else {
-        return;
-    };
-    if STATE.load(Ordering::Relaxed) != STATE_ON {
-        return;
-    }
+fn record_alloc(guard: &Guard, ptr: *mut u8, size: usize) {
     let now = uptime_ns();
     let sz = size as u64;
     TOTAL_ALLOC_BYTES.fetch_add(sz, Ordering::Relaxed);
@@ -486,7 +488,7 @@ fn record_alloc(ptr: *mut u8, size: usize, tid: usize) {
         buf.push_str(",\"t_ns\":");
         buf.push_u64(now);
         buf.push_str(",\"tid\":");
-        buf.push_u64(tid as u64);
+        buf.push_u64(guard.0 as u64);
         buf.push_str(",\"sid\":");
         buf.push_u64(sid as u64);
         buf.push_str("}\n");
@@ -497,16 +499,7 @@ fn record_alloc(ptr: *mut u8, size: usize, tid: usize) {
     }
 }
 
-fn record_free(ptr: *mut u8, size: usize, tid: usize) {
-    if ptr.is_null() || STATE.load(Ordering::Relaxed) != STATE_ON {
-        return;
-    }
-    let Some(_guard) = Guard::acquire() else {
-        return;
-    };
-    if STATE.load(Ordering::Relaxed) != STATE_ON {
-        return;
-    }
+fn record_free(guard: &Guard, tracked: Option<(usize, AllocEntry)>, size: usize) {
     let now = uptime_ns();
     let sz = size as u64;
     TOTAL_FREE_BYTES.fetch_add(sz, Ordering::Relaxed);
@@ -526,8 +519,17 @@ fn record_free(ptr: *mut u8, size: usize, tid: usize) {
     let fd = OUT_FD.load(Ordering::Relaxed);
     let bt_min = BT_MIN.load(Ordering::Relaxed);
     if size >= bt_min {
-        // SAFETY: holding `LOCK`.
-        if let Some(entry) = unsafe { remove_alloc(ptr as usize) } {
+        if let Some((idx, entry)) = tracked
+            && idx < ALLOC_SLOTS
+            && !tables.allocs.is_null()
+        {
+            // SAFETY: guard holds LOCK, the fixed table is live and idx is
+            // bounded. Compare the saved numeric address and ID only. A
+            // different allocation may already occupy the former slot.
+            let slot = unsafe { &mut *tables.allocs.add(idx) };
+            if slot.ptr == entry.ptr && slot.id == entry.id {
+                slot.ptr = 1;
+            }
             let mut buf = Buf::<256>::new();
             buf.push_str("{\"ev\":\"free\",\"id\":");
             buf.push_u64(entry.id);
@@ -536,7 +538,7 @@ fn record_free(ptr: *mut u8, size: usize, tid: usize) {
             buf.push_str(",\"t_ns\":");
             buf.push_u64(now);
             buf.push_str(",\"tid\":");
-            buf.push_u64(tid as u64);
+            buf.push_u64(guard.0 as u64);
             buf.push_str(",\"sid\":");
             buf.push_u64(entry.stack_id as u64);
             buf.push_str("}\n");
@@ -556,8 +558,10 @@ unsafe impl GlobalAlloc for TrackingAlloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         // SAFETY: forwards unchanged layout to `System`.
         let ptr = unsafe { System.alloc(layout) };
-        if STATE.load(Ordering::Relaxed) == STATE_ON {
-            record_alloc(ptr, layout.size(), current_tid());
+        if !ptr.is_null()
+            && let Some(guard) = Guard::active()
+        {
+            record_alloc(&guard, ptr, layout.size());
         }
         ptr
     }
@@ -565,33 +569,37 @@ unsafe impl GlobalAlloc for TrackingAlloc {
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         // SAFETY: forwards unchanged layout to `System`.
         let ptr = unsafe { System.alloc_zeroed(layout) };
-        if STATE.load(Ordering::Relaxed) == STATE_ON {
-            record_alloc(ptr, layout.size(), current_tid());
+        if !ptr.is_null()
+            && let Some(guard) = Guard::active()
+        {
+            record_alloc(&guard, ptr, layout.size());
         }
         ptr
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        if STATE.load(Ordering::Relaxed) == STATE_ON {
-            record_free(ptr, layout.size(), current_tid());
+        if let Some(guard) = Guard::active() {
+            let old = tracked(&guard, ptr as usize, layout.size());
+            record_free(&guard, old, layout.size());
         }
         // SAFETY: forwards unchanged pointer and layout to `System`.
         unsafe { System.dealloc(ptr, layout) };
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        let on = STATE.load(Ordering::Relaxed) == STATE_ON;
-        let tid = if on { current_tid() } else { 0 };
-        if on {
-            record_free(ptr, layout.size(), tid);
-        }
+        // No profiler lock across System. Snapshot before giving up the
+        // old pointer, commit both counters only on a successful return.
+        let pending = Guard::active()
+            .map(|guard| (guard.0, tracked(&guard, ptr as usize, layout.size())));
         // SAFETY: forwards unchanged arguments to `System`.
         let new_ptr = unsafe { System.realloc(ptr, layout, new_size) };
-        if on && !new_ptr.is_null() {
-            record_alloc(new_ptr, new_size, tid);
-        } else if on && new_ptr.is_null() {
-            // Realloc failed; original allocation remains live.
-            record_alloc(ptr, layout.size(), tid);
+        if !new_ptr.is_null()
+            && let Some((tid, old)) = pending
+            && let Some(guard) = Guard::acquire(tid)
+            && STATE.load(Ordering::Relaxed) == STATE_ON
+        {
+            record_free(&guard, old, layout.size());
+            record_alloc(&guard, new_ptr, new_size);
         }
         new_ptr
     }
@@ -629,7 +637,7 @@ pub fn init() {
     if fd < 0 {
         return;
     }
-    let Some(_guard) = Guard::acquire() else {
+    let Some(_guard) = Guard::acquire(current_tid()) else {
         // SAFETY: closes the descriptor we just opened.
         unsafe { libc::close(fd) };
         return;
@@ -684,7 +692,7 @@ pub fn finish() {
         return;
     }
     STATE.store(STATE_DONE, Ordering::Release);
-    let Some(_guard) = Guard::acquire() else {
+    let Some(_guard) = Guard::acquire(current_tid()) else {
         return;
     };
     let fd = OUT_FD.load(Ordering::Relaxed);

@@ -88,3 +88,5 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_frame_source.md). FS1–4 verdes, sem leitura no desenho. Recompilação do Studio após ajuste do consumidor indireto.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_scratch_privacy.md). SCRATCH1–3, SC3, META4, SC1 e SC4 verdes. Leitura direta de scratch recusada. Sessão inicial sem worker preservada conforme SC3.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_readiness.md). RDY1–3 verdes. Nenhuma tabela de busca para igualdade ou sufixo. Prontidão com quebra de linha e cancelamento preservados na prova local.

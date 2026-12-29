@@ -60,3 +60,5 @@ Todos cabem no caminho já ativado por `-l`, sem custo quando ninguém pede evid
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_binder_release.md). END1–4 e OBS1–3 verdes. Limite superior para a liberação por instância, com indicação de cobertura incompleta. Ainda falta correlacionar no leitor.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_offer_report.md). Ligação END6 e OR1–7 verificadas do broker controlado até o leitor. Studio em check. A ausência de referências fortes é um limite superior por oferta. Não comprova o instante de revogação.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_titular.md). OWN1–3 verdes, o PID da primeira oferta permanece numérico. A projeção preserva o ordinal mesmo após filtro e ordenação. Sem medição de desenho real.

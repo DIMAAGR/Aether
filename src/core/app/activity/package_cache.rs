@@ -146,14 +146,20 @@ impl Setup {
 }
 
 fn cache_dir(volume: &File) -> io::Result<File> {
-    let mut dir = volume.try_clone()?;
-    for part in [b"data".as_slice(), b"system", b"package_cache", VERSION] {
-        dir = private_files::open_directory(&dir, part)?;
-        let m = dir.metadata()?;
+    // The volume stays with its lease. Validate the first child just like
+    // every other directory before trusting a cache entry beneath it.
+    let checked = |parent: &File, part: &[u8]| -> io::Result<File> {
+        let child = private_files::open_directory(parent, part)?;
+        let m = child.metadata()?;
         // SAFETY: geteuid takes no arguments and transfers no ownership.
         if m.mode() & 0o7777 != 0o700 || m.uid() != unsafe { libc::geteuid() } {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
+        Ok(child)
+    };
+    let mut dir = checked(volume, b"data")?;
+    for part in [b"system".as_slice(), b"package_cache", VERSION] {
+        dir = checked(&dir, part)?;
     }
     Ok(dir)
 }
@@ -193,8 +199,11 @@ pub(super) use private_files::same_version;
 // reopens the name and rejects replacement before publication.
 fn apk(root: &File, relative: &str) -> io::Result<(File, File, fs::Metadata)> {
     let (parents, name) = relative.rsplit_once('/').ok_or(INVALID)?;
-    let mut dir = root.try_clone()?;
-    for part in parents.split('/') {
+    let mut parts = parents.split('/');
+    // A pinned APK always has a parent below the borrowed profile root.
+    let first = parts.next().ok_or(INVALID)?;
+    let mut dir = private_files::open_directory(root, first.as_bytes())?;
+    for part in parts {
         dir = private_files::open_directory(&dir, part.as_bytes())?;
     }
     let file = private_files::open(&dir, name.as_bytes(), true, false, false)?;
@@ -404,7 +413,9 @@ impl Pending {
         // Publish the bytes bound before the decision, never a later read.
         let named = app_snapshot::source(&self.snapshot, "/manifest.txt")?;
         check_manifest("package manifest", &self.manifest, &self.content, &named)?;
-        let mut manifest = self.content.clone();
+        // This is the last use of the bound bytes. Keep the original FD
+        // pinned through publication even as we reuse its saved buffer.
+        let mut manifest = self.content;
         manifest.extend_from_slice(&self.deferred);
         let inode = private_files::publish(&self.snapshot, b"manifest.txt", &manifest, true)?;
         let current = session(logs)?;
