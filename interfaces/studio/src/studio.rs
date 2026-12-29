@@ -91,7 +91,6 @@ pub struct View {
     pub document: Option<(Option<String>, PathBuf)>,
     pub blocks: Arc<Vec<aether_admin::library::Block>>,
     pub evidence: Option<((String, String, String), aether_admin::history::Evidence)>,
-    pub frames: Option<((String, usize), aether_admin::sessions::Frames)>,
     pub detail: Option<(String, aether_admin::board::Detail)>,
     /// Boxes a task shows: all, or only what is still open.
     pub open_only: bool,
@@ -388,6 +387,9 @@ impl Studio {
             scope: self.view.scope.clone(),
             session: match self.page {
                 Page::Qgk => self.view.gate_session.clone(),
+                Page::Performance if self.view.perf == 4 => {
+                    Some(SessionChoice::FrameChart(self.view.startup.clone()))
+                }
                 _ => self.view.session.clone().map(SessionChoice::Query),
             },
             github: self.prefs.github,
@@ -422,6 +424,8 @@ impl Studio {
             self.tail = 0;
         }
         self.feeding = false;
+        // A new turn can point to a different origin even with the same ID.
+        self.data.frames = None;
         if self.root.is_none() || !self.visible {
             return;
         }
@@ -1250,7 +1254,7 @@ async fn pump(
                 })
                 .await;
             this.update(cx, |this, cx| {
-                if feed == Feed::Logs && this.turn != want.turn {
+                if this.turn != want.turn {
                     return;
                 }
                 this.data.loaded.insert(feed, now());

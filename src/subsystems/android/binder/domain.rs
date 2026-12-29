@@ -1248,7 +1248,7 @@ impl Authority {
                 && matches!(target.principal, FixturePrincipal::ServiceManager)
         });
         let offer = if packages.is_some() || self.first_use.is_some() {
-            Offer::decode(endpoint, target.principal, code, &parcel)
+            Offer::decode_at(endpoint, target.principal, code, &parcel)
         } else {
             None
         };
@@ -1291,6 +1291,14 @@ impl Authority {
                 policy.binder_transfer(endpoint.principal, target.principal)
             }
         })?;
+        // Capture only after transfer, while the translated handle is
+        // still pinned. A refused post drops the witness without an event.
+        let offer = offer.map(|(offer, offset)| {
+            let witness = self.first_use.as_ref()
+                .filter(|trace| trace.tracks_releases())
+                .and_then(|_| target.offered_object(&parcel, offset));
+            (offer, witness)
+        });
         #[cfg(feature = "keystore")]
         let observation = self
             .startup
@@ -1314,14 +1322,14 @@ impl Authority {
             if let Some(mark) = observation {
                 mark.commit();
             }
-            if let (Some(gate), Some(Offer { name, .. })) = (packages, &offer)
+            if let (Some(gate), Some((Offer { name, .. }, _))) = (packages, &offer)
                 && matches!(name.as_str(), "package" | "activity")
                 && let Ok(mut gate) = gate.lock()
             {
                 gate.observe(sender.0, name);
             }
             if let Some(trace) = &self.first_use {
-                trace.dispatched(
+                trace.delivered(
                     sender,
                     (target.pid, target.principal),
                     node.binder,

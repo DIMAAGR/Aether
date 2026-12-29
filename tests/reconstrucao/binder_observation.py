@@ -17,7 +17,7 @@ def observe(case):
     marker = "fn nullable_string(&mut self) -> io::Result<Option<String>> {"
     assert wire.count(marker) == 1
     wire = wire.replace(marker, marker + " super::READ.fetch_add(1,super::Relaxed);")
-    trace = source("first_use")
+    trace = source("first_use").replace("#[cfg(test)]\n    pub(super) fn dispatched(", "pub(super) fn dispatched(")
     trace = trace.replace("self.origin.elapsed()", "{super::CLOCK.fetch_add(1,super::Relaxed); self.origin.elapsed()}")
     # Count successful and failed key searches, not comparisons within a B-tree.
     for access in ("state.offered.contains_key(&(target, binder))",
@@ -38,7 +38,7 @@ const TYPE_FD:u32=0x6664_2a85;
 mod wire {
 """ + wire + r"""
 }
-mod parcel { pub const ONE_WAY:u32=1; }
+mod parcel { pub const ONE_WAY:u32=1; pub struct Object; }
 #[derive(Clone,Copy)]
 enum FixturePrincipal { ServiceManager, SystemServer, SurfaceFlinger }
 use FixturePrincipal::*;

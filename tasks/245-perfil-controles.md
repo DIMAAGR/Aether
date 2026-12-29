@@ -37,3 +37,7 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_lab_evidence.md). Laboratório rejeita pares inválidos, separa tentativas e propaga falha depois de preservar o lote. Os dois testes de argv também passaram. Latência e comparação com o runtime seguem em aberto.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_profile_parse.md). PARSE1–2, VERB1–2 e ARGV1–2 verdes. Uma análise de extensões por argv original. Traduções revalidadas.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_lab_binder.md). LAB8–11 verdes. Amostras independentes e retirada de conteúdo bruto da ativação do relatório.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_lab_timeline.md). LAB12–14 verdes no Node. Nove fases, referência ausente e precisão de microssegundo.

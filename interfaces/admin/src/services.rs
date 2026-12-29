@@ -6,7 +6,7 @@
 //! calls of the same code are not recorded (see AET-165).
 use crate::{
     journal::clean,
-    sessions::{BROKER_LOGS, FileVersion, Session, broker_lines},
+    sessions::{BROKER_LOGS, FileVersion, Frames, Session, broker_lines, optional_version, session_dir},
     windows::{self, Presentation, Scene},
 };
 use std::{
@@ -44,20 +44,10 @@ pub const FOCUS_FILES: [&str; 5] = [
 
 impl FocusVersion {
     pub fn probe(session: &Session) -> io::Result<Self> {
-        let dir = &session.path;
-        if !dir.starts_with(crate::journal::ROOT)
-            || dir.canonicalize()? != std::env::current_dir()?.join(dir)
-        {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
+        let dir = session_dir(session)?;
         let mut versions = [None; FOCUS_FILES.len()];
         for (slot, name) in versions.iter_mut().zip(FOCUS_FILES) {
-            match dir.join(name).symlink_metadata() {
-                Ok(m) if m.is_file() => *slot = Some(FileVersion::of(&m)),
-                Ok(_) => return Err(io::ErrorKind::InvalidData.into()),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-                Err(e) => return Err(e),
-            }
+            *slot = optional_version(&dir.join(name))?;
         }
         Ok(Self(versions))
     }
@@ -65,18 +55,40 @@ impl FocusVersion {
     /// Never publish a replacement discovered between probing and opening.
     /// A final sweep also catches appends and renames during another read.
     pub fn read(self, session: &Session) -> io::Result<Focus> {
+        self.read_inputs(session, None)
+    }
+
+    /// Graphics draws the window facts and intervals together. Read the
+    /// same bytes for both while keeping the Inspector free of frame work.
+    pub fn read_with_frames(self, session: &Session) -> io::Result<(Focus, Frames)> {
+        let mut frames = Frames::default();
+        let focus = self.read_inputs(session, Some(&mut frames))?;
+        Ok((focus, frames))
+    }
+
+    fn read_inputs(self, session: &Session, mut frames: Option<&mut Frames>) -> io::Result<Focus> {
         let mut result = Focus {
             id: session.id.clone(),
             path: session.path.clone(),
             ..Focus::default()
         };
         let mut scene = Scene::default();
+        let mut index = Vec::new();
         for (name, version) in FOCUS_FILES.into_iter().zip(self.0) {
             let Some(version) = version else { continue };
             let path = session.path.join(name);
-            let (file, _) = version.open(&path)?;
+            let (file, meta) = version.open(&path)?;
             match name {
-                "preview.stdout" => result.presentation = Presentation::from_file(file)?,
+                "preview.stdout" => {
+                    let mut bytes = Vec::new();
+                    file.take(windows::LIMIT).read_to_end(&mut bytes)?;
+                    result.presentation = Presentation::from_bytes(&bytes);
+                    if let Some(out) = frames.take()
+                        && meta.len() == bytes.len() as u64
+                    {
+                        *out = Frames::from_bytes(&bytes);
+                    }
+                }
                 "activity-probe.stdout" => {
                     let (steps, status) = windows::lifecycle_file(file);
                     status?;
@@ -91,7 +103,7 @@ impl FocusVersion {
                         .and_then(Ownership::from_json);
                 }
                 _ => broker_lines(file, |line| {
-                    result.services.record(line);
+                    result.services.record(&mut index, line);
                     scene.record(line);
                 })?,
             }
@@ -180,90 +192,140 @@ impl Services {
     }
     pub fn read(session: &Session) -> Self {
         let mut all = Self::default();
-        for file in crate::sessions::BROKER_LOGS {
-            all.file(&session.path.join(file));
+        let mut index = Vec::new();
+        for file in BROKER_LOGS {
+            all.file(&mut index, &session.path.join(file));
         }
         all
     }
-    fn file(&mut self, path: &Path) {
+    fn file(&mut self, index: &mut Vec<usize>, path: &Path) {
         if !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
             return;
         }
         let Ok(file) = File::open(path) else { return };
-        let _ = crate::sessions::broker_lines(file, |line| self.record(line));
+        let _ = broker_lines(file, |line| self.record(index, line));
     }
-    pub(crate) fn record(&mut self, line: &[u8]) {
+    fn record(&mut self, index: &mut Vec<usize>, line: &[u8]) {
         if line.starts_with(b"binder-") {
-            self.line(&String::from_utf8_lossy(line));
+            self.line(index, &String::from_utf8_lossy(line));
         }
     }
     pub fn parse(text: &str) -> Self {
         let mut all = Self::default();
-        text.lines().for_each(|l| all.line(l));
+        let mut index = Vec::new();
+        text.lines().for_each(|l| all.line(&mut index, l));
         all
     }
-    fn line(&mut self, l: &str) {
-        let mut words = l.split_ascii_whitespace();
-        let Some(kind) = words.next() else { return };
-        let (mut us, mut pid, mut role, mut name, mut code) = (None, None, "", "", None);
-        for w in words {
-            match w.split_once('=') {
-                Some(("us", v)) => us = v.parse::<u64>().ok(),
-                Some(("pid", v)) => pid = v.parse::<i32>().ok(),
-                Some(("role", v)) => role = v,
-                Some(("name", v)) => name = v,
-                Some(("code", v)) => code = v.parse::<u32>().ok(),
-                _ => (),
-            }
-        }
-        let (Some(us), Some(pid), false) = (us, pid, name.is_empty()) else {
+    fn line(&mut self, index: &mut Vec<usize>, line: &str) {
+        let Some((name, us, pid, event)) = observation(line) else {
             return;
         };
         self.until = self.until.max(us);
-        let name = clean(name);
-        let at = match self.items.iter().position(|s| s.name == name) {
-            Some(n) => n,
-            None if self.items.len() < 1024 => {
+        // Only positions are sorted. The public vector retains arrival order
+        // and owns each name once, across both broker logs.
+        let at = match index.binary_search_by(|&i| self.items[i].name.as_str().cmp(name)) {
+            Ok(position) => index[position],
+            Err(position) if self.items.len() < 1024 => {
+                let at = self.items.len();
                 self.items.push(Service {
-                    name,
+                    name: name.to_owned(),
                     offer: None,
                     clients: vec![],
                     lookups: vec![],
                 });
-                self.items.len() - 1
+                index.insert(position, at);
+                at
             }
-            None => return,
+            Err(_) => return,
         };
         let s = &mut self.items[at];
-        match kind {
-            "binder-offer" => {
+        match event {
+            Observation::Offer => {
                 s.offer.get_or_insert((pid, us));
             }
-            "binder-interest" => {
+            Observation::Interest(role) => {
                 if !s.lookups.iter().any(|(r, _)| r == role) {
-                    s.lookups.push((clean(role), us));
+                    s.lookups.push((role.to_owned(), us));
                 }
             }
-            "binder-first" => {
-                let Some(code) = code else { return };
-                match s
-                    .clients
-                    .iter_mut()
-                    .find(|c| c.pid == pid && c.role == role)
-                {
+            Observation::First(role, code) => {
+                match s.clients.iter_mut().find(|c| c.pid == pid && c.role == role) {
                     Some(c) if !c.codes.contains(&code) => c.codes.push(code),
                     Some(_) => (),
                     None => s.clients.push(Client {
                         pid,
-                        role: clean(role),
+                        role: role.to_owned(),
                         first: us,
                         codes: vec![code],
                     }),
                 }
             }
-            _ => (),
         }
     }
+}
+
+enum Observation<'a> {
+    Offer,
+    Interest(&'a str),
+    First(&'a str, u32),
+}
+
+// Roles include android:ui. A cleaned or truncated identity would no longer
+// equal the token used for deduplication. Ordinary ASCII needs no allocation.
+fn valid_role(role: &str) -> bool {
+    !role.is_empty()
+        && ((role.len() <= 1024 && role.bytes().all(|b| b.is_ascii_graphic()))
+            || clean(role) == role)
+}
+
+/// Only complete, recognized observations can affect the clock, capacity
+/// or usage. A future event with a name is not evidence of a missing service.
+fn observation(line: &str) -> Option<(&str, u64, i32, Observation<'_>)> {
+    let mut words = line.split_ascii_whitespace();
+    let kind = words.next()?;
+    if !matches!(kind, "binder-offer" | "binder-interest" | "binder-first") {
+        return None;
+    }
+    let (mut us, mut pid, mut role, mut name, mut code) = (None, None, None, None, None);
+    for word in words {
+        let (slot, value) = match word.split_once('=') {
+            Some(("us", v)) => (&mut us, v),
+            Some(("pid", v)) => (&mut pid, v),
+            Some(("role", v)) => (&mut role, v),
+            Some(("name", v)) => (&mut name, v),
+            Some(("code", v)) => (&mut code, v),
+            _ => continue,
+        };
+        if slot.replace(value).is_some() {
+            return None;
+        }
+    }
+    let us = us?.parse().ok()?;
+    let pid = pid?.parse().ok()?;
+    let name = name?;
+    // The broker limits a service name to 127 ASCII bytes. A validated
+    // name can be compared by borrowing the line through the whole lookup.
+    if pid <= 0
+        || name.is_empty()
+        || name.len() > 127
+        || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-/".contains(&b))
+    {
+        return None;
+    }
+    let event = if kind == "binder-offer" {
+        Observation::Offer
+    } else {
+        let role = role?;
+        if !valid_role(role) {
+            return None;
+        }
+        match (kind, code?.parse().ok()?) {
+            ("binder-interest", 1 | 2) => Observation::Interest(role),
+            ("binder-first", code) => Observation::First(role, code),
+            _ => return None,
+        }
+    };
+    Some((name, us, pid, event))
 }
 
 /// Who the regime says answers each responsibility (`regime.json`).

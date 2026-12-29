@@ -80,3 +80,11 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_session_metadata.md). META1–6 e SC1–4 verdes. Anexos tardios e mudanças de precedência sem reconstruir o vetor histórico.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_studio_scope.md). LOG1–3 e FILTER1–2 verdes. Escopo, pausa e chave tarefa/agente. Studio compilado sem prova visual.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_service_lines.md). SVC1–5 verdes. Índice transitório e validação antes de alterar capacidade ou relógio.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_frame_timing.md). FT1–3 verdes. A duração a partir do recebimento deixou de estender artificialmente a abertura.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_frame_source.md). FS1–4 verdes, sem leitura no desenho. Recompilação do Studio após ajuste do consumidor indireto.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_scratch_privacy.md). SCRATCH1–3, SC3, META4, SC1 e SC4 verdes. Leitura direta de scratch recusada. Sessão inicial sem worker preservada conforme SC3.

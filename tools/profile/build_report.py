@@ -12,7 +12,13 @@ Zero external CDN dependencies. Includes:
 """
 import argparse
 import json
+import re
 from pathlib import Path
+
+if __package__:
+    from .collect import GATES, LABEL, MARKS, SAMPLE_ROWS, SERVICE_ROWS, SERVICES
+else:
+    from collect import GATES, LABEL, MARKS, SAMPLE_ROWS, SERVICE_ROWS, SERVICES
 
 HTML_TEMPLATE = r"""<!DOCTYPE html>
 <html lang="pt-BR">
@@ -278,7 +284,7 @@ function renderOverview(d) {
 
   // Phase breakdown bar
   const ph = b.phases_ms || {};
-  const phNames = [["prep","Preparação"],["svcs","Serviços→Spawn"],["spawn","Spawn"],["art","ART→Attach"],["attach","Attach"],["finA","Bind→finishAttach"],["fin2act","fin→Act"],["a2fr","Activity→Frame"],["f2mt","Frame→Metal"]];
+  const phNames = OPENING_PHASES;
   const totalPh = phNames.reduce((a, [k]) => a + (ph[k] || 0), 0) || 1;
   html += `<div class="panel"><h2>Caminho Crítico T0→T8 (fases não sobrepostas) ${badge("exact","EXACT CLOCK_UPTIME_RAW")}</h2><table><tr><th>Fase</th><th class="num">ms</th><th class="num">%</th><th>Proporção</th></tr>` +
     phNames.map(([k, lbl]) => `<tr><td>${lbl}</td><td class="num mono">${fmtMs(ph[k])}</td><td class="num mono">${((ph[k]||0)/totalPh*100).toFixed(1)}%</td><td><div class="bar-wrap"><div class="bar" style="width:${((ph[k]||0)/totalPh*100).toFixed(1)}%"></div></div></td></tr>`).join("") +
@@ -297,34 +303,74 @@ function renderOverview(d) {
   return html;
 }
 
-function renderTimeline(d) {
-  const bq = d.binder_qgk || {};
-  const evs = (bq.binder_events || []).filter(e => !state.q || JSON.stringify(e).toLowerCase().includes(state.q));
-  const ph = (d.baseline?.phases_ms) || {};
-  let cum = 0;
-  const rows = [["prep","Preparação CLI","#e05d44"],["svcs","Serviços QGK / Spawn","#6366f1"],["art","ART + Bionic → Attach","#ec4899"],["finA","Bind → finishAttach (neighbors/PMS)","#f5b942"],["a2fr","Activity → 1º Quadro","#22c55e"],["f2mt","Quadro → Metal presented","#10b981"]].map(([k, lbl, col]) => {
-    const dur = ph[k] || 0; const start = cum; cum += dur; return { lbl, start, dur, col };
-  });
-  const W = 1050, maxT = cum || 1;
-  const svg = `<svg width="${W}" height="${rows.length * 28 + 30}" viewBox="0 0 ${W} ${rows.length * 28 + 30}" style="font-size:11px">` +
+const OPENING_PHASES = [
+  ["prep","Preparação","#e05d44"], ["svcs","Serviços→Spawn","#6366f1"],
+  ["spawn","Spawn","#818cf8"], ["art","ART→Attach","#ec4899"],
+  ["attach","Attach","#d946ef"], ["finA","Bind→finishAttach","#f5b942"],
+  ["fin2act","fin→Act","#f97316"], ["a2fr","Activity→Frame","#22c55e"],
+  ["f2mt","Frame→Metal","#10b981"]
+];
+
+function openingChart(base) {
+  // Compare in the original bench unit. Decimal milliseconds can accumulate
+  // rounding error. Legacy records may lack valid/rc but still need a total.
+  const unavailable = "Fases indisponíveis";
+  if (!base?.phases_ms || (base.valid !== undefined && base.valid !== true) ||
+      (base.rc !== undefined && base.rc !== 0)) return unavailable;
+  const ns = ms => {
+    if (!Number.isFinite(ms)) return null;
+    const value = Math.round(ms * 1e6);
+    return Number.isSafeInteger(value) && value >= 0 && value / 1e6 === ms ? value : null;
+  };
+  const total = ns(base.startup_ms);
+  if (!total) return unavailable;
+  const rows = [];
+  let elapsed = 0;
+  for (const [key, lbl, col] of OPENING_PHASES) {
+    const duration = ns(base.phases_ms[key]);
+    if (duration == null) return unavailable;
+    rows.push({lbl, col, start: elapsed / 1e6, dur: duration / 1e6});
+    elapsed += duration;
+  }
+  if (elapsed !== total) return unavailable;
+  const W = 1050, scale = (W - 230 - 110) / (total / 1e6);
+  return `<svg width="${W}" height="${rows.length * 28 + 30}" viewBox="0 0 ${W} ${rows.length * 28 + 30}" style="font-size:11px">` +
     rows.map((r, idx) => {
-      const x = 230 + (r.start / maxT) * (W - 250);
-      const w = Math.max(2, (r.dur / maxT) * (W - 250));
+      const x = 230 + r.start * scale;
+      const w = r.dur * scale;
       return `<text x="6" y="${idx * 28 + 20}" fill="#dce2f0">${esc(r.lbl)}</text>` +
              `<rect x="${x.toFixed(1)}" y="${idx * 28 + 8}" width="${w.toFixed(1)}" height="16" rx="3" fill="${r.col}"><title>${esc(r.lbl)}: ${fmtMs(r.start)} → ${fmtMs(r.start+r.dur)} (${fmtMs(r.dur)})</title></rect>` +
              `<text x="${(x + w + 4).toFixed(1)}" y="${idx * 28 + 20}" fill="#98a2b8" font-family="SF Mono,Menlo,monospace">${fmtMs(r.dur)}</text>`;
     }).join("") + `</svg>`;
+}
 
-  const offers = (bq.regime?.facade_offers || bq.regime?.offers || []);
-  let html = `<div class="panel"><h2>Timeline do Caminho Crítico (T0 → T8) ${badge("exact","EXACT")}</h2><div class="flame-box">${svg}</div></div>`;
-  html += `<div class="panel"><h2>Serviços Oferecidos pelo QuickCore (${offers.length}) ${badge("exact","EXACT regime.json")}</h2><div>${offers.map(o => `<span class="pill" style="margin:2px;display:inline-block">${esc(o)}</span>`).join(" ")}</div></div>`;
-  html += `<div class="panel"><h2>Eventos Binder / QGK (${evs.length} mostrados) ${badge("exact","EXACT authority.stderr")}</h2><table><tr><th>t (ms)</th><th>Tipo</th><th>PID</th><th>Role</th><th>Serviço</th><th>Code</th><th class="num">Desde Oferta</th></tr>` +
-    evs.slice(0, 180).map(e => e.kind === "activation"
-      ? `<tr><td colspan="7" class="mono">${esc(e.raw)}</td></tr>`
-      : `<tr><td class="num mono">${e.t_ms?.toFixed(2)}</td><td>${esc(e.kind)}</td><td class="mono">${e.pid}</td><td class="mono">${esc(e.role)}</td><td class="mono">${esc(e.name)}</td><td class="mono">${e.code ?? ""}</td><td class="num mono">${e.since_offer_ms != null ? e.since_offer_ms.toFixed(2) + " ms" : ""}</td></tr>`
-    ).join("") + `</table></div>`;
-  const sf = (bq.service_log_tail || []).filter(l => !state.q || l.toLowerCase().includes(state.q));
-  html += `<div class="panel"><h2>SurfaceFlinger / ANGLE / Power / Audio (primeiras linhas) ${badge("exact","EXACT stderr")}</h2><pre class="mono" style="margin:0;color:var(--muted);max-height:240px;overflow:auto">${esc(sf.join("\n"))}</pre></div>`;
+function renderTimeline(d) {
+  const svg = openingChart(d.baseline);
+  const bq = d.binder_qgk || {};
+  const evs = (bq.binder_events || []).filter(e => !state.q || JSON.stringify(e).toLowerCase().includes(state.q));
+  const binderTime = ms => ms == null ? "n/d" : ms.toFixed(3) + " ms";
+  const offers = bq.regime?.facade_offers || [];
+  const source = (name, shown, sampled) => {
+    const meta = bq.sources?.[name];
+    const info = meta ? [meta.status, meta.truncated ? "corte" : "", meta.invalid + " inválidos",
+                         meta.omitted + " omitidos na leitura"].filter(Boolean).join(" · ") : "legado sem cobertura";
+    return badge("sampled", "Amostra") + " " + esc(name) + " · " + shown +
+           " exibidos de " + sampled + " retidos · " + esc(info);
+  };
+  let html = `<div class="panel"><h2>Fases da abertura de referência</h2><div class="flame-box">${svg}</div></div>`;
+  html += '<div class="panel"><h2>Ofertas declaradas · ' + source("regime.json", offers.length, offers.length) +
+          '</h2>' + offers.map(o => '<span class="pill">' + esc(o) + '</span>').join(" ") + '</div>';
+  html += '<div class="panel"><h2>Primeiro uso Binder · ' + source("authority.stderr", evs.length, bq.binder_events?.length || 0) +
+          '</h2><table><tr><th>Desde início do observador (ms)</th><th>Tipo</th><th>PID</th><th>Papel</th><th>Serviço</th><th>Código</th><th>Desde oferta (ms)</th></tr>' +
+          evs.map(e => '<tr>' + [binderTime(e.t_ms),e.kind,e.pid,e.role,e.name,e.code,binderTime(e.since_offer_ms)].map(v => '<td>' + esc(v) + '</td>').join("") + '</tr>').join("") + '</table></div>';
+  const marks = (bq.activations || []).filter(e => !state.q || [e.event,e.gate,e.monotonic_ns].join(" ").toLowerCase().includes(state.q));
+  html += '<div class="panel"><h2>Marcas da abertura instrumentada · ' + source("activation.jsonl", marks.length, bq.activations?.length || 0) +
+          '</h2><p>Ordem do arquivo. Os tempos não estão alinhados ao Binder. Uma marca não comprova posse.</p>' +
+          '<table><tr><th>monotonic_ns</th><th>Evento declarado</th><th>Gate declarado</th></tr>' +
+          marks.map(e => '<tr><td>' + esc(e.monotonic_ns) + '</td><td>' + esc(e.event) + '</td><td>' + esc(e.gate) + '</td></tr>').join("") + '</table></div>';
+  const sf = (bq.service_log_tail || []).filter(l => !state.q || l.includes(state.q));
+  html += '<div class="panel"><h2>Categorias de serviço · ' + source("stderr", sf.length, bq.service_log_tail?.length || 0) +
+          '</h2><pre>' + esc(sf.join("\n")) + '</pre></div>';
   return html;
 }
 
@@ -622,6 +668,66 @@ render();
 """
 
 
+def _safe_sample(sample):
+    """Keep only presentation fields, including for older bundles with raw activation text."""
+    if not isinstance(sample, dict):
+        sample = {}
+
+    def rows(field, limit=SAMPLE_ROWS):
+        data = sample.get(field)
+        return data[:limit] if isinstance(data, list) else []
+
+    binder = []
+    for event in rows("binder_events"):
+        if not isinstance(event, dict) or event.get("kind") not in ("binder-offer", "binder-interest", "binder-first"):
+            continue
+        name, role = event.get("name"), event.get("role", "")
+        if not (isinstance(name, str) and LABEL.fullmatch(name) and isinstance(role, str)
+                and re.fullmatch(r"[a-zA-Z0-9._:-]{0,127}", role)):
+            continue
+        numbers = {k: event.get(k) for k in ("pid", "code", "t_ms", "since_offer_ms")}
+        if all(n is None or (type(n) in (float, int) and 0 <= n < 2**64) for n in numbers.values()):
+            binder.append(dict(numbers, kind=event["kind"], role=role, name=name))
+
+    marks = []
+    for mark in rows("activations"):
+        if not isinstance(mark, dict):
+            continue
+        stamp, event = mark.get("monotonic_ns"), mark.get("event")
+        if (isinstance(stamp, str) and re.fullmatch("[0-9]{1,20}", stamp)
+                and isinstance(event, str) and (event in MARKS or event == "other")):
+            item = {"monotonic_ns": stamp, "event": event}
+            gate = mark.get("gate")
+            if isinstance(gate, str) and gate in GATES:
+                item["gate"] = gate
+            marks.append(item)
+
+    regime = sample.get("regime")
+    names = regime.get("facade_offers", regime.get("offers")) if isinstance(regime, dict) else None
+    offers = [n for n in names[:SAMPLE_ROWS] if isinstance(n, str) and LABEL.fullmatch(n)] if isinstance(names, list) else []
+    sources = {}
+    metadata = sample.get("sources")
+    for key in ("authority.stderr", "activation.jsonl", "regime.json", "stderr"):
+        info = metadata.get(key) if isinstance(metadata, dict) else None
+        if isinstance(info, dict) and info.get("status") in ("read", "missing", "unavailable", "invalid", "oversize"):
+            counts = {k: info.get(k) for k in ("invalid", "omitted")}
+            if all(type(n) is int and 0 <= n < 2**53 for n in counts.values()):
+                sources[key] = dict(counts, status=info["status"], truncated=bool(info.get("truncated")))
+    return {"binder_events": binder, "activations": marks, "regime": {"facade_offers": offers},
+            "service_log_tail": [s for s in rows("service_log_tail", SERVICE_ROWS) if s in SERVICES],
+            "sources": sources}
+
+
+def _report_data(path):
+    bundle = json.loads(Path(path).read_text())
+    for app in bundle["apps"].values():
+        app["binder_qgk"] = _safe_sample(app.get("binder_qgk"))
+        for key in ("baseline", "instrumented"):
+            if isinstance(app.get(key), dict):
+                app[key].pop("evidence_dir", None)
+    return bundle
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("bundle", help="Path to bundle.json produced by collect.py")
@@ -630,13 +736,11 @@ def main():
     ap.add_argument("--repo", default="/Users/italomatos/developer/miscelaneous/aether")
     args = ap.parse_args()
 
-    bundle = json.loads(Path(args.bundle).read_text())
-    baseline = json.loads(Path(args.compare).read_text()) if args.compare else None
-    html = (
-        HTML_TEMPLATE.replace("__DATA_JSON__", json.dumps(bundle))
-        .replace("__BASELINE_JSON__", json.dumps(baseline))
-        .replace("__REPO_ROOT__", json.dumps(args.repo))
-    )
+    data = {"__DATA_JSON__": _report_data(args.bundle),
+            "__BASELINE_JSON__": _report_data(args.compare) if args.compare else None,
+            "__REPO_ROOT__": args.repo}
+    # Insert each value once, in a script data context, before DOM escaping.
+    html = re.sub("|".join(data), lambda m: json.dumps(data[m[0]]).replace("<", r"\u003c"), HTML_TEMPLATE)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(html)

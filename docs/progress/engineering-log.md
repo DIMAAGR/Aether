@@ -95,6 +95,20 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-245](../../tasks/245-perfil-controles.md) · [Timing chart in Node](../research/reconstrucao/tdd_lab_timeline.md).** Three Node pilots passed for nine phases, missing observations and microsecond precision. No browser test.
+
+**2026-12-28 · [AET-245](../../tasks/245-perfil-controles.md) · [Independent journal samples](../research/reconstrucao/tdd_lab_binder.md).** Four synthetic cases passed. Separate budgets preserve activation samples under Binder traffic. No live profiling.
+
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Private scratch sessions on exit](../research/reconstrucao/tdd_scratch_privacy.md).** Three ownership pilots and four controls passed. The direct loader rejects scratch directories.
+
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Versioned preview collection](../research/reconstrucao/tdd_frame_source.md).** Four pilots passed. The Studio check exposed a stale window_story access. An extended control reproduced it and the corrected Studio compiled.
+
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Presentation interval provenance](../research/reconstrucao/tdd_frame_timing.md).** Three pilots passed. The receipt interval stays separate from startup. A timeline axis has at most seven ticks.
+
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Service inventory input and index](../research/reconstrucao/tdd_service_lines.md).** Five isolated pilots passed. Comparisons fell from 8,912,384 to 100,342 on a synthetic stream. Unknown event types no longer create missing services.
+
+**2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [Binder lifetime confirmation at observation close](../research/reconstrucao/tdd_binder_release.md).** Four isolated pilots and three observation controls passed. The same PID and node number did not merge allocation lifetimes. The timestamp is an upper bound.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Studio logs by scope](../research/reconstrucao/tdd_studio_scope.md).** Three new pilots and two filter controls passed. The Studio check succeeded. No graphical run.
 
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Late session metadata](../research/reconstrucao/tdd_session_metadata.md).** Six new pilots and four session controls passed. Ancillary changes reused the retained 4096-event vector. Abbreviations stop at UTF-8 boundaries.

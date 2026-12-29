@@ -105,15 +105,16 @@ fn find<'a>(events: &'a [Event], name: &str) -> Option<&'a Event> {
     events.iter().find(|e| e.name == name)
 }
 
-/// Stages whose two ends were published. `first_frame` comes from the
-/// presenter, which measures it from its own start.
-pub fn stages(session: &Session, first_frame: Option<f64>) -> Vec<Stage> {
+/// Stages with two journal timestamps. The optional duration remains for
+/// callers of the original API. It starts at frame receipt, whose timestamp
+/// is absent from the journal, so it cannot extend the preview worker stage.
+pub fn stages(session: &Session, _first_frame: Option<f64>) -> Vec<Stage> {
     let mut list: Vec<_> = STAGES
         .iter()
         .filter_map(|(name, nested, open, close)| {
             let start = find(&session.events, open)?.ms;
             let end = find(&session.events, close)?.ms;
-            (end >= start).then_some(Stage {
+            (start >= 0. && end.is_finite() && end >= start).then_some(Stage {
                 name,
                 nested: *nested,
                 start,
@@ -122,18 +123,6 @@ pub fn stages(session: &Session, first_frame: Option<f64>) -> Vec<Stage> {
             })
         })
         .collect();
-    if let (Some(frame), Some(shown)) = (
-        first_frame,
-        find(&session.events, "worker.preview.started").map(|e| e.ms),
-    ) {
-        list.push(Stage {
-            name: "First frame",
-            nested: false,
-            start: shown,
-            end: shown + frame,
-            critical: false,
-        });
-    }
     chain(&mut list);
     list
 }
@@ -161,7 +150,7 @@ fn chain(list: &mut [Stage]) {
     }
 }
 
-/// End of the last stage, which is the start the user perceived.
+/// Last observed stage end, in milliseconds from the journal origin.
 pub fn total(stages: &[Stage]) -> f64 {
     stages.iter().map(|s| s.end).fold(0., f64::max)
 }

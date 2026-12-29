@@ -377,7 +377,12 @@ impl Journal {
 }
 
 impl Session {
+    /// Standalone readers have no host scan. Only retained directories can
+    /// be loaded this way, never a scratch record or a link to one.
     pub fn load(dir: &Path) -> Option<Self> {
+        if open(dir) || dir.canonicalize().ok()? != std::env::current_dir().ok()?.join(dir) {
+            return None;
+        }
         let (mut session, mut details) = Self::from_journal(dir, Journal::probe(dir)?)?;
         details.refresh(&mut session);
         Some(session)
@@ -960,21 +965,29 @@ impl Sessions {
     }
 }
 
-/// A live session with the processes of its run. A private run also writes its
-/// journal while it lasts, and that record is not shown.
+/// Withdrawal can precede scratch cleanup. Neither a terminal event nor a
+/// missing process makes a private journal public. Check before attachments.
 fn owned(mut s: Session, runs: &[Run]) -> Option<Session> {
-    if !s.is_live() || !open(&s.path) {
+    if !open(&s.path) {
         return Some(s);
     }
-    match runs.iter().find(|r| s.workers.iter().any(|w| r.owns(w))) {
-        Some(r) if r.private => None,
-        Some(r) => {
-            s.adopt(r);
-            Some(s)
-        }
-        // Before its first process nothing tells which run it belongs to.
-        None => (!runs.iter().any(|r| r.private)).then_some(s),
+    if s.workers.is_empty() {
+        // Keep early journal progress only while no private run can own it.
+        return (s.state != State::Ended && !runs.iter().any(|r| r.private)).then_some(s);
     }
+    // A zero start means the process could not be identified. Do not let
+    // the order of the host scan decide between conflicting owners.
+    let mut owners = runs
+        .iter()
+        .filter(|r| s.workers.iter().any(|w| w.pid > 0 && w.start != 0 && r.owns(w)));
+    let owner = owners.next()?;
+    if owner.private || owners.next().is_some() {
+        return None;
+    }
+    if s.is_live() {
+        s.adopt(owner);
+    }
+    Some(s)
 }
 
 /// Presentation receipts printed by the host presenter.
@@ -987,21 +1000,91 @@ pub struct Frames {
     pub receipt_ms: Option<f64>,
 }
 
+/// The preview can grow after the last journal entry. A missing file is a
+/// cacheable observation. A failed probe must retire the previous reading.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PreviewVersion(Option<FileVersion>);
+
+// The preview-only chart and the multi-file Inspector must agree on
+// admissible paths, including when an optional file has not appeared yet.
+pub(crate) fn session_dir(session: &Session) -> io::Result<&Path> {
+    let dir = &session.path;
+    if !dir.starts_with(ROOT) || dir.canonicalize()? != std::env::current_dir()?.join(dir) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(dir)
+}
+
+pub(crate) fn optional_version(path: &Path) -> io::Result<Option<FileVersion>> {
+    match path.symlink_metadata() {
+        Ok(m) if m.is_file() => Ok(Some(FileVersion::of(&m))),
+        Ok(_) => Err(io::ErrorKind::InvalidData.into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+impl PreviewVersion {
+    pub fn probe(session: &Session) -> io::Result<Self> {
+        optional_version(&session_dir(session)?.join("preview.stdout")).map(Self)
+    }
+
+    /// Only a complete, unchanged preview can supply a series. Avoid reading
+    /// a prefix as if it represented the session's entire presentation.
+    pub fn read(self, session: &Session) -> io::Result<Frames> {
+        let Some(version) = self.0 else {
+            return Ok(Frames::default());
+        };
+        if version.length > crate::windows::LIMIT {
+            return Ok(Frames::default());
+        }
+        let (file, _) = version.open(&session.path.join("preview.stdout"))?;
+        let mut bytes = Vec::with_capacity(version.length as usize);
+        file.take(version.length).read_to_end(&mut bytes)?;
+        if Self::probe(session)? != self || bytes.len() as u64 != version.length {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(Frames::from_bytes(&bytes))
+    }
+}
+
 impl Frames {
     pub fn read(session: &Session) -> Self {
-        fs::read_to_string(session.path.join("preview.stdout"))
-            .map(|t| Self::parse(&t))
+        PreviewVersion::probe(session)
+            .and_then(|version| version.read(session))
             .unwrap_or_default()
     }
+
+    pub(crate) fn from_bytes(bytes: &[u8]) -> Self {
+        std::str::from_utf8(bytes).map(Self::parse).unwrap_or_default()
+    }
+
     pub fn parse(text: &str) -> Self {
         let mut f = Self::default();
         let after = |l: &str, key: &str| {
-            l.split_once(key)
-                .and_then(|(_, v)| v.split_whitespace().next()?.parse::<f64>().ok())
+            let mut fields = l.split_ascii_whitespace().filter_map(|s| s.strip_prefix(key));
+            let number = fields.next()?.parse::<f64>().ok()?;
+            (fields.next().is_none() && number.is_finite() && number >= 0.).then_some(number)
         };
+        let mut valid = true;
         for l in text.lines().take(65536) {
-            if l.starts_with("presented=") {
-                f.times.extend(after(l, "time="));
+            if let Some(rest) = l.strip_prefix("presented=") {
+                if valid {
+                    let frame = rest.split_once(' ').and_then(|(n, _)| n.parse::<u64>().ok());
+                    if let Some(time) = after(l, "time=")
+                        && frame.is_some_and(|n| (1..(1 << 62)).contains(&n))
+                        && f.times.last().is_none_or(|prev| {
+                            time >= *prev && ((time - prev) * 1000.) <= f32::MAX as f64
+                        })
+                    {
+                        f.times.push(time);
+                    } else {
+                        // Dropping only the bad receipt would invent an interval
+                        // spanning the gap. Keep independent window diagnostics.
+                        valid = false;
+                        f.times.clear();
+                    }
+                }
             } else if l.starts_with("drawable dropped") {
                 f.dropped += 1;
             } else if l.starts_with("first_frame_ms=") {

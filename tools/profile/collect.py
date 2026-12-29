@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -169,9 +170,10 @@ def parse_bench(text: str, *, terminal=False) -> dict:
     m = re.search(r"bench · quickcore · (\S+ \(build \d+\))", text)
     if m:
         res["build"] = m.group(1)
-    m = re.search(r"evidência (\S+)", text)
-    if m:
-        res["evidence_dir"] = m.group(1)
+    paths = re.finditer(r"^evidência ([^\r\n]+)\r?$", text, re.MULTILINE)
+    path = next(paths, None)
+    if path is not None and next(paths, None) is None:
+        res["evidence_dir"] = path[1]
     procs = []
     for line in text.splitlines():
         pm = re.match(
@@ -579,42 +581,185 @@ def parse_alloc_jsonl(path: Path, t0_bench_phase_ns: int = 0) -> dict:
     }
 
 
-def parse_binder_and_qgk(ev_dir: Path | None, combined_stderr: str) -> dict:
-    events = []
-    if ev_dir and ev_dir.is_dir():
-        auth = ev_dir / "authority.stderr"
-        if auth.is_file():
-            for line in auth.read_text(errors="replace").splitlines():
-                m = re.match(
-                    r"(binder-(?:offer|first|interest))\s+us=(\d+)\s+pid=(\d+)(?:\s+role=(\S+))?\s+name=(\S+)(?:\s+code=(\d+))?(?:\s+since_offer_us=(\d+))?",
-                    line,
-                )
-                if m:
-                    events.append(
-                        {
-                            "kind": m.group(1),
-                            "t_ms": int(m.group(2)) / 1000.0,
-                            "pid": int(m.group(3)),
-                            "role": m.group(4) or "",
-                            "name": m.group(5),
-                            "code": int(m.group(6)) if m.group(6) else None,
-                            "since_offer_ms": int(m.group(7)) / 1000.0 if m.group(7) else None,
-                        }
-                    )
-        act = ev_dir / "activation.jsonl"
-        if act.is_file():
-            for line in act.read_text(errors="replace").splitlines():
-                if line.strip():
-                    events.append({"kind": "activation", "raw": line.strip()})
-        reg = ev_dir / "regime.json"
-        regime = json.loads(reg.read_text()) if reg.is_file() else {}
-    else:
-        regime = {}
-    sf_events = []
-    for line in combined_stderr.splitlines():
-        if line.startswith("surfaceflinger:") or line.startswith("angle") or line.startswith("power:") or line.startswith("audio:"):
-            sf_events.append(line[:200])
-    return {"regime": regime, "binder_events": events[:250], "service_log_tail": sf_events[:100]}
+# Lab excerpts, not a replay of the Admin gate reader. Each journal gets its
+# own prefix so high Binder traffic cannot displace the activation sample.
+JOURNAL_BYTES = 4 << 20
+REGIME_BYTES = 64 << 10
+LINE_BYTES = 4096
+SAMPLE_ROWS = 250
+SERVICE_CHARS = 256 << 10
+SERVICE_ROWS = 100
+SERVICES = ("surfaceflinger", "angle", "power", "audio")
+_SERVICE = re.compile(r"^(surfaceflinger|power|audio):|^(angle)", re.MULTILINE)
+MARKS = {"session.prepare", "session.core.collected", "activity.authorized",
+         "environment.admitted", "storage.admitted", "storage.revoked", "angle.request",
+         "angle.withdrawn", "zygote.boot_completed", "qgk.snapshot"}
+GATES = {"power.health.notifications", "power.suspend.blockers"}
+LABEL = re.compile(r"[a-zA-Z0-9._/-]{1,127}")
+_BINDER = re.compile(
+    r"(?P<kind>binder-(?:offer|first|interest)) us=(?P<us>[0-9]{1,20}) pid=(?P<pid>[0-9]{1,10})"
+    r"(?: role=(?P<role>[a-zA-Z0-9._:-]{1,127}))? name=(?P<name>[a-zA-Z0-9._/-]{1,127})"
+    r"(?: code=(?P<code>[0-9]{1,10}))?(?: since_offer_us=(?P<since>[0-9]{1,20}))?"
+)
+
+
+def evidence_path(record):
+    # Only a development build launched by this collector can supply the path.
+    path = Path(record.get("evidence_dir", ""))
+    if (record.get("valid") and path.parent == (ROOT / "target/differential").resolve()
+            and re.fullmatch(r"activity-[0-9a-f]{32}", path.name)):
+        return path
+    return None
+
+
+def _binder(line):
+    if not line.startswith("binder-"):
+        return None
+    match = _BINDER.fullmatch(line)
+    if not match:
+        raise ValueError
+    kind, us, pid, role, name, code, since = match.groups()
+    us, pid = int(us), int(pid)
+    if (us >= 2**64 or not 0 < pid < 2**31
+            or (role is None) != (kind == "binder-offer")
+            or (code is None) != (kind == "binder-offer")
+            or (since is not None) != (kind == "binder-first")
+            or (since and int(since) > us) or (code and int(code) >= 2**32)):
+        raise ValueError
+    return {"kind": kind, "t_ms": us / 1000, "pid": pid, "role": role or "", "name": name,
+            "code": int(code) if code else None, "since_offer_ms": int(since) / 1000 if since else None}
+
+
+def _unique(items):
+    row = dict(items)
+    if len(row) != len(items):
+        raise ValueError
+    return row
+
+
+def _activation(line):
+    row = json.loads(line, object_pairs_hook=_unique)
+    if not isinstance(row, dict):
+        raise ValueError
+    event, stamp = row.get("event"), row.get("monotonic_ns")
+    if not isinstance(event, str) or not event or type(stamp) is not int or not 0 <= stamp < 2**64:
+        raise ValueError
+    # Only classify the declared event. State, ownership and completeness
+    # require the Admin reader and cannot be inferred from a bounded excerpt.
+    result = {"event": event if event in MARKS else "other", "monotonic_ns": str(stamp)}
+    gate = row.get("gate")
+    if event == "qgk.snapshot" and isinstance(gate, str) and gate in GATES:
+        result["gate"] = gate
+    return result
+
+
+def _source():
+    return {"status": "read", "invalid": 0, "omitted": 0, "truncated": False}
+
+
+def _journal(stream, parse, info):
+    rows = []
+    skipping = False
+    while info["bytes"] < JOURNAL_BYTES:
+        chunk = stream.readline(min(LINE_BYTES + 1, JOURNAL_BYTES - info["bytes"]))
+        if not chunk:
+            break
+        info["bytes"] += len(chunk)
+        complete = chunk.endswith(b"\n")
+        if skipping:
+            skipping = not complete
+            continue
+        if len(chunk) > LINE_BYTES or not complete:
+            info["invalid"] += 1
+            skipping = not complete
+            continue
+        try:
+            sample = parse(chunk[:-1].decode("utf-8"))
+        except (ValueError, RecursionError):
+            info["invalid"] += 1
+            continue
+        if sample is not None:
+            if len(rows) < SAMPLE_ROWS:
+                rows.append(sample)
+            else:
+                info["omitted"] += 1
+    return rows
+
+
+def _offers(stream, info):
+    raw = stream.read(REGIME_BYTES)
+    info["bytes"] = len(raw)
+    manifest = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
+    if not isinstance(manifest, dict):
+        raise ValueError
+    names = manifest.get("facade_offers", manifest.get("offers"))
+    if not isinstance(names, list) or any(not isinstance(n, str) or not LABEL.fullmatch(n) for n in names):
+        raise ValueError
+    info["omitted"] = max(0, len(names) - SAMPLE_ROWS)
+    return names[:SAMPLE_ROWS]
+
+
+def _read_source(directory, name, parse, sources):
+    info = sources[name] = _source()
+    info["bytes"] = 0
+    if directory is None:
+        info["status"] = "unavailable"
+        return []
+    try:
+        flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+        with os.fdopen(os.open(name, flags, dir_fd=directory), "rb") as stream:
+            before = os.fstat(stream.fileno())
+            if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or before.st_uid != os.geteuid():
+                raise OSError
+            if parse is None and before.st_size > REGIME_BYTES:
+                info.update(status="oversize", truncated=True)
+                return []
+            rows = _offers(stream, info) if parse is None else _journal(stream, parse, info)
+            after = os.stat(name, dir_fd=directory, follow_symlinks=False)
+            if (not os.path.samestat(before, after) or before.st_size != after.st_size
+                    or before.st_ctime_ns != after.st_ctime_ns or before.st_mtime_ns != after.st_mtime_ns):
+                raise OSError
+            info["truncated"] = bool(info["omitted"] or info["bytes"] < before.st_size)
+            return rows
+    except FileNotFoundError:
+        info["status"] = "missing"
+    except OSError:
+        info["status"] = "unavailable"
+    except (ValueError, RecursionError):
+        info["status"] = "invalid"
+    return []
+
+
+def parse_binder_and_qgk(ev_dir: Path | None, stderr: str) -> dict:
+    sources = {}
+    directory = None
+    if ev_dir is not None:
+        try:
+            directory = os.open(ev_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except OSError:
+            pass
+    try:
+        binder = _read_source(directory, "authority.stderr", _binder, sources)
+        activations = _read_source(directory, "activation.jsonl", _activation, sources)
+        offers = _read_source(directory, "regime.json", None, sources)
+    finally:
+        if directory is not None:
+            os.close(directory)
+
+    # communicate has already decoded stderr. Bound this *secondary* scan
+    # in characters and retain only categories, never the diagnostic payload.
+    info = sources["stderr"] = _source()
+    info["chars"] = min(len(stderr), SERVICE_CHARS)
+    info["truncated"] = len(stderr) > SERVICE_CHARS
+    categories = []
+    for match in _SERVICE.finditer(stderr, 0, info["chars"]):
+        if len(categories) < SERVICE_ROWS:
+            categories.append(match[1] or match[2])
+        else:
+            info["omitted"] += 1
+            info["truncated"] = True
+    return {"regime": {"facade_offers": offers}, "binder_events": binder,
+            "activations": activations, "service_log_tail": categories, "sources": sources}
 
 
 # These are disqualifiers, never content to copy into the public summary.
@@ -766,10 +911,10 @@ def profile_app(app_key: str, out_dir: Path, lab_home: Path | None) -> dict:
             return parse_sample_file(path)
         return {"total_samples": 0, "folded": [], "top_self": []}
 
-    combined = stdout_txt + "\n" + stderr_txt
     prof_bench = bench_record(stdout_txt, stderr_txt, proc.returncode)
-    ev_dir = Path(prof_bench["evidence_dir"]) if prof_bench.get("evidence_dir") else None
-    binder_qgk = parse_binder_and_qgk(ev_dir, combined)
+    binder_qgk = parse_binder_and_qgk(evidence_path(prof_bench), stderr_txt)
+    prof_bench.pop("evidence_dir", None)
+    base_bench.pop("evidence_dir", None)
 
     print(
         f"  instrumented: rc={proc.returncode} T0->T8={prof_bench.get('startup_ms', -1):.1f} ms "

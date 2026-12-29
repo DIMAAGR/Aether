@@ -11,7 +11,7 @@ use std::{
     path::Path,
 };
 
-const LIMIT: u64 = 32 << 20;
+pub(crate) const LIMIT: u64 = 32 << 20;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Layer {
@@ -291,7 +291,10 @@ impl Presentation {
     pub(crate) fn from_file(f: File) -> io::Result<Option<Self>> {
         let mut bytes = Vec::new();
         f.take(LIMIT).read_to_end(&mut bytes)?;
-        Ok((!bytes.is_empty()).then(|| Self::parse(&String::from_utf8_lossy(&bytes))))
+        Ok(Self::from_bytes(&bytes))
+    }
+    pub(crate) fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        (!bytes.is_empty()).then(|| Self::parse(&String::from_utf8_lossy(bytes)))
     }
     pub fn parse(text: &str) -> Self {
         let mut p = Self::default();

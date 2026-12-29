@@ -68,7 +68,7 @@ impl Studio {
                 cx.listener(move |this, _, _, cx| this.logs_of(Scope::Session(logs.clone()), cx)),
             ));
         let focus = self.data.focus.clone();
-        if focus.id != s.id {
+        if focus.id != s.id || focus.path != s.path {
             return col()
                 .child(top)
                 .child(empty("Reading the session", "Its logs are read once."))
@@ -81,7 +81,9 @@ impl Studio {
             .presentation
             .as_ref()
             .map(|p| self.presentation_facts(p));
-        let frames = self.frame_chart(&s);
+        // The interval plot and note offsets share the same presentation clock.
+        let sample = self.frames_of(&s);
+        let frames = self.frame_chart(&sample);
         let scene = match &focus.scene {
             Some(scene) => self.layer_tree(scene, narrow, cx),
             None => col()
@@ -100,7 +102,7 @@ impl Studio {
                 }))
                 .into_any_element(),
         };
-        let side = self.window_story(&s, cx);
+        let side = self.window_story(&s, sample.times.first().copied(), cx);
         col()
             .child(top)
             .children(facts)
@@ -173,8 +175,7 @@ impl Studio {
             }))
     }
 
-    fn frame_chart(&mut self, s: &Session) -> Div {
-        let f = self.frames_of(s);
+    fn frame_chart(&self, f: &aether_admin::sessions::Frames) -> Div {
         let gaps = f.intervals();
         let head = super::overview::heading("Interval between presented frames", "");
         let Some(st) = bench::summary(&gaps) else {
@@ -346,7 +347,12 @@ impl Studio {
         .into_any_element()
     }
 
-    fn window_story(&self, s: &Session, cx: &mut Context<Self>) -> impl IntoElement {
+    fn window_story(
+        &self,
+        s: &Session,
+        first: Option<f64>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let focus = self.data.focus.clone();
         let moves: Vec<(String, String, bool)> = match &focus.scene {
             Some(scene) if !scene.history.is_empty() => scene
@@ -367,11 +373,6 @@ impl Studio {
                 .collect(),
         };
         let notes = focus.presentation.as_ref().map(|p| p.notes.clone());
-        let first = self
-            .view
-            .frames
-            .as_ref()
-            .and_then(|f| f.1.times.first().copied());
         let id = s.id.clone();
         col()
             .child(label("Navigation").pb(px(6.)))

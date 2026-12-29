@@ -56,3 +56,5 @@ Todos cabem no caminho já ativado por `-l`, sem custo quando ninguém pede evid
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_trim.md). Sem reserva de callbacks após a última saída. A rejeição em uso permanece. Medir realocação na reativação e manter o comando remoto separado.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_observation_controls.md). Controles de amostragem e escrita detectaram o trabalho extra. Falta quantificar a latência com observador e sem observador.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_binder_release.md). END1–4 e OBS1–3 verdes. Limite superior para a liberação por instância, com indicação de cobertura incompleta. Ainda falta correlacionar no leitor.

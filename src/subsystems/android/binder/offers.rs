@@ -12,12 +12,25 @@ pub(super) struct Offer {
 impl Offer {
     // Decode only the service name and object identity before parcel translation.
     // No token, key, address or argument from an application call is logged.
+    #[cfg(test)]
     pub(super) fn decode(
         sender: &Endpoint,
         target: FixturePrincipal,
         code: u32,
         parcel: &Parcel,
     ) -> Option<Offer> {
+        Self::decode_at(sender, target, code, parcel).map(|(offer, _)| offer)
+    }
+
+    /// Return the validated offset too. For a forwarded compositor object
+    /// the handle we need is at the reader's position, not necessarily the
+    /// first offset. Transfer rewrites the object in place.
+    pub(super) fn decode_at(
+        sender: &Endpoint,
+        target: FixturePrincipal,
+        code: u32,
+        parcel: &Parcel,
+    ) -> Option<(Offer, usize)> {
         if !matches!(target, FixturePrincipal::ServiceManager) || code != 3 {
             return None;
         }
@@ -32,30 +45,37 @@ impl Offer {
         {
             return None;
         }
+        let position = reader.position();
+        let offset = usize::try_from(position).ok()?;
         // Only the hosted window publisher forwards a compositor object.
         // Resolve it before translation without keeping a reference in the trace.
         if matches!(sender.principal, FixturePrincipal::HostedActivity(_)) && name == "window" {
             let object = sender.object(reader.handle().ok()?).ok()?;
             let owner = object.owner.upgrade()?;
-            return matches!(owner.principal, FixturePrincipal::SurfaceFlinger).then_some(Offer {
-                owner: (owner.pid, owner.principal),
-                binder: object.node.binder,
-                name,
-            });
+            return matches!(owner.principal, FixturePrincipal::SurfaceFlinger).then_some((
+                Offer {
+                    owner: (owner.pid, owner.principal),
+                    binder: object.node.binder,
+                    name,
+                },
+                offset,
+            ));
         }
-        let offset = usize::try_from(reader.position()).ok()?;
-        if parcel.offsets.first().copied() != Some(reader.position())
+        if parcel.offsets.first().copied() != Some(position)
             || reader.i32().ok()? as u32 != 0x7362_2a85
         {
             return None;
         }
         let binder =
             u64::from_le_bytes(parcel.bytes.get(offset + 8..offset + 16)?.try_into().ok()?);
-        (binder != 0).then_some(Offer {
-            owner: (sender.pid, sender.principal),
-            binder,
-            name,
-        })
+        (binder != 0).then_some((
+            Offer {
+                owner: (sender.pid, sender.principal),
+                binder,
+                name,
+            },
+            offset,
+        ))
     }
 }
 

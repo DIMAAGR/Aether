@@ -299,6 +299,8 @@ pub fn default<'a>(all: &'a [Session], chosen: Option<&str>) -> Option<&'a Sessi
 #[derive(Clone, Debug, PartialEq)]
 pub enum SessionChoice {
     Query(String),
+    /// The performance chart alone requests presentation receipts.
+    FrameChart(Option<String>),
     Exact { id: String, path: PathBuf },
     Unavailable,
 }
@@ -330,6 +332,7 @@ impl SessionChoice {
     fn id(&self) -> Option<&str> {
         match self {
             Self::Exact { id, .. } | Self::Query(id) => Some(id),
+            Self::FrameChart(choice) => choice.as_deref(),
             Self::Unavailable => None,
         }
     }
@@ -340,7 +343,7 @@ pub fn inspector<'a>(all: &'a [Session], chosen: Option<&SessionChoice>) -> Opti
         None => default(all, None),
         Some(SessionChoice::Exact { id, path }) =>
             all.iter().find(|s| s.id == *id && s.path == *path),
-        Some(SessionChoice::Query(_) | SessionChoice::Unavailable) => None,
+        Some(SessionChoice::Query(_) | SessionChoice::FrameChart(_) | SessionChoice::Unavailable) => None,
     }
 }
 
@@ -421,6 +424,7 @@ pub struct Data {
     /// The command of the checkout did not list the applications.
     pub unlisted: bool,
     pub focus: Arc<Focus>,
+    pub frames: Option<(String, PathBuf, Arc<sessions::Frames>)>,
     pub methods: Arc<Methods>,
     /// Session and the runtimes its logs describe.
     pub art: Arc<(String, Vec<art::Runtime>)>,
@@ -486,6 +490,14 @@ type Installed = (
     Option<std::time::SystemTime>,
 );
 
+struct Preview {
+    epoch: u64,
+    version: sessions::PreviewVersion,
+    id: String,
+    path: PathBuf,
+    frames: Arc<sessions::Frames>,
+}
+
 #[derive(Default)]
 pub struct Collector {
     sessions: Sessions,
@@ -504,6 +516,8 @@ pub struct Collector {
     installed: Option<(Installed, Instant)>,
     /// Explicit refresh and any changed input invalidate the published sample.
     focus: (Option<(u64, FocusVersion)>, Arc<Focus>),
+    focus_frames: Option<Arc<sessions::Frames>>,
+    preview: Option<Preview>,
     art: (u64, Arc<(String, Vec<art::Runtime>)>),
     /// Epoch in which each slow feed was read last, and when.
     done: HashMap<Feed, (u64, Instant)>,
@@ -620,12 +634,19 @@ impl Collector {
                 } else {
                     self.sessions.refresh(RECENT)
                 };
-                (changed || first).then(|| {
+                let frames = self.preview_change(want, first);
+                if !changed && !first {
+                    return frames;
+                }
+                Some({
                     let items = Arc::new(self.sessions.items.clone());
                     let runs: Vec<_> = self.sessions.unread().cloned().collect();
                     Box::new(move |d: &mut Data| {
                         d.sessions = items;
                         d.runs = runs;
+                        if let Some(change) = frames {
+                            change(d);
+                        }
                     }) as Change
                 })
             }
@@ -763,6 +784,57 @@ impl Collector {
         (first || !same).then(|| Box::new(move |d: &mut Data| d.art = art) as Change)
     }
 
+    /// Refresh the selected chart after the session list has enforced
+    /// visibility. A preview-only event must not clone the session tree.
+    fn preview_change(&mut self, want: &Want, first: bool) -> Option<Change> {
+        let selected = match (&want.page, &want.session) {
+            (Page::Performance, Some(SessionChoice::FrameChart(choice))) => {
+                default(&self.sessions.items, choice.as_deref())
+            }
+            _ => None,
+        };
+        let clear = || Box::new(|d: &mut Data| d.frames = None) as Change;
+        let Some(s) = selected else {
+            let previous = self.preview.take();
+            return (previous.is_some() || first).then(clear);
+        };
+        let Ok(version) = sessions::PreviewVersion::probe(s) else {
+            self.preview = None;
+            return Some(clear());
+        };
+        let same = self.preview.as_ref().is_some_and(|cached| {
+            cached.epoch == want.epoch && cached.version == version
+                && cached.id == s.id && cached.path == s.path
+        });
+        if !same {
+            let Ok(frames) = version.read(s) else {
+                self.preview = None;
+                return Some(clear());
+            };
+            self.preview = Some(Preview {
+                epoch: want.epoch,
+                version,
+                id: s.id.clone(),
+                path: s.path.clone(),
+                frames: Arc::new(frames),
+            });
+        } else if !first {
+            return None;
+        }
+        let cached = self.preview.as_ref()?;
+        let sample = (cached.id.clone(), cached.path.clone(), cached.frames.clone());
+        Some(Box::new(move |d| d.frames = Some(sample)))
+    }
+
+    fn clear_focus(&mut self) -> Change {
+        self.focus = Default::default();
+        self.focus_frames = None;
+        Box::new(|d| {
+            d.focus = Arc::default();
+            d.frames = None;
+        })
+    }
+
     fn focus(&mut self, want: &Want) -> Option<Change> {
         let first = self.first(Feed::Focus, want);
         let Some(s) = self.focus_session(want) else {
@@ -770,25 +842,32 @@ impl Collector {
             if !first && self.focus.1.id.is_empty() {
                 return None;
             }
-            self.focus = Default::default();
-            return Some(Box::new(|d: &mut Data| d.focus = Arc::default()));
+            return Some(self.clear_focus());
         };
+        let chart = want.page == Page::Graphics;
         let version = FocusVersion::probe(s).ok();
         let same = version.is_some()
             && self.focus.0 == version.map(|v| (want.epoch, v))
             && self.focus.1.id == s.id
-            && self.focus.1.path == s.path;
+            && self.focus.1.path == s.path
+            && (!chart || self.focus_frames.is_some());
         if same && !first {
             return None;
         }
         if !same {
-            let loaded = version.and_then(|v| v.read(s).ok().map(|value| (v, value)));
-            let Some((stamp, value)) = loaded else {
+            let loaded = version.and_then(|v| {
+                if chart {
+                    v.read_with_frames(s).ok().map(|(focus, frames)| (v, focus, Some(Arc::new(frames))))
+                } else {
+                    v.read(s).ok().map(|focus| (v, focus, None))
+                }
+            });
+            let Some((stamp, value, frames)) = loaded else {
                 // A refused or unstable sample cannot authorize stale data.
                 // watched() requests a bounded retry even for an ended session.
-                self.focus = Default::default();
-                return Some(Box::new(|d| d.focus = Arc::default()));
+                return Some(self.clear_focus());
             };
+            self.focus_frames = frames;
             self.focus = (Some((want.epoch, stamp)), Arc::new(value));
         }
         let methods = self
@@ -796,7 +875,9 @@ impl Collector {
             .get_or_insert_with(|| Arc::new(Methods::load()))
             .clone();
         let focus = self.focus.1.clone();
+        let frames = self.focus_frames.clone().filter(|_| chart);
         Some(Box::new(move |d| {
+            d.frames = frames.map(|f| (focus.id.clone(), focus.path.clone(), f));
             d.focus = focus;
             d.methods = methods;
         }))
@@ -977,6 +1058,12 @@ impl Collector {
                     plan.workers(&s.path);
                 }
             });
+        } else if want.page == Page::Performance
+            && let Some(SessionChoice::FrameChart(choice)) = &want.session
+            && let Some(s) = default(&self.sessions.items, choice.as_deref())
+        {
+            plan.session(s);
+            plan.add(s.path.join("preview.stdout"));
         } else if feeds.contains(&Feed::Focus) && let Some(s) = self.focus_session(want) {
             plan.session(s);
             plan.incomplete |= self.focus.0.is_none();

@@ -1,12 +1,12 @@
 //! Optional session observations. Registration is an offer, lookup
 //! is interest, and dispatch is use. None grants a handle or authorizes IPC.
-use super::{FixturePrincipal, Parcel, offers::Offer, wire::Reader};
+use super::{FixturePrincipal, Parcel, offers::Offer, parcel::Object, wire::Reader};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::File,
     io::{self, Write},
-    sync::Mutex,
     sync::OnceLock,
+    sync::{Mutex, Weak},
     time::Instant,
 };
 
@@ -25,6 +25,9 @@ struct Observed {
     offered: BTreeMap<(Peer, u64), (String, u128)>,
     lookups: BTreeSet<(Peer, u32, &'static str)>,
     used: BTreeSet<(Peer, Peer, u64, u32)>,
+    // Ordinal within this output, including aliases and repeated offers.
+    receipts: Vec<(u32, String, Option<Weak<Object>>)>,
+    omitted: bool,
 }
 
 impl FirstUse {
@@ -56,11 +59,49 @@ impl FirstUse {
         }
     }
 
+    pub(super) fn tracks_releases(&self) -> bool {
+        self.output.is_some() && self.failure.get().is_none()
+    }
+
+    /// Called after the last broker worker has joined. Zero is conclusive:
+    /// a Weak cannot bring the node back. The timestamp bounds the time
+    /// of disappearance, not the time of a ServiceManager reply or unlink.
+    fn report_releases(&self) {
+        let Ok(mut state) = self.observed.lock() else {
+            self.emit(format_args!("binder-release-incomplete reason=interrupted"));
+            return;
+        };
+        let mut partial = state.omitted;
+        for (index, (pid, name, witness)) in state.receipts.drain(..).enumerate() {
+            if witness.is_some_and(|node| node.strong_count() == 0) {
+                let now = self.origin.elapsed().as_micros();
+                let ordinal = index + 1;
+                self.emit(format_args!(
+                    "binder-release us={now} pid={pid} name={name} offer={ordinal} proof=unreferenced"
+                ));
+            } else {
+                partial = true;
+            }
+        }
+        if partial {
+            let now = self.origin.elapsed().as_micros();
+            self.emit(format_args!(
+                "binder-release-incomplete us={now} reason=unconfirmed"
+            ));
+        }
+    }
+
     pub(super) fn finish(&mut self) -> io::Result<Option<File>> {
+        if self.output.is_some() {
+            self.report_releases();
+        }
+        // Never return a previously failed sink to the totals reporter
+        // on a second finish. Consume it on both exit paths.
+        let output = self.output.take();
         if let Some(error) = self.failure.take() {
             return Err(error);
         }
-        Ok(self.output.take())
+        Ok(output)
     }
 
     // Android 15 IServiceManager getService/checkService. Keep arbitrary
@@ -135,6 +176,9 @@ impl FirstUse {
         }
     }
 
+    // Existing synthetic dispatches carry no parcel and cannot establish
+    // an object lifetime. They still exercise the same observation path.
+    #[cfg(test)]
     pub(super) fn dispatched(
         &self,
         sender: (u32, FixturePrincipal),
@@ -142,6 +186,25 @@ impl FirstUse {
         binder: u64,
         code: u32,
         offer: Option<Offer>,
+        lookup: Option<&'static str>,
+    ) {
+        self.delivered(
+            sender,
+            target,
+            binder,
+            code,
+            offer.map(|item| (item, None)),
+            lookup,
+        )
+    }
+
+    pub(super) fn delivered(
+        &self,
+        sender: (u32, FixturePrincipal),
+        target: (u32, FixturePrincipal),
+        binder: u64,
+        code: u32,
+        offer: Option<(Offer, Option<Weak<Object>>)>,
         lookup: Option<&'static str>,
     ) {
         let Ok(mut state) = self.observed.lock() else {
@@ -159,16 +222,26 @@ impl FirstUse {
                     consumer.1
                 ));
             }
-        } else if let Some(Offer {
-            owner: (pid, principal),
-            binder: id,
-            name,
-        }) = offer
+        } else if let Some((
+            Offer {
+                owner: (pid, principal),
+                binder: id,
+                name,
+            },
+            witness,
+        )) = offer
         {
             let publisher = (pid, principal.name());
             if state.offered.len() < 1024 {
                 let now = self.origin.elapsed().as_micros();
                 self.emit(format_args!("binder-offer us={now} pid={pid} name={name}"));
+                if self.tracks_releases() {
+                    if state.receipts.len() < 1024 {
+                        state.receipts.push((pid, name.clone(), witness));
+                    } else {
+                        state.omitted = true;
+                    }
+                }
                 // An unseen node cannot have first-use entries. Only
                 // replacement starts another generation at the same key.
                 if state.offered.insert((publisher, id), (name, now)).is_some() {
@@ -176,6 +249,8 @@ impl FirstUse {
                         .used
                         .retain(|&(_, owner, node, _)| (owner, node) != (publisher, id));
                 }
+            } else if self.tracks_releases() {
+                state.omitted = true;
             }
         } else {
             let target = (target.0, target.1.name());

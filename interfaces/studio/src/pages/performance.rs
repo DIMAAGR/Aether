@@ -49,15 +49,11 @@ fn bars(title: &str, list: Vec<(String, f64, String)>) -> Div {
 }
 
 impl Studio {
-    pub fn frames_of(&mut self, s: &Session) -> Frames {
-        let key = (s.id.clone(), s.events.len());
-        if self.view.frames.as_ref().is_none_or(|(k, _)| *k != key) {
-            self.view.frames = Some((key, Frames::read(s)));
-        }
-        self.view
-            .frames
-            .as_ref()
-            .map(|f| f.1.clone())
+    /// Graphics and Performance draw only a snapshot for this exact session.
+    pub fn frames_of(&self, s: &Session) -> std::sync::Arc<Frames> {
+        self.data.frames.as_ref()
+            .filter(|(id, path, _)| *id == s.id && *path == s.path)
+            .map(|(_, _, frames)| frames.clone())
             .unwrap_or_default()
     }
 
@@ -81,7 +77,11 @@ impl Studio {
                     .cursor_pointer()
                     .child(*name)
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        let previous = this.view.perf;
                         this.view.perf = i;
+                        if previous != i && (previous == 4 || i == 4) {
+                            this.acquire(cx);
+                        }
                         cx.notify();
                     }))
             }));
@@ -113,7 +113,12 @@ impl Studio {
             picker(id, format!("{} · {}", s.app(), s.short()))
                 .font_family(MONO)
                 .text_size(px(12.)),
-            self.session_choices(Some(&s.id), |this, id, _| this.view.startup = Some(id)),
+            self.session_choices(Some(&s.id), |this, id, cx| {
+                this.view.startup = Some(id);
+                if this.view.perf == 4 {
+                    this.acquire(cx);
+                }
+            }),
             cx,
         )
     }
@@ -184,9 +189,10 @@ impl Studio {
     }
 
     fn startup(&mut self, s: &Session, narrow: bool, cx: &mut Context<Self>) -> AnyElement {
-        let frames = self.frames_of(s);
-        let stages = timeline::stages(s, frames.first_frame_ms);
-        let total = timeline::total(&stages).max(1.);
+        let stages = timeline::stages(s, None);
+        let observed = timeline::total(&stages);
+        // Only the chart needs a nonzero span. Exports keep the journal value.
+        let total = observed.max(1.);
         let series = self.data.series.iter().find(|s| s.id == HEADLINE).cloned();
         let head = series
             .as_ref()
@@ -239,10 +245,12 @@ impl Studio {
                             .child(metric("n", st.n.to_string())),
                     )
             });
-        let step = [500., 1000., 2000., 3000., 5000., 10000., 20000.]
+        // Each row repeats the axis. Four equal sections keep very long
+        // sessions bounded and the final tick finite even at f64::MAX.
+        let step = [500., 1000., 2000., 3000., 5000., 10000., 20000., 30000.]
             .into_iter()
             .find(|s| total / s <= 6.)
-            .unwrap_or(30000.);
+            .unwrap_or(total / 4.);
         let lines = (total / step) as usize;
         let track = || {
             div().absolute().inset_0().children((0..=lines).map(|i| {
@@ -256,13 +264,7 @@ impl Studio {
             }))
         };
         let rows = stages.iter().map(|x| {
-            let color = if x.name == "First frame" {
-                t().green
-            } else if x.critical {
-                t().cyan
-            } else {
-                t().raised
-            };
+            let color = if x.critical { t().cyan } else { t().raised };
             row()
                 .h(px(28.))
                 .child(
@@ -286,7 +288,7 @@ impl Studio {
                             .left(relative((x.start / total) as f32))
                             .w(relative(((x.length() / total) as f32).max(0.003)))
                             .bg(color)
-                            .when(!x.critical && x.name != "First frame", |d| {
+                            .when(!x.critical, |d| {
                                 d.border_1().border_color(t().line)
                             })
                             .tooltip(tip(format!(
@@ -356,7 +358,7 @@ impl Studio {
             });
         let shares = timeline::shares(&stages);
         let json = serde_json::json!({
-            "session": s.id, "application": s.package, "total_ms": total,
+            "session": s.id, "application": s.package, "total_ms": observed,
             "stages": stages.iter().map(|x| serde_json::json!({"name": x.name, "start_ms": x.start, "end_ms": x.end, "critical": x.critical})).collect::<Vec<_>>(),
         });
         let mut csv = String::from("stage,nested,start_ms,end_ms,critical\n");
@@ -403,7 +405,6 @@ impl Studio {
         narrow: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let frames = self.frames_of(s);
         let sampled = s.totals();
         if sampled.is_none() && tab != 4 {
             return col()
@@ -465,6 +466,7 @@ impl Studio {
                 "Samples of different workers are not simultaneous. Resident pages can be shared and counted twice.",
             ),
             4 => {
+                let frames = self.frames_of(s);
                 let gaps = frames.intervals();
                 let chart = col()
                     .child(strong("Interval between presentation receipts", 13.).pb(px(10.)))
@@ -483,8 +485,8 @@ impl Studio {
                     vec![chart],
                     vec![
                         ("window prepared", opt(frames.window_prepare_ms)),
-                        ("first frame", opt(frames.first_frame_ms)),
-                        ("receipt to display", opt(frames.receipt_ms)),
+                        ("first receipt to display", opt(frames.first_frame_ms)),
+                        ("mean receipt to display", opt(frames.receipt_ms)),
                         ("presented", frames.times.len().to_string()),
                         ("dropped", frames.dropped.to_string()),
                     ],
@@ -626,19 +628,10 @@ impl Studio {
             )
             .into_any_element();
         };
-        let now = timeline::stages(s, self.frames_of(s).first_frame_ms);
-        let before = timeline::stages(&o, aether_admin::sessions::Frames::read(&o).first_frame_ms);
+        let now = timeline::stages(s, None);
+        let before = timeline::stages(&o, None);
         let (a, b) = (s.totals(), o.totals());
         let mut rows: Vec<(String, f64, f64, &str, bool)> = Vec::new();
-        if !before.is_empty() && !now.is_empty() {
-            rows.push((
-                "Time to first frame".into(),
-                timeline::total(&before),
-                timeline::total(&now),
-                "ms",
-                true,
-            ));
-        }
         for x in &now {
             if let Some(y) = before.iter().find(|y| y.name == x.name) {
                 rows.push((x.name.into(), y.length(), x.length(), "ms", false));

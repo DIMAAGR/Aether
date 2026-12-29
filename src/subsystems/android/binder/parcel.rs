@@ -707,6 +707,20 @@ impl Endpoint {
             .ok_or(io::ErrorKind::InvalidInput.into())
     }
 
+    /// Borrow the translated reference while the in-flight registration
+    /// still owns its parcel. An extra strong reference, even a transient
+    /// one, could change the result of export or retire on another thread.
+    pub(super) fn offered_object(&self, parcel: &Parcel, offset: usize) -> Option<Weak<Object>> {
+        let data = parcel.bytes.get(offset..)?.get(..OBJECT_SIZE)?;
+        if !data.starts_with(&TYPE_HANDLE.to_le_bytes()) {
+            return None;
+        }
+        let handle = u32::from_le_bytes(data[8..12].try_into().ok()?);
+        let objects = self.objects.lock().ok()?;
+        let reference = objects.imported.get(&handle)?;
+        (reference.parcels != 0).then(|| Arc::downgrade(&reference.object))
+    }
+
     /// Remove an export. Without `force` only one that nobody holds or is
     /// about to hold, so its owner can account for it. Its holders see it die.
     pub(super) fn retire(&self, binder: u64, force: bool) -> bool {
