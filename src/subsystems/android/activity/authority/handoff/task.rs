@@ -343,7 +343,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     /// Whether this Activity already asked to finish.
-    pub(super) fn leaves(&self, token: u64) -> bool {
+    pub(in super::super) fn leaves(&self, token: u64) -> bool {
         let asked = |item: &Deferred| matches!(item, Deferred::Finish(t, ..) if *t == token);
         (token == self.handoff.node() && self.top_leaves())
             || self.task.finishing.contains(&token)

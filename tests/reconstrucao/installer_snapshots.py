@@ -46,7 +46,9 @@ class InstallerSnapshots(unittest.TestCase):
     def test_slice(self):
         pilot(FRESH_COUNTER + WRITER + r'''
 struct Session{installer_package:String,id:i32}
-impl Session{fn write_info(&self,w:&mut Writer){w.i32(self.id);}}
+impl Session{
+''' + method((ANDROID / "activity/authority/package_installer/session.rs").read_text(), "belongs_to") + r'''
+fn write_info(&self,w:&mut Writer){w.i32(self.id);}}
 static PASSES:AtomicUsize=AtomicUsize::new(0);
 struct Sessions(Vec<Session>);
 impl Sessions{
@@ -54,7 +56,7 @@ impl Sessions{
 }
 struct Installer{sessions:Sessions}
 impl Installer{
-''' + method(SRC,"write_session_slice") + r'''
+''' + method((ANDROID / "activity/authority/package_installer/registry.rs").read_text(), "write_session_slice") + r'''
 }
 fn main(){
  let mut extra=0;

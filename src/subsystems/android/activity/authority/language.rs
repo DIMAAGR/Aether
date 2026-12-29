@@ -29,17 +29,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     /// `LocaleManager` of the app itself, over the same choice the language
     /// sheet makes.
     pub(super) fn answer_locales(&mut self, call: &Call<'_>) -> Parcel {
-        let mut reply = Writer::default();
-        reply.i32(0);
-        if let Err(Refusal::Exception(code, reason)) = self.locales(call, &mut reply) {
-            eprintln!(
-                "activity-authority: unanswered locale code={} reason={reason:?}",
-                call.code
-            );
-            reply = Writer::default();
-            reply.i32(code).string(&reason).i32(0);
-        }
-        Parcel::new(reply.bytes, Vec::new())
+        transport::service_reply("locale", call, |reply| self.locales(call, reply))
     }
 
     fn locales(&mut self, call: &Call<'_>, reply: &mut Writer) -> Result<(), Refusal> {

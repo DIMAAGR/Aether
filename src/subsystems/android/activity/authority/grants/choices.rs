@@ -271,6 +271,9 @@ impl<A: App> ActivityAuthority<'_, A> {
         let (token, wanted) = self.away.take().ok_or(io::ErrorKind::InvalidData)?;
         self.refresh_choices();
         self.source_answered();
+        if !self.accepts_host_result(token) {
+            return Ok(());
+        }
         let told = match wanted {
             // The settings of r1 end without a result.
             Some(request) => self.deliver(token, request, 0, None),
@@ -308,32 +311,30 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
     }
 
-    // Unlike exact alarms, a declared source can also lose approval while
-    // the app is running. Refresh even when the current answer is positive.
-    pub(in super::super) fn install_packages_allowed(&mut self) -> bool {
+    /// These choices can be revoked while the application runs. A positive
+    /// answer still needs a refresh when backed by Settings. Without a store,
+    /// nothing can change the local answer between the two reads.
+    fn revocable(&mut self, read: impl Fn(&Permissions, u32) -> Option<bool>) -> bool {
         let uid = self.start.uid;
-        if self.start.permissions.install_packages(uid).is_none() {
+        let Some(current) = read(&self.start.permissions, uid) else {
             return false;
+        };
+        if self.start.user_choices.store.is_none() {
+            return current;
         }
         self.refresh_choices();
-        self.start.permissions.install_packages(uid) == Some(true)
+        read(&self.start.permissions, uid) == Some(true)
+    }
+
+    pub(in super::super) fn install_packages_allowed(&mut self) -> bool {
+        self.revocable(Permissions::install_packages)
     }
 
     pub(in super::super) fn installs_offered(&mut self) -> bool {
-        let uid = self.start.uid;
-        if self.start.permissions.may_offer_installs(uid).is_none() {
-            return false;
-        }
-        self.refresh_choices();
-        self.start.permissions.may_offer_installs(uid) == Some(true)
+        self.revocable(Permissions::may_offer_installs)
     }
 
     pub(in super::super) fn battery_optimization_allowed(&mut self) -> bool {
-        let uid = self.start.uid;
-        if self.start.permissions.battery_optimization(uid).is_none() {
-            return false;
-        }
-        self.refresh_choices();
-        self.start.permissions.battery_optimization(uid) == Some(true)
+        self.revocable(Permissions::battery_optimization)
     }
 }

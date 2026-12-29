@@ -95,6 +95,18 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Authority and common operations](../research/reconstrucao/metodos_157a0b7f.md).** Reconciled 7,777 methods and 1,274 selectors. Both compilation views and the four public pilots passed.
+
+**2026-12-29 · [AET-252](../../tasks/252-adaptadores-comuns.md) · [Shared operations and repeated work](../research/reconstrucao/metodos_157a0b7f.md).** Six groups addressed. The revocable choice fixture needed 72 reads instead of 90 and the reply fixture 12 allocations instead of 14.
+
+**2026-12-29 · [AET-251](../../tasks/251-recursos-host.md) · [Supervisor signal dispositions](../research/reconstrucao/tdd_signal_restore.md).** Five signal pilots and one rollback control passed on synthetic Darwin calls.
+
+**2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [Observer identity and host result ownership](../research/reconstrucao/revisao_grants_74d1.md).** Six observer and host-result controls passed. Cross-process connector lifetime still requires a separate proof.
+
+**2026-12-29 · [AET-247](../../tasks/247-admissao-identidade.md) · [Session ownership and registry separation](../research/reconstrucao/tdd_owner_access.md).** One lookup for authorized abandonment and no package clone in the listing pilot. Ten local installer hunks preserved.
+
+**2026-12-29 · [AET-244](../../tasks/244-perfil-hierarquico.md) · [Instrumentation catalog plan](../research/reconstrucao/plano_catalogo_sites.md).** Found 50 static candidates for 48 labels in the sample. A source site alone cannot confirm active measurement.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Thread exit, late media and consumer identities](../research/reconstrucao/metodos_74d13878.md).** Staged source passed the combined feature check. Registered 19 more selectors for a total of 1,256.
 
 **2026-12-29 · [AET-251](../../tasks/251-recursos-host.md) · [Thread exit lock order](../research/reconstrucao/tdd_procfs_locks.md).** Five barrier and cleanup pilots passed for thread exit, rollback and wake-up.

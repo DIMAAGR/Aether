@@ -43,10 +43,12 @@ pub(crate) struct SessionControl {
     signals: Option<Signals>,
 }
 
-/// The dispositions this session replaced. One session per process.
-struct Signals([Option<libc::sighandler_t>; 3]);
+/// The supervisor must restore flags and handler masks too. Darwin's
+/// signal() only returns the pointer, losing e.g. the SA_SIGINFO convention.
+struct Signals([Option<libc::sigaction>; ENDING.len()]);
 
 static TAKEN: AtomicBool = AtomicBool::new(false);
+static RESTORE_FAILED: AtomicBool = AtomicBool::new(false);
 const ENDING: [libc::c_int; 3] = [libc::SIGINT, libc::SIGHUP, libc::SIGTERM];
 
 extern "C" fn noted(_: libc::c_int) {}
@@ -58,11 +60,16 @@ impl Signals {
     /// survive exec. The queue sees the signals under both dispositions.
     fn take(queue: &OwnedFd) -> io::Result<Option<Self>> {
         if TAKEN.swap(true, Ordering::AcqRel) {
+            if RESTORE_FAILED.load(Ordering::Acquire) {
+                return Err(io::Error::other(
+                    "falha anterior ao restaurar sinais da sessão",
+                ));
+            }
             return Ok(None);
         }
         // From here on Drop owns TAKEN and the successfully replaced prefix.
         // The caller still owns the queue and closes it on any setup error.
-        let mut saved = Self([None; 3]);
+        let mut saved = Self([None; ENDING.len()]);
         for (signal, before) in ENDING.into_iter().zip(&mut saved.0) {
             let change = libc::kevent {
                 ident: signal as _,
@@ -72,12 +79,18 @@ impl Signals {
                 data: 0,
                 udata: std::ptr::null_mut(),
             };
-            let action = match signal {
+            let handler = match signal {
                 libc::SIGTERM => noted as extern "C" fn(libc::c_int) as libc::sighandler_t,
                 _ => libc::SIG_IGN,
             };
-            // SAFETY: one initialized change on a live queue, then a
-            // disposition whose handler does nothing.
+            let action = libc::sigaction {
+                sa_sigaction: handler,
+                sa_mask: 0,
+                sa_flags: libc::SA_RESTART,
+            };
+            // SAFETY: one initialized change on a live queue, then SIG_IGN
+            // or a static one-argument C handler. Only successful sigaction
+            // initializes the previous disposition in the separate slot.
             unsafe {
                 if libc::kevent(
                     queue.as_raw_fd(),
@@ -90,25 +103,60 @@ impl Signals {
                 {
                     return Err(io::Error::last_os_error());
                 }
-                let previous = libc::signal(signal, action);
-                if previous == libc::SIG_ERR {
+                let mut previous = std::mem::MaybeUninit::uninit();
+                if libc::sigaction(signal, &action, previous.as_mut_ptr()) != 0 {
                     return Err(io::Error::last_os_error());
                 }
-                *before = Some(previous);
+                *before = Some(previous.assume_init());
             }
         }
         Ok(Some(saved))
+    }
+
+    fn force(mut self, signal: libc::c_int) -> io::Result<()> {
+        let i = ENDING
+            .iter()
+            .position(|&s| s == signal)
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        let action = libc::sigaction {
+            sa_sigaction: libc::SIG_DFL,
+            sa_mask: 0,
+            sa_flags: 0,
+        };
+        // SAFETY: this owner still holds all three dispositions. The default
+        // action is valid for the selected signal and needs no callback.
+        unsafe {
+            if libc::sigaction(signal, &action, std::ptr::null_mut()) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if libc::raise(signal) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
+        // Successful delivery can be deferred by a blocked signal. Preserve
+        // its default action even when the other dispositions are restored.
+        self.0[i] = None;
+        Ok(())
     }
 }
 
 impl Drop for Signals {
     fn drop(&mut self) {
-        for (signal, before) in ENDING.into_iter().zip(self.0) {
-            let Some(before) = before else { break };
-            // SAFETY: restores the value signal returned for this process.
-            unsafe { libc::signal(signal, before) };
+        let mut failed = false;
+        for (signal, before) in ENDING.into_iter().zip(&self.0).rev() {
+            let Some(before) = before else { continue };
+            // SAFETY: sigaction returned this entire disposition for the same signal.
+            if unsafe { libc::sigaction(signal, before, std::ptr::null_mut()) } != 0 {
+                failed = true;
+            }
         }
-        TAKEN.store(false, Ordering::Release);
+        if failed {
+            // Leave TAKEN set. A next owner could otherwise capture a
+            // temporary action as its baseline. A clean rollback is reusable.
+            RESTORE_FAILED.store(true, Ordering::Release);
+        } else {
+            TAKEN.store(false, Ordering::Release);
+        }
     }
 }
 
@@ -236,14 +284,10 @@ impl SessionControl {
         }
         if self.closing
             && let Some(signal) = signalled
+            && let Some(owner) = self.signals.take()
         {
             // The person insists. The next session collects what remains.
-            self.signals = None;
-            // SAFETY: the default disposition ends this process.
-            unsafe {
-                libc::signal(signal, libc::SIG_DFL);
-                libc::raise(signal);
-            }
+            owner.force(signal)?;
         }
         self.closing |= asked == Some(Request::Close);
         Ok(asked)

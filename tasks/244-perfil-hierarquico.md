@@ -49,3 +49,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_stages_off.md). OFF1–2 e seis controles passaram. O modo v2 ativo acrescenta uma leitura atômica por evento. Latência pendente.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_alloc_split.md). Os três destinos do alocador foram compostos. Medição real ainda pendente.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/plano_catalogo_sites.md). Plano de vínculo de sites por raiz e variante, com limites da amostra.

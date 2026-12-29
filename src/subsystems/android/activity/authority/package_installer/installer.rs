@@ -59,7 +59,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         request
             .interface(INSTALLER_DESCRIPTOR)
             .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
-        let caller_pkg = self.start.bind.package_name.clone();
+        let caller_pkg = self.start.bind.package_name.as_str();
         let caller_uid = self.start.uid;
         match call.code {
             CREATE_SESSION => {
@@ -102,7 +102,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 let id = self.installer.next_id;
                 let session = Session::create(
                     id,
-                    caller_pkg,
+                    caller_pkg.to_owned(),
                     attr_tag,
                     caller_uid,
                     params,
@@ -162,7 +162,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                     .installer
                     .sessions
                     .get(&id)
-                    .filter(|s| s.installer_package == caller_pkg)
+                    .filter(|s| s.belongs_to(caller_pkg))
                 {
                     Some(session) => {
                         reply.i32(1);
@@ -183,7 +183,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                     ));
                 }
                 reply.i32(0);
-                self.installer.write_session_slice(reply, &caller_pkg);
+                self.installer.write_session_slice(reply, caller_pkg);
             }
             GET_MY_SESSIONS => {
                 let pkg = request.string().map_err(malformed)?;
@@ -196,7 +196,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                     ));
                 }
                 reply.i32(0);
-                self.installer.write_session_slice(reply, &caller_pkg);
+                self.installer.write_session_slice(reply, caller_pkg);
             }
             GET_STAGED_SESSIONS => {
                 finish(&request)?;

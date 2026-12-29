@@ -118,6 +118,8 @@ const PRE_APPROVAL_NOT_AVAILABLE: i32 = -129;
 mod eligibility;
 mod installer;
 mod protocol;
+mod registry;
+mod session;
 mod staging;
 
 pub(super) use eligibility::silent_update_eligible;
@@ -401,33 +403,6 @@ impl PackageInstaller {
             .filter(|session| session.kept)
             .map(|session| session.staging.clone())
             .collect()
-    }
-
-    fn session_id_for_node(&self, node: u64) -> Option<i32> {
-        let offset = node.checked_sub(FIRST_SESSION_NODE)?;
-        let id = i32::try_from(offset).ok()?;
-        self.sessions.contains_key(&id).then_some(id)
-    }
-
-    fn notify(&self, app: &impl App, code: u32, payload: impl Fn(&mut Writer)) {
-        for &callback in &self.callbacks {
-            let mut w = Writer::default();
-            w.interface(CALLBACK_DESCRIPTOR);
-            payload(&mut w);
-            let _ = app.send(callback, code, Parcel::new(w.bytes, Vec::new()));
-        }
-    }
-
-    fn write_session_slice(&self, reply: &mut Writer, installer_package: &str) {
-        let matching = self
-            .sessions
-            .values()
-            .filter(|s| s.installer_package == installer_package);
-        reply.inline_list(
-            "android.content.pm.PackageInstaller$SessionInfo",
-            matching,
-            |w, session| session.write_info(w),
-        );
     }
 }
 
@@ -777,49 +752,6 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
             _ => return Err(unanswered("IPackageInstallerSession operation")),
         }
-        Ok(())
-    }
-
-    fn own_session(&self, id: i32) -> Result<&Session, Refusal> {
-        let pkg = self.start.bind.package_name.as_str();
-        self.installer
-            .sessions
-            .get(&id)
-            .filter(|s| s.installer_package == pkg)
-            .ok_or_else(|| Refusal::Exception(EX_SECURITY, format!("Unknown session {id}")))
-    }
-
-    fn own_session_mut(&mut self, id: i32) -> Result<&mut Session, Refusal> {
-        let pkg = self.start.bind.package_name.as_str();
-        self.installer
-            .sessions
-            .get_mut(&id)
-            .filter(|s| s.installer_package == pkg)
-            .ok_or_else(|| Refusal::Exception(EX_SECURITY, format!("Unknown session {id}")))
-    }
-
-    fn abandon_session(&mut self, id: i32) -> Result<(), Refusal> {
-        let pkg = self.start.bind.package_name.as_str();
-        let owned = self
-            .installer
-            .sessions
-            .get(&id)
-            .is_some_and(|s| s.installer_package == pkg);
-        if !owned {
-            return Err(Refusal::Exception(
-                EX_SECURITY,
-                format!("Unknown session {id}"),
-            ));
-        }
-        self.installer.sessions.remove(&id);
-        self.installer
-            .notify(self.app, ON_SESSION_ACTIVE_CHANGED, |w| {
-                w.i32(id).i32(0);
-            });
-        self.installer
-            .notify(self.app, ON_SESSION_FINISHED, |w| {
-                w.i32(id).i32(0);
-            });
         Ok(())
     }
 

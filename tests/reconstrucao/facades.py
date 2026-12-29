@@ -24,7 +24,8 @@ def example(module, case, dispatch=False):
             + FIXTURE + function(facade, "malformed") + "\n"
             + function(facade, "unanswered") + "\n" + function(facade, "finish") + "\n")
     if module == "content":
-        body += CONTENT
+        current = next(line for line in facade.splitlines() if line.startswith("const USER_CURRENT:"))
+        body += current + "\n" + CONTENT
     if module == "discovery":
         host = (android / "binder/host_service/contract.rs").read_text()
         body += DISCOVERY + function(host, "push_binder") + "\n" + function(host, "push_stable_binder") + "\n"

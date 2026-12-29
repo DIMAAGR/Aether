@@ -1,6 +1,16 @@
 //! Hold one channel lock through the frame, rights and reply.
 use super::*;
 
+// Both policy operations return just the status byte. Other is a complete
+// refusal here, so exchange_with_file can keep the channel open.
+fn policy_status(_: &mut UnixStream, code: u8) -> io::Result<()> {
+    match code {
+        0 => Ok(()),
+        2 => Err(io::ErrorKind::PermissionDenied.into()),
+        _ => Err(io::ErrorKind::Other.into()),
+    }
+}
+
 impl RemoteContext {
     pub(in super::super) fn new(mut channel: UnixStream) -> io::Result<Self> {
         channel.peer_addr()?;
@@ -35,11 +45,7 @@ impl RemoteContext {
     }
 
     pub(in super::super) fn require_manager_policy(&self) -> io::Result<()> {
-        self.exchange(&[REQUIRE_MANAGER_POLICY], |_, code| match code {
-            0 => Ok(()),
-            2 => Err(io::ErrorKind::PermissionDenied.into()),
-            _ => Err(io::ErrorKind::Other.into()),
-        })
+        self.exchange(&[REQUIRE_MANAGER_POLICY], policy_status)
     }
 
     pub(in super::super) fn compute_access(&self, tid: i64, request: &[u8]) -> io::Result<Vec<u8>> {
@@ -100,11 +106,7 @@ impl RemoteContext {
     }
 
     pub(in super::super) fn require_verity_policy(&self) -> io::Result<()> {
-        self.exchange(&[REQUIRE_VERITY_POLICY], |_, code| match code {
-            0 => Ok(()),
-            2 => Err(io::ErrorKind::PermissionDenied.into()),
-            _ => Err(io::ErrorKind::Other.into()),
-        })
+        self.exchange(&[REQUIRE_VERITY_POLICY], policy_status)
     }
 
     pub(in super::super) fn watch_display(&self) -> io::Result<File> {

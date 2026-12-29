@@ -81,6 +81,20 @@ mod libc {
     pub const SIG_IGN:usize=1;
     pub const SIG_DFL:usize=0;
     pub const SIG_ERR:usize=usize::MAX;
+    pub const SA_RESTART:i32=2;
+    #[derive(Clone,Copy)]
+    pub struct sigaction {pub sa_sigaction:usize,pub sa_mask:u32,pub sa_flags:i32}
+    pub unsafe fn sigaction(s:i32,next:*const sigaction,old:*mut sigaction)->i32 {
+        // Keep the original injected failures, errno writes and change counts.
+        // Full disposition fields are covered by signal_restore.
+        let before=unsafe { signal(s,(*next).sa_sigaction) };
+        if before==SIG_ERR { return -1 }
+        if !old.is_null() {
+            unsafe { old.write(sigaction {sa_sigaction:before,sa_mask:0,sa_flags:0}) }
+        }
+        0
+    }
+    pub unsafe fn raise(_:i32)->i32 { panic!("no forced delivery in registration probe") }
     pub const EVFILT_SIGNAL:i16=-6;
     pub const EV_ADD:u16=1;
     pub const EV_CLEAR:u16=32;

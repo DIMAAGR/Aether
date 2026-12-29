@@ -1,0 +1,63 @@
+# AET-249 · Autoridade de notificações, conectores e retornos do host
+
+Revisão 74d13878, fontes relativas a src/subsystems/android. Os recibos anteriores de [FAC8 e FAC10](tdd_facades.md) cobrem a fachada isolada. [DGR5](tdd_document_grants.md) era proposta de diagnóstico. Não executar os antigos para inferir a correção. Leituras de referência abaixo são da tag android-15.0.0_r1.
+
+## FAC8 · O usuário solicitado chega ao lote de notificações
+
+- `activity/authority/opening.rs:345–368` restringe a aplicação ao UID admitido da sessão. `session.rs:279–286` exige UID exato, PID principal ou companheiro, estado ativo e display. A identidade do processo não define o campo userId que acompanha o corpo da chamada.
+- `transport.rs:248–293,313–341` chama `neighbors/changes.rs:96–121 find_observed` antes da resposta. `facades/content.rs:49–102` interpreta NOTIFY em Notice::read → body, descarta user, target e package. named devolve os nomes, find_observed consulta manifest e outros provedores e pode acrescentar a autoridade ao cache. A mesma chamada segue por `facades/dispatch.rs:15–22,95–99,232–264`, que verifica descritor, passando à verificação de contexto visual em `content.rs:195–214`. Uma autoridade previamente admitida possibilita chamar changed. Este aplica autoentrega, hierarquia e lotes de 256 e envia sempre o usuário 0. A resposta com status de sucesso desencadeia tell_neighbors, que lê novamente Notice e repassa por UID para sessões unidas. No retorno `neighbors/changes.rs:173–201` filtra autoridades privadas e pode retransmitir a do próprio provedor. Nenhum desses passos recupera o campo de usuário omitido.
+- Assim a lacuna é aceitar uma solicitação de outro usuário como evento local, inclusive com propagação possível. Não foi demonstrado acesso aos dados de outro usuário. `transport.rs:5–31` também varre notícias de mídia já observada, independentemente do resultado. Distinguir essas notícias daquelas geradas pelo pedido recusado.
+- [ContentResolver](https://developer.android.com/reference/android/content/ContentResolver) e [ContentService.notifyChange:425–497](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/services/core/java/com/android/server/content/ContentService.java#425) resolvem usuário por URI antes de conferir o provedor. [handleIncomingUser:1401–1436](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/services/core/java/com/android/server/content/ContentService.java#1401) resolve USER_CURRENT, exige privilégio para USER_ALL e permissão para outros usuários, e recusa demais negativos como argumento inválido. Aqui só existe usuário 0, sem concessão de escrita entre usuários. Um lote vazio não entra no laço Android. callingPackage participa de sincronização, que a fachada não realiza. O SDK altera o tratamento legado de provedor ausente. Não criar recusa nova por pacote ou SDK, nem mudar a regra local do provedor.
+- Corte proposto em `facades/content.rs`. Centralizar a decisão de usuário após consumir o corpo completo, reutilizar USER_CURRENT de mod.rs:202. Contexto visual antes do corpo em notify, descritor e contexto também na leitura antecipada para NOTIFY. A recusa deixa named sem nomes utilizáveis e impede entrega local e reenvio. Preservar assinatura de Notice::read, erros de formato, ordem de autorização do provedor, REGISTER e UNREGISTER. A montagem CONTENT de tests/reconstrucao/facades.py passa a disponibilizar a constante do pai. Não alterar oráculos.
+
+## DGR5 · O pedido pode sobreviver à Activity
+
+- `activity/authority/documents/picker.rs:10–67` guarda token, request e tipo após a confirmação do painel. `handoff/request.rs:74–86,130–143` e `package_installer.rs:1146` guardam o retorno de Settings. `transport.rs:68–101` atende fechamento antes de colher a escolha, inclusive no mesmo turno. A resposta é assíncrona. Não há cancelamento de asking ou away em sweep ou destroyed.
+- `documents/picker.rs:133–204` consome o pedido uma vez e pode chamar hand_over antes de considerar o destinatário. Em Create isso permite criar ou truncar o arquivo escolhido e depois emitir uma concessão. deliver_result agenda o topo retomado e empilha os demais nós. Em `handoff/finish.rs:25–55,404–414,546–621` a retirada de uma Activity e a entrega ao pai restaurado não recuperam um resultado dirigido a um retirado. A lacuna é a ausência de revalidação no retorno do host. O piloto usa um contador em vez de arquivos.
+- `grants/choices.rs:270–283` deve preservar refresh_choices e source_answered uma vez até se o token de UI expirou. `package_installer.rs:1155–1169` resolve uma sessão distinta, inclusive a recusa do pedido de autorização. Descartar apenas o resultado ou NoResults da Activity inelegível. Preservar InvalidData na falta de pedido.
+- [Seletor de documentos Android](https://developer.android.com/training/data-storage/shared/documents-files), [ActivityRecord.finishActivityResults:3603–3647](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/services/core/java/com/android/server/wm/ActivityRecord.java#3603) e [sendResult:4993–5038](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/services/core/java/com/android/server/wm/ActivityRecord.java#4993) distinguem vínculo ao destinatário, concessão, entrega imediata e enfileiramento para Activity não retomada. O seletor Android pode já ter criado o documento. Evitar um efeito do host ainda pendente para uma Activity retirada é decisão de ciclo de vida local, sem alegar rollback de criação no Android.
+- Corte proposto em `documents/picker.rs` antes de hand_over e `grants/choices.rs` após tratar as decisões externas. Usar predicado comum aos dois retornos. `handoff/task.rs:333–357,385–400` define lives por associação ao topo ou a uma coberta, e leaves por saída, acabamento pendente ou diferido. Expor apenas leaves à autoridade com pub(in super::super). Não alterar a semântica geral de lives nem deliver_result ou outros consumidores. Excluir destruição, perda e drenagem iniciada. A Activity coberta viva conserva sua vez, inclusive se é o filho que está saindo. O dublê de document_grants.py precisa representar estado e fechamento para continuar montando o recorte.
+
+## FAC10 · Diagnóstico distinto, sem mudar Discovery
+
+`facades/discovery.rs:33–138` admite 64 clientes simultâneos, verifica INTERNET, instala watch e exporta FIRST_CONNECTOR_NODE mais posição. died libera o callback e desocupa o índice. O próximo connect pode reutilizar o número. O despacho de uma solicitação antiga válida encontra o callback novo pela posição. Não há descoberta de rede real. O efeito local observado em 001123.4W8TtX9d foi uma falha de operação entregue ao novo cliente.
+
+`binder/host_service/contract.rs:37–53` usa o mesmo número para nó e cookie. `binder/parcel/lifetime.rs:108–188,207–228` preserva o objeto exportado ainda referenciado e pode reutilizar o handle importado para o mesmo Arc. `activity/authority/session.rs:83–93` e `binder/host_service/registration.rs:216–242` retiram o watch e a referência do callback, não a exportação do conector. O nó vago recusa a operação com erro de cliente ausente após ler a chave. As operações sem callback conservam seu próprio caminho. Se o processo único morreu com o callback, desaparece também seu cliente. A prova da sobrevivência exige outro portador autorizado ou operação já em trânsito. Sem ela não inferir alcance remoto pela reprodução local.
+
+[NsdManager](https://developer.android.com/reference/android/net/nsd/NsdManager) e [NsdService.connect:2275–2289](https://android.googlesource.com/platform/packages/modules/Connectivity/+/refs/tags/android-15.0.0_r1/service-t/src/com/android/server/NsdService.java#2275) criam conector próprio por ligação. [Registro e remoção:1327–1346](https://android.googlesource.com/platform/packages/modules/Connectivity/+/refs/tags/android-15.0.0_r1/service-t/src/com/android/server/NsdService.java#1327) vinculam morte e mapa ao conector. Proposta separada R249-NSD1, dois endpoints sintéticos com domínio real e portador sobrevivente, contar entregas antes e depois da morte, recusa sem cliente e solicitação do conector atual. Preservar desconhecido, falta de permissão e quota simultânea. Não trocar o limite de simultâneos por um máximo vitalício de 64. Uma identidade nova por geração exigiria reservar intervalo, revisar offers, descriptor, dispatch, colisões com outros serviços e descarte da exportação.
+
+## Plano focal
+
+Pilotos inéditos, uma execução por seletor, dados sintéticos. A montagem de conteúdo usa o dispatch recortado, Reader e Writer reais, simula o provedor autorizado ao consumir named e observa a disponibilidade de Notice para repasse. A de documentos usa as decisões reais de task e a entrega real com efeitos externos substituídos. Nenhum ensaio com dispositivo, arquivo de usuário ou interface gráfica.
+
+| ID | Seletor após tests.reconstrucao. | Contrato |
+|---|---|---|
+| R249-OUS1 | observer_user.ObserverUser.test_scope | 0 e -2, pacote alternativo e nulo, target, bytes do retorno, recusa por usuário e ausência de envio |
+| R249-OUS2 | observer_user.ObserverUser.test_refusal | contexto, corpo com sobra, provedor ausente em lote misto, zero URI e nenhuma entrega parcial |
+| R249-OUS3 | observer_user.ObserverUser.test_admission | UID/PID e companheiro, isolamento de cache, identidade externa e repasse |
+| R249-DOW1 | document_owner.DocumentOwner.test_retired | token ausente ou em retirada e drenagem sem criação, concessão ou resultado |
+| R249-DOW2 | document_owner.DocumentOwner.test_settings | nenhum resultado tardio, refresh e decisão da fonte uma vez, repetição recusada |
+| R249-DOW3 | document_owner.DocumentOwner.test_live | topo, coberta, ancestral, pausa, pai em retorno, cancelamento e ordem |
+
+Validação posterior em laboratório com aplicação e provedor próprios. Em NOTIFY registrar retorno real, callbacks e seus usuários, permissão de escrita e SDK, sem criar usuário pessoal ou conceder acesso entre perfis. Em documentos distinguir cancelamento, criação já realizada no provedor, entrega à Activity viva e perda da destinatária. A ausência de efeito em painel macOS após saída é controle local. Coletar callbacks de descoberta sem tráfego externo no cenário simulado. Separar as provas locais da comparação Android e não atribuir aprovação a casos não executados.
+
+## Alterações e evidências locais
+
+Após os Reds apliquei o corte em Notice::read, checked e body, Facades::notify, document_chosen, accepts_host_result, settings_left e na visibilidade de leaves. As duas montagens auxiliares foram adaptadas conforme o plano. O diagnóstico histórico DGR5 mantém o dublê de associação e agora prevê ausência de drenagem e de encerramento pendente. DOW usa os próprios métodos lives, leaves, covered e top_leaves com estados sintéticos. Na revisão final simplifiquei a leitura do prazo opcional com is_none_or. Para reversão os cortes de conteúdo e de resultado do host são independentes. Retirar a guarda de cada um reabre o respectivo Red. Não houve alteração de política de pacote, resolução de consentimento, formato persistido ou autoridade do instalador.
+
+Recibos sob run-20261229-, com stdout, stderr e código preservados. Cada método foi selecionado isoladamente com Python 3.11 e rustc avulso.
+
+```sh
+~/.local/share/aether-context-tools/bin/evidence-run /bin/sh -c 'umask "$1"; shift; exec "$@"' sh "$(umask)" nice -n 15 python3 -B -m unittest "tests.reconstrucao.$seletor"
+```
+
+| Prova | Antes | Green | Revisão final |
+|---|---|---|---|
+| OUS1 | 055054.lzSJkggJ, 1, usuário 1 obteve sucesso | 055132.3h0gPMl4 | 055142.zuuGC8ht |
+| OUS2 | 055055.eLmOzC9f, 0, controle | 055133.gaVUuaZa | 055143.tLnQqJYe |
+| OUS3 | 055056.zhD0xi7u, 1, usuário 1 chegou à admissão simulada | 055134.SKpiUL9B | 055143.MVJi6Y1Y |
+| DOW1 | 055056.roQZ9qOG, 1, uma chamada a hand_over para token ausente | 055134.amroCzND | 055144.iz37PgkF |
+| DOW2 | 055056.OwhdDXhD, 1, resultado de Settings retido para token ausente | 055134.cHq75whQ | 055144.fbodwRtW |
+| DOW3 | 055057.JqtU55sx, 0, controle de entregas legítimas | 055135.ZQPiuOgZ | 055144.NRP4U2i1 |
+
+Green e revisão final retornaram 0 em cada seletor. Não houve alteração do cadastro central, compilação Cargo, execução de legado ou ensaio de FAC10 nesta unidade. As consultas direcionadas ao índice e o processamento local de inventários e erros usaram Context Mode, com RTK para revisão e resumo Git. Excertos exatos foram conferidos nos fontes locais e no upstream da tag. A sincronização do lote cabe ao coordenador.

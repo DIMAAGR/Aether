@@ -55,13 +55,8 @@ const INTERNET: &str = "android.permission.INTERNET";
 
 // One byte on the existing private stdin pipe, before the linker. Never
 // buffer bytes intended for the guest or give it a second control channel.
-pub(super) fn wait_for_activity(mut input: impl Read) -> io::Result<()> {
-    let mut command = [0];
-    input.read_exact(&mut command)?;
-    if command != [RUN_ACTIVITY] {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    Ok(())
+pub(super) fn wait_for_activity(input: impl Read) -> io::Result<()> {
+    expect_control_byte(input, RUN_ACTIVITY)
 }
 
 /// The words a killed app is reported with. The kernel ends it at the limit, so

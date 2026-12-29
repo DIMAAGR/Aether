@@ -26,6 +26,16 @@ fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
+// The next byte belongs to the caller's protocol. Do not buffer past this one.
+fn expect_control_byte(mut input: impl Read, expected: u8) -> io::Result<()> {
+    let mut byte = [0];
+    input.read_exact(&mut byte)?;
+    if byte != [expected] {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(())
+}
+
 fn identity(directory: &File) -> io::Result<[u8; 16]> {
     private_files::read_object(directory, b"identity", 16)?
         .0

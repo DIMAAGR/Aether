@@ -198,7 +198,12 @@ fn main(){
         authority = ROOT / "src/subsystems/android/activity/authority"
         docs = leaf("documents", "picker")
         grants = leaf("grants", "choices")
-        pilot(CALLBACKS
+        pilot(CALLBACKS.replace("Resumed, Pausing", "Resumed, Pausing, Destroying, Destroyed, Lost")
+              .replace("struct Owner{", "struct Owner{drain:Option<Drain>,")
+              .replace("impl Owner{", """struct Drain{deadline:Option<u64>}
+impl Owner{
+    fn leaves(&self,_:u64)->bool{false}
+""")
               + part(docs, "    pub(super) fn document_chosen(", "    fn hand_over(")
               + part(docs, "    pub(super) fn deliver(", "\n}\n")
               + part(grants, "    pub(super) fn settings_left(", "    /// Read the record again")
@@ -262,14 +267,15 @@ impl Permissions{
     fn may_offer_installs(&self,id:u32)->Option<bool>{self.lookup(id,2)}
     fn battery_optimization(&self,id:u32)->Option<bool>{self.lookup(id,3)}
 }
-struct Start{permissions:Permissions,uid:u32}
+struct Choices{store:Option<()>}
+struct Start{permissions:Permissions,uid:u32,user_choices:Choices}
 struct Owner{start:Start,refreshes:usize,next:Option<bool>}
 impl Owner{
     fn new(value:Option<bool>,next:Option<bool>,index:usize)->Self{
-        Self{start:Start{uid:42,permissions:Permissions{value,index,reads:Cell::new(0)}},
+        Self{start:Start{uid:42,user_choices:Choices{store:Some(())},permissions:Permissions{value,index,reads:Cell::new(0)}},
             refreshes:0,next}
     }
-    fn refresh_choices(&mut self){self.refreshes+=1;self.start.permissions.value=self.next;}
+    fn refresh_choices(&mut self){if self.start.user_choices.store.is_some(){self.refreshes+=1;self.start.permissions.value=self.next;}}
 """
 
 CALLBACKS = r"""

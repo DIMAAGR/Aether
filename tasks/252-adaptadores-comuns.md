@@ -37,3 +37,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_android_session.md). E58 com posse do canal em erro e sucesso, pré-condições e gramática separadas e uma leitura de cada tabela na entrada.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_copy_audit.md). Comparação por conteúdo mostrou seis grupos residuais incluindo o deslocamento de E34.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_157a0b7f.md). Sete pilotos, seis grupos. Preservadas políticas, efeitos e diagnósticos dos dois serviços.

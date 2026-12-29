@@ -133,6 +133,9 @@ impl<A: App> ActivityAuthority<'_, A> {
     pub(in super::super) fn document_chosen(&mut self, path: Option<PathBuf>) -> io::Result<()> {
         let (token, request, asked) =
             (self.documents.asking.take()).ok_or(io::ErrorKind::InvalidData)?;
+        if !self.accepts_host_result(token) {
+            return Ok(());
+        }
         let answer = path.and_then(|path| match self.hand_over(&path, asked) {
             Ok(intent) => Some(intent),
             Err(error) => {
@@ -145,6 +148,19 @@ impl<A: App> ActivityAuthority<'_, A> {
             eprintln!("documents: result not delivered: {reason}");
         }
         Ok(())
+    }
+
+    // The panel can return during a handoff or after the host requested
+    // shutdown. Check before creating a file or granting its URI. A covered
+    // Activity still owns its result until it starts finishing.
+    pub(in super::super) fn accepts_host_result(&self, token: Token) -> bool {
+        let Token::Node(node) = token else {
+            return false;
+        };
+        !matches!(self.state, State::Destroying | State::Destroyed | State::Lost)
+            && self.drain.as_ref().is_none_or(|drain| drain.deadline.is_none())
+            && self.lives(token)
+            && !self.leaves(node)
     }
 
     fn hand_over(&mut self, path: &Path, asked: Asked) -> io::Result<Intent> {

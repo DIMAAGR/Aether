@@ -18,6 +18,34 @@ use crate::subsystems::{
 };
 use std::{io, io::Write};
 
+/// # Safety
+/// The caller must uphold the selected profile's image and process requirements.
+unsafe fn probe_entry(
+    bytes: &[u8],
+    profile: Profile,
+    resolve: impl FnOnce(&str) -> io::Result<Option<Vec<u8>>>,
+    arg: &str,
+    env: &str,
+    out: &mut impl Write,
+) -> Result<i64, Box<dyn std::error::Error>> {
+    // SAFETY: admission gets the original profile and images. Both arrays
+    // remain in scope for the synchronous call.
+    unsafe {
+        probe_impl(
+            bytes,
+            profile,
+            resolve,
+            Invocation {
+                argv: &["aether-entry", arg],
+                env: &[env],
+                stack_pages: 4,
+                cwd: "/",
+            },
+            out,
+        )
+    }
+}
+
 /// Mede apenas as imagens próprias da prova e o bootstrap upstream identificado.
 /// O resolvedor recebe o caminho PT_INTERP no ambiente Android.
 ///
@@ -33,20 +61,7 @@ pub unsafe fn probe(
     out: &mut impl Write,
 ) -> Result<i64, Box<dyn std::error::Error>> {
     // SAFETY: encaminha as mesmas imagens e o contrato da função pública.
-    unsafe {
-        probe_impl(
-            bytes,
-            Profile::Tls,
-            resolve,
-            Invocation {
-                argv: &["aether-entry", arg],
-                env: &[env],
-                stack_pages: 4,
-                cwd: "/",
-            },
-            out,
-        )
-    }
+    unsafe { probe_entry(bytes, Profile::Tls, resolve, arg, env, out) }
 }
 
 /// Controle sem adaptação da AET-012. Serve para comparar a mesma carga.
@@ -61,20 +76,7 @@ pub unsafe fn measure_original_prefix(
     out: &mut impl Write,
 ) -> Result<i64, Box<dyn std::error::Error>> {
     // SAFETY: o driver valida os mesmos bytes e a ABI cooperativa.
-    unsafe {
-        probe_impl(
-            bytes,
-            Profile::Original,
-            resolve,
-            Invocation {
-                argv: &["aether-entry", arg],
-                env: &[env],
-                stack_pages: 4,
-                cwd: "/",
-            },
-            out,
-        )
-    }
+    unsafe { probe_entry(bytes, Profile::Original, resolve, arg, env, out) }
 }
 
 /// Executa o bootstrap no filho dedicado. Uma syscall desconhecida encerra o filho.
@@ -93,16 +95,12 @@ pub unsafe fn bootstrap_worker(
 ) -> Result<i64, Box<dyn std::error::Error>> {
     // SAFETY: a entrada está limitada à fixture de bootstrap identificada por hash.
     unsafe {
-        probe_impl(
+        probe_entry(
             bytes,
             Profile::LinuxWorker { tls, trace },
             resolve,
-            Invocation {
-                argv: &["aether-entry", arg],
-                env: &[env],
-                stack_pages: 4,
-                cwd: "/",
-            },
+            arg,
+            env,
             out,
         )
     }

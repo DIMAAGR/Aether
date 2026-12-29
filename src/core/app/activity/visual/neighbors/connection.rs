@@ -124,12 +124,7 @@ pub(super) fn greet(mut session: UnixStream, own: &str) -> io::Result<Vec<UnixSt
 }
 
 pub(super) fn expect(session: &mut UnixStream, byte: u8) -> io::Result<()> {
-    let mut answer = [0];
-    session.read_exact(&mut answer)?;
-    if answer != [byte] {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    Ok(())
+    expect_control_byte(session, byte)
 }
 
 pub(super) fn greeting(session: &mut UnixStream) -> io::Result<(String, Vec<UnixStream>)> {

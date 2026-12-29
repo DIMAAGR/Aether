@@ -1,5 +1,31 @@
 use super::*;
 
+pub(super) fn service_reply(
+    service: &'static str,
+    call: &Call<'_>,
+    answer: impl FnOnce(&mut Writer) -> Result<(), Refusal>,
+) -> Parcel {
+    // Restricted to value replies without offsets, files or references.
+    let mut reply = Writer::default();
+    reply.i32(0);
+    if let Err(Refusal::Exception(code, reason)) = answer(&mut reply) {
+        eprintln!(
+            "activity-authority: unanswered {service} code={} reason={reason:?}",
+            call.code
+        );
+        // Drop any partial payload, retaining at most the small allocation
+        // used for the status and a scalar result if finish rejected input.
+        const SCALAR_CAPACITY: usize = 16;
+        if reply.bytes.capacity() <= SCALAR_CAPACITY {
+            reply.bytes.clear();
+        } else {
+            reply = Writer::default();
+        }
+        reply.i32(code).string(&reason).i32(0);
+    }
+    Parcel::new(reply.bytes, Vec::new())
+}
+
 impl<A: App> ActivityAuthority<'_, A> {
     /// Follows the shared storage while the app observes its media.
     fn tell_media_observers(&mut self) {

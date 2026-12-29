@@ -51,10 +51,33 @@ impl Notice {
     pub(crate) fn read(call: &Call<'_>) -> io::Result<Self> {
         let mut request = Reader::with_objects(call.parcel, call.objects);
         request.interface(DESCRIPTOR)?;
-        Self::body(&mut request)
+        Self::checked(call, &mut request).map_err(|_| io::ErrorKind::InvalidData.into())
     }
 
-    fn body(request: &mut Reader<'_>) -> io::Result<Self> {
+    // The authority cache and neighbor forwarding use the same admission
+    // as dispatch. This profile has only user zero and no cross-user grants.
+    fn checked(call: &Call<'_>, request: &mut Reader<'_>) -> Result<Self, Refusal> {
+        if !crate::android::binder::FixturePrincipal::matches_visual_context(call.security_context)
+        {
+            return Err(Refusal::Exception(
+                EX_SECURITY,
+                "notice outside session".into(),
+            ));
+        }
+        let (notice, user) = Self::body(request).map_err(malformed)?;
+        // ContentService.handleIncomingUser applies per URI, after decoding.
+        if !notice.uris.is_empty() && !matches!(user, 0 | USER_CURRENT) {
+            let code = if user < USER_CURRENT {
+                EX_ILLEGAL_ARGUMENT
+            } else {
+                EX_SECURITY
+            };
+            return Err(Refusal::Exception(code, "invalid notice user".into()));
+        }
+        Ok(notice)
+    }
+
+    fn body(request: &mut Reader<'_>) -> io::Result<(Self, i32)> {
         let invalid = || io::Error::from(io::ErrorKind::InvalidData);
         let count = usize::try_from(request.i32()?).map_err(|_| invalid())?;
         if count > MAX_CHANGES {
@@ -70,17 +93,18 @@ impl Notice {
         let observer = request.nullable_handle()?;
         let wants_self = request.i32()? != 0;
         let flags = request.i32()?;
-        let _user = request.i32()?;
+        let user = request.i32()?;
         let _target = request.i32()?;
         let _package = request.nullable_string()?;
         if !request.is_empty() {
             return Err(invalid());
         }
-        Ok(Self {
+        let notice = Self {
             uris,
             from: observer.map(|observer| (observer, wants_self)),
             flags,
-        })
+        };
+        Ok((notice, user))
     }
 }
 
@@ -198,14 +222,7 @@ impl<A: App> Facades<'_, A> {
         call: &Call<'_>,
         request: &mut Reader<'_>,
     ) -> Result<(), Refusal> {
-        if !crate::android::binder::FixturePrincipal::matches_visual_context(call.security_context)
-        {
-            return Err(Refusal::Exception(
-                EX_SECURITY,
-                "notice outside session".into(),
-            ));
-        }
-        let notice = Notice::body(request).map_err(malformed)?;
+        let notice = Notice::checked(call, request)?;
         if let Some(uri) = (notice.uris.iter()).find(|uri| !self.knows_authority(uri)) {
             return Err(no_provider(uri));
         }

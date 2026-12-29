@@ -34,17 +34,7 @@ pub(crate) fn known(code: u32) -> bool {
 
 impl<A: App> ActivityAuthority<'_, A> {
     pub(super) fn answer_ui_mode(&self, call: &Call<'_>) -> Parcel {
-        let mut reply = Writer::default();
-        reply.i32(0);
-        if let Err(Refusal::Exception(code, reason)) = self.ui_mode(call, &mut reply) {
-            eprintln!(
-                "activity-authority: unanswered uimode code={} reason={reason:?}",
-                call.code
-            );
-            reply = Writer::default();
-            reply.i32(code).string(&reason).i32(0);
-        }
-        Parcel::new(reply.bytes, Vec::new())
+        transport::service_reply("uimode", call, |reply| self.ui_mode(call, reply))
     }
 
     fn ui_mode(&self, call: &Call<'_>, reply: &mut Writer) -> Result<(), Refusal> {
