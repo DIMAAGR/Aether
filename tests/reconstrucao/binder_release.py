@@ -1,6 +1,7 @@
 """AET-165. Translated objects, posts and final ownership in an isolated broker."""
 import unittest
 
+from .studio_sources import collector_source
 from .selecao import ROOT, pilot
 
 
@@ -247,7 +248,7 @@ broken.finish_observation().unwrap();
         import json
         import tempfile
         from pathlib import Path
-        from .offer_report import CASES, STUDIO, BrokerReader
+        from .offer_report import CASES, BrokerReader
 
         with tempfile.TemporaryDirectory() as tmp:
             directory = json.dumps(tmp, ensure_ascii=False)
@@ -267,7 +268,7 @@ for held in [false,true] {
     fs::copy("trace",dir.join(if held {"held"} else {"free"})).unwrap();
 }
 """)
-            collector = (STUDIO / "collect.rs").read_text().split("#[cfg(test)]\nmod tests {", 1)[0]
+            collector = collector_source().split("#[cfg(test)]\nmod tests {", 1)[0]
             probe = r"""
 #[test]
 fn producer() {

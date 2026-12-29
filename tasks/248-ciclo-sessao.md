@@ -53,3 +53,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_visual_code.md). Contratos de código e dispatch separados com a posse explícita no pai.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_module_identity.md). Os quatro controles sintáticos passaram. A transferência ainda exige conferência pelo compilador.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_binder_migration.md). Corte do domínio Binder com sete origens contendo legado. Listas idênticas antes e depois, WIRE4 passou em 034148.kMItndY6.

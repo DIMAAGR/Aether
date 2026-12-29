@@ -17,7 +17,7 @@ class Trace(unittest.TestCase):
         self.assertEqual(select(ROOT / "tests/reconstrucao/cases.tsv", "R165-ADM1")[0], target)
 
     def test_worker_scope(self):
-        grants = (ROOT / "src/core/app/activity/binder_grants.rs").read_text()
+        grants = (ROOT / "src/core/app/activity/binder_domain/grants.rs").read_text()
         hosted = (ROOT / "src/hosted.rs").read_text()
         start = grants.index("pub(super) fn configure(")
         selection = grants[start:grants.index("fn internal_vold(", start)]

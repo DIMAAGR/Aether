@@ -6,11 +6,11 @@
 //! calls of the same code are not recorded (see AET-165).
 use crate::{
     journal::clean,
-    sessions::{BROKER_LOGS, FileVersion, Frames, Session, broker_lines, optional_version, session_dir},
+    limited_file::{self, FileVersion},
+    sessions::{BROKER_LOGS, Frames, Session, optional_version, session_dir},
     windows::{self, Presentation, Scene},
 };
 use std::{
-    fs::File,
     io::{self, Read},
     path::{Path, PathBuf},
 };
@@ -120,7 +120,9 @@ impl ReleaseLog {
                 self.invalid = true;
                 return;
             };
-            if self.previous != 0 || self.report.partial || self.report.verified
+            if self.previous != 0
+                || self.report.partial
+                || self.report.verified
                 || offered_us < self.last_us.max(services.until)
             {
                 self.invalid = true;
@@ -185,8 +187,10 @@ impl ReleaseLog {
         let pid = take("pid=")?.parse::<i32>().ok()?;
         let name = take("name=")?;
         let ordinal = take("offer=")?.parse::<usize>().ok()?;
-        if kind != "binder-release" || ordinal <= self.previous
-            || take("proof=")? != "unreferenced" || fields.next().is_some()
+        if kind != "binder-release"
+            || ordinal <= self.previous
+            || take("proof=")? != "unreferenced"
+            || fields.next().is_some()
         {
             return None;
         }
@@ -261,7 +265,7 @@ impl FocusVersion {
             match name {
                 "preview.stdout" => {
                     let mut bytes = Vec::new();
-                    file.take(windows::LIMIT).read_to_end(&mut bytes)?;
+                    file.take(limited_file::LIMIT).read_to_end(&mut bytes)?;
                     result.presentation = Presentation::from_bytes(&bytes);
                     if let Some(out) = frames.take()
                         && meta.len() == bytes.len() as u64
@@ -280,23 +284,25 @@ impl FocusVersion {
                     let document = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
                     if let Some(log) = releases.as_deref_mut() {
                         log.quickcore = bytes.len() as u64 == meta.len()
-                            && document.as_ref().is_some_and(|v| v["regime"] == "quickcore");
+                            && document
+                                .as_ref()
+                                .is_some_and(|v| v["regime"] == "quickcore");
                     }
                     result.ownership = document.as_ref().and_then(Ownership::from_json);
                 }
                 _ => {
-                    let mut source = releases.as_deref_mut().filter(|_| name == "authority.stderr");
-                    let mut bytes = 0;
-                    broker_lines(file, |line| {
+                    let mut source = releases
+                        .as_deref_mut()
+                        .filter(|_| name == "authority.stderr");
+                    let complete = limited_file::broker_lines(file, meta.len(), |line| {
                         let offered = result.services.record(&mut index, line);
                         if let Some(log) = source.as_deref_mut() {
-                            bytes += line.len() as u64;
                             log.accept(line, offered, &result.services);
                         }
                         scene.record(line);
                     })?;
                     if let Some(log) = source {
-                        log.invalid |= bytes != meta.len();
+                        log.invalid |= !complete;
                     }
                 }
             }
@@ -387,18 +393,16 @@ impl Services {
         let mut all = Self::default();
         let mut index = Vec::new();
         for file in BROKER_LOGS {
-            all.file(&mut index, &session.path.join(file));
+            if all.file(&mut index, &session.path.join(file)).is_err() {
+                return Self::default();
+            }
         }
         all
     }
-    fn file(&mut self, index: &mut Vec<usize>, path: &Path) {
-        if !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
-            return;
-        }
-        let Ok(file) = File::open(path) else { return };
-        let _ = broker_lines(file, |line| {
+    fn file(&mut self, index: &mut Vec<usize>, path: &Path) -> io::Result<()> {
+        limited_file::broker(path, |line| {
             self.record(index, line);
-        });
+        })
     }
     fn record(&mut self, index: &mut Vec<usize>, line: &[u8]) -> Option<(usize, i32, u64)> {
         if !line.starts_with(b"binder-") || line.starts_with(b"binder-release") {
@@ -446,7 +450,11 @@ impl Services {
                 }
             }
             Observation::First(role, code) => {
-                match s.clients.iter_mut().find(|c| c.pid == pid && c.role == role) {
+                match s
+                    .clients
+                    .iter_mut()
+                    .find(|c| c.pid == pid && c.role == role)
+                {
                     Some(c) if !c.codes.contains(&code) => c.codes.push(code),
                     Some(_) => (),
                     None => s.clients.push(Client {
@@ -528,7 +536,9 @@ fn observation(line: &str) -> Option<(&str, u64, i32, Observation<'_>)> {
     if pid <= 0
         || name.is_empty()
         || name.len() > 127
-        || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-/".contains(&b))
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-/".contains(&b))
     {
         return None;
     }

@@ -12,8 +12,8 @@ def source(name):
 
 
 def scope_case(case):
-    grants = source("binder_grants")
-    services = source("binder_services")
+    grants = source("binder_domain/grants")
+    services = source("binder_domain/services")
     code = grants[grants.index('            "health" =>'):grants.index('            "manager" |')]
     begin = services.index("pub(super) struct Profile")
     base = services[begin:services.index("    pub(super) fn command(")]
@@ -114,8 +114,9 @@ class TraceDecision(unittest.TestCase):
     def test_plan(self):
         # Count only repeated selection passes. Creating a distinct command
         # still requires propagating the permitted environment and removals.
-        domain = source("binder_domain").split("#[cfg(test)]")[0]
-        artd = source("artd").split("#[cfg(test)]")[0]
+        domain = "\n".join(source("binder_domain/" + name).split("#[cfg(test)]")[0]
+                           for name in ("mod", "participants", "broker"))
+        artd = source("binder_domain/artd").split("#[cfg(test)]")[0]
         repeated = [len(re.findall(r"\.get_envs\(\)\s*\.any\(", s)) for s in (domain, artd)]
         scope_case(r'''
         for role in ["installd","apexd","gatekeeperd","keystore","vold"] {

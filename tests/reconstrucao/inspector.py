@@ -58,7 +58,7 @@ class Inspector(unittest.TestCase):
 
     def test_one_collector_per_request(self):
         from .selecao import pilot
-        studio = (PAGES.parent / "studio.rs").read_text()
+        studio = (PAGES.parent / "studio/navigation.rs").read_text()
         def method(name):
             at = studio.index(f"    pub fn {name}(")
             return studio[at:studio.index("\n    }", at)+6]
@@ -100,7 +100,7 @@ fn main(){
         self.assertNotIn("key(r) == *k", logs)
         self.assertNotIn("key(o) != key(r)", logs)
         self.assertEqual(logs.split("fn record(", 1)[1].count("r.gate()"), 1)
-        studio = (PAGES.parent / "studio.rs").read_text()
+        studio = (PAGES.parent / "studio/updates.rs").read_text()
         acquire = studio.split("pub fn acquire(", 1)[1].split("pub fn go(", 1)[0]
         self.assertEqual(acquire.count("self.want()"), 1)
         self.assertIn("want.held.retain", acquire)

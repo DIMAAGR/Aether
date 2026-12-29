@@ -126,7 +126,8 @@ class Stop(unittest.TestCase):
 
     def test_one_return_code_per_reply(self):
         root = ROOT / "src/core/app/activity"
-        files = ["binder_policy", "app_worker", "binder_services", "installer", "child_sample"]
+        files = ["binder_policy", "app_worker", "binder_domain/services",
+                 "binder_domain/installer", "binder_domain/child_sample"]
         for name in files:
             text = (root / f"{name}.rs").read_text()
             with self.subTest(name=name):

@@ -156,3 +156,5 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_6ffb8fe2.md). 7.744 decisões, 972 seletores, 21 redistribuições com destinos presentes, 18 parciais, 91 ausentes. Continuidade da fase 3.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_3d393b00.md). 7.744 decisões e 990 seletores cadastrados. 24 de 130 redistribuições têm todos os endereços. Fase 3 em andamento.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_d2043649.md). 7.746 decisões e 1.010 seletores registrados. 37 de 130 redistribuições têm todos os destinos e 16 estão parciais.

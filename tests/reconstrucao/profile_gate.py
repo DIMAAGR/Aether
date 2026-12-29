@@ -13,6 +13,7 @@ COMMON = r"""
 #![allow(dead_code, unused_imports, unused_macros)]
 mod core {
     pub mod contracts {
+        #[path="@SRC@/core/contracts/profile_storage.rs"] pub mod profile_storage;
         #[path="@SRC@/core/contracts/telemetry.rs"] pub mod telemetry;
     }
     pub mod services {
@@ -59,7 +60,7 @@ def compile_and_run(body):
 def grant_probe():
     hooks = source("visual/profiling")
     ticket = hooks[hooks.index("use crate::core::contracts"):hooks.index("\nimpl Ticket {\n    ///")]
-    grant = source("binder_grants")
+    grant = source("binder_domain/grants")
     health = grant[grant.index('            "health" =>'):grant.index('            "manager" |')]
     return r"""
 use std::{path::Path,process::Command};

@@ -14,7 +14,7 @@ def sample_prelude():
     platform = (ROOT / "src/platforms/macos/process.rs").read_text()
     start = platform.index("pub(crate) fn child_usage(")
     observe = platform[start:platform.index("\n}", start) + 2]
-    app = (ROOT / "src/core/app/activity/child_sample.rs").read_text()
+    app = (ROOT / "src/core/app/activity/binder_domain/child_sample.rs").read_text()
     encode = app[app.index("use super::*;"):app.index("pub(in crate::core::app::activity) fn activity")]
     encode = encode.replace("use crate::core::contracts::diagnostic_event::ChildEvent;", "")
     program = FRESH_COUNTER + r"""

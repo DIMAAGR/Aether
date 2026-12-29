@@ -8,8 +8,9 @@ STUDIO = ROOT / "interfaces/studio/src"
 
 
 def query(case):
-    src = (STUDIO / "collect.rs").read_text()
-    selector = src[src.index("pub fn default<'a>"):src.index("/// What one session recorded")]
+    src = (STUDIO / "collect/session.rs").read_text()
+    selector = src[src.index("pub fn default<'a>"):src.index("impl Collector {")]
+    selector = selector.replace("pub(super) fn id(", "fn id(")
     if "enum SessionChoice" in selector:
         adapter = r"""
 type Target = SessionChoice;
@@ -86,8 +87,8 @@ class SessionSelection(unittest.TestCase):
 """)
 
     def test_navigation(self):
-        collect = (STUDIO / "collect.rs").read_text()
-        studio = (STUDIO / "studio.rs").read_text()
+        collect = (STUDIO / "collect/session.rs").read_text()
+        studio = (STUDIO / "studio/updates.rs").read_text()
         pages = STUDIO / "pages"
         qgk = (pages / "qgk.rs").read_text()
         logs = (pages / "logs.rs").read_text()
@@ -109,7 +110,9 @@ class SessionSelection(unittest.TestCase):
         self.assertIn("inspector(", focus)
         self.assertIn("self.focus.1.path == s.path", focus)
         self.assertIn("focus.path != s.path", services)
-        scope = collect.split("fn logs(", 1)[1].split("pub fn watched(", 1)[0]
+        reader = (STUDIO / "collect/mod.rs").read_text()
+        scope = reader.split("fn logs(", 1)[1].split("pub fn watched(", 1)[0]
+        scope += collect.split("fn log_sources", 1)[1].split("fn focus_session(", 1)[0]
         self.assertIn("Scope::Exact", scope)
         self.assertIn("s.path == *path", scope)
 

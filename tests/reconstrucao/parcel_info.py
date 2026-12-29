@@ -10,7 +10,15 @@ def example(case):
     android = ROOT / "src/subsystems/android"
     binder = android / "binder"
     package = android / "package"
-    source = (package / "parcel_info.rs").read_text()
+    owner = package / "parcel_info"
+    source = (owner / "mod.rs").read_text().split("#[cfg(test)]\nmod tests {")[0]
+    for module in ["application", "permission", "primitives", "replies", "resolution"]:
+        child = (owner / (module + ".rs")).read_text()
+        if module == "resolution":
+            child = child.replace("fn write_filter(", "pub(super) fn write_filter(")
+        source = source.replace(f"mod {module};", "mod " + module + "{\n" + child + "\n}")
+    source += "\nuse crate::{bundle,wire::Writer,manifest::ServiceFilter};\n"
+    source += "use {primitives::Out, resolution::write_filter};\n"
     wire = (binder / "wire.rs").read_text()
     limit = next(l for l in (binder / "parcel.rs").read_text().splitlines() if "const MAX_PARCEL:" in l)
     wire = counter(wire, "pub(crate) fn string8(&mut self, value: Option<&str>) -> &mut Self {", "STRINGS")

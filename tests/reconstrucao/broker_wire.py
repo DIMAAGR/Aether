@@ -168,13 +168,13 @@ fn main()->io::Result<()> {
 ''')
 
     def test_handoff(self):
-        domain = (APP / "binder_domain.rs").read_text()
+        domain = (APP / "binder_domain/participants.rs").read_text()
         hosted = (ROOT / "src/hosted.rs").read_text()
         self.assertIn('"session-broker"', domain)
         self.assertIn('"binder-domain"', hosted)
         self.assertIn("m03::broker(rest)", hosted)
         self.assertIn("aether::activity::session_broker(rest)", hosted)
-        launch = domain.split("pub(super) fn launch(", 1)[1]
+        launch = domain.split("pub(in super::super) fn launch(", 1)[1]
         self.assertLess(launch.index("Service::prepare"), launch.index("grant_trace("))
         self.assertLess(launch.index("grant_trace("), launch.index("command.spawn()"))
         source = (ROOT / "src/platforms/macos/process.rs").read_text()

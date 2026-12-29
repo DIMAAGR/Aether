@@ -29,3 +29,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_permissions_json.md). PERM1 a PERM3 e VERB1 a VERB2 aprovados. Reuso do hexadecimal e da palavra inicial da CLI antes da tradução. Sem lançamento do Settings.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_permissions_text.md). R252-TXT1 a TXT3 passaram. Mantidos estados, erros e gramática, sem formatar em temporário por linha.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_limited_file.md). E28 e histórico do Admin. Pilotos de leitura, link, FIFO, troca e limite passaram.

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 
-ICON = Path(__file__).resolve().parents[2] / "src/subsystems/android/package/icon.rs"
+ICON = Path(__file__).resolve().parents[2] / "src/subsystems/android/package/icon"
 
 PRELUDE = r'''
 #![allow(dead_code)]
@@ -92,10 +92,14 @@ fn path_paints() {
 
 class IconCost(unittest.TestCase):
     def run_case(self, name):
-        source = ICON.read_text()
-        types = source[source.index("struct Source"):source.index("const ICON:")]
+        common = (ICON / "mod.rs").read_text()
+        source = (ICON / "metadata.rs").read_text()
+        vector = (ICON / "vector.rs").read_text()
+        types = common[common.index("struct Source"):common.index("fn resolve(")]
         layer = source[source.index("let layer ="):source.index("background = Some(layer")]
-        drawing = source[source.index("fn check_png"):source.index("#[cfg(test)]")]
+        drawing = source[source.index("fn check_png"):]
+        drawing += common[common.index("fn attr<"):common.index("#[cfg(test)]\nmod tests")]
+        drawing += vector[vector.index("fn color("):].replace("pub(super) fn ", "fn ")
         # Count attribute lookups at the common entry, including the budget check.
         start = drawing.index("{", drawing.index("fn attr<")) + 1
         counter = 'if matches!(name,"fillColor"|"strokeColor"){COLORS.fetch_add(1,Relaxed);}'

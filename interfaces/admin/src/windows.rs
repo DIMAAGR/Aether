@@ -4,14 +4,12 @@
 //! SurfaceFlinger narrates its scene in the SystemServer regime. In the
 //! regimes that compose directly only the presenter and the app write, so the
 //! scene is absent there. Absent is not an empty scene.
-use crate::{journal::clean, sessions::Session};
+use crate::{journal::clean, limited_file, sessions::Session};
 use std::{
     fs::File,
     io::{self, Read},
     path::Path,
 };
-
-pub(crate) const LIMIT: u64 = 32 << 20;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Layer {
@@ -100,16 +98,12 @@ impl Scene {
     pub fn read(session: &Session) -> Option<Self> {
         let mut s = Self::default();
         for f in crate::sessions::BROKER_LOGS {
-            s.file(&session.path.join(f));
+            s.file(&session.path.join(f)).ok()?;
         }
         (!s.layers.is_empty()).then_some(s)
     }
-    fn file(&mut self, path: &Path) {
-        if !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
-            return;
-        }
-        let Ok(f) = File::open(path) else { return };
-        let _ = crate::sessions::broker_lines(f, |line| self.record(line));
+    fn file(&mut self, path: &Path) -> io::Result<()> {
+        limited_file::broker(path, |line| self.record(line))
     }
     pub(crate) fn record(&mut self, line: &[u8]) {
         if line.starts_with(b"surfaceflinger: ") {
@@ -285,12 +279,12 @@ pub struct Presentation {
 impl Presentation {
     /// Nothing when the session never opened a presenter.
     pub fn read(session: &Session) -> Option<Self> {
-        let f = File::open(session.path.join("preview.stdout")).ok()?;
+        let (f, _) = limited_file::regular(&session.path.join("preview.stdout")).ok()?;
         Self::from_file(f).ok().flatten()
     }
     pub(crate) fn from_file(f: File) -> io::Result<Option<Self>> {
         let mut bytes = Vec::new();
-        f.take(LIMIT).read_to_end(&mut bytes)?;
+        f.take(limited_file::LIMIT).read_to_end(&mut bytes)?;
         Ok(Self::from_bytes(&bytes))
     }
     pub(crate) fn from_bytes(bytes: &[u8]) -> Option<Self> {
@@ -394,7 +388,7 @@ fn sentence(l: &str) -> String {
 
 /// Lifecycle lines the app worker writes in every regime.
 pub fn lifecycle(session: &Session) -> Vec<(String, String)> {
-    let Ok(f) = File::open(session.path.join("activity-probe.stdout")) else {
+    let Ok((f, _)) = limited_file::regular(&session.path.join("activity-probe.stdout")) else {
         return vec![];
     };
     lifecycle_file(f).0

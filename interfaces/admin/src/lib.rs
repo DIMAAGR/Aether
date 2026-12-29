@@ -20,6 +20,7 @@ pub mod history;
 pub mod host;
 pub mod journal;
 pub mod library;
+mod limited_file;
 pub mod meter;
 pub mod records;
 pub mod runs;

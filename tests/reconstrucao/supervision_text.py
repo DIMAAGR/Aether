@@ -100,7 +100,7 @@ def harness():
         + "\n} }\npub use guest::GuestLog;\nmod receipt {\n"
         + extract(receipt, "#[derive(Clone, Copy, Debug, PartialEq)]", "\n#[cfg(test)]")
         + "\n} pub(super) use receipt::End;\n}\nmod domain { use super::*;\n"
-        + extract((activity / "binder_domain.rs").read_text(), "pub(super) fn log(", "\nfn log_reader")
+        + extract((activity / "binder_domain/mod.rs").read_text(), "pub(super) fn log(", "\nfn log_reader")
         + "\n}\nuse domain::log;\n"
         + extract((activity / "presenter.rs").read_text(), "const GONE:", "\n#[cfg(test)]")
     )

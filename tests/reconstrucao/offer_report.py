@@ -1,6 +1,7 @@
 """AET-165. Per-offer observations inside a private Admin fixture."""
 import unittest
 
+from .studio_sources import collector_source
 from .broker_reader import BrokerReader
 from .selecao import ROOT
 
@@ -186,7 +187,7 @@ fn cost(){
 
 class OfferReport(unittest.TestCase):
     def check(self, case):
-        collector = (STUDIO / "collect.rs").read_text().split("#[cfg(test)]\nmod tests {", 1)[0]
+        collector = collector_source().split("#[cfg(test)]\nmod tests {", 1)[0]
         BrokerReader.run_case(self, case, "#![allow(dead_code)]\n" + collector + CASES)
 
     def test_sources(self):

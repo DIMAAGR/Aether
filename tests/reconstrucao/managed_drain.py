@@ -204,7 +204,7 @@ fn main() -> io::Result<()> {
 
 class ManagedDrain(unittest.TestCase):
     def pilot(self, template, modes):
-        source = (ROOT / "src/core/app/activity/managed.rs").read_text()
+        source = (ROOT / "src/core/app/activity/binder_domain/managed.rs").read_text()
         drain = source[source.index("fn verify_drained("):source.index("const STAGES")]
         body = drain
         if template == SERVER:

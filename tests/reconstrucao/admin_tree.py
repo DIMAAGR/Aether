@@ -14,7 +14,7 @@ def run(case):
     suspend = (admin / "gates/suspend.rs").read_text().replace("use serde_json::Value;", "")
     suspend = suspend[:suspend.index("    pub(crate) fn parse")] + suspend[suspend.index("    pub(crate) fn trace_text"):]
     gates = gates.replace("mod suspend;", "mod suspend {\n" + suspend + "\n}")
-    sessions = (admin / "sessions.rs").read_text()
+    sessions = (admin / "sessions/decode.rs").read_text()
     worker = sessions.split("pub fn worker_step", 1)[1].split("\n}", 1)[0]
     millis = (admin / "format.rs").read_text().split("pub fn millis", 1)[1].split("\n}", 1)[0]
     pilot(r"""

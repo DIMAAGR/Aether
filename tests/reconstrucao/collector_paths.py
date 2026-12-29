@@ -6,7 +6,7 @@ from .selecao import ROOT, pilot
 from .studio_watch import STUDIO, native
 
 
-SOURCE = STUDIO.with_name("collect.rs")
+SOURCE = ROOT / "interfaces/studio/src/collect"
 
 
 def section(text, begin, end):
@@ -15,15 +15,19 @@ def section(text, begin, end):
 
 
 def exercise(check):
-    src = SOURCE.read_text()
+    src = (SOURCE / "mod.rs").read_text()
+    feeds = (SOURCE / "feeds.rs").read_text()
+    session = (SOURCE / "session.rs").read_text()
     pump = STUDIO.read_text()
     journal = (ROOT / "interfaces/admin/src/journal.rs").read_text()
     plan = section(src, "const RECENT:", "impl Collector")
     if "const FOCUS_FILES:" not in plan:
         admin = ROOT / "interfaces/admin/src"
-        plan += section((admin / "sessions.rs").read_text(), "pub(crate) const BROKER_LOGS:", "\n")
+        sessions = admin / "sessions/mod.rs"
+        plan += section(sessions.read_text(), "pub(crate) const BROKER_LOGS:", "\n")
         plan += section((admin / "services.rs").read_text(), "pub const FOCUS_FILES:", "\n];") + "\n];"
     methods = section(src, "    fn logs(", "    /// Bench logs")
+    methods += session[session.index("    /// Both the reader"):session.rindex("\n}")]
     # The old path vector reports no omissions and has no recovery timer.
     get = "c.watched(w)"
     timer = "fn watch_timer(period:Option<Duration>,_:bool)->(Option<Duration>,bool){(period,true)}"
@@ -69,12 +73,12 @@ mod records {
     pub fn collect(_:&[&super::Session],_:&[&str],items:&[usize])->Vec<usize>{items.to_vec()}
 }
 #[derive(Clone,Copy,PartialEq)]
-""" + section(src, "pub enum Page", "impl Page {") + "impl Page {\n" + section(
-        src, "    fn feeds(self)", "\n}") + "\n}\n#[derive(Clone,Copy,PartialEq)]\n" + section(
-        src, "pub enum Feed", "    pub fn name(self)") + "\n}\n#[derive(Default)]\n" + section(
-        src, "pub enum Scope", "impl Scope") + section(
-        src, "pub struct Want", "/// Session a page") + section(
-        src, "pub fn default<'a>", "/// What one session recorded") + plan + timer + r"""
+""" + section(feeds, "pub enum Page", "impl Page {") + "impl Page {\n" + section(
+        feeds, "    fn feeds(self)", "\n}") + "\n}\n#[derive(Clone,Copy,PartialEq)]\n" + section(
+        feeds, "pub enum Feed", "    pub fn name(self)") + "\n}\n#[derive(Default)]\n" + section(
+        feeds, "pub enum Scope", "impl Scope") + feeds[
+        feeds.index("pub struct Want"):] + section(
+        session, "pub fn default<'a>", "impl Collector {") + plan + timer + r"""
 impl Collector {
     fn measuring(&self)->Option<PathBuf>{None}
     fn first(&self,_:Feed,_:&Want)->bool{true}

@@ -16,7 +16,7 @@ def between(source, start, end):
 def admin():
     """Instrument only a temporary copy. The expected values use Admin too."""
     src = (ROOT / "interfaces/admin/src/bench.rs").read_text()
-    regimes = (ROOT / "interfaces/admin/src/sessions.rs").read_text()
+    regimes = (ROOT / "interfaces/admin/src/sessions/mod.rs").read_text()
     functions = (
         between(src, "pub const PHASES", "/// Samples of one request")
         + between(src, "#[derive(Clone, Copy, Debug, PartialEq)]\npub struct Summary", "/// Samples taken under")

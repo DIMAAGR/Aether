@@ -17,8 +17,8 @@ def run(case):
     guard = body[body.index("if mode == 0 {"):body.index("return col()")]
     rest = body.split("return col()", 1)[1].split("\n        }", 1)[1]
     query = rest.split("let main = match mode", 1)[0]
-    collect = (studio / "collect.rs").read_text()
-    default = collect.split("pub fn default<'a>", 1)[1].split("/// What one session recorded", 1)[0]
+    collect = (studio / "collect/session.rs").read_text()
+    default = collect.split("pub fn default<'a>", 1)[1].split("impl Collector {", 1)[0]
     pilot(r"""
 use std::sync::{Arc, atomic::{AtomicUsize, Ordering::Relaxed}};
 static SESSIONS: AtomicUsize = AtomicUsize::new(0);

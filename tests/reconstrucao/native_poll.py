@@ -91,7 +91,7 @@ class NativePoll(unittest.TestCase):
             "platforms/macos/packet_stream": "send_record",
             "platforms/macos/window/packet": "fill",
             "core/app/activity/install_receipt": "expect",
-            "core/app/activity/managed": "wait_for_user",
+            "core/app/activity/binder_domain/managed": "wait_for_user",
             "subsystems/android/display/input_dispatcher": "monitor",
             "subsystems/android/web/mod": "receive",
             "subsystems/linux/sockets/mod": "wait",

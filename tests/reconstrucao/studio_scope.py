@@ -14,8 +14,8 @@ def section(text, start, stop):
 
 class StudioScope(unittest.TestCase):
     def test_scope_switch(self):
-        collect = (STUDIO / "collect.rs").read_text()
-        studio = (STUDIO / "studio.rs").read_text()
+        collect = (STUDIO / "collect/feeds.rs").read_text() + (STUDIO / "collect/mod.rs").read_text()
+        studio = (STUDIO / "studio/updates.rs").read_text()
         scope = section(collect, "#[derive(Clone, Debug, PartialEq, Default)]\npub enum Scope", "impl Scope")
         block = studio.split("async fn pump(", 1)[1].split("this.update(cx, |this, cx| {", 1)[1]
         publish = block.split("// Sessions precede Focus", 1)[0]
@@ -121,7 +121,7 @@ fn main(){
 
     def test_task_identity(self):
         admin = (ROOT / "interfaces/admin/src/records.rs").read_text()
-        studio = (STUDIO / "studio.rs").read_text()
+        studio = (STUDIO / "studio/mod.rs").read_text()
         logs = (STUDIO / "pages/logs.rs").read_text()
         getter = method(admin, "task_agent") if "fn task_agent(" in admin else ""
         model = section(admin, "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]", "impl Record {")

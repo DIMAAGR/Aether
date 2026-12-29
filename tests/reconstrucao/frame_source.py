@@ -1,6 +1,7 @@
 """AET-241. Private previews and actual Admin/Collector boundaries."""
 import unittest
 
+from .studio_sources import collector_source
 from .broker_reader import BrokerReader
 from .selecao import ROOT
 
@@ -180,7 +181,7 @@ class FrameSource(unittest.TestCase):
         self.check("valid_timing", VALID)
 
     def test_collector_refresh(self):
-        collector = (STUDIO / "collect.rs").read_text().split("#[cfg(test)]\nmod tests {", 1)[0]
+        collector = collector_source().split("#[cfg(test)]\nmod tests {", 1)[0]
         page = (STUDIO / "pages/performance/mod.rs").read_text()
         method = page[page.index("    pub fn frames_of("):page.index("    pub fn performance(")]
         choice = "Some(SessionChoice::FrameChart(None))"
@@ -190,7 +191,7 @@ class FrameSource(unittest.TestCase):
         self.assertNotIn("Frames::read", method)
         self.assertNotIn("::probe(", method)
         self.assertIn("SessionChoice::FrameChart(self.view.startup.clone())",
-                      (STUDIO / "studio.rs").read_text())
+                      (STUDIO / "studio/updates.rs").read_text())
         self.assertIn("focus.id != s.id || focus.path != s.path",
                       (STUDIO / "pages/graphics.rs").read_text())
         graphics = (STUDIO / "pages/graphics.rs").read_text()

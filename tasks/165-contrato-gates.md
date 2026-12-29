@@ -66,3 +66,5 @@ Todos cabem no caminho já ativado por `-l`, sem custo quando ninguém pede evid
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_suspend_trim.md). ST1–3 passaram. Trim local recusado com consumidor ativo e saldo do alocador zerado depois da liberação, inclusive na reativação. SUSP1–3, INS1–3 e WIRE5 repetidos. Não há controle remoto de Trim nesta mudança.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_health_reply.md). COST5–6 e quatro controles passaram. Uma resposta sem cópia intermediária e esgotamento de geração isolado da operação do Gate.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_limited_file.md). LIM6 confirmou o limite inclusivo do selo e a recusa de confirmação com um byte extra. Prova no leitor Admin.

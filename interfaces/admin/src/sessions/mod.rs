@@ -6,20 +6,24 @@
 use crate::{
     format, host,
     journal::{ROOT, clean, id},
-    runs::{self, Run},
+    limited_file::{self, FileVersion},
+    runs::Run,
     workspace::unix,
 };
 use serde_json::Value;
 use std::{
-    collections::HashMap,
     fs::{self, File},
     io::{self, Read},
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
 pub(crate) const JOURNAL: &str = "activation.jsonl";
-const MAX_EVENTS: usize = 4096;
+mod decode;
+mod history;
+
+pub use decode::{parse, worker_step};
+pub use history::{Scan, Sessions, discover, opening};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sample {
@@ -134,179 +138,9 @@ pub struct Session {
     pub failure: Option<String>,
 }
 
-fn number(v: &Value, key: &str) -> u64 {
-    v[key].as_u64().unwrap_or(0)
-}
-
-fn sample(v: &Value) -> Option<Sample> {
-    v["threads"].as_u64()?;
-    let (n, d) = (
-        v["timebase"][0].as_f64().unwrap_or(1.),
-        v["timebase"][1].as_f64().unwrap_or(1.).max(1.),
-    );
-    let ticks = (number(v, "user_ticks") + number(v, "system_ticks")) as f64;
-    Some(Sample {
-        cpu_ms: ticks * n / d / 1e6,
-        footprint: number(v, "footprint_bytes"),
-        resident: number(v, "resident_bytes"),
-        threads: number(v, "threads") as u32,
-        idle_wakeups: number(v, "idle_wakeups"),
-        interrupt_wakeups: number(v, "interrupt_wakeups"),
-        mach_calls: number(v, "mach_calls"),
-        unix_calls: number(v, "unix_calls"),
-        switches: number(v, "switches"),
-        pageins: number(v, "pageins"),
-        disk_read: number(v, "disk_read"),
-        disk_write: number(v, "disk_write"),
-    })
-}
-
-/// `worker.<name>.<step>`, where the step itself can contain dots.
-pub fn worker_step(event: &str) -> Option<(&str, &str)> {
-    event.strip_prefix("worker.")?.split_once('.')
-}
-
-fn event(line: &str) -> Option<(Value, String, u64)> {
-    let v = serde_json::from_str::<Value>(line).ok()?;
-    let (name, at) = (clean(v["event"].as_str()?), v["monotonic_ns"].as_u64()?);
-    Some((v, name, at))
-}
-
-pub fn parse(text: &str) -> (Vec<Event>, Vec<Worker>) {
-    let mut origin = None;
-    let mut events = Vec::new();
-    let mut workers: Vec<Worker> = Vec::new();
-    // Regimes that supervise only the Activity process name it differently.
-    let bare = !text.contains("\"worker.");
-    // A short append followed by another producer can end in a newline
-    // and still lose a transition. Keep later records, but do not infer
-    // current ownership from an incomplete journal.
-    let mut lost = false;
-    let mut lines = text.split_inclusive('\n');
-    for (index, line) in lines.by_ref().take(MAX_EVENTS).enumerate() {
-        let Some((v, name, at)) = event(line) else {
-            lost |= !line.trim().is_empty();
-            continue;
-        };
-        // Owner records commit at newline. Preserve the legacy parser for
-        // non-owner events even when the producer omitted a final newline.
-        let (snapshot, suspend) = if name == "qgk.snapshot" {
-            match v["schema"].as_u64() {
-                Some(1) => {
-                    let Some(report) = crate::gates::Snapshot::parse(&v, line, at) else {
-                        lost = true;
-                        continue;
-                    };
-                    (Some(report), None)
-                }
-                Some(2) => {
-                    let Some(report) = crate::gates::SuspendEndpoint::parse(&v, line, at) else {
-                        lost = true;
-                        continue;
-                    };
-                    (None, Some(Box::new(report)))
-                }
-                _ => {
-                    lost = true;
-                    continue;
-                }
-            }
-        } else {
-            (None, None)
-        };
-        let base = *origin.get_or_insert(at);
-        let ms = at.saturating_sub(base) as f64 / 1e6;
-        let pid = v["pid"].as_i64().map(|p| p as i32);
-        let code = v["returncode"].as_i64();
-        let taken = sample(&v);
-        if let Some((worker, step)) = worker_step(&name)
-            && let Some(pid) = pid
-        {
-            if step == "started" {
-                workers.push(Worker {
-                    name: worker.into(),
-                    pid,
-                    start: number(&v, "start_ticks"),
-                    started: ms,
-                    ended: None,
-                    code: None,
-                    last: None,
-                });
-            } else if step.ends_with("reaped")
-                && let Some(w) = workers.iter_mut().rfind(|w| w.pid == pid)
-            {
-                w.ended = Some(ms);
-                w.code = code;
-            }
-        }
-        if let (true, Some(pid)) = (bare, pid) {
-            if name == "activity.spawn" {
-                workers.push(Worker {
-                    name: APP.into(),
-                    pid,
-                    // The journal has no start time. See `Session::load`.
-                    start: 0,
-                    started: ms,
-                    ended: None,
-                    code: None,
-                    last: None,
-                });
-            } else if name == "activity.reaped"
-                && let Some(w) = workers.iter_mut().rfind(|w| w.pid == pid)
-            {
-                w.ended = Some(ms);
-                w.code = code;
-            }
-        }
-        if let (Some(pid), Some(s)) = (pid, &taken)
-            && let Some(w) = workers.iter_mut().rfind(|w| w.pid == pid)
-        {
-            w.last = Some(s.clone());
-        }
-        events.push(Event {
-            name,
-            monotonic_ns: at,
-            snapshot,
-            suspend,
-            journal_line: index + 1,
-            journal_cut: false,
-            ms,
-            pid,
-            code,
-            sample: taken,
-        });
-    }
-    if let Some(last) = events.last_mut() {
-        last.journal_cut = lost || !text.ends_with('\n') || lines.next().is_some();
-    }
-    (events, workers)
-}
-
 /// Both Binder and the compositor share these two streams. Keep the
-/// per-file cap and the final unterminated line for either consumer.
+/// same order for both consumers. Only authority supplies release evidence.
 pub(crate) const BROKER_LOGS: [&str; 2] = ["authority.stderr", "manager.stderr"];
-
-pub(crate) fn broker_lines(file: File, mut visit: impl FnMut(&[u8])) -> io::Result<()> {
-    use std::io::{BufRead, BufReader};
-    let mut input = BufReader::new(file.take(32 << 20));
-    let mut line = Vec::new();
-    while input.read_until(b'\n', &mut line)? != 0 {
-        visit(&line);
-        line.clear();
-    }
-    Ok(())
-}
-
-// A rename can preserve both length and modification time. Device and
-// inode detect replacement, while change time also covers in-place edits.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct FileVersion {
-    device: u64,
-    inode: u64,
-    length: u64,
-    modified: (i64, i64),
-    changed: (i64, i64),
-}
 
 impl FileVersion {
     fn eligible(meta: &fs::Metadata) -> bool {
@@ -315,18 +149,6 @@ impl FileVersion {
 
     fn journal(meta: &fs::Metadata) -> Option<Self> {
         Self::eligible(meta).then(|| Self::of(meta))
-    }
-
-    // Traces can read the tail of logs larger than the journal limit.
-    // Share the identity check without imposing the journal's size policy.
-    pub(crate) fn of(meta: &fs::Metadata) -> Self {
-        Self {
-            device: meta.dev(),
-            inode: meta.ino(),
-            length: meta.len(),
-            modified: (meta.mtime(), meta.mtime_nsec()),
-            changed: (meta.ctime(), meta.ctime_nsec()),
-        }
     }
 }
 
@@ -339,12 +161,8 @@ impl FileVersion {
     /// Probe and read are separate operations. Require an opened regular
     /// file with the expected identity before consuming even the first byte.
     pub(crate) fn open(self, path: &Path) -> io::Result<(File, fs::Metadata)> {
-        let file = File::options()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)?;
-        let meta = file.metadata()?;
-        if !meta.is_file() || Self::of(&meta) != self {
+        let (file, meta) = limited_file::regular(path)?;
+        if Self::of(&meta) != self {
             return Err(io::ErrorKind::InvalidData.into());
         }
         Ok((file, meta))
@@ -795,176 +613,6 @@ fn role(text: &str) -> Option<String> {
         .map(clean)
 }
 
-fn subdirs(dir: &Path) -> Vec<PathBuf> {
-    fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .map(|e| e.path())
-        .collect()
-}
-
-fn named(p: &Path, prefix: &str) -> bool {
-    p.file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|n| n.starts_with(prefix))
-}
-
-/// Candidate directories, newest first. Only directory entries are read.
-pub fn discover(with_batches: bool) -> Vec<PathBuf> {
-    let root = Path::new(ROOT);
-    let mut found = Vec::new();
-    for dir in subdirs(root) {
-        if named(&dir, "activity-") {
-            let scratch = dir.extension().is_some_and(|e| e == "scratch");
-            found.push(if scratch { dir.join("session") } else { dir });
-        }
-    }
-    if with_batches {
-        for suite in subdirs(&root.join("suites")) {
-            for batch in subdirs(&suite) {
-                for case in subdirs(&batch) {
-                    found.extend(subdirs(&case).into_iter().filter(|d| named(d, "activity-")));
-                }
-            }
-        }
-    }
-    let mut dated: Vec<_> = found
-        .into_iter()
-        .filter_map(|p| {
-            let meta = p.join(JOURNAL).symlink_metadata().ok()?;
-            FileVersion::eligible(&meta).then_some(())?;
-            Some((meta.created().ok()?, p))
-        })
-        .collect();
-    dated.sort_by(|a, b| b.cmp(a));
-    dated.into_iter().map(|(_, p)| p).collect()
-}
-
-/// Directories of runs that started and have no journal yet. Watching them
-/// is how an interface notices the first event.
-pub fn opening() -> Vec<PathBuf> {
-    subdirs(Path::new(ROOT))
-        .into_iter()
-        .filter(|d| named(d, "activity-") && d.extension().is_some_and(|e| e == "scratch"))
-        .filter(|d| d.metadata().and_then(|m| m.modified()).is_ok_and(recent))
-        .flat_map(|d| [d.join("session"), d])
-        .filter(|d| d.is_dir() && !d.join(JOURNAL).exists())
-        .collect()
-}
-
-#[derive(Clone, Copy)]
-pub struct Scan(pub fn() -> Vec<Run>);
-impl Default for Scan {
-    fn default() -> Self {
-        Self(runs::list)
-    }
-}
-
-/// Parsed sessions, reused while the journal has not changed.
-#[derive(Default)]
-pub struct Sessions {
-    // The visible items own the event vectors. Only a finished, retained
-    // journal can be reused without another liveness and ownership check.
-    cache: HashMap<PathBuf, (FileVersion, usize, Details)>,
-    dirs: Vec<PathBuf>,
-    /// Lists the runs of the host. Tests replace it, because another checkout
-    /// may be running an app at the same time.
-    pub scan: Scan,
-    pub items: Vec<Session>,
-    /// Runs in progress, with or without a session that can be read.
-    pub runs: Vec<Run>,
-}
-
-impl Sessions {
-    /// Returns whether anything visible changed.
-    pub fn refresh(&mut self, limit: usize) -> bool {
-        self.dirs = discover(true);
-        self.dirs.truncate(limit);
-        self.read(None)
-    }
-    /// The same without looking for new directories, for a timer. A file
-    /// event announces those, and walking every batch costs more than the rest.
-    pub fn beat(&mut self, limit: usize) -> bool {
-        if self.dirs.is_empty() || self.unread().any(|r| !r.private) {
-            return self.refresh(limit);
-        }
-        self.read(Some(limit))
-    }
-    fn read(&mut self, rediscover: Option<usize>) -> bool {
-        // Probe before moving any rows. The same observation detects a
-        // missing journal on a timer and supplies its cache key on a hit.
-        let journals: Vec<_> = self.dirs.iter().map(|dir| Journal::probe(dir)).collect();
-        if let Some(limit) = rediscover
-            && journals.iter().any(Option::is_none)
-        {
-            return self.refresh(limit);
-        }
-        let mut items = Vec::with_capacity(self.dirs.len());
-        let mut seen = HashMap::with_capacity(self.cache.len());
-        let runs = (self.scan.0)();
-        let mut changed = runs != self.runs;
-        for (dir, journal) in self.dirs.iter().zip(journals) {
-            let Some(journal) = journal else {
-                continue;
-            };
-            let version = journal.version;
-            if let Some((path, (prior, index, mut details))) = self.cache.remove_entry(dir)
-                && prior == version
-                && let Some(s) = self.items.get_mut(index)
-                && s.path == path
-                && s.state == State::Ended
-            {
-                // Insertion or removal can move an otherwise unchanged row.
-                // A cache entry is consumed once. Keep old indexes stable
-                // until all remaining rows have been compared.
-                changed |= index != items.len();
-                changed |= details.refresh(s);
-                seen.insert(path, (version, items.len(), details));
-                items.push(std::mem::take(s));
-                continue;
-            }
-            let Some((s, mut details)) = Session::from_journal(dir, journal) else {
-                continue;
-            };
-            // Resolve private ownership before opening any ancillary file.
-            let Some(mut s) = owned(s, &runs) else {
-                continue;
-            };
-            details.refresh(&mut s);
-            if !changed {
-                changed = self.items.get(items.len()) != Some(&s);
-            }
-            if s.state == State::Ended && !open(dir) {
-                seen.insert(dir.clone(), (version, items.len(), details));
-            }
-            items.push(s);
-        }
-        self.cache = seen;
-        changed |= items.len() != self.items.len();
-        self.items = items;
-        self.runs = runs;
-        changed
-    }
-    /// Runs that no readable session describes: just started, private or
-    /// waiting for the first event.
-    pub fn unread(&self) -> impl Iterator<Item = &Run> {
-        self.runs
-            .iter()
-            .filter(|r| !self.live().any(|s| s.workers.iter().any(|w| r.owns(w))))
-    }
-    /// Run that owns a live session.
-    pub fn run(&self, s: &Session) -> Option<&Run> {
-        self.runs
-            .iter()
-            .find(|r| s.is_live() && s.workers.iter().any(|w| r.owns(w)))
-    }
-    pub fn live(&self) -> impl Iterator<Item = &Session> {
-        self.items.iter().filter(|s| s.is_live())
-    }
-}
-
 /// Withdrawal can precede scratch cleanup. Neither a terminal event nor a
 /// missing process makes a private journal public. Check before attachments.
 fn owned(mut s: Session, runs: &[Run]) -> Option<Session> {
@@ -977,9 +625,11 @@ fn owned(mut s: Session, runs: &[Run]) -> Option<Session> {
     }
     // A zero start means the process could not be identified. Do not let
     // the order of the host scan decide between conflicting owners.
-    let mut owners = runs
-        .iter()
-        .filter(|r| s.workers.iter().any(|w| w.pid > 0 && w.start != 0 && r.owns(w)));
+    let mut owners = runs.iter().filter(|r| {
+        s.workers
+            .iter()
+            .any(|w| w.pid > 0 && w.start != 0 && r.owns(w))
+    });
     let owner = owners.next()?;
     if owner.private || owners.next().is_some() {
         return None;
@@ -1035,7 +685,7 @@ impl PreviewVersion {
         let Some(version) = self.0 else {
             return Ok(Frames::default());
         };
-        if version.length > crate::windows::LIMIT {
+        if version.length > limited_file::LIMIT {
             return Ok(Frames::default());
         }
         let (file, _) = version.open(&session.path.join("preview.stdout"))?;
@@ -1056,13 +706,17 @@ impl Frames {
     }
 
     pub(crate) fn from_bytes(bytes: &[u8]) -> Self {
-        std::str::from_utf8(bytes).map(Self::parse).unwrap_or_default()
+        std::str::from_utf8(bytes)
+            .map(Self::parse)
+            .unwrap_or_default()
     }
 
     pub fn parse(text: &str) -> Self {
         let mut f = Self::default();
         let after = |l: &str, key: &str| {
-            let mut fields = l.split_ascii_whitespace().filter_map(|s| s.strip_prefix(key));
+            let mut fields = l
+                .split_ascii_whitespace()
+                .filter_map(|s| s.strip_prefix(key));
             let number = fields.next()?.parse::<f64>().ok()?;
             (fields.next().is_none() && number.is_finite() && number >= 0.).then_some(number)
         };
@@ -1070,7 +724,9 @@ impl Frames {
         for l in text.lines().take(65536) {
             if let Some(rest) = l.strip_prefix("presented=") {
                 if valid {
-                    let frame = rest.split_once(' ').and_then(|(n, _)| n.parse::<u64>().ok());
+                    let frame = rest
+                        .split_once(' ')
+                        .and_then(|(n, _)| n.parse::<u64>().ok());
                     if let Some(time) = after(l, "time=")
                         && frame.is_some_and(|n| (1..(1 << 62)).contains(&n))
                         && f.times.last().is_none_or(|prev| {
@@ -1387,14 +1043,7 @@ pub fn tail(file: &Path, source: &str, limit: usize) -> Vec<Line> {
 /// Physical line number, bounded suffix and offset of its first whole line.
 /// EOF before the measured end invalidates the entire snapshot.
 fn window(file: &Path) -> io::Result<(usize, Vec<u8>, usize)> {
-    let mut f = File::options()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(file)?;
-    let before = f.metadata()?;
-    if !before.is_file() {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
+    let (mut f, before) = limited_file::regular(file)?;
     // Reuse the suffix buffer to count the prefix. No writer can extend
     // this read past the length observed on the open regular file.
     let mut bytes = vec![0; before.len().min(WINDOW) as usize];

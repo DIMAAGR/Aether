@@ -1,8 +1,8 @@
 """AET-241. Real Collector and Admin, with only private, closed sessions."""
 import unittest
 
+from .studio_sources import collector_source
 from . import broker_reader
-from .selecao import ROOT
 
 
 PROBES = r"""
@@ -157,7 +157,7 @@ fn delivery() {
 
 class FocusVersion(unittest.TestCase):
     def check(self, case):
-        source = (ROOT / "interfaces/studio/src/collect.rs").read_text()
+        source = collector_source()
         body = source.split("#[cfg(test)]\nmod tests {", 1)[0]
         self.assertNotIn("#[test]", body)
         broker_reader.BrokerReader.run_case(self, case, "#![allow(dead_code)]\n" + body + PROBES)

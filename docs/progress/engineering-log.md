@@ -95,6 +95,18 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Binder, Package and observation](../research/reconstrucao/metodos_d2043649.md).** 7,746 method decisions and 1,010 registered selectors. Migration reports 37 of 130 with all destinations and 16 partial.
+
+**2026-12-29 · [AET-252](../../tasks/252-adaptadores-comuns.md) · [Bounded Admin reads](../research/reconstrucao/tdd_limited_file.md).** Descriptor validation and stream completeness passed six focused checks. The initial missing MetadataExt import was restored and checked.
+
+**2026-12-29 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Binder composition](../research/reconstrucao/tdd_binder_migration.md).** Five new controls passed. Compiled library listings preserved 1,521 names including 22 ignored. Listing only.
+
+**2026-12-29 · [AET-247](../../tasks/247-admissao-identidade.md) · [Icon and parcel owners](../research/reconstrucao/tdd_icon_parcel.md).** Five new selectors and eight dependent controls passed. No differential run.
+
+**2026-12-29 · [AET-245](../../tasks/245-perfil-controles.md) · [Studio collection](../research/reconstrucao/tdd_studio_collect.md).** Stale turns and per-wake planning covered in isolated controls. GPUI compiled.
+
+**2026-12-29 · [AET-165](../../tasks/165-contrato-gates.md) · [Evidence at the read limit](../research/reconstrucao/tdd_limited_file.md).** The reader rejected release confirmation with data beyond the 32 MiB boundary. Earlier scene and service observations remained visible.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Package, Studio and source checks](../research/reconstrucao/metodos_3d393b00.md).** 7,744 decisions in four scopes and 990 registered cases. 24 of 130 redistributions have every destination. The migration check still exits 1.
 
 **2026-12-29 · [AET-247](../../tasks/247-admissao-identidade.md) · [Package boundaries](../research/reconstrucao/tdd_package_split.md).** Six focused cases plus two archive and two admission controls passed. The isolated ZIP fixture uses Stored.

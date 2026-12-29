@@ -3,7 +3,7 @@ from .selecao import ROOT, pilot
 import unittest
 
 STUDIO = ROOT / "interfaces/studio/src"
-UI = (STUDIO / "studio.rs").read_text()
+UI = (STUDIO / "studio/mod.rs").read_text()
 OVERLAY = (STUDIO / "overlay.rs").read_text()
 
 
@@ -28,7 +28,7 @@ struct View{session:Option<String>,startup:Option<String>}
 struct Studio{view:View,data:Data}
 mod collect{
  use super::*;
-''' + between((STUDIO / "collect.rs").read_text(), "pub fn default<'a>", "\n}").replace(
+''' + between((STUDIO / "collect/session.rs").read_text(), "pub fn default<'a>", "\n}").replace(
     "let live = ||", "LOOKUPS.fetch_add(1,Relaxed); let live = ||") + r'''
 }
 }
@@ -46,7 +46,7 @@ impl Studio{
 
 class StudioCalls(unittest.TestCase):
     def test_index_checkout(self):
-        src = between(UI, "fn index(", "fn find(")
+        src = between((STUDIO / "studio/navigation.rs").read_text(), "fn index(", "pub(super) fn find(")
         prepare = between(src, "fn index(", "cx.spawn(")
         publish = src.split("let _ = this.update(cx, |this, cx| {", 1)[1].split("\n            });", 1)[0]
         pilot(r'''
@@ -209,7 +209,7 @@ fn main(){
 ''')
 
     def test_announce(self):
-        src = between(UI, "fn announce(", "\n    }") + "\n    }"
+        src = between((STUDIO / "studio/updates.rs").read_text(), "fn announce(", "\n    }") + "\n    }"
         pilot(r'''
 use std::sync::{Arc,atomic::{AtomicUsize,Ordering::Relaxed}};
 static EXTRA:AtomicUsize=AtomicUsize::new(0);

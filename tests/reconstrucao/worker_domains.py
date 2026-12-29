@@ -7,7 +7,7 @@ ACTIVITY = ROOT / "src/core/app/activity"
 
 
 def audio_scope():
-    source = (ACTIVITY / "direct_domain.rs").read_text()
+    source = (ACTIVITY / "binder_domain/direct/mod.rs").read_text()
     scope = source[source.index("let open = move || {"):source.index("// SAFETY: the owning session")]
     # Keep the real scope, joins, shutdown and result combination. Substitute
     # the activity's provider callbacks and the destination of diagnostics.
@@ -52,7 +52,7 @@ fn main() {
 """)
 
     def test_mounts(self):
-        source = (ACTIVITY / "binder_grants.rs").read_text()
+        source = (ACTIVITY / "binder_domain/grants.rs").read_text()
         pilot(MOUNTS + function(source, "validate_mounts"))
 
     def test_settings(self):

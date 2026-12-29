@@ -60,7 +60,7 @@ fn main(){
 ''')
 
     def test_label_only(self):
-        src = (PKG / "icon.rs").read_text()
+        src = (PKG / "icon/metadata.rs").read_text()
         # Only the label/table gate is instrumented. Drawing is replaced
         # by a counter. The conversion of XML and PNG has separate tests.
         fragment = src[src.index("    let attrs = manifest"):src.index("    // An unsupported drawable")]

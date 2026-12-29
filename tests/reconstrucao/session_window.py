@@ -173,15 +173,19 @@ fn main() {
 class SessionWindow(unittest.TestCase):
     def pilot(self, case):
         journal = (ADMIN / "journal.rs").read_text()
-        sessions = (ADMIN / "sessions.rs").read_text()
+        sessions = (ADMIN / "sessions/mod.rs").read_text()
         clean = journal[journal.index("pub fn clean("):journal.index("pub fn field(")]
         lines = sessions[sessions.rindex("#[derive", 0, sessions.index("pub enum Level")):
                          sessions.index("/// Milliseconds since midnight")]
         signature = "number: usize) -> Line {"
         self.assertEqual(lines.count(signature), 1)
         lines = lines.replace(signature, signature + " LINES.fetch_add(1, Relaxed);")
-        start = sessions.index("struct FileVersion {")
-        version = sessions[sessions.rindex("#[derive", 0, start):sessions.index("struct Journal {", start)]
+        limited = (ADMIN / "limited_file.rs").read_text()
+        start = limited.index("struct FileVersion {")
+        version = limited[limited.rindex("#[derive", 0, start):limited.index("/// A name", start)]
+        # Keep the production opening code, with the same metered File as window.
+        opening = limited[limited.index("pub(crate) fn regular"):limited.index("/// Standalone")]
+        version += "mod limited_file { use super::*;\n" + opening + "}\n"
         begin = sessions.index("const WINDOW:")
         window = sessions[begin:sessions.index("#[cfg(test)]", begin)]
         with tempfile.TemporaryDirectory(prefix="aether-lines-") as folder:

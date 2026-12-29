@@ -7,7 +7,7 @@ from .selecao import ROOT, pilot
 
 def run(case):
     admin = ROOT / "interfaces/admin/src"
-    sessions = (admin / "sessions.rs").read_text()
+    sessions = (admin / "sessions/mod.rs").read_text()
     journal = (admin / "journal.rs").read_text()
     records = (admin / "records.rs").read_text()
     clean = journal[journal.index("pub fn clean("):journal.index("pub fn field(")]

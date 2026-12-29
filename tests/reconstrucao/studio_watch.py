@@ -10,7 +10,7 @@ from .selecao import ROOT, pilot
 
 
 WATCH = ROOT / "interfaces/admin/src/watch.rs"
-STUDIO = ROOT / "interfaces/studio/src/studio.rs"
+STUDIO = ROOT / "interfaces/studio/src/studio/updates.rs"
 
 
 def native(body, *, fail_wait=False):

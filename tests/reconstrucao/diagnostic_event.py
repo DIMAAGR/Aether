@@ -23,9 +23,9 @@ def prelude():
 
 class DiagnosticEvent(unittest.TestCase):
     def test_samples(self):
-        artd = (ACT / "artd.rs").read_text()
+        artd = (ACT / "binder_domain/artd.rs").read_text()
         event = artd[artd.index("    fn event("):artd.index("\n}", artd.index("    fn event("))]
-        service = (ACT / "binder_services.rs").read_text()
+        service = (ACT / "binder_domain/services.rs").read_text()
         stop = service[service.index("let observed = self"):service.index("Ok(done)", service.index("let observed = self"))]
         phases = ["started", "before_cleanup", "kill_requested.reaped", "already_exited.reaped"]
         values = ["ArtdPhase::" + "".join(p.title() for p in re.split("[_.]", label))
@@ -107,7 +107,7 @@ fn main(){
         for source, labels in [("installer", ["worker.installer.before_unlock",
                                              "worker.installer.before_dispatch", "shell.wait.end"]),
                                ("managed", ["worker.managed.started", "reuse.server.preflight"])]:
-            body = (ACT / f"{source}.rs").read_text()
+            body = (ACT / "binder_domain" / f"{source}.rs").read_text()
             args = re.findall(r"child_sample::record\([^,]+,[^,]+,\s*(ChildEvent::\w+)", body)
             for arg, label in zip(args, labels, strict=True):
                 calls.append(f'assert_eq!({arg}.to_string(),"{label}");')

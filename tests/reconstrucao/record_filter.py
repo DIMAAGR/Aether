@@ -12,7 +12,7 @@ def method(source, name):
 
 def run(case):
     studio = ROOT / "interfaces/studio/src"
-    main = (studio / "studio.rs").read_text()
+    main = (studio / "studio/mod.rs").read_text() + (studio / "studio/updates.rs").read_text()
     page = (studio / "pages/logs.rs").read_text()
     record = (ROOT / "interfaces/admin/src/records.rs").read_text()
     # In Red the cache is a tuple. Both representations run the same calls.
