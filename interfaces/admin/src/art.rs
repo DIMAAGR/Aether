@@ -97,7 +97,7 @@ fn add(all: &mut Vec<Runtime>, l: &sessions::Line) {
     let collector = text
         .strip_prefix("Using CollectorType")
         .and_then(|t| t.strip_suffix(" GC."));
-    let cycle = text.contains(" GC freed ").then(|| cycle(text)).flatten();
+    let cycle = cycle(text);
     if collector.is_none() && cycle.is_none() {
         return;
     }
@@ -116,11 +116,11 @@ fn add(all: &mut Vec<Runtime>, l: &sessions::Line) {
     if let Some(name) = collector {
         r.collector = name.into();
     }
-    if let Some((freed, used, limit, pauses)) = cycle {
+    if let Some((freed, used, limit, paused, longest)) = cycle {
         r.reported += 1;
         r.freed += freed;
-        r.paused_ms += pauses.iter().sum::<f64>();
-        r.longest_ms = pauses.iter().copied().fold(r.longest_ms, f64::max);
+        r.paused_ms += paused;
+        r.longest_ms = r.longest_ms.max(longest);
         r.heap = Some((used, limit));
         r.last = l.time.clone();
         r.line = l.number;
@@ -129,17 +129,19 @@ fn add(all: &mut Vec<Runtime>, l: &sessions::Line) {
 
 /// `… GC freed 8412KB AllocSpace bytes, 10(368KB) LOS objects, 76% free,
 /// 7603KB/31MB, paused 1.2ms,45us total 11.654ms`
-fn cycle(text: &str) -> Option<(u64, u64, u64, Vec<f64>)> {
+fn cycle(text: &str) -> Option<(u64, u64, u64, f64, f64)> {
     let freed = bytes(text.split_once(" GC freed ")?.1.split(' ').next()?)?;
     let (before, after) = text.split_once(", paused ")?;
     let (used, limit) = before.rsplit(", ").next()?.split_once('/')?;
-    let pauses = after
-        .split(" total")
-        .next()?
-        .split(',')
-        .map(millis)
-        .collect::<Option<Vec<_>>>()?;
-    Some((freed, bytes(used)?, bytes(limit)?, pauses))
+    // Sum in input order per cycle. A malformed tail must discard all pauses.
+    let mut paused = -0.0;
+    let mut longest = 0.0_f64;
+    for field in after.split(" total").next()?.split(',') {
+        let value = millis(field)?;
+        paused += value;
+        longest = longest.max(value);
+    }
+    Some((freed, bytes(used)?, bytes(limit)?, paused, longest))
 }
 /// ART prints whole units: `GB`, `MB`, `KB` and `B`.
 fn bytes(text: &str) -> Option<u64> {

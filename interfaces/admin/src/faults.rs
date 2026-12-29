@@ -138,14 +138,13 @@ fn exception(text: &str) -> String {
 /// The policy process writes every decision, so most lines are grants. A
 /// request for all bits only asks what is allowed and refuses nothing.
 fn denial(line: &str) -> Option<String> {
-    let w: Vec<_> = line
-        .split_once("policy av: ")?
-        .1
-        .split_ascii_whitespace()
-        .collect();
-    let [source, target, class, requested, allowed, ..] = w[..] else {
-        return None;
-    };
+    // The decision ends at allowed. Do not collect trailing diagnostics.
+    let mut words = line.split_once("policy av: ")?.1.split_ascii_whitespace();
+    let source = words.next()?;
+    let target = words.next()?;
+    let class = words.next()?;
+    let requested = words.next()?;
+    let allowed = words.next()?;
     let mask = |text: &str, key: &str| {
         let text = text.strip_prefix(key)?.trim_start_matches("0x");
         u32::from_str_radix(text, 16).ok()
@@ -390,11 +389,13 @@ impl Faults {
 
 pub fn group<'a>(all: impl Iterator<Item = (&'a Session, &'a [Fault])>) -> Vec<Group> {
     let mut groups: Vec<Group> = Vec::new();
-    let mut index: HashMap<(Kind, String), usize> = HashMap::new();
+    // Borrow for the duration of this rebuild. Only returned groups and hits
+    // need to own their signatures independently of the session cache.
+    let mut index: HashMap<(Kind, &str), usize> = HashMap::new();
     for (s, faults) in all {
         for f in faults {
             let n = *index
-                .entry((f.kind, f.signature.clone()))
+                .entry((f.kind, f.signature.as_str()))
                 .or_insert_with(|| {
                     groups.push(Group {
                         kind: f.kind,

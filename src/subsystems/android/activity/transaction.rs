@@ -17,7 +17,14 @@ use crate::subsystems::android::{
 use std::io::{self, ErrorKind};
 
 pub(crate) const SCHEDULE_TRANSACTION: u32 = 54;
-const PACKAGE: &str = "android.app.servertransaction.";
+// Class names are fixed by the framework ABI, including the package.
+macro_rules! transaction_class {
+    ($suffix:literal) => {
+        concat!("android.app.servertransaction.", $suffix)
+    };
+}
+#[cfg(test)]
+const PACKAGE: &str = transaction_class!("");
 const TYPE_BINDER: i32 = 0x7362_2a85;
 
 /// A binder the transaction carries: a node the authority exports, or null.
@@ -158,22 +165,26 @@ fn write_rect(writer: &mut Writer, rect: &Rect) {
 impl Item {
     fn class(&self) -> &'static str {
         match self {
-            Item::Launch(_) => "LaunchActivityItem",
-            Item::Configuration { .. } => "ConfigurationChangeItem",
-            Item::ActivityConfiguration { .. } => "ActivityConfigurationChangeItem",
-            Item::Relaunch { .. } => "ActivityRelaunchItem",
-            Item::Result { .. } | Item::NoResults { .. } => "ActivityResultItem",
-            Item::NewIntent { .. } => "NewIntentItem",
-            Item::Resume { .. } => "ResumeActivityItem",
-            Item::TopResumedChange { .. } => "TopResumedActivityChangeItem",
-            Item::Pause { .. } => "PauseActivityItem",
-            Item::Stop { .. } => "StopActivityItem",
-            Item::Destroy { .. } => "DestroyActivityItem",
+            Item::Launch(_) => transaction_class!("LaunchActivityItem"),
+            Item::Configuration { .. } => transaction_class!("ConfigurationChangeItem"),
+            Item::ActivityConfiguration { .. } => {
+                transaction_class!("ActivityConfigurationChangeItem")
+            }
+            Item::Relaunch { .. } => transaction_class!("ActivityRelaunchItem"),
+            Item::Result { .. } | Item::NoResults { .. } => {
+                transaction_class!("ActivityResultItem")
+            }
+            Item::NewIntent { .. } => transaction_class!("NewIntentItem"),
+            Item::Resume { .. } => transaction_class!("ResumeActivityItem"),
+            Item::TopResumedChange { .. } => transaction_class!("TopResumedActivityChangeItem"),
+            Item::Pause { .. } => transaction_class!("PauseActivityItem"),
+            Item::Stop { .. } => transaction_class!("StopActivityItem"),
+            Item::Destroy { .. } => transaction_class!("DestroyActivityItem"),
         }
     }
 
     fn write(&self, writer: &mut Writer, offsets: &mut Vec<u64>) {
-        writer.string(&format!("{PACKAGE}{}", self.class()));
+        writer.string(self.class());
         match self {
             Item::Launch(launch) => launch.write(writer, offsets),
             Item::Configuration { config, device_id } => {

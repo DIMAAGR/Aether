@@ -8,6 +8,7 @@ DIR = ROOT / "src/subsystems/linux/sockets"
 
 
 def instrument():
+    from .iovec import abi
     sockets = (DIR / "mod.rs").read_text()
     inet = (DIR / "inet/mod.rs").read_text()
     msg = (DIR / "inet/messages.rs").read_text()
@@ -19,6 +20,7 @@ def instrument():
         "pub(in crate::subsystems::linux::sockets) ", "")
     if "const ADDRESS_SIZE:" in inet:
         constants += next(line for line in inet.splitlines() if line.startswith("const ADDRESS_SIZE:"))
+    constants += abi() + "\nuse iovec::{IOVEC_SIZE, MAX_IOVECS};\n"
     return (constants + msg[msg.index("const MSG_MORE"):msg.index("/// `read`")]
             + function(sockets, "read_u64") + function(inet, "address_bytes")
             + opts[opts.index("const ENOPROTOOPT"):opts.index("/// The host side")]

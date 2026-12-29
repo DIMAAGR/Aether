@@ -9,9 +9,10 @@ use std::{
 use super::{FILES, Pending, SPACE};
 use crate::platforms::memory::copy;
 
-const MAX_IOVECS: u64 = 1024;
+use crate::subsystems::guest_abi::iovec;
+
+const MAX_IOVECS: u64 = iovec::MAX_IOVECS as u64;
 const MAX_WRITE_SIZE: usize = 1024 * 1024;
-const IOVEC_SIZE: usize = 16;
 
 pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
     let [fd, address, count, ..] = args;
@@ -52,22 +53,14 @@ pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
 
     let space = SPACE.lock().unwrap_or_else(|p| p.into_inner());
     let decoded = if vectored {
-        let mut vectors = vec![0; count as usize * IOVEC_SIZE];
+        let mut vectors = vec![0; count as usize * iovec::IOVEC_SIZE];
         if !vectors.is_empty()
             && (!space.accessible(address as usize, vectors.len(), false)?
                 || !copy::read(address as usize, &mut vectors))
         {
             return Ok(-EFAULT);
         }
-        let ranges = vectors
-            .chunks_exact(IOVEC_SIZE)
-            .map(|row| {
-                let address = usize::from_le_bytes(row[..8].try_into().expect("iov_base"));
-                let length = usize::from_le_bytes(row[8..].try_into().expect("iov_len"));
-                (address, length)
-            })
-            .collect::<Vec<_>>();
-        Some(ranges)
+        Some(iovec::entries(&vectors).collect::<Vec<_>>())
     } else {
         None
     };
@@ -144,17 +137,15 @@ fn vectors(address: usize, count: u64) -> Result<Result<Vec<(usize, u64)>, i64>,
     if count > MAX_IOVECS {
         return Ok(Err(-22));
     }
-    let mut bytes = vec![0; count as usize * IOVEC_SIZE];
+    let mut bytes = vec![0; count as usize * iovec::IOVEC_SIZE];
     let space = SPACE.lock().unwrap_or_else(|p| p.into_inner());
     if !bytes.is_empty()
         && (!space.accessible(address, bytes.len(), false)? || !copy::read(address, &mut bytes))
     {
         return Ok(Err(-EFAULT));
     }
-    let word = |row: &[u8]| u64::from_le_bytes(row.try_into().expect("iovec"));
-    Ok(Ok(bytes
-        .chunks_exact(IOVEC_SIZE)
-        .map(|row| (word(&row[..8]) as usize, word(&row[8..])))
+    Ok(Ok(iovec::entries(&bytes)
+        .map(|(address, length)| (address, length as u64))
         .filter(|(_, length)| *length != 0)
         .collect()))
 }

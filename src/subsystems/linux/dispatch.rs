@@ -9,6 +9,7 @@ use super::{
     SET_TID_ADDRESS, SPACE, runtime, signals, sockets, streams, threads,
 };
 use crate::platforms::{memory::copy, process};
+use crate::subsystems::guest_abi::iovec;
 use crate::subsystems::linux::errno::EFAULT;
 
 fn getrandom(args: [u64; 6]) -> Result<i64, Pending> {
@@ -71,7 +72,7 @@ fn parameters(args: [u64; 6]) -> Result<i64, Pending> {
 // Linux, the copy stops at the first remote page that cannot be read and
 // returns the bytes already copied; -EFAULT only when nothing was copied.
 fn process_vm_readv(args: [u64; 6]) -> Result<i64, Pending> {
-    const IOV_MAX: u64 = 1024;
+    const IOV_MAX: u64 = iovec::MAX_IOVECS as u64;
     const EINVAL: i64 = 22;
     const ESRCH: i64 = 3;
     let [pid, local, local_count, remote, remote_count, flags] = args;
@@ -82,8 +83,10 @@ fn process_vm_readv(args: [u64; 6]) -> Result<i64, Pending> {
         return Ok(-ESRCH);
     }
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    let vectors = |at: u64, count: u64| -> Result<Option<Vec<(usize, usize)>>, Pending> {
-        let bytes = count as usize * 16;
+    // Snapshot both tables before writing anything. A destination may
+    // overlap the remote table, but must never change a later address.
+    let vectors = |at: u64, count: u64| -> Result<Option<Vec<u8>>, Pending> {
+        let bytes = count as usize * iovec::IOVEC_SIZE;
         if !space.accessible(at as usize, bytes, false)? {
             return Ok(None);
         }
@@ -91,16 +94,7 @@ fn process_vm_readv(args: [u64; 6]) -> Result<i64, Pending> {
         if bytes != 0 && !copy::read(at as usize, &mut raw) {
             return Ok(None);
         }
-        Ok(Some(
-            raw.chunks_exact(16)
-                .map(|v| {
-                    let base = u64::from_le_bytes(v[..8].try_into().unwrap()) as usize;
-                    let len = u64::from_le_bytes(v[8..].try_into().unwrap()) as usize;
-                    (base, len)
-                })
-                .filter(|&(_, len)| len != 0)
-                .collect(),
-        ))
+        Ok(Some(raw))
     };
     let (Some(local), Some(remote)) =
         (vectors(local, local_count)?, vectors(remote, remote_count)?)
@@ -109,8 +103,12 @@ fn process_vm_readv(args: [u64; 6]) -> Result<i64, Pending> {
     };
     let page = super::memory::PAGE_SIZE;
     let mut copied = 0usize;
-    let (mut l, mut r) = (local.into_iter(), remote.into_iter());
+    let mut l = iovec::entries(&local).filter(|&(_, n)| n != 0);
+    let mut r = iovec::entries(&remote).filter(|&(_, n)| n != 0);
     let (mut to, mut from) = (l.next(), r.next());
+    if to.is_none() || from.is_none() {
+        return Ok(0);
+    }
     let mut buffer = vec![0u8; page];
     while let (Some((dst, dst_len)), Some((src, src_len))) = (to, from) {
         // Never cross a remote page in one step, so a fault ends the copy there.
@@ -167,12 +165,23 @@ fn affinity(args: [u64; 6]) -> Result<i64, Pending> {
     if !space.accessible(address, length, true)? {
         return Ok(-EFAULT);
     }
-    let mut mask = vec![0; length];
-    for cpu in 0..cpus {
-        mask[cpu / 8] |= 1 << (cpu % 8);
+    // The kernel reports whole 64-bit words, including the zero padding.
+    // The usual one-word result needs no allocation while SPACE is held.
+    let mut word = [0; 8];
+    let mut wide;
+    let mask = if length == 8 {
+        &mut word[..]
+    } else {
+        wide = vec![0; length];
+        &mut wide[..]
+    };
+    let full = cpus / 8;
+    mask[..full].fill(u8::MAX);
+    if cpus % 8 != 0 {
+        mask[full] = (1 << (cpus % 8)) - 1;
     }
     // SAFETY: buffer RW do convidado, protegido pelo lock.
-    Ok(if unsafe { copy::write(address, &mask) } {
+    Ok(if unsafe { copy::write(address, mask) } {
         length as i64
     } else {
         -EFAULT
@@ -493,8 +502,9 @@ pub(super) fn write_one(fd: i32, address: usize, count: u64) -> Result<i64, Pend
         .unwrap_or_else(|| super::file_syscalls::private_write(fd, address, count, None))
 }
 
-/// `fadvise64`. The advice changes only when the pages of a file are read,
-/// and macOS reads ahead on its own. A descriptor with no position is a pipe.
+/// Snapshot an explicit offset before entering FILES. Revalidate the
+/// pointer after a positive transfer because SPACE was unlocked during I/O.
+/// An EFAULT here cannot undo bytes already transferred by the descriptor.
 fn sendfile(args: [u64; 6]) -> Result<i64, Pending> {
     let offset_ptr = args[2] as usize;
     let explicit = if offset_ptr == 0 {
@@ -533,6 +543,8 @@ fn sendfile(args: [u64; 6]) -> Result<i64, Pending> {
     Ok(n)
 }
 
+/// `fadvise64`. The advice changes only when the pages of a file are read,
+/// and macOS reads ahead on its own. A descriptor with no position is a pipe.
 fn advise(args: [u64; 6]) -> i64 {
     if args[2] as i64 & i64::MIN != 0 || args[3] as i32 > 5 || (args[3] as i32) < 0 {
         return -22;

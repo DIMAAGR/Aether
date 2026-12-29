@@ -148,3 +148,5 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_linux_calls.md). LCX1–6 e [CEX1–5](../docs/research/reconstrucao/tdd_core_edges.md) aprovados. Revisados 307 auxiliares congelados em 31 arquivos, sem execução nem alteração de expectativas. Permanecem lacunas de entregas truncadas, cleanup e verificação de objetos.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_delivery_frame.md). Revisão ativa 022258.1fQ9XlB1 e índice 022258.FrfbB392. Ambos com 6575 decisões em src. Com os últimos recibos de Admin e Studio, 6819 decisões e 751 pendências na árvore ativa, 740 no índice. Verificação offline da CLI e alvos de teste com avisos.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_50dad60e.md). Inventário do índice com 7562 decisões. Onze métodos exclusivos do checkout em complemento separado. As provas de instrumentação e a revisão das migrações seguem abertas.

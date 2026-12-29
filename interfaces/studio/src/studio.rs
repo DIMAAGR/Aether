@@ -507,11 +507,16 @@ impl Studio {
         let live: HashSet<String> = self.data.live().map(|s| s.id.clone()).collect();
         let batch = (!self.data.batch.name.is_empty())
             .then(|| (self.data.batch.name.clone(), self.data.batch.exit.is_some()));
-        let Some((before, last)) = self.known.replace((live.clone(), batch.clone())) else {
+        let Some((mut before, last)) = self.known.replace((live, batch)) else {
             return;
         };
-        if self.prefs.notify_sessions {
-            for id in before.difference(&live) {
+        if self.prefs.notify_sessions
+            && let Some((live, _)) = &self.known
+        {
+            // Reduce the retired set in place. Notifications need mutable
+            // access to Studio, so they cannot borrow the new snapshot.
+            before.retain(|id| !live.contains(id));
+            for id in before.iter() {
                 let Some(s) = self.data.session(id) else {
                     continue;
                 };
@@ -529,7 +534,7 @@ impl Studio {
             }
         }
         if self.prefs.notify_tests
-            && let Some((name, true)) = &batch
+            && let Some((_, Some((name, true)))) = &self.known
             && last.as_ref().is_some_and(|(n, done)| n == name && !done)
         {
             let b = self.data.batch.clone();
@@ -739,6 +744,9 @@ impl Studio {
         .detach();
     }
     pub fn inspect(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        // Each request owns a distinct allocation. Keep it alive across
+        // the await so reopening the same path cannot accept a stale answer.
+        let path = Arc::new(path);
         self.overlay = Some(Overlay::Inspect(path.clone(), None));
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -750,7 +758,7 @@ impl Studio {
             let _ = this.update(cx, |this, cx| {
                 // The dialog may have been closed or reused meanwhile.
                 if let Some(Overlay::Inspect(p, slot)) = &mut this.overlay
-                    && *p == path
+                    && Arc::ptr_eq(p, &path)
                 {
                     *slot = Some(result);
                     cx.notify();
@@ -921,6 +929,9 @@ impl Studio {
         if self.root.is_none() || !self.data.board.tasks.is_empty() && !self.data.docs.is_empty() {
             return;
         }
+        // A checkout change replaces the collector, even when returning to
+        // the same path. Keep its allocation identity, not its cached data.
+        let source = Arc::downgrade(&self.collector);
         cx.spawn(async move |this, cx| {
             let (board, docs, apps) = cx
                 .background_executor()
@@ -933,6 +944,9 @@ impl Studio {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                if !std::ptr::eq(source.as_ptr(), Arc::as_ptr(&this.collector)) {
+                    return;
+                }
                 let d = &mut this.data;
                 if d.board.tasks.is_empty() {
                     d.board = Arc::new(board);

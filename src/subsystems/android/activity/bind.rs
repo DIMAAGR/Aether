@@ -23,30 +23,31 @@ pub(crate) const BIND_APPLICATION: u32 = 5;
 const VAL_STRING: i32 = 0;
 const VAL_IBINDER: i32 = 15;
 
-// ActivityManagerService.getCommonServicesLocked, in r1 insertion order.
-// This is a projection of already authorized handles, never a lookup list.
+// The fixed r1 allowlist in ArrayMap wire order, sorted stably by Java
+// hash from ActivityManagerService.getCommonServicesLocked insertion order.
+// Project only already authorized handles. This never initiates a lookup.
 const COMMON: &[&str] = &[
-    "package",
     "permissionmgr",
-    "window",
-    "alarm",
-    "display",
-    "network_management",
-    "connectivity",
-    "accessibility",
-    "input_method",
-    "input",
-    "graphicsstats",
     "appops",
-    "content",
-    "jobscheduler",
-    "notification",
-    "vibrator",
     "account",
-    "power",
+    "graphicsstats",
+    "package",
+    "window",
+    "accessibility",
     "user",
+    "alarm",
+    "input",
     "mount",
+    "power",
+    "notification",
+    "content",
+    "input_method",
+    "jobscheduler",
+    "vibrator",
     "platform_compat",
+    "display",
+    "connectivity",
+    "network_management",
 ];
 
 /// Values carried by the r1 coreSettings bundle. Preserve Java string units.
@@ -98,7 +99,6 @@ impl BindApplication {
                 services.push((name, *handle));
             }
         }
-        services.sort_by_key(|(name, _)| bundle::java_hash(name));
         Ok(services)
     }
 

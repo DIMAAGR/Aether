@@ -10,7 +10,7 @@ use gpui::{
     AnyElement, Context, Hsla, MouseButton, Pixels, Point, SharedString, Window, anchored,
     deferred, div, prelude::*, px,
 };
-use std::{path::PathBuf, rc::Rc};
+use std::{path::PathBuf, rc::Rc, sync::Arc};
 
 pub type Run = Rc<dyn Fn(&mut Studio, &mut Context<Studio>)>;
 type Command = Rc<dyn Fn(&mut Studio, &mut Window, &mut Context<Studio>)>;
@@ -18,7 +18,7 @@ type Command = Rc<dyn Fn(&mut Studio, &mut Window, &mut Context<Studio>)>;
 pub enum Overlay {
     Palette,
     Notices,
-    Inspect(PathBuf, Option<Result<Inspection, String>>),
+    Inspect(Arc<PathBuf>, Option<Result<Inspection, String>>),
     Confirm {
         title: SharedString,
         text: SharedString,
@@ -63,16 +63,22 @@ impl Studio {
         let text = self.inputs.palette.read(cx).text().to_lowercase();
         let words: Vec<&str> = text.split_whitespace().collect();
         let mut all: Vec<Entry> = Vec::new();
+        // Callers stop as soon as the ordered result is full. Later groups
+        // can be large, and even building their commands captures owned data.
         let mut add = |icon, title: String, detail: String, run: Command| {
-            let hay = format!("{title} {detail}").to_lowercase();
-            if words.iter().all(|w| hay.contains(w)) && all.len() < 60 {
-                all.push(Entry {
-                    icon,
-                    title,
-                    detail,
-                    run,
-                });
+            if !words.is_empty() {
+                let hay = format!("{title} {detail}").to_lowercase();
+                if !words.iter().all(|w| hay.contains(w)) {
+                    return false;
+                }
             }
+            all.push(Entry {
+                icon,
+                title,
+                detail,
+                run,
+            });
+            all.len() == 60
         };
         for (n, p) in self.pages().into_iter().enumerate() {
             let key = if n < 9 {
@@ -80,14 +86,16 @@ impl Studio {
             } else {
                 String::new()
             };
-            add(
+            if add(
                 p.icon(),
                 p.name().into(),
                 key,
                 Rc::new(move |s, _, cx| s.go(p, cx)),
-            );
+            ) {
+                return all;
+            }
         }
-        add(
+        if add(
             "plus",
             "Install APK…".into(),
             "⌘O".into(),
@@ -95,8 +103,10 @@ impl Studio {
                 s.overlay = None;
                 s.choose_apk(cx);
             }),
-        );
-        add(
+        ) {
+            return all;
+        }
+        if add(
             "rotate-right",
             "Refresh data".into(),
             "⌘R".into(),
@@ -104,9 +114,11 @@ impl Studio {
                 s.overlay = None;
                 s.refresh(cx);
             }),
-        );
+        ) {
+            return all;
+        }
         let developer = self.prefs.developer;
-        add(
+        if add(
             "gear",
             format!(
                 "Switch to {} mode",
@@ -117,10 +129,12 @@ impl Studio {
                 s.overlay = None;
                 s.set_developer(!developer, w, cx);
             }),
-        );
+        ) {
+            return all;
+        }
         for a in self.data.apps.iter().filter(|a| a.installation.is_some()) {
             let package = a.package.clone();
-            add(
+            if add(
                 "play",
                 format!("Open {}", a.name),
                 a.package.clone(),
@@ -128,11 +142,13 @@ impl Studio {
                     s.overlay = None;
                     s.open_app(&package, cx);
                 }),
-            );
+            ) {
+                return all;
+            }
         }
         for a in self.data.apps.iter().filter(|_| !words.is_empty()) {
             let package = a.package.clone();
-            add(
+            if add(
                 "table-cells-large",
                 a.name.clone(),
                 a.package.clone(),
@@ -140,10 +156,12 @@ impl Studio {
                     s.view.app = Some(package.clone());
                     s.go(Page::Applications, cx);
                 }),
-            );
+            ) {
+                return all;
+            }
         }
         if developer {
-            add(
+            if add(
                 "stopwatch",
                 "Measure a launch…".into(),
                 "aether run --bench".into(),
@@ -153,12 +171,14 @@ impl Studio {
                     s.plan_launch(cx);
                     s.go(Page::Benchmarks, cx);
                 }),
-            );
+            ) {
+                return all;
+            }
         }
         if developer && !words.is_empty() {
             for g in self.data.faults.iter() {
                 let cause = g.signature.clone();
-                add(
+                if add(
                     "triangle-exclamation",
                     crate::pages::diagnostics::title(g).to_string(),
                     format!("{} · {}", g.category, g.apps().join(", ")),
@@ -166,11 +186,13 @@ impl Studio {
                         s.view.fault = Some(cause.clone());
                         s.go(Page::Diagnostics, cx);
                     }),
-                );
+                ) {
+                    return all;
+                }
             }
             for task in self.data.board.tasks.iter() {
                 let id = task.id.clone();
-                add(
+                if add(
                     "list-check",
                     format!("{}  {}", task.id, task.label()),
                     task.stage.name().into(),
@@ -178,11 +200,13 @@ impl Studio {
                         s.view.task = Some(id.clone());
                         s.go(Page::Tasks, cx);
                     }),
-                );
+                ) {
+                    return all;
+                }
             }
             for c in &self.data.batch.cases {
                 let name = c.name.clone();
-                add(
+                if add(
                     "vials",
                     c.name.clone(),
                     c.component.clone(),
@@ -190,11 +214,13 @@ impl Studio {
                         s.view.case = Some(name.clone());
                         s.go(Page::Tests, cx);
                     }),
-                );
+                ) {
+                    return all;
+                }
             }
             for d in self.data.docs.iter() {
                 let key = (d.anchor.clone(), d.path.clone());
-                add(
+                if add(
                     "book",
                     d.title.clone(),
                     d.section.into(),
@@ -202,7 +228,9 @@ impl Studio {
                         s.read(key.clone(), cx);
                         s.go(Page::Documentation, cx);
                     }),
-                );
+                ) {
+                    return all;
+                }
             }
         }
         all

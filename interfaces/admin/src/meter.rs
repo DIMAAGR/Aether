@@ -50,7 +50,7 @@ impl Live {
 
 #[derive(Default)]
 pub struct Meter {
-    previous: HashMap<i32, (u64, u64, Instant)>,
+    previous: HashMap<(i32, u64), (u64, u64, Instant)>,
     /// By session. Ended sessions leave on the next sample.
     pub usage: HashMap<String, Live>,
 }
@@ -71,14 +71,19 @@ impl Meter {
                 let Some(u) = host::usage(w.pid) else {
                     continue;
                 };
+                // A PID can be recycled between alive and usage, or between samples.
+                if u.start != w.start {
+                    continue;
+                }
+                let identity = (w.pid, w.start);
                 let disk = u.disk_read + u.disk_write;
                 let mut cpu = None;
-                if let Some((before, bytes, at)) = self.previous.get(&w.pid) {
+                if let Some((before, bytes, at)) = self.previous.get(&identity) {
                     let span = now.duration_since(*at).as_secs_f64().max(0.05);
                     cpu = Some((u.cpu_ns.saturating_sub(*before) as f64 / 1e7 / span) as f32);
                     live.io += disk.saturating_sub(*bytes) as f64 / span;
                 }
-                seen.insert(w.pid, (u.cpu_ns, disk, now));
+                seen.insert(identity, (u.cpu_ns, disk, now));
                 live.processes.push(Process {
                     name: w.name.clone(),
                     pid: w.pid,

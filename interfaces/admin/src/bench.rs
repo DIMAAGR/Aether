@@ -89,13 +89,21 @@ fn numbers(l: &str, key: &str) -> Option<Vec<Option<u64>>> {
 
 /// Reads one sample from the lines between two executions.
 fn sample(lines: &[&str]) -> Option<Sample> {
+    if lines.is_empty() {
+        return None;
+    }
+    // A supervisor can reject a run after forwarding its complete timing lines.
+    let result = match reason(lines) {
+        Some(message) => Err(message),
+        None => Ok(launch(lines)?),
+    };
     let head = lines.iter().find_map(|l| l.strip_prefix("bench · "));
     let mut s = Sample {
         regime: None,
         version: String::new(),
         pressure: String::new(),
         power: String::new(),
-        result: Err(String::new()),
+        result,
     };
     if let Some(h) = head {
         let mut parts = h.split(" · ");
@@ -104,9 +112,7 @@ fn sample(lines: &[&str]) -> Option<Sample> {
         s.pressure = after(h, "pressão inicial ").map(clean).unwrap_or_default();
         s.power = after(h, "energia ao fim ").map(clean).unwrap_or_default();
     }
-    s.result = launch(lines).ok_or_else(|| reason(lines));
-    // A block with neither a result nor a refusal is not a sample.
-    (s.result.is_ok() || lines.iter().any(|l| refusal(l))).then_some(s)
+    Some(s)
 }
 
 fn launch(lines: &[&str]) -> Option<Launch> {
@@ -163,15 +169,17 @@ fn refusal(l: &str) -> bool {
 }
 
 /// The most specific line the CLI printed about the refusal.
-fn reason(lines: &[&str]) -> String {
-    let clear = |l: &&&str| !l.starts_with("execução ");
-    lines
-        .iter()
-        .filter(|l| refusal(l))
-        .find(clear)
-        .or_else(|| lines.iter().find(|l| refusal(l)))
-        .map(|l| clean(l.trim_start_matches("erro: ")))
-        .unwrap_or_else(|| "the output is incomplete".into())
+fn reason(lines: &[&str]) -> Option<String> {
+    let mut fallback = None;
+    for &line in lines {
+        if refusal(line) {
+            if !line.starts_with("execução ") {
+                return Some(clean(line.trim_start_matches("erro: ")));
+            }
+            fallback.get_or_insert(line);
+        }
+    }
+    fallback.map(clean)
 }
 
 pub fn parse(text: &str) -> Vec<Sample> {
@@ -302,16 +310,26 @@ pub struct Summary {
     pub max: f64,
 }
 
-pub fn summary(values: &[f64]) -> Option<Summary> {
+// Keep quartiles and median on the same nonempty population.
+fn ordered(values: &[f64]) -> Option<Vec<f64>> {
     let mut v: Vec<f64> = values.iter().copied().filter(|x| x.is_finite()).collect();
     v.sort_by(f64::total_cmp);
+    (!v.is_empty()).then_some(v)
+}
+
+fn median(v: &[f64]) -> f64 {
+    (v[(v.len() - 1) / 2] + v[v.len() / 2]) / 2.
+}
+
+pub fn summary(values: &[f64]) -> Option<Summary> {
+    let v = ordered(values)?;
     let n = v.len();
     let rank = |p: usize| v[(p * n).div_ceil(100).max(1) - 1];
     Some(Summary {
         n,
-        min: *v.first()?,
+        min: v[0],
         mean: v.iter().sum::<f64>() / n as f64,
-        median: (v[(n - 1) / 2] + v[n / 2]) / 2.,
+        median: median(&v),
         p95: rank(95),
         p99: (n >= 100).then(|| rank(99)),
         max: v[n - 1],
@@ -421,19 +439,18 @@ pub const ENOUGH: usize = 5;
 /// Median change of `new` against `old`. Separation needs both quartile
 /// ranges apart, which a single noisy launch cannot cause.
 pub fn compare(old: &[f64], new: &[f64]) -> (Option<f64>, Verdict) {
-    let (Some(a), Some(b)) = (summary(old), summary(new)) else {
+    let (Some(a), Some(b)) = (ordered(old), ordered(new)) else {
         return (None, Verdict::TooFew);
     };
-    let change = (a.median > 0.).then(|| (b.median - a.median) / a.median);
-    if a.n < ENOUGH || b.n < ENOUGH {
+    let base = median(&a);
+    let change = (base > 0.).then(|| (median(&b) - base) / base);
+    if a.len() < ENOUGH || b.len() < ENOUGH {
         return (change, Verdict::TooFew);
     }
     let quartiles = |v: &[f64]| {
-        let mut v = v.to_vec();
-        v.sort_by(f64::total_cmp);
         (v[(v.len() - 1) / 4], v[(3 * v.len()).div_ceil(4) - 1])
     };
-    let ((al, ah), (bl, bh)) = (quartiles(old), quartiles(new));
+    let ((al, ah), (bl, bh)) = (quartiles(&a), quartiles(&b));
     let verdict = if bl > ah {
         Verdict::Slower
     } else if bh < al {

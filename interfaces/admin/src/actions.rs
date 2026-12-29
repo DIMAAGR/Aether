@@ -205,12 +205,13 @@ fn capture(args: &[&str]) -> io::Result<(bool, Vec<String>)> {
         .args(args)
         .stdin(Stdio::null())
         .output()?;
-    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
-    if !out.status.success() {
-        text += &String::from_utf8_lossy(&out.stderr);
+    let success = out.status.success();
+    let mut text = String::from_utf8_lossy(&out.stdout);
+    if !success && !out.stderr.is_empty() {
+        text.to_mut().push_str(&String::from_utf8_lossy(&out.stderr));
     }
     Ok((
-        out.status.success(),
+        success,
         text.lines()
             .map(clean)
             .filter(|l| !l.is_empty())

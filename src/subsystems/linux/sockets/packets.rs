@@ -4,6 +4,7 @@ use super::{
     MSG_PEEK, MSGHDR_SIZE, Pending, SPACE, read_guest, read_u64, rights, transport_error,
     write_guest,
 };
+use crate::subsystems::guest_abi::iovec;
 use crate::platforms::packet_stream::{MAX_PACKET, Packet, PacketStream};
 use std::{
     io,
@@ -214,8 +215,7 @@ pub(super) fn message(
         return Ok(-EFAULT);
     }
     let mut total = 0usize;
-    for entry in entries.chunks_exact(IOVEC_SIZE) {
-        let (address, len) = (read_u64(entry, 0) as usize, read_u64(entry, 8) as usize);
+    for (address, len) in iovec::entries(&entries) {
         if receiving && len != 0 && !space.accessible(address, len, true)? {
             return Ok(-EFAULT);
         }

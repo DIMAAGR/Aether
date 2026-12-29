@@ -14,7 +14,10 @@ pub(super) fn scene(items: &[Item<'_>], [w, h]: [i32; 2]) -> Option<Vec<u8>> {
     if items.is_empty() || items.len() > LAYERS {
         return None;
     }
-    let mut wire = (items.len() as u32).to_le_bytes().to_vec();
+    // One count followed by fixed-size records as read by frame_reader.h.
+    // The eight-layer limit above bounds this reservation to 644 bytes.
+    let mut wire = Vec::with_capacity(4 + 80 * items.len());
+    wire.extend((items.len() as u32).to_le_bytes());
     for item in items {
         let ([l, t, r, b], [cl, ct, cr, cb]) = (item.frame, item.clip);
         let alpha = item.alpha.min(1.);

@@ -5,6 +5,7 @@ use crate::platforms::{
     fd_events::{self, Interest},
     memory::copy,
 };
+use crate::subsystems::guest_abi::iovec::{self, IOVEC_SIZE, MAX_IOVECS};
 use crate::subsystems::guest_abi::network::AF_UNIX;
 pub(crate) use crate::subsystems::guest_abi::network::ip_available;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT, EINVAL};
@@ -43,9 +44,7 @@ const MSG_NOSIGNAL: u64 = 0x4000;
 const MSG_WAITALL: u64 = 0x100;
 const MSG_CMSG_CLOEXEC: u64 = 0x40000000;
 const MAX_PAYLOAD: usize = 1024 * 1024;
-const MAX_IOVECS: usize = 1024;
 const MSGHDR_SIZE: usize = 56;
-const IOVEC_SIZE: usize = 16;
 const SOL_SOCKET: u64 = 1;
 const SO_TYPE: u64 = 3;
 const SO_ERROR: u64 = 4;
@@ -154,10 +153,7 @@ pub(super) fn message(args: [u64; 6], receiving: bool) -> Result<i64, Pending> {
     if !read_guest(&space, read_u64(&header, 16) as usize, &mut entries)? {
         return Ok(-EFAULT);
     }
-    let ranges = entries
-        .chunks_exact(IOVEC_SIZE)
-        .map(|entry| (read_u64(entry, 0) as usize, read_u64(entry, 8) as usize))
-        .collect::<Vec<_>>();
+    let ranges = iovec::entries(&entries).collect::<Vec<_>>();
     let Some(total) = ranges
         .iter()
         .try_fold(0usize, |total, &(_, len)| total.checked_add(len))

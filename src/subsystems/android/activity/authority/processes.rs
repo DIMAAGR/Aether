@@ -133,16 +133,15 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         let bind = &self.start.bind;
         let own = (bind.process_name.as_str(), self.start.pid);
-        let processes: Vec<_> = (std::iter::once(own).filter(|_| !self.asleep()))
-            .chain(self.companions.processes())
-            .collect();
-        reply.i32(processes.len() as i32);
-        for (name, pid) in processes {
+        let processes = std::iter::once(own)
+            .filter(|_| !self.asleep())
+            .chain(self.companions.processes());
+        reply.counted(processes, |reply, (name, pid)| {
             reply.i32(1).string(name);
             self.write_state(reply, pid, pid == self.start.pid, |reply| {
                 reply.i32(1).string(&bind.package_name);
             });
-        }
+        });
         Ok(())
     }
 }

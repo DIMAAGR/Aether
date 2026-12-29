@@ -13,16 +13,18 @@ const HARD_DENIED: i32 = 2;
 const MAX_CHAIN: usize = 8;
 
 /// The UIDs of an `AttributionSourceState` and of those behind it.
-fn chain(request: &mut Reader<'_>, uids: &mut Vec<u32>) -> io::Result<()> {
+fn chain(
+    request: &mut Reader<'_>,
+    uids: &mut [u32; MAX_CHAIN],
+    count: &mut usize,
+) -> io::Result<()> {
     let invalid = || io::Error::from(io::ErrorKind::InvalidData);
     let before = request.remaining();
     let size = usize::try_from(request.i32()?).map_err(|_| invalid())?;
     let _pid = request.i32()?;
     let uid = u32::try_from(request.i32()?).map_err(|_| invalid())?;
-    if uids.len() >= MAX_CHAIN {
-        return Err(invalid());
-    }
-    uids.push(uid);
+    *uids.get_mut(*count).ok_or_else(invalid)? = uid;
+    *count += 1;
     let _device = request.i32()?;
     let _package = request.nullable_string()?;
     let _tag = request.nullable_string()?;
@@ -33,7 +35,7 @@ fn chain(request: &mut Reader<'_>, uids: &mut Vec<u32>) -> io::Result<()> {
     }
     for _ in 0..request.i32()?.max(0) {
         if request.i32()? != 0 {
-            chain(request, uids)?;
+            chain(request, uids, count)?;
         }
     }
     if before - request.remaining() != size {
@@ -126,8 +128,10 @@ impl<A: App> ActivityAuthority<'_, A> {
         if request.i32()? != 1 {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let mut uids = Vec::new();
-        chain(&mut request, &mut uids)?;
+        // Decode the complete bounded chain before refreshing permissions.
+        let mut uids = [0; MAX_CHAIN];
+        let mut count = 0;
+        chain(&mut request, &mut uids, &mut count)?;
         let _message = request.nullable_string()?;
         let _delivery = request.i32()?;
         let _starts = request.i32()?;
@@ -137,7 +141,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Err(io::ErrorKind::InvalidData.into());
         }
         self.refresh_for(&permission);
-        for uid in uids.into_iter().skip(from_source.into()) {
+        for &uid in uids[..count].iter().skip(from_source.into()) {
             let granted = if uid == self.start.uid {
                 (self.start.permissions)
                     .check(Some(&permission), uid, 0, uid)

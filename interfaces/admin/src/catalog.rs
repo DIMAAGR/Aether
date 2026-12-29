@@ -147,26 +147,32 @@ fn outcome(status: Option<&str>) -> Outcome {
 }
 
 fn judge(scenarios: &[Scenario]) -> Verdict {
-    let of = |prefix: &str| {
-        scenarios
-            .iter()
-            .find(|s| s.name.starts_with(prefix))
-            .map(|s| s.outcome)
-    };
-    if scenarios.iter().any(|s| s.outcome == Outcome::Failed) {
-        Verdict::Failed
-    } else if scenarios.iter().all(|s| s.outcome == Outcome::Passed) {
+    let mut passed = 0;
+    let mut frame = None;
+    let mut install = None;
+    for scenario in scenarios {
+        if scenario.outcome == Outcome::Failed {
+            return Verdict::Failed;
+        }
+        passed += usize::from(scenario.outcome == Outcome::Passed);
+        // Prefixes only break ties below Partial. Keep checking for failures.
+        if passed > 2 {
+            continue;
+        }
+        if frame.is_none() && scenario.name.starts_with("First frame") {
+            frame = Some(scenario.outcome);
+        }
+        if install.is_none() && scenario.name.starts_with("Install") {
+            install = Some(scenario.outcome);
+        }
+    }
+    if passed == scenarios.len() {
         Verdict::Functional
-    } else if scenarios
-        .iter()
-        .filter(|s| s.outcome == Outcome::Passed)
-        .count()
-        > 2
-    {
+    } else if passed > 2 {
         Verdict::Partial
-    } else if of("First frame") == Some(Outcome::Passed) {
+    } else if frame == Some(Outcome::Passed) {
         Verdict::Boots
-    } else if of("Install") == Some(Outcome::Passed) {
+    } else if install == Some(Outcome::Passed) {
         Verdict::Installs
     } else {
         Verdict::Inspected

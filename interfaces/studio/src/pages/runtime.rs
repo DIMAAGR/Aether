@@ -76,7 +76,9 @@ impl Studio {
 
     pub fn runtime(&mut self, narrow: bool, cx: &mut Context<Self>) -> AnyElement {
         let d = &self.data;
-        let live: Vec<Session> = d.live().cloned().collect();
+        // Rendering borrows the same snapshot throughout. Only IDs captured
+        // by a later click need to outlive it, not the sessions' journals.
+        let live: Vec<&Session> = d.live().collect();
         let usage = d.usage.values();
         let (mut cpu, mut memory, mut threads, mut files) = (0., 0, 0, 0);
         for l in usage {
@@ -120,7 +122,7 @@ impl Studio {
             })
             .child(grow())
             .child(small("Closing Studio never stops the runtime or its apps."));
-        let Some(current) = self.default_session(&self.view.session).cloned() else {
+        let Some(current) = self.default_session(&self.view.session) else {
             return col().child(head).child(empty("No session recorded", "Open an installed app. Its session appears here while it runs and stays in the list when its journal is kept.")).into_any_element();
         };
         let mut rows: Vec<AnyElement> = Vec::new();
@@ -152,7 +154,7 @@ impl Studio {
                     .into_any_element(),
             );
         }
-        for s in &live {
+        for &s in &live {
             rows.push(self.session_row(s, current.id == s.id, cx));
             // The selected live session opens by itself.
             let key = format!("session:{}", s.id);
@@ -233,14 +235,12 @@ impl Studio {
                 }
             }
         }
-        let ended: Vec<Session> = self
+        let ended = self
             .data
             .sessions
             .iter()
             .filter(|s| !s.is_live())
-            .take(14)
-            .cloned()
-            .collect();
+            .take(14);
         let main = col()
             .child(
                 row()
@@ -253,9 +253,9 @@ impl Studio {
             .when(live.is_empty() && self.data.runs.is_empty(), |d| d.child(body("Nothing is running. No process stays behind between sessions.").px(px(24.)).py(px(12.))))
             .children(rows)
             .child(label("Recent sessions").pt(px(28.)).pb(px(6.)).pl(px(24.)))
-            .children(ended.iter().map(|s| self.session_row(s, current.id == s.id, cx)))
+            .children(ended.map(|s| self.session_row(s, current.id == s.id, cx)))
             .child(small("Ended sessions show what their workers last reported. The runtime samples workers in the SystemServer and Hybrid regimes only (AET-165).").pl(px(24.)).pt(px(12.)));
-        let side = self.session_detail(&current, cx);
+        let side = self.session_detail(current, cx);
         col()
             .child(head)
             .child(div().pt(px(20.)).child(split(main, side, 556., narrow)))

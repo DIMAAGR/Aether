@@ -85,7 +85,12 @@ impl Studio {
                         cx.notify();
                     }))
             }));
-        let session = self.default_session(&self.view.startup).cloned();
+        // Detail handlers borrow Studio mutably. Keep their source list alive
+        // independently for this draw, without copying any session journals.
+        let sessions = (tab != 0).then(|| self.data.sessions.clone());
+        let session = sessions
+            .as_ref()
+            .and_then(|all| crate::collect::default(all, self.view.startup.as_deref()));
         let page = match (tab, session) {
             (0, _) => self.summary(cx),
             (_, None) => empty(
@@ -93,9 +98,9 @@ impl Studio {
                 "Open an app with session records on, then come back.",
             )
             .into_any_element(),
-            (1, Some(s)) => self.startup(&s, narrow, cx),
-            (8, Some(s)) => self.compare(&s, cx),
-            (n, Some(s)) => self.resource(n, &s, narrow, cx),
+            (1, Some(s)) => self.startup(s, narrow, cx),
+            (8, Some(s)) => self.compare(s, cx),
+            (n, Some(s)) => self.resource(n, s, narrow, cx),
         };
         col()
             .child(tabs)

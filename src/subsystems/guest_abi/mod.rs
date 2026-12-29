@@ -5,6 +5,7 @@
 //! The host can have a different mapping granularity.
 
 pub(crate) mod errno;
+pub(crate) mod iovec;
 pub(crate) mod network;
 
 /// Bytes per guest page, also advertised to Bionic through AT_PAGESZ.

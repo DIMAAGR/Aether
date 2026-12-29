@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Call review across three Rust trees](../research/reconstrucao/metodos_50dad60e.md).** Decisions cover 7562 indexed methods. CLI in both configurations, test targets, Admin and Studio checked successfully. Full validation remains open.
+
+**2026-12-29 · [AET-243](../../tasks/243-abi-convidada.md) · [Guest iovec and CPU masks](../research/reconstrucao/tdd_iovec.md).** Eight targeted probes passed. Same-process copy allocations fell from five to three and the 64 single-word masks required no allocation. Synthetic memory only.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Review ledger and CLI compilation](../research/reconstrucao/tdd_delivery_frame.md).** Offline CLI checks with and without default features and the library and test targets passed with warnings. Final receipts 022332.nGqc1HOT, 022337.QAIjadtE and 022339.bIuH9JVJ. Both inventories matched 6575 decisions and 72806 call sites under src. No legacy tests ran.
 
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Linux I/O and Core boundaries](../research/reconstrucao/tdd_linux_calls.md).** LCX1–6 and CEX1–5 passed in isolated fixtures. The scalar stream case required one fresh allocation instead of three. Tests included empty futex phases, persistence errors and four entry-point configurations.

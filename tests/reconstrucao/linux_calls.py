@@ -73,9 +73,10 @@ fn main(){
 """)
 
     def test_stream(self):
+        from .iovec import abi
         s=src("streams")
         body=s[s.index("const MAX_IOVECS:"):s.index("/// `readv`")].replace("fn write(", "pub(super) fn write(")
-        pilot(BASE + r"""
+        pilot(BASE + abi() + r"""
 use std::io::{self,IoSlice,Write};
 mod descriptors{#[derive(PartialEq)] pub enum CharacterDevice{Null}}
 static FILES:Mutex<Table>=Mutex::new(Table);

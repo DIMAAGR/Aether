@@ -10,6 +10,8 @@ use super::{
     network, read_guest, socket_address, write_guest, write_sized,
 };
 
+use crate::subsystems::guest_abi::iovec;
+
 const MSG_MORE: u64 = 0x8000;
 /// What one call moves through the host at a time.
 const PART: usize = 256 * 1024;
@@ -184,8 +186,7 @@ fn message_of(found: &Found, at: usize, flags: u64, receiving: bool) -> Result<i
             large_ranges = vec![(0, 0); count];
             &mut large_ranges[..]
         };
-        for (range, entry) in ranges.iter_mut().zip(entries.chunks_exact(IOVEC_SIZE)) {
-            let (base, len) = (read_u64(entry, 0) as usize, read_u64(entry, 8) as usize);
+        for (range, (base, len)) in ranges.iter_mut().zip(iovec::entries(entries)) {
             // A stream may move less than asked, and says how much.
             let len = len.min(MAX_PAYLOAD - total);
             total += len;
