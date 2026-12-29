@@ -32,10 +32,10 @@ class CliWorkflows(unittest.TestCase):
         pilot(TERMINAL + methods.replace("pub(super) fn", "fn"))
 
     def test_dispatch(self):
-        source = (CLI / "mod.rs").read_text()
+        source = (CLI / "commands.rs").read_text()
         commands = ("display_command", "microg_command", "accounts_command")
         methods = "\n".join(function(source, f) for f in commands)
-        pilot(FRESH_COUNTER + DISPATCH + methods.replace("std::env::home_dir()", "home()"))
+        pilot(FRESH_COUNTER + DISPATCH + methods.replace("pub(super) fn", "fn").replace("std::env::home_dir()", "home()"))
 
 
 CATALOG = r"""

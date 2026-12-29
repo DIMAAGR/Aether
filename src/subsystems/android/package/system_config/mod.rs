@@ -20,187 +20,24 @@
 )]
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io::{self, ErrorKind},
+    io,
 };
 
-#[path = "compat_changes.rs"]
+#[path = "../compat_changes.rs"]
 mod compat_changes;
 pub(crate) use compat_changes::CompatChanges;
 
-const MAX_DOCUMENT: usize = 1 << 20;
-/// Optional libraries of the image that this product leaves out, as a product
-/// without them does: an app that calls one optional has to do without it.
-/// `android.ext.adservices` only talks to AdServices, which no session has.
+mod libraries;
+mod xml;
+
+use super::Manifest;
 #[cfg(any(test, feature = "keystore"))]
-const NOT_CARRIED: [&str; 1] = ["android.ext.adservices"];
+use std::io::ErrorKind;
+#[cfg(test)]
+use xml::unescape;
+use xml::{Token, invalid, tokens};
+
 const MAX_DEPTH: usize = 32;
-
-fn invalid(what: impl Into<String>) -> io::Error {
-    io::Error::new(ErrorKind::InvalidData, what.into())
-}
-
-#[cfg(any(test, feature = "keystore"))]
-fn unsupported(what: impl Into<String>) -> io::Error {
-    io::Error::new(ErrorKind::Unsupported, what.into())
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum Token {
-    Start {
-        name: String,
-        attributes: Vec<(String, String)>,
-        empty: bool,
-    },
-    End(String),
-}
-
-fn unescape(value: &str) -> io::Result<String> {
-    let mut out = String::with_capacity(value.len());
-    let mut rest = value;
-    while let Some(at) = rest.find('&') {
-        out.push_str(&rest[..at]);
-        let end = rest[at..]
-            .find(';')
-            .ok_or_else(|| invalid("unterminated entity"))?;
-        let entity = &rest[at + 1..at + end];
-        let decoded = match entity {
-            "amp" => '&',
-            "lt" => '<',
-            "gt" => '>',
-            "quot" => '"',
-            "apos" => '\'',
-            _ => {
-                let code = if let Some(hex) = entity.strip_prefix("#x") {
-                    u32::from_str_radix(hex, 16)
-                } else if let Some(decimal) = entity.strip_prefix('#') {
-                    decimal.parse()
-                } else {
-                    return Err(invalid(format!("entity &{entity};")));
-                };
-                code.ok()
-                    .and_then(char::from_u32)
-                    .ok_or_else(|| invalid(format!("entity &{entity};")))?
-            }
-        };
-        out.push(decoded);
-        rest = &rest[at + end + 1..];
-    }
-    out.push_str(rest);
-    Ok(out)
-}
-
-fn is_name(name: &str) -> bool {
-    !name.is_empty()
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'))
-}
-
-fn tag(body: &str) -> io::Result<Token> {
-    if let Some(name) = body.strip_prefix('/') {
-        let name = name.trim_end();
-        return if is_name(name) {
-            Ok(Token::End(name.to_owned()))
-        } else {
-            Err(invalid("bad end tag"))
-        };
-    }
-    let (body, empty) = match body.strip_suffix('/') {
-        Some(body) => (body, true),
-        None => (body, false),
-    };
-    let split = body
-        .find(|c: char| c.is_ascii_whitespace())
-        .unwrap_or(body.len());
-    let name = &body[..split];
-    if !is_name(name) {
-        return Err(invalid("bad element name"));
-    }
-    let mut rest = body[split..].trim_start();
-    // Keep short tags allocation-free beyond the token itself. Large tags
-    // index only their tail, borrowing keys from the XML, not the growing Vec.
-    const INLINE: usize = 8;
-    let mut extra = BTreeSet::new();
-    let mut attributes = Vec::new();
-    while !rest.is_empty() {
-        let eq = rest
-            .find('=')
-            .ok_or_else(|| invalid("attribute without value"))?;
-        let key = rest[..eq].trim_end();
-        if !is_name(key) {
-            return Err(invalid("bad attribute name"));
-        }
-        let value = rest[eq + 1..].trim_start();
-        let quote = value
-            .chars()
-            .next()
-            .filter(|c| matches!(c, '"' | '\''))
-            .ok_or_else(|| invalid("unquoted attribute"))?;
-        let close = value[1..]
-            .find(quote)
-            .ok_or_else(|| invalid("unterminated attribute"))?;
-        let raw = &value[1..1 + close];
-        if raw.contains('<') {
-            return Err(invalid("'<' in attribute"));
-        }
-        if attributes
-            .iter()
-            .take(INLINE)
-            .any(|(k, _): &(String, String)| k == key)
-            || (attributes.len() >= INLINE && !extra.insert(key))
-        {
-            return Err(invalid("duplicate attribute"));
-        }
-        attributes.push((key.to_owned(), unescape(raw)?));
-        let after = &value[close + 2..];
-        if !after.is_empty() && !after.starts_with(|c: char| c.is_ascii_whitespace()) {
-            return Err(invalid("attributes must be separated"));
-        }
-        rest = after.trim_start();
-    }
-    Ok(Token::Start {
-        name: name.to_owned(),
-        attributes,
-        empty,
-    })
-}
-
-fn tokens(text: &str) -> io::Result<Vec<Token>> {
-    if text.len() > MAX_DOCUMENT {
-        return Err(invalid("oversized configuration"));
-    }
-    let mut out = Vec::new();
-    let mut rest = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let mut first = true;
-    while let Some(at) = rest.find('<') {
-        rest = &rest[at..];
-        if let Some(body) = rest.strip_prefix("<!--") {
-            let end = body
-                .find("-->")
-                .ok_or_else(|| invalid("unterminated comment"))?;
-            rest = &body[end + 3..];
-        } else if let Some(body) = rest.strip_prefix("<?") {
-            if !first || !body.starts_with("xml") {
-                return Err(invalid("processing instruction"));
-            }
-            let end = body
-                .find("?>")
-                .ok_or_else(|| invalid("unterminated declaration"))?;
-            rest = &body[end + 2..];
-        } else if rest.starts_with("<!") {
-            return Err(io::Error::new(
-                ErrorKind::Unsupported,
-                "document type or CDATA in a configuration",
-            ));
-        } else {
-            let end = rest.find('>').ok_or_else(|| invalid("unterminated tag"))?;
-            out.push(tag(rest[1..end].trim())?);
-            rest = &rest[end + 1..];
-        }
-        first = false;
-    }
-    Ok(out)
-}
 
 /// The device state `SystemConfig.readAllPermissions` turns into features.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -270,19 +107,6 @@ pub(crate) struct ResolvedJavaLibrary {
 pub(crate) struct AbsentOptionalLibraries {
     requests: Vec<super::manifest::UsesJavaLibrary>,
     resolved: Vec<ResolvedJavaLibrary>,
-}
-
-impl AbsentOptionalLibraries {
-    pub(super) fn check(&self, manifest: &super::Manifest) -> io::Result<()> {
-        if manifest.requested_java_libraries()? != self.requests {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
-        Ok(())
-    }
-
-    pub(crate) fn resolved(&self) -> &[ResolvedJavaLibrary] {
-        &self.resolved
-    }
 }
 
 /// Collects the files, then [`Collector::finish`] applies the device state
@@ -431,68 +255,6 @@ impl Collector {
             return Err(invalid("incomplete configuration"));
         }
         Ok(())
-    }
-
-    /// Only the compositor of the pinned product supplies the complete set
-    /// of its verified config XMLs and library declarations from system APKs.
-    /// A library that might be present still requires its own classpath
-    /// contract. Missing required libraries are never admitted here.
-    #[cfg(any(test, feature = "keystore"))]
-    pub(crate) fn resolve_absent_optional_libraries(
-        &self,
-        manifest: &super::Manifest,
-        provided_by_image: &[String],
-    ) -> io::Result<AbsentOptionalLibraries> {
-        self.resolve_java_libraries(manifest, provided_by_image, &[])
-    }
-
-    /// Resolves `<uses-library>` requests against verified platform XML
-    /// declarations and the exact guest JAR paths staged by the Core.
-    /// Libraries declared in verified XML whose JAR is staged enter
-    /// `resolved` (feeding `ApplicationInfo.sharedLibraryFiles` and
-    /// `sharedLibraryInfos`); absent optional libraries are skipped; missing
-    /// required or unstaged declared libraries are strictly refused.
-    #[cfg(any(test, feature = "keystore"))]
-    pub(crate) fn resolve_java_libraries(
-        &self,
-        manifest: &super::Manifest,
-        provided_by_image: &[String],
-        staged_system_jars: &[&str],
-    ) -> io::Result<AbsentOptionalLibraries> {
-        let requests = manifest.requested_java_libraries()?;
-        if self.incomplete_library_config {
-            return Err(unsupported("inventário de bibliotecas Java incompleto"));
-        }
-        let mut resolved = Vec::new();
-        for request in &requests {
-            // An unstaged declaration still matters for optional libraries.
-            let declared = self.libraries.get(&request.name);
-            if let Some(path) = declared
-                && staged_system_jars.contains(&path.as_str())
-            {
-                resolved.push(ResolvedJavaLibrary {
-                    name: request.name.clone(),
-                    path: path.clone(),
-                });
-                continue;
-            }
-            if request.required {
-                return Err(unsupported(format!(
-                    "biblioteca Java obrigatória fora do perfil: {}",
-                    request.name
-                )));
-            }
-            if NOT_CARRIED.contains(&request.name.as_str()) {
-                continue;
-            }
-            if declared.is_some() || provided_by_image.contains(&request.name) {
-                return Err(unsupported(format!(
-                    "biblioteca Java opcional declarada pela imagem sem contrato de classloader: {}",
-                    request.name
-                )));
-            }
-        }
-        Ok(AbsentOptionalLibraries { requests, resolved })
     }
 
     /// Borrow the pinned rules when no device features are being added.

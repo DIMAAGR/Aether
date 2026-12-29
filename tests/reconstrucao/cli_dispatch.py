@@ -14,6 +14,7 @@ class Dispatch(unittest.TestCase):
         # Controlled handlers record which path ran and what tail it got.
         pilot(r'''
 use std::process::ExitCode;
+use natural::explain;
 const RUNNER_MODE:&str="__runner";
 const USAGE:&str="";
 mod exit {pub const OK:i32=0;}

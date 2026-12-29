@@ -130,6 +130,8 @@ class Stop(unittest.TestCase):
                  "binder_domain/installer", "binder_domain/child_sample"]
         for name in files:
             text = (root / f"{name}.rs").read_text()
+            if name == "app_worker":
+                text += "".join(path.read_text() for path in (root / "processes").glob("*.rs"))
             with self.subTest(name=name):
                 self.assertIn("reported_code(", text)
                 self.assertEqual(text.count("-status.signal().unwrap_or(1)"), int(name == "binder_policy"))

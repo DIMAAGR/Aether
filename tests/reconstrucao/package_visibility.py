@@ -5,7 +5,9 @@ from .allocations import FRESH_COUNTER
 from .selecao import ROOT, function, pilot
 
 PACKAGE = ROOT / "src/subsystems/android/package"
-AUTH = (PACKAGE / "authority.rs").read_text()
+AUTH = "\n".join((PACKAGE / "authority" / f"{name}.rs").read_text()
+                 for name in ("mod", "projection", "state"))
+AUTH = AUTH.replace("pub(super) fn reported_signing(", "fn reported_signing(")
 PARTS = (PACKAGE / "app_components.rs").read_text()
 
 

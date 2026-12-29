@@ -101,6 +101,7 @@ static STAGES: Mutex<Vec<&str>> = Mutex::new(Vec::new());
 static PUBLISHED: Mutex<Vec<Vec<platforms::thread_pointer::CodeImage>>> = Mutex::new(Vec::new());
 mod core {pub mod constants {#[path="@SRC/core/constants/units.rs"] pub mod units;}}
 mod shared {
+    #[path="@SRC/shared/protection_display.rs"] pub mod protection_display;
     pub mod algorithms {
         #[path="@DIGEST"] pub mod digest;
         #[path="@SRC/shared/algorithms/checksum.rs"] pub mod checksum;

@@ -80,14 +80,16 @@ fn received(peer:&mut UnixStream)->io::Result<Vec<u8>> {
 
 
 def run(body):
-    text = SOURCE.read_text()
+    processes = SOURCE.with_name("processes")
+    text = (processes / "mod.rs").read_text().replace("pub(super) fn", "fn")
     start = text.index("impl Worker {")
     first = dedent(text[text.index("    fn require_live(", start):text.index("    /// QuickCore owns", start)])
     second = dedent(text[text.index("    fn serve(", text.index("impl Worker {", start + 1)):
                          text.index("    /// The channels close")])
     methods = (first + second).replace(".try_clone_to_owned()", ".counted_copy()")
-    call = next(line.strip() for line in text.splitlines() if "worker.release_activity(|_| Ok(()))" in line)
-    flag = next(line for line in text.splitlines() if line.startswith("const RUN_ACTIVITY:"))
+    companions = (processes / "companions.rs").read_text()
+    call = next(line.strip() for line in companions.splitlines() if "worker.release_activity(|_| Ok(()))" in line)
+    flag = next(line for line in SOURCE.read_text().splitlines() if line.startswith("const RUN_ACTIVITY:"))
     pilot(FIXTURE + flag + "impl Worker {" + methods + "}" + body.replace("RELEASE;", call))
 
 

@@ -150,7 +150,9 @@ fn main() {
 ''')
 
     def test_gapps(self):
-        run = function((CLI / "gapps.rs").read_text(), "run").replace("pub(super) ", "")
+        source = CLI / "gapps"
+        run = function((source / "mod.rs").read_text(), "run").replace("pub(super) ", "")
+        run += f'\n#[path="{source / "render.rs"}"] mod render;\n'
         pilot(FRESH_COUNTER + EXIT + run + r'''
 use std::io::Write;
 const USAGE:&str="usage";

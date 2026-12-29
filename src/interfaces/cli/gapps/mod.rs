@@ -3,7 +3,9 @@
 use super::{exit, usage_error};
 use aether::android::package::gapps::{Distribution, ErrorKind, GappsError, Inventory};
 use std::fs::File;
-use std::io::{IsTerminal, Write};
+use std::io::IsTerminal;
+
+mod render;
 
 const USAGE: &str = "aether gapps inspect [--json] <distribuição.zip>";
 
@@ -21,17 +23,10 @@ pub(super) fn run(args: &[String]) -> i32 {
         _ => return usage_error(USAGE),
     };
     match inspect(path) {
-        Ok(found) => {
-            let text = if json {
-                found.to_json() + "\n"
-            } else {
-                found.to_text()
-            };
-            match std::io::stdout().write_all(text.as_bytes()) {
-                Ok(()) => exit::OK,
-                Err(_) => exit::HOST,
-            }
-        }
+        Ok(found) => match render::emit(found, json, &mut std::io::stdout()) {
+            Ok(()) => exit::OK,
+            Err(_) => exit::HOST,
+        },
         Err(error) => {
             eprintln!("gapps: {error}");
             match error.kind {

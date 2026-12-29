@@ -12,7 +12,7 @@ def part(text, start, end):
 
 
 def model():
-    return f'#[path="{SRC / "model.rs"}"] mod model;\nuse model::*;\n'
+    return f'#[path="{SRC / "model/mod.rs"}"] mod model;\nuse model::*;\n'
 
 
 def client():
@@ -74,7 +74,7 @@ fn main(){
 }''')
 
     def test_scope(self):
-        self.assertTrue("struct ProfilePanel" in (SRC / "model.rs").read_text())
+        self.assertTrue("struct ProfilePanel" in (SRC / "model/profile.rs").read_text())
         pilot(model() + r'''
 fn main(){
     use ProfileAction::*;
@@ -106,15 +106,16 @@ fn main(){
 }''')
 
     def test_on_demand(self):
-        ui = (SRC / "window.rs").read_text()
+        ui = (SRC / "window/mod.rs").read_text()
+        manage = (SRC / "window/management.rs").read_text()
         self.assertTrue("Job::Profile(request) =>" in ui)
         worker = part(ui, "fn work(", "\nfn deliver(")
         branch = part(worker, "Job::Profile(request) =>", "\n            }")
         self.assertNotIn("profile_next", part((SRC / "cli.rs").read_text(), "pub fn load(", "\n    }"))
-        self.assertIn("self.profile_card(app)", part(ui, "fn app_page(", "fn facts"))
+        self.assertIn("self.profile_card(app)", part(manage, "fn app_page(", "\n    }"))
         self.assertIn("profile.borrow_mut().invalidate()", part(ui, "fn show(", "fn page("))
         self.assertIn("profile.borrow_mut().invalidate()", part(ui, "Answer::Loaded(result) =>", "Answer::Refused"))
-        self.assertNotIn("profile_next(", part(ui, "fn profile_card(", "fn app_page("))
+        self.assertNotIn("profile_next(", part(manage, "fn profile_card(", "fn app_page("))
         pilot(client() + r'''
 enum Job{Profile(ProfileRequest),Load}
 enum Answer{Profile(ProfileRequest,Result<ProfileState,()>)}

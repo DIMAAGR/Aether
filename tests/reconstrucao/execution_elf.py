@@ -25,13 +25,15 @@ def exercise(case):
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(body)
         (directory / "units.rs").write_text((src / "core/constants/units.rs").read_text())
+        (directory / "protection_display.rs").write_text((src / "shared/protection_display.rs").read_text())
         (directory / "le.rs").write_text((src / "shared/codecs/binary/little_endian.rs").read_text())
 
     pilot(FRESH_COUNTER + r'''
 mod units;
 mod le;
 mod core {pub mod constants {pub mod units {pub(crate) use crate::units::*;}}}
-mod shared {pub mod codecs {pub mod binary {pub mod little_endian {pub(crate) use crate::le::*;}}}}
+pub(crate) mod protection_display;
+mod shared {pub(crate) use crate::protection_display;pub mod codecs {pub mod binary {pub mod little_endian {pub(crate) use crate::le::*;}}}}
 mod elf;
 fn main(){elf::run()}
 ''', setup)

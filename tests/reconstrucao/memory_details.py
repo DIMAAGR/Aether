@@ -15,7 +15,8 @@ def inspect_regions(body, jit):
     if jit:
         region = region.replace('#[cfg(feature = "jit-publication")]', '#[cfg(all())]')
         region = region.replace('#[cfg(not(feature = "jit-publication"))]', '#[cfg(any())]')
-    pilot(FRESH_COUNTER + SHIM + "\nmod protection {\nuse super::libc;\n" + protection +
+    shared = f'mod shared {{ #[path="{ROOT / "src/shared/protection_display.rs"}"] pub mod protection_display; }}'
+    pilot(FRESH_COUNTER + SHIM + shared + "\nmod protection {\nuse super::libc;\n" + protection +
           "\n}\nuse protection::*;\nmod regions {\n" + region + MACH + "\n}\n" + body)
 
 

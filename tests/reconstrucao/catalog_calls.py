@@ -12,16 +12,20 @@ def replace_once(body, marker, value):
 
 
 def config(main):
-    source = (PACKAGE / "system_config.rs").read_text()
+    folder = PACKAGE / "system_config"
+    source = (folder / "mod.rs").read_text()
+    for name in ("libraries", "xml"):
+        child = (folder / f"{name}.rs").read_text()
+        source = replace_once(source, f"mod {name};", f"mod {name} {{\n{child}\n}}")
     source = source[source.index("use std::{"):].split("\n#[cfg(test)]\nmod tests")[0]
     compat = (PACKAGE / "compat_changes.rs").read_text().split("\n#[cfg(test)]\nmod tests")[0]
-    source = replace_once(source, '#[path = "compat_changes.rs"]\nmod compat_changes;',
+    source = replace_once(source, '#[path = "../compat_changes.rs"]\nmod compat_changes;',
                           "mod compat_changes {\n" + compat + "\n}")
     source = source.replace('#[cfg(any(test, feature = "keystore"))]', "")
     source = replace_once(source, "libraries: BTreeMap<String, String>", "libraries: super::Libraries")
     source = replace_once(source, 'let get = |key: &str| {',
                           'let get = |key: &str| { if key=="name"{super::NAMES.fetch_add(1,super::Relaxed);}')
-    source = replace_once(source, "(String, String)| k == key)", "(String, String)| {super::COMPS.fetch_add(1,super::Relaxed); k == key})")
+    source = replace_once(source, "(String, String)| k == key)", "(String, String)| {crate::COMPS.fetch_add(1,crate::Relaxed); k == key})")
     pilot(r"""
 use std::sync::atomic::{AtomicUsize,Ordering::Relaxed};
 static MAP:AtomicUsize=AtomicUsize::new(0);

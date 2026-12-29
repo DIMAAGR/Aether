@@ -3,7 +3,8 @@ import unittest
 
 from .selecao import ROOT, function, pilot
 
-SOURCE = ROOT / "src/core/app/activity/startup.rs"
+SOURCE = ROOT / "src/core/app/activity/startup/mod.rs"
+RECEIPT = SOURCE.with_name("receipt.rs")
 HOST = ROOT / "src/platforms/macos/private_files.rs"
 CACHE = ROOT / "src/core/app/activity/package_cache.rs"
 
@@ -114,7 +115,7 @@ def source_reader(body):
         "same_directory", "same_version", "validate_component", "component", "open", "open_with"
     ))
     pilot(COMMON + HOST_TYPES + function(text, "invalid")
-          + function(text, "parse").replace("fn parse(", "fn production_parse(")
+          + function(RECEIPT.read_text(), "parse").replace("pub(super) fn parse(", "fn production_parse(")
           + "mod private_files {use super::*; use std::{ffi::CString,os::fd::{AsRawFd,FromRawFd}};"
           + host + "} mod package_cache {use super::*;" + function(CACHE.read_text(), "directory")
           + "} impl Record {" + methods.replace("pub(super) fn", "fn") + "}" + body)
@@ -123,7 +124,8 @@ def source_reader(body):
 class StartupReader(unittest.TestCase):
     def test_preview_pass(self):
         source = SOURCE.read_text()
-        parser = function(source, "parse").replace("preview: &str", "preview: &Probe<'_>")
+        parser = (function(RECEIPT.read_text(), "parse").removeprefix("pub(super) ")
+                  .replace("preview: &str", "preview: &Probe<'_>"))
         pilot(COMMON + function(source, "invalid") + PASS + parser)
 
     def test_private_inputs(self):

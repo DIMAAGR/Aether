@@ -5,11 +5,12 @@ from .selecao import ROOT, function, pilot
 
 
 def check(cases):
-    source = (ROOT / "src/interfaces/cli/mod.rs").read_text()
+    source = (ROOT / "src/interfaces/cli/launch.rs").read_text()
     start = source.index("struct Launch<'a>")
     launch = source[start:source.index("\n}", start) + 2]
+    launch = launch.replace("pub(super) ", "")
     pilot(TYPES + launch + "\n" + function(source, "strip_bench_export")
-          + "\n" + function(source, "parse_launch") + VERIFY + "\nfn main(){\n" + cases + "\n}")
+          + "\n" + function(source, "parse_launch").replace("pub(super) ", "") + VERIFY + "\nfn main(){\n" + cases + "\n}")
 
 
 TYPES = r"""

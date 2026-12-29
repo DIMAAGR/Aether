@@ -1,0 +1,203 @@
+"""Ownership and contract checks for the three independent Package fronts."""
+from hashlib import sha256
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+
+from .selecao import PACKAGE, ROOT, pilot
+
+CLI = ROOT / "src/interfaces/cli"
+METHOD = re.compile(r"(?ms)^( *)(?:pub(?:\([^\n]*?\))? )?(fn (\w+).*?^\1\})")
+
+
+class PackageFronts(unittest.TestCase):
+    def module(self, path):
+        self.assertTrue(path.is_file(), f"missing owner {path.name} in {path.parent.name}")
+        return path.read_text()
+
+    def split(self, name, owners, count, methods, legacy, marker):
+        folder = PACKAGE / name
+        self.assertFalse(folder.with_suffix(".rs").exists(), name + " still monolithic")
+        body = (folder / "mod.rs").read_bytes()
+        start = body.index(marker)
+        self.assertEqual(sha256(body[start:]).hexdigest(), legacy)
+        front = body[:start].decode()
+        sources = [front]
+        for owner, entries in owners.items():
+            self.assertIn(f"mod {owner};", front)
+            source = self.module(folder / f"{owner}.rs")
+            present = {m[3] for m in METHOD.finditer(source)}
+            self.assertTrue(set(entries) <= present, (owner, present))
+            sources.append(source)
+        # Function visibility can change for sibling access. Freeze everything
+        # from fn up to and including the closing brace, in the original scope.
+        bodies = sorted(m[2] for text in sources for m in METHOD.finditer(text))
+        self.assertEqual(len(bodies), count)
+        self.assertEqual(sha256("\0".join(bodies).encode()).hexdigest(), methods)
+        for text in sources:
+            self.assertNotIn("crate::core", text)
+            self.assertNotIn("crate::interfaces", text)
+        return front
+
+    def test_cli(self):
+        self.assertFalse((CLI / "gapps.rs").exists(), "CLI still monolithic")
+        entry = self.module(CLI / "gapps/mod.rs")
+        child = self.module(CLI / "gapps/render.rs")
+        self.assertIn("mod render;", entry)
+        self.assertIn("render::emit(", entry)
+        self.assertEqual(entry.count("File::open(path)"), 1)
+        self.assertNotIn("File::open", child)
+        self.assertNotIn("Distribution::", child)
+        for name in ["to_json", "to_text"]:
+            self.assertNotIn("." + name + "(", entry)
+            self.assertEqual(child.count("." + name + "("), 1)
+            self.assertIn("fn " + name + "(", self.module(PACKAGE / "gapps/render.rs"))
+
+    def test_output(self):
+        owner = CLI / "gapps/render.rs"
+        self.module(owner)
+        pilot(f'#[path="{owner}"] mod render;\n' + r'''
+use std::{io::{self,Write},sync::atomic::{AtomicUsize,Ordering::Relaxed}};
+static JSON:AtomicUsize=AtomicUsize::new(0);
+static TEXT:AtomicUsize=AtomicUsize::new(0);
+struct Inventory;
+impl Inventory{
+    fn to_json(self)->String{JSON.fetch_add(1,Relaxed);r#"{"groups":[]}"#.into()}
+    fn to_text(self)->String{TEXT.fetch_add(1,Relaxed);"empty\n".into()}
+}
+#[derive(Default)]
+struct Short(Vec<u8>);
+impl Write for Short{
+    fn write(&mut self,b:&[u8])->io::Result<usize>{
+        let n=b.len().min(2);self.0.extend_from_slice(&b[..n]);Ok(n)
+    }
+    fn flush(&mut self)->io::Result<()>{panic!("unexpected flush")}
+}
+fn main(){
+    let mut out=Short::default();
+    render::emit(Inventory,true,&mut out).unwrap();
+    assert_eq!(out.0,b"{\"groups\":[]}\n");
+    render::emit(Inventory,false,&mut out).unwrap();
+    assert_eq!(out.0,b"{\"groups\":[]}\nempty\n");
+    assert_eq!((JSON.load(Relaxed),TEXT.load(Relaxed)),(1,1));
+    let mut none=&mut [][..];
+    assert_eq!(render::emit(Inventory,true,&mut none).unwrap_err().kind(),io::ErrorKind::WriteZero);
+    assert_eq!((JSON.load(Relaxed),TEXT.load(Relaxed)),(2,1));
+}
+''')
+
+    def test_config(self):
+        front = self.split("system_config", {
+            "xml": ("unescape", "tag", "tokens", "invalid"),
+            "libraries": ("resolve_absent_optional_libraries", "resolve_java_libraries", "check"),
+        }, 19, "a36210375258b7c33cb01ec7edf8077b6d4365d8cfbf85d359598f7fc1d63f68",
+           "ec70ff1e83d7b9937cb44de858e4b69a0b81c89bbb4c0f87c062087867b89eec",
+           b"#[cfg(test)]\nmod tests")
+        self.assertIn('#[path = "../compat_changes.rs"]', front)
+        self.assertIn("fn read(", front)
+
+    def test_image(self):
+        owner = PACKAGE / "system_config/mod.rs"
+        self.module(owner)
+        # Compile the actual modules with their normal cfg, including compat_changes.
+        body = f'#[path="{owner}"] mod config;\n' + r'''
+mod android {pub mod package{pub const DEVICE_SDK:i32=35;}}
+mod manifest {
+    #[derive(Clone,Debug,PartialEq,Eq)]
+    pub struct UsesJavaLibrary{pub name:String,pub required:bool}
+}
+struct Manifest(bool);
+impl Manifest{
+    fn requested_java_libraries(&self)->std::io::Result<Vec<manifest::UsesJavaLibrary>>{
+        Ok(vec![manifest::UsesJavaLibrary{name:"demo".into(),required:self.0}])
+    }
+}
+use config::{Collector,Partition::*};
+fn main(){
+    let mut c=Collector::new(false);
+    let split=r#"<permissions><split-permission name="a"><new-permission name="b"/></split-permission></permissions>"#;
+    c.read(split,Device).unwrap();assert!(c.splits().is_empty());
+    c.read(split,Platform).unwrap();assert_eq!(c.take_splits().len(),1);
+    let bad=r#"<config><feature name="x" name="y"/></config>"#;
+    assert_eq!(c.read(bad,Device).unwrap_err().to_string(),"duplicate attribute");
+    let changes=r#"<config><compat-change id="7" disabled="true"/></config>"#;
+    assert_eq!(config::CompatChanges::for_target(33,[changes]).unwrap().disabled,vec![7]);
+    assert!(config::CompatChanges::for_target(33,["<config/>"]).is_err());
+    assert!(config::CompatChanges::for_target(0,[changes]).is_err());
+    let optional=Manifest(false);let required=Manifest(true);
+    let absent=c.resolve_absent_optional_libraries(&optional,&[]).unwrap();
+    assert!(absent.resolved().is_empty());absent.check(&optional).unwrap();
+    assert_eq!(absent.check(&required).unwrap_err().kind(),std::io::ErrorKind::PermissionDenied);
+    assert!(c.resolve_absent_optional_libraries(&required,&[]).is_err());
+    c.read(r#"<config><library name="demo" file="/system/demo.jar"/></config>"#,Platform).unwrap();
+    assert!(c.resolve_absent_optional_libraries(&optional,&[]).is_err());
+    let result=c.resolve_java_libraries(&required,&[],&["/system/demo.jar"]).unwrap();
+    assert_eq!(result.resolved().len(),1);
+    assert_eq!(result.resolved()[0].path,"/system/demo.jar");
+}
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "main.rs").write_text("#![allow(dead_code, unused_imports)]\n" + body)
+            subprocess.run(["rustc", "--edition=2024", "--cfg", 'feature="keystore"', "main.rs"],
+                           cwd=tmp, check=True)
+            subprocess.run(["./main"], cwd=tmp, check=True)
+
+
+    def test_authority(self):
+        front = self.split("authority", {
+            "projection": ("application_info", "reported_signing", "direct_activity", "own", "absent"),
+            "components": ("own_activity", "own_providers", "own_services", "own_activities"),
+            "state": ("component_setting", "dispatch"),
+        }, 32, "d3cabda450bd9f515eb7ac084e408824e5bde170658eb0b00418d3c81d1e065a",
+           "7d3c57fbcc8695d0cd78738aee73b0e6949196640f22550031e4b5f221adf646",
+           b"#[cfg(test)]\npub(crate) fn captured_packages")
+        for item in ("mod others;", "mod properties;", "impl Service for PackageAuthority"):
+            self.assertIn(item, front)
+
+    def test_user(self):
+        root = PACKAGE / "authority"
+        body = self.module(root / "projection.rs")
+        facade = self.module(root / "mod.rs")
+        functions = {m[3]: m[2] for source in (body, facade) for m in METHOD.finditer(source)}
+        constants = facade[facade.index("const UNKNOWN_TRANSACTION:"):facade.index(
+            "];", facade.index("const SYSTEM_PACKAGE_NAMES:")) + 2]
+        pilot(r'''
+use std::sync::atomic::{AtomicUsize,Ordering::Relaxed};
+static SYSTEM:AtomicUsize=AtomicUsize::new(0);
+mod manifest{pub fn is_package_name(name:&str)->bool{name.contains('.')}}
+mod projection{
+use super::*;
+enum Refusal{Exception(i32,String)}
+struct PackageAuthority{packages:Vec<Installed>,single_app_image:bool,system:fn()->Option<()>}
+struct Installed{manifest:Manifest,state:State}
+struct Manifest{package:String}
+struct State{app_id:i32}
+''' + constants + "\n" + functions["own_user_only"] + "\n" + functions["unanswered"] + r'''
+impl PackageAuthority{
+    fn other(&self,_uid:u32,name:&str)->Option<()>{(name=="visible.app").then_some(())}
+''' + functions["own"] + "\n" + functions["absent"] + r'''
+}
+pub fn exercise(){
+    assert!(matches!(own_user_only(10100,0,0x400003,false),Err(Refusal::Exception(-1,_))));
+    assert!(matches!(own_user_only(10100,0,0x400003,true),Ok(3)));
+    assert!(matches!(own_user_only(10100,0,7,false),Ok(7)));
+    let installed=||Installed{manifest:Manifest{package:"same.app".into()},state:State{app_id:10100}};
+    let mut a=PackageAuthority{packages:vec![installed()],single_app_image:true,
+        system:||{SYSTEM.fetch_add(1,Relaxed);Some(())}};
+    assert!(a.own(10100,"same.app").is_ok());
+    assert!(a.own(10101,"same.app").is_err());
+    for name in ["same.app","visible.app","bad","com.android.shell"]{
+        assert!(!a.absent(10100,name));
+    }
+    assert!(!a.absent(10101,"missing.app"));
+    assert_eq!(SYSTEM.load(Relaxed),0);
+    assert!(a.absent(10100,"missing.app"));
+    a.packages.push(installed());
+    assert!(!a.absent(10100,"missing.app"));
+    assert_eq!(SYSTEM.load(Relaxed),1);
+}
+}
+fn main(){projection::exercise()}
+''')

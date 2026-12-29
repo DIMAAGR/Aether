@@ -2,7 +2,7 @@
 //! ou repetir o lançamento. A autoridade do destino permanece no runtime.
 
 use super::options::ProfileOptions;
-use crate::interfaces::cli::natural;
+use crate::interfaces::cli::natural::{self, vocabulary::is_extension};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ProfileRequest {
@@ -82,17 +82,6 @@ fn duration_ns(value: &str) -> Result<u64, String> {
         }
     }
     Err("expected a nonnegative integer duration in ns, us, ms or s".into())
-}
-
-fn is_extension(flag: &str) -> bool {
-    matches!(
-        flag,
-        "--profile-source"
-            | "--trace"
-            | "--profile-scope"
-            | "--profile-min-duration"
-            | "--profile-metrics"
-    )
 }
 
 impl Extensions {

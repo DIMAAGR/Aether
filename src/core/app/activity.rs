@@ -163,6 +163,7 @@ pub use gate_trace::traced_health;
 mod install_receipt;
 mod package_cache;
 mod package_list;
+mod quickcore;
 mod readiness;
 mod regime;
 mod reuse;

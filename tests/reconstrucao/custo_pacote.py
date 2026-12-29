@@ -8,7 +8,9 @@ import unittest
 
 ACTIVITY = ROOT / "src/core/app/activity"
 CACHE = (ACTIVITY / "package_cache.rs").read_text()
-WORKER = (ACTIVITY / "app_worker.rs").read_text()
+PROCESSES = ACTIVITY / "processes"
+WORKER = ((PROCESSES / "profile.rs").read_text().replace("pub(in super::super) fn profile(", "fn profile(")
+          .replace("pub(super) fn command<T>", "fn command<T>") + (PROCESSES / "direct.rs").read_text())
 
 
 class Cost(unittest.TestCase):

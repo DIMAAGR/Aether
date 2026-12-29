@@ -39,10 +39,11 @@ impl ObservedProtection {
 
 impl std::fmt::Display for ObservedProtection {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let r = if self.read { 'r' } else { '-' };
-        let w = if self.write { 'w' } else { '-' };
-        let x = if self.execute { 'x' } else { '-' };
-        write!(f, "{r}{w}{x}")
+        f.write_str(crate::shared::protection_display::text(
+            self.read,
+            self.write,
+            self.execute,
+        ))
     }
 }
 

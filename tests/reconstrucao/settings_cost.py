@@ -10,20 +10,21 @@ def method(text, name):
 
 
 def fixture(model):
+    model = model.replace("mod profile;", f'#[path="{SRC / "model/profile.rs"}"] mod profile;')
     return "mod model {\n" + model.split("#[cfg(test)]")[0] + "\n}\nuse model::*;\n"
 
 
 class SettingsCost(unittest.TestCase):
     def test_account_targets(self):
-        model = (SRC / "model.rs").read_text()
+        model = (SRC / "model/mod.rs").read_text()
         model = model.replace("#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Account {",
                               "#[derive(Debug, PartialEq, Eq)]\npub struct Account {")
-        window = (SRC / "window.rs").read_text()
+        window = (SRC / "window/mod.rs").read_text()
         cli = (SRC / "cli.rs").read_text()
         revoke = part(cli, "    pub fn revoke_account(", "\n    }") + "\n    }\n"
         targets = part(window, "    RemoveAccount(", "    ZoomControl,")
         page = method(window, "accounts_page")
-        queued = part(window, "Job::RevokeAccount {", "\n                    },")
+        queued = part((SRC / "window/management.rs").read_text(), "Job::RevokeAccount {", "\n                    },")
         job = part(window, "    RevokeAccount {", "\n    SetZoom(")
         ownership = ""
         if "Arc<AccountIdentity>" in targets:
@@ -111,11 +112,11 @@ fn main(){
         self.assertIn("account: Arc<AccountIdentity>", part(window, "enum Job {", "enum Answer {"))
 
     def test_permission_totals(self):
-        model = (SRC / "model.rs").read_text()
+        model = (SRC / "model/mod.rs").read_text()
         start = "pub fn of(permission: &str) -> Self {"
         self.assertEqual(model.count(start), 1)
         model = model.replace(start, start + " crate::N.set(crate::N.get()+1);")
-        page = method((SRC / "window.rs").read_text(), "privacy_page")
+        page = method((SRC / "window/mod.rs").read_text(), "privacy_page")
         pilot(fixture(model) + r'''
 use std::cell::{Cell,RefCell};
 thread_local! {static N:Cell<usize>=Cell::default();}

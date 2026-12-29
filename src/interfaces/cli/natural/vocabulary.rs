@@ -265,3 +265,15 @@ pub(crate) fn is_keyword(word: &str) -> bool {
         .iter()
         .any(|kw| kw.eq_ignore_ascii_case(word))
 }
+
+/// Recognize typed options before a generic explanation can reproduce them.
+pub(crate) fn is_extension(flag: &str) -> bool {
+    matches!(
+        flag,
+        "--profile-source"
+            | "--trace"
+            | "--profile-scope"
+            | "--profile-min-duration"
+            | "--profile-metrics"
+    )
+}

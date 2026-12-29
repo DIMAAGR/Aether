@@ -49,3 +49,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_performance_split.md). Comparação por empréstimo e exportação por demanda conferidas com pilotos e check GPUI.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_studio_collect.md). Coleta e atualizações separadas. Testes de seleção, turno e custo passaram com check GPUI.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_settings_split.md). Página de perfil compartilha uma identidade por desenho, mantendo o canal e a guarda de retorno tardio.

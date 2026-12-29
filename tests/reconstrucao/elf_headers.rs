@@ -11,7 +11,10 @@ mod core {
         pub(crate) use crate::units;
     }
 }
+#[path = "../../src/shared/protection_display.rs"]
+pub(crate) mod protection_display;
 mod shared {
+    pub(crate) use crate::protection_display;
     pub mod codecs {
         pub mod binary {
             pub(crate) use crate::little_endian;

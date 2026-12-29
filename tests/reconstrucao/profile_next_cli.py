@@ -81,6 +81,7 @@ pub mod activity {
 mod interfaces {
     pub mod cli {
         use std::process::ExitCode;
+        use natural::explain;
         const USAGE:&str="legacy";
         const RUNNER_MODE:&str="__runner";
         mod exit {pub const OK:i32=0;pub const USAGE:i32=2;pub const REJECTED:i32=3;pub const HOST:i32=4;}

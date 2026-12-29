@@ -95,6 +95,16 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Session and CLI integration](../research/reconstrucao/metodos_400d877a.md).** 7,750 method decisions and 1,037 distinct registered cases. 48 of 130 redistributions have every destination. Migration still returns 1.
+
+**2026-12-29 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Startup, worker and binding](../research/reconstrucao/metodos_400d877a.md).** 127 splits used one fresh allocation instead of 129, excluding reallocations. The worker owns the launch receipt.
+
+**2026-12-29 · [AET-247](../../tasks/247-admissao-identidade.md) · [GApps and package authority](../research/reconstrucao/metodos_400d877a.md).** The package projection is shared with its original test module after a visibility correction. Cargo checks passed.
+
+**2026-12-29 · [AET-245](../../tasks/245-perfil-controles.md) · [Settings profile actions](../research/reconstrucao/tdd_settings_split.md).** The controller fixture reduced large package allocations from three to one for three actions. No AppKit click.
+
+**2026-12-29 · [AET-252](../../tasks/252-adaptadores-comuns.md) · [CLI boundaries and protection labels](../research/reconstrucao/metodos_400d877a.md).** The typed Core preview omits user arguments. Both permission renderers used one sink call per label in the fixture.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Binder, Package and observation](../research/reconstrucao/metodos_d2043649.md).** 7,746 method decisions and 1,010 registered selectors. Migration reports 37 of 130 with all destinations and 16 partial.
 
 **2026-12-29 · [AET-252](../../tasks/252-adaptadores-comuns.md) · [Bounded Admin reads](../research/reconstrucao/tdd_limited_file.md).** Descriptor validation and stream completeness passed six focused checks. The initial missing MetadataExt import was restored and checked.

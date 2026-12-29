@@ -14,7 +14,12 @@ def cut(source, begin, end):
 
 def instrument(cases):
     cli = (CLI / "mod.rs").read_text()
+    launch = (CLI / "launch.rs").read_text()
     request = (CLI / "profile/request.rs").read_text()
+    # Count calls at the request boundary while using the real shared predicate.
+    request = request.replace("use crate::interfaces::cli::natural::{self, vocabulary::is_extension};",
+                              "use crate::interfaces::cli::natural;\n"
+                              "fn is_extension(s:&str)->bool{natural::vocabulary::is_extension(s)}")
     for name, counter in [("is_extension", "TOKENS"), ("split", "SCANS")]:
         marker = f"fn {name}("
         if request.count(marker) != 1:
@@ -28,8 +33,8 @@ def instrument(cases):
     first = cut(cli, 'if matches!(verb, Some("profile" | "run"))', 'if matches!(verb, Some("-h"')
     translate = cut(cli, 'let args: Vec<String> = match natural::translate', 'let code = match args.')
     dispatch = cut(cli, 'Some("run" | "open"', '#[cfg(feature = "keystore")]')
-    header = cut(cli, "fn visual(", "    const HELP:")
-    second = cut(cli, '("run", args) => {', '// Strip optional')
+    header = cut(launch, "fn visual(", "    const HELP:")
+    second = cut(launch, '("run", args) => {', '// Strip optional')
     provenance = cut(cli, 'println!("{USAGE}', "let args: Vec<String>").split("return ExitCode::from(exit::OK as u8);", 1)[1]
     provenance = provenance[provenance.index("}") + 1:]
     route = ("""
