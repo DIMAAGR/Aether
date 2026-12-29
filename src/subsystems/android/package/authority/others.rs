@@ -2,7 +2,7 @@
 //! (AET-200). The composition decides which ones those are, and gives each
 //! one here before the question that names it is answered.
 use super::*;
-use crate::shared::algorithms::digest::sha256_hex;
+use crate::shared::algorithms::digest::{digest_hex, sha256_hex};
 
 const GET_NAME_FOR_UID: u32 = 21;
 const CHECK_SIGNATURES: u32 = 17;
@@ -113,11 +113,6 @@ impl PackageAuthority {
         request: &mut Reader<'_>,
         reply: &mut Writer,
     ) -> Result<(), Refusal> {
-        let certificate = |package: &Installed| {
-            (package.signing.as_ref())
-                .map(|signing| signing.certificate.clone())
-                .ok_or_else(|| unanswered("an unread signature"))
-        };
         let (one, two) = match call.code {
             GET_NAME_FOR_UID => {
                 let uid = request.i32().map_err(malformed)? as u32;
@@ -145,29 +140,27 @@ impl PackageAuthority {
                     Named::Absent => false,
                     Named::Platform => return Err(unanswered("the platform certificate")),
                     Named::App(package) => {
-                        let own = certificate(package)?;
+                        let signing = real_signing(package)?;
+                        let own = signing.certificate.as_slice();
                         // Any certificate that signed it before counts too.
-                        let signing = package.signing.as_ref();
-                        let before = |same: &dyn Fn(&[u8]) -> bool| {
-                            signing.is_some_and(|s| s.past.iter().any(|(cert, _)| same(cert)))
-                        };
+                        let mut past = signing.past.iter().map(|(cert, _)| cert.as_slice());
                         match kind {
                             0 => {
                                 own == wanted
-                                    || before(&|cert| cert == wanted)
+                                    || past.any(|cert| cert == wanted)
                                     || (self.microg_compat_enabled
                                         && super::super::microg::may_report_google_signature(
                                             true,
                                             &package.manifest.package,
-                                            &sha256_hex(&own),
+                                            &sha256_hex(own),
                                         )
                                         && wanted == super::super::microg::GOOGLE_SIGNER_DER)
                             }
                             1 => {
-                                let real_hex = sha256_hex(&own);
-                                let wanted_hex = hex(wanted);
+                                let real_hex = sha256_hex(own);
+                                let wanted_hex = digest_hex(wanted);
                                 real_hex == wanted_hex
-                                    || before(&|cert| sha256_hex(cert) == wanted_hex)
+                                    || past.any(|cert| sha256_hex(cert) == wanted_hex)
                                     || (self.microg_compat_enabled
                                         && super::super::microg::may_report_google_signature(
                                             true,
@@ -208,9 +201,10 @@ impl PackageAuthority {
             // Admission takes no app that has the key of the platform.
             (Named::Platform, _) | (_, Named::Platform) => NO_MATCH,
             (Named::App(one), Named::App(two)) => {
+                let first = real_signing(one)?;
+                let second = real_signing(two)?;
                 // From before rotation, for who still expects those answers.
-                let [first, second] = [one, two].map(|app| app.signing.as_ref().map(|s| s.oldest()));
-                if certificate(one)? == certificate(two)? || first == second {
+                if first.certificate == second.certificate || first.oldest() == second.oldest() {
                     MATCH
                 } else {
                     NO_MATCH
@@ -221,8 +215,13 @@ impl PackageAuthority {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+// CHECK compares real signers even when HAS can report a compatibility
+// identity. Keep the evidence borrowed from this admitted package.
+fn real_signing(package: &Installed) -> Result<&parcel_info::SigningInfo, Refusal> {
+    package
+        .signing
+        .as_ref()
+        .ok_or_else(|| unanswered("an unread signature"))
 }
 
 #[cfg(test)]

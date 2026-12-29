@@ -9,41 +9,54 @@ pub(in super::super) fn label(element: &Element<'_>) -> io::Result<(i32, Option<
 }
 
 /// The attribute of the list that this one is, by id or by name.
-fn known(one: &Attribute, list: &[AndroidAttr]) -> Option<u32> {
-    (list.iter())
-        .find(|a| find(std::slice::from_ref(one), **a).is_some())
-        .map(|a| a.id)
+fn known(one: &Attribute, mut list: impl Iterator<Item = AndroidAttr>) -> Option<u32> {
+    list.find(|attr| find(std::slice::from_ref(one), *attr).is_some())
+        .map(|attr| attr.id)
+}
+
+// Strict declarations check every attribute. Activities only check the
+// attributes Android asks for. Keep the first error in declaration order
+// without cloning values or looking up a recognized attribute twice.
+fn validate(
+    element: &Element<'_>,
+    supported: impl Iterator<Item = AndroidAttr> + Clone,
+    refused: Option<&[AndroidAttr]>,
+) -> io::Result<()> {
+    let mut seen = Vec::new();
+    for one in element.attributes {
+        match known(one, supported.clone()) {
+            Some(id) if !seen.contains(&id) => {
+                seen.push(id);
+                continue;
+            }
+            None if refused.is_some_and(|list| known(one, list.iter().copied()).is_none()) => {
+                continue;
+            }
+            _ => {}
+        }
+        return Err(unsupported(format!(
+            "<{}> android:{}, unknown or repeated",
+            element.tag, one.name
+        )));
+    }
+    Ok(())
 }
 
 pub(in super::super) fn check_attributes(
     element: &Element<'_>,
     supported: &[AndroidAttr],
 ) -> io::Result<()> {
-    let mut seen = Vec::new();
-    let odd = (element.attributes.iter()).find(|one| match known(one, supported) {
-        Some(id) if !seen.contains(&id) => {
-            seen.push(id);
-            false
-        }
-        _ => true,
-    });
-    if let Some(odd) = odd {
-        let name = &odd.name;
-        return Err(unsupported(format!(
-            "<{}> android:{name}, unknown or repeated",
-            element.tag
-        )));
-    }
-    Ok(())
+    validate(element, supported.iter().copied(), None)
 }
 
 /// The parser never asks for an attribute that is not of an activity, like
 /// `targetActivity`, or that is newer than it. An app may have any of them.
 pub(super) fn check_activity(element: &Element<'_>) -> io::Result<()> {
-    let supported: Vec<_> = (ACTIVITY.iter().copied())
-        .chain(FLAGS.map(|(attribute, _)| attribute))
-        .collect();
-    check_asked(element, &supported, &ACTIVITY_REFUSED)
+    let supported = ACTIVITY
+        .iter()
+        .copied()
+        .chain(FLAGS.iter().map(|(attribute, _)| *attribute));
+    validate(element, supported, Some(&ACTIVITY_REFUSED))
 }
 
 pub(super) fn check_asked(
@@ -51,17 +64,5 @@ pub(super) fn check_asked(
     supported: &[AndroidAttr],
     refused: &[AndroidAttr],
 ) -> io::Result<()> {
-    let asked: Vec<_> = (element.attributes.iter())
-        .filter(|one| {
-            [supported, refused]
-                .iter()
-                .any(|list| known(one, list).is_some())
-        })
-        .cloned()
-        .collect();
-    let element = Element {
-        tag: element.tag,
-        attributes: &asked,
-    };
-    check_attributes(&element, supported)
+    validate(element, supported.iter().copied(), Some(refused))
 }

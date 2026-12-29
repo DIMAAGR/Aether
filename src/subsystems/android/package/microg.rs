@@ -150,20 +150,32 @@ pub fn may_report_google_signature(
 /// Returns the read-only `SigningInfo` reported to callers inspecting `package`
 /// via `GET_SIGNATURES` / `GET_SIGNING_CERTIFICATES`. Never alters install,
 /// update, or `CHECK_SIGNATURES` checks.
-pub(crate) fn effective_signing(
+pub(crate) fn effective_signing<'a>(
     enabled: bool,
     package: &str,
-    real: &super::parcel_info::SigningInfo,
-) -> super::parcel_info::SigningInfo {
-    let real_hex = crate::shared::algorithms::digest::sha256_hex(&real.certificate);
-    if may_report_google_signature(enabled, package, &real_hex) {
-        super::parcel_info::SigningInfo {
+    real: &'a super::parcel_info::SigningInfo,
+) -> std::borrow::Cow<'a, super::parcel_info::SigningInfo> {
+    use std::borrow::Cow;
+
+    // PackageInfo owns its final fields. Borrow the original here so an
+    // old-style GET_SIGNATURES never clones the whole rotation history.
+    // The name is only a fast rejection. Eligible records must still pass
+    // the same opt-in and signer check as other read-only projections.
+    if enabled
+        && matches!(package, GMS_PACKAGE | COMPANION_PACKAGE)
+        && may_report_google_signature(
+            enabled,
+            package,
+            &crate::shared::algorithms::digest::sha256_hex(&real.certificate),
+        )
+    {
+        Cow::Owned(super::parcel_info::SigningInfo {
             scheme: real.scheme,
             certificate: GOOGLE_SIGNER_DER.to_vec(),
             past: Vec::new(),
-        }
+        })
     } else {
-        real.clone()
+        Cow::Borrowed(real)
     }
 }
 

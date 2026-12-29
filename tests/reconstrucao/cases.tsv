@@ -1273,3 +1273,11 @@ R252-COPY4	python	tests.reconstrucao.common_adapters.CommonAdapters.test_policy_
 R252-COPY2	python	tests.reconstrucao.common_adapters.CommonAdapters.test_service_reply	-
 R252-COPY5	python	tests.reconstrucao.common_adapters.CommonAdapters.test_probe_invocation	-
 R252-COPY6	python	tests.reconstrucao.common_adapters.CommonAdapters.test_control_byte	-
+R247-IDP3	python	tests.reconstrucao.report_cost.ReportCost.test_report_cost	-
+R247-IDP4	python	tests.reconstrucao.report_cost.ReportCost.test_package_fields	-
+R242-COPY1	python	tests.reconstrucao.copy_audit.CopyAudit.test_normalization	-
+R242-COPY2	python	tests.reconstrucao.copy_audit.CopyAudit.test_membership	-
+R242-COPY3	python	tests.reconstrucao.copy_audit.CopyAudit.test_drift	-
+R247-IDP1	python	tests.reconstrucao.launcher_selection.LauncherSelection.test_attributes	-
+R247-IDP2	python	tests.reconstrucao.launcher_selection.LauncherSelection.test_class_lookup	-
+R247-IDP5	python	tests.reconstrucao.identity_reads.IdentityReads.test_identity_reads	-

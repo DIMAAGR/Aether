@@ -95,6 +95,14 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Projection owners and content audit](../research/reconstrucao/metodos_33b766c6.md).** 7,778 methods reviewed and 1,282 selectors registered. Both feature checks passed. The revised plan retains two existing owners.
+
+**2026-12-29 · [AET-252](../../tasks/252-adaptadores-comuns.md) · [Residual groups by origin](../research/reconstrucao/metodos_33b766c6.md).** Seven new structural groups require contract review. Allocation tracking and list formatting are the next candidates.
+
+**2026-12-29 · [AET-247](../../tasks/247-admissao-identidade.md) · [Activity and package projection costs](../research/reconstrucao/metodos_33b766c6.md).** Synthetic queries reduced DER copies from 19 to zero and identity reads from 44 to 22. No change to authorization or installation.
+
+**2026-12-29 · [AET-242](../../tasks/242-governanca-arquitetural.md) · [Content comparison across revisions](../research/reconstrucao/tdd_common_adapters.md).** The parser matched 7,381 bodies across 1,232 unchanged files. No original unification candidate remains grouped by its previous signature.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Authority and common operations](../research/reconstrucao/metodos_157a0b7f.md).** Reconciled 7,777 methods and 1,274 selectors. Both compilation views and the four public pilots passed.
 
 **2026-12-29 · [AET-252](../../tasks/252-adaptadores-comuns.md) · [Shared operations and repeated work](../research/reconstrucao/metodos_157a0b7f.md).** Six groups addressed. The revocable choice fixture needed 72 reads instead of 90 and the reply fixture 12 allocations instead of 14.

@@ -66,7 +66,7 @@ impl PackageAuthority {
             app_info::complete(
                 &mut info,
                 &pkg.manifest,
-                effective.as_ref(),
+                effective.as_deref(),
                 requested,
                 self.low_ram,
                 flags,

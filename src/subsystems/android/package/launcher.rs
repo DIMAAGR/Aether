@@ -207,11 +207,11 @@ fn project(
     // activities and launcher aliases always carry MAIN + LAUNCHER.
     let default_exported = app.target_sdk_version < 31;
     let mut component = launcher_index;
-    let (attributes, target_activity, alias) = match (
+    let (attributes, target_activity, alias, direct_index) = match (
         &manifest.declared.launcher,
         &manifest.declared.launcher_alias,
     ) {
-        (Some(attrs), None) if !launcher.is_alias => (attrs, None, None),
+        (Some(attrs), None) if !launcher.is_alias => (attrs, None, None, launcher_index),
         (None, Some((alias, target))) if launcher.is_alias => {
             let entry = Element {
                 tag: "activity-alias",
@@ -220,7 +220,8 @@ fn project(
             check_alias(&entry, false)?;
             let dest = class_name(&manifest.package, entry.string(TARGET_ACTIVITY)?)
                 .ok_or_else(|| invalid("missing alias target"))?;
-            if unique(&dest)?.1.is_alias
+            let (index, direct) = unique(&dest)?;
+            if direct.is_alias
                 || launcher.target_activity.as_ref() != Some(&dest)
                 || class_name(&manifest.package, entry.string(NAME)?).as_deref() != Some(name)
                 || !entry.bool(true, ENABLED)?
@@ -228,7 +229,7 @@ fn project(
             {
                 return Err(invalid("unavailable launcher alias"));
             }
-            (target, Some(dest), Some(entry))
+            (target, Some(dest), Some(entry), index)
         }
         _ => {
             return Err(unsupported(
@@ -257,16 +258,14 @@ fn project(
         Some(entry) => (entry.resource(ICON)?, label(entry)?),
         None => (0, (0, None)),
     };
-    if let Some(class) = requested
-        && class != name
-        && let (index, entry) = unique(class)?
-        && entry.is_alias
-    {
-        return alias_info(manifest, app, low_ram, index, flags);
-    }
+    // The launcher's target has already been checked in this manifest.
+    // Look up any other explicit class once, after validating the launcher.
     let (name, target_activity, alias_icon, alias_label, exported, element) = match requested {
         Some(class) if class != name && target_activity.as_deref() != Some(class) => {
             let (index, entry) = unique(class)?;
+            if entry.is_alias {
+                return alias_info(manifest, app, low_ram, index, flags);
+            }
             let (_, attributes) = manifest
                 .declared
                 .explicit_activities
@@ -279,8 +278,7 @@ fn project(
             };
             check_activity(&leaf)?;
             component = index;
-            if entry.is_alias
-                || !leaf.bool(true, ENABLED)?
+            if !leaf.bool(true, ENABLED)?
                 || class_name(&manifest.package, leaf.string(NAME)?).as_deref() != Some(class)
             {
                 return Err(invalid("unavailable direct activity"));
@@ -305,7 +303,7 @@ fn project(
             )
         }
         Some(class) if class != name => {
-            component = unique(class)?.0;
+            component = direct_index;
             let exported = element.bool(false, EXPORTED)?;
             (class, None, 0, (0, None), exported, element)
         }

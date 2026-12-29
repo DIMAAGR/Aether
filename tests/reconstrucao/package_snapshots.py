@@ -37,7 +37,7 @@ const EXPORTED:AndroidAttr=attr("exported",0x01010010);
 fn field(attr:AndroidAttr,value:Value)->Attribute{
     Attribute{namespace:Some(ANDROID_NS.into()),name:attr.name.into(),resource_id:Some(attr.id),value}
 }
-""" + function(manifest, "find").replace("pub(super) ", "") + function(app,"unsupported") + function(app,"invalid") + element + "\n" + function(launcher,"label") + function(launcher,"known") + function(launcher,"check_attributes")
+""" + function(manifest, "find").replace("pub(super) ", "") + function(app,"unsupported") + function(app,"invalid") + element + "\n" + function(launcher,"label") + function(launcher,"known") + function(launcher,"validate") + function(launcher,"check_attributes")
 
 
 class PackageSnapshots(unittest.TestCase):
@@ -184,7 +184,7 @@ fn main(){
     def test_identity(self):
         policy = source("microg")
         constants = part(policy,"pub const GMS_PACKAGE:", "pub const GOOGLE_SIGNER_DER:")
-        functions = part(policy,"pub fn is_official_microg(", "pub(crate) fn effective_signing(")
+        functions = part(policy,"pub fn is_official_microg(", "pub(crate) fn effective_signing")
         pilot(constants[:constants.rfind(";")+1] + "\n" + functions[:functions.rfind("\n}")+2] + r"""
 fn main(){
     let google=GOOGLE_SIGNER_SHA256;

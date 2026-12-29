@@ -35,7 +35,7 @@ impl Installed {
         &self,
         flags: i64,
         microg_compat_enabled: bool,
-    ) -> Option<parcel_info::SigningInfo> {
+    ) -> Option<std::borrow::Cow<'_, parcel_info::SigningInfo>> {
         if !parcel_info::PackageInfo::requests_signing(flags) {
             return None;
         }
@@ -298,7 +298,7 @@ impl PackageAuthority {
             app_info::complete(
                 &mut info,
                 &package.manifest,
-                effective.as_ref(),
+                effective.as_deref(),
                 (self.other(call.uid, &name)).map_or(&self.requested, |other| &other.requested),
                 self.low_ram,
                 flags,

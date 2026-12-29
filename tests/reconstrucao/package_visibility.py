@@ -213,8 +213,8 @@ struct Authority{microg_compat_enabled:bool}
 mod app_info{pub const FLAG_SYSTEM:i32=1;}
 mod microg{
     use super::*;
-    pub fn effective_signing(enabled:bool,name:&str,s:&SigningInfo)->SigningInfo{
-        assert_eq!(name,"pkg");REPORTS.fetch_add(1,Relaxed);SigningInfo(s.0+u8::from(enabled))
+    pub fn effective_signing<'a>(enabled:bool,name:&str,s:&'a SigningInfo)->std::borrow::Cow<'a,SigningInfo>{
+        assert_eq!(name,"pkg");REPORTS.fetch_add(1,Relaxed);std::borrow::Cow::Owned(SigningInfo(s.0+u8::from(enabled)))
     }
 }
 fn unsupported(s:&str)->io::Error{io::Error::new(io::ErrorKind::Unsupported,s.to_owned())}
@@ -224,7 +224,7 @@ mod parcel_info{pub type SigningInfo=super::SigningInfo;pub use super::PackageIn
 impl Authority{
 fn project(&self,package:&Installed,flags:i64,factory:bool,system:bool)->io::Result<Option<PackageInfo>>{
     let mut info=PackageInfo{application_info:Some(App{flags:i32::from(system)}),signature:None,signing:None};
-''' + branch.replace("super::microg::","microg::") + "\nlet signing=effective.as_ref();\n" +complete + r'''
+''' + branch.replace("super::microg::","microg::") + "\nlet signing=effective.as_deref();\n" +complete + r'''
     Ok(Some(info))
 }}
 fn main(){

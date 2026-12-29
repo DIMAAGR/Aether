@@ -61,8 +61,8 @@ impl PackageInfo{fn write_to(&self,w:&mut Writer){
 mod parcel_info{pub(super) use super::PackageInfo;pub type SigningInfo=u8;}
 mod microg{
     use super::*;
-    pub fn effective_signing(enabled:bool,name:&str,s:&u8)->u8{
-        assert_eq!(name,s.to_string()); REPORTS.fetch_add(1,Relaxed);s+u8::from(enabled)
+    pub fn effective_signing<'a>(enabled:bool,name:&str,s:&'a u8)->std::borrow::Cow<'a,u8>{
+        assert_eq!(name,s.to_string()); REPORTS.fetch_add(1,Relaxed);std::borrow::Cow::Owned(s+u8::from(enabled))
     }
 }
 mod app_info{

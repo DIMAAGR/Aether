@@ -85,3 +85,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_container_owners.md). Container e pacotes com variantes preservadas. Ainda parciais launcher, microG e instalador.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_owner_access.md). Registro e posse separados. Sessão alheia e inexistente recusadas sem efeitos.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_33b766c6.md). IDP1–5 passaram. Projeção emprestada, seleção de classe sem repetição e protocolo de identidade com certificado real.

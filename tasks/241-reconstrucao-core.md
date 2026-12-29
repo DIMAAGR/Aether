@@ -174,3 +174,5 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_74d13878.md). 7.766 revisões, 1.256 seletores e 102 vínculos congelados. Compilação limpa com avisos. Fase 3 em curso.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_157a0b7f.md). 128 redistribuições presentes, launcher e microG parciais. Quatro pilotos públicos e sete controles de consumidores passaram.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_33b766c6.md). 130 redistribuições presentes no plano revisado. Duas folhas dispensadas com justificativa, preservando os controles.

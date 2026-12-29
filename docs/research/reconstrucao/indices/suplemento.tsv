@@ -37,6 +37,7 @@ tests/fixtures/netlink-trunc/probe.c	AET-243	Fixture de truncamento em netlink
 tools/architecture/README.md	AET-242	Análise estrutural e oráculos imutáveis da campanha
 tools/architecture/calls.rs	AET-242	Análise estrutural e oráculos imutáveis da campanha
 tools/architecture/consumers.py	AET-253	Vínculos de consumidores com entradas congeladas no índice
+tools/architecture/duplicates.py	AET-242	Conferência histórica e comparação por conteúdo dos grupos de duplicação
 tools/architecture/focused.py	AET-242	Análise estrutural e oráculos imutáveis da campanha
 tools/architecture/governance.py	AET-242	Coordenador de evidências estáticas por perfil e interface
 tools/architecture/inventory.py	AET-242	Análise estrutural e oráculos imutáveis da campanha
