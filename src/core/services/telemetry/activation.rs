@@ -6,11 +6,12 @@ use std::fs::File;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::fs::MetadataExt;
+use crate::core::contracts::profile_storage::REQUEST_NAME;
 
 /// A expiração inclui tempo de suspensão. A segunda leitura detecta saltos
 /// de relógio evidentes, sem servir como identidade de boot.
 const TTL: u64 = 300_000_000_000;
-const NAME: &[u8] = b"profile.once";
+const NAME: &[u8] = REQUEST_NAME.to_bytes();
 const LOCK: &[u8] = b"profile.lock";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -109,6 +110,7 @@ impl Request {
     // Only the request and clock fields are read back. Binding is reconstructed
     // exclusively from the owner under the lock before comparing all 90 bytes.
     const SESSION_ID: std::ops::Range<usize> = 2..18;
+    const DEVICE: std::ops::Range<usize> = 22..30;
     const CONTINUOUS: std::ops::Range<usize> = 58..66;
     const REALTIME: std::ops::Range<usize> = 66..74;
     const BOOT: std::ops::Range<usize> = 74..90;
@@ -125,7 +127,7 @@ impl Request {
             bytes[Self::SESSION_ID].copy_from_slice(&generation);
         }
         bytes[18..22].copy_from_slice(&binding.owner.to_le_bytes());
-        bytes[22..30].copy_from_slice(&binding.volume.0.to_le_bytes());
+        bytes[Self::DEVICE].copy_from_slice(&binding.volume.0.to_le_bytes());
         bytes[30..38].copy_from_slice(&binding.volume.1.to_le_bytes());
         bytes[38..54].copy_from_slice(&binding.instance);
         bytes[54..58].copy_from_slice(&binding.generation.to_le_bytes());
@@ -210,11 +212,31 @@ impl Store<'_> {
     }
 
     fn read(&self, binding: Binding) -> io::Result<Option<Request>> {
+        self.read_for(binding, false)
+    }
+
+    fn read_for(&self, binding: Binding, cancelling: bool) -> io::Result<Option<Request>> {
         let bytes = match (self.ops.read)(self.root, NAME, RECORD_SIZE) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             other => other?.0,
         };
-        let request = Request::decode(&bytes, binding)?;
+        let request = match Request::decode(&bytes, binding) {
+            // APFS may renumber the device on a later boot. Only explicit
+            // cancellation can discard that record. Recheck the entire v2
+            // authority except the device and never return it for consumption.
+            Err(e) if cancelling && e.kind() == DENIED && bytes.len() == RECORD_SIZE => {
+                let mut previous = binding;
+                previous.volume.0 = u64::from_le_bytes(bytes[Request::DEVICE].try_into().unwrap());
+                let old = Request::decode(&bytes, previous)?;
+                let boot = (self.clock)()?.boot;
+                if boot == [0; 16] || old.issued.boot == [0; 16] || boot == old.issued.boot {
+                    return Err(e);
+                }
+                self.clear()?;
+                return Ok(None);
+            }
+            other => other?,
+        };
         if !request.valid((self.clock)()?) {
             self.clear()?;
             return Ok(None);
@@ -262,6 +284,12 @@ impl Store<'_> {
     }
 
     pub(crate) fn consume(&self, actual: Target) -> io::Result<Option<Mode>> {
+        Ok(self.claim(actual)?.map(|(mode, _)| mode))
+    }
+
+    /// Pass on the binding inspected under this lock. A separate read before
+    /// or after consumption could charge an opening to the wrong generation.
+    pub(crate) fn claim(&self, actual: Target) -> io::Result<Option<(Mode, Binding)>> {
         let (_guard, binding) = self.acquire()?;
         let Some(request) = self.read(binding)? else {
             return Ok(None);
@@ -272,12 +300,12 @@ impl Store<'_> {
         actual.require_session(binding)?;
         // Ponto de consumo. Nunca repor após remoção, nem em falha de sync.
         self.clear()?;
-        Ok(Some(request.mode))
+        Ok(Some((request.mode, binding)))
     }
 
     pub(crate) fn cancel(&self) -> io::Result<()> {
         let (_guard, binding) = self.acquire()?;
-        if self.read(binding)?.is_some() {
+        if self.read_for(binding, true)?.is_some() {
             self.clear()?;
         }
         Ok(())

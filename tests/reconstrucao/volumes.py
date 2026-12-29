@@ -219,11 +219,29 @@ fn main()->io::Result<()>{
 """)
 
     def test_catalog_volume_observation_matches_serialized_record(self):
+        pilot(self.catalog_fixture() + r"""
+fn main(){
+    let new=|dev|File{dev,reads:Cell::new(0)};
+    let dir=new(10);
+    let volume=new(10);
+    let check=|vol:&File,digest:&str|Entry::resolve_with_digest(&dir,vol,AdmittedApp,digest,&[]);
+    assert!(matches!(check(&volume,"bad"),Err(e) if e.kind()==DENIED));
+    assert_eq!(volume.reads.get(),0);
+    assert!(matches!(check(&new(20),"digest"),Err(e) if e.kind()==DENIED));
+    check(&volume,"digest").unwrap();
+    assert_eq!(dir.reads.get(),2);
+    assert_eq!(volume.reads.get(),1);
+}
+""")
+
+    @staticmethod
+    def catalog_fixture():
         text = (ROOT / "src/core/app/activity/catalog.rs").read_text()
         record = text[text.index("    fn record("):text.index("    /// The launcher record")]
         resolve = text[text.index("    pub(super) fn resolve_with_digest("):]
-        resolve = resolve[:resolve.index("\n    }") + 6]
-        pilot(r"""
+        resolve = resolve[:resolve.index("    /// Setup follows")].replace(
+            '#[cfg(feature = "telemetry")]', '')
+        return r"""
 use std::{cell::Cell,io};
 const DENIED:io::ErrorKind=io::ErrorKind::PermissionDenied;
 const NAME:&[u8]=b"launcher-v1";
@@ -259,19 +277,7 @@ mod catalog {
 """ + record + resolve + r"""
     }
 }
-fn main(){
-    let new=|dev|File{dev,reads:Cell::new(0)};
-    let dir=new(10);
-    let volume=new(10);
-    let check=|vol:&File,digest:&str|Entry::resolve_with_digest(&dir,vol,AdmittedApp,digest,&[]);
-    assert!(matches!(check(&volume,"bad"),Err(e) if e.kind()==DENIED));
-    assert_eq!(volume.reads.get(),0);
-    assert!(matches!(check(&new(20),"digest"),Err(e) if e.kind()==DENIED));
-    check(&volume,"digest").unwrap();
-    assert_eq!(dir.reads.get(),2);
-    assert_eq!(volume.reads.get(),1);
-}
-""")
+"""
 
     def test_room_reuses_opened_volume_and_still_checks_binding(self):
         activity = ROOT / "src/core/app/activity"

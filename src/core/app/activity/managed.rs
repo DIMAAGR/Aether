@@ -1,6 +1,7 @@
 //! One SystemServer per hosted session. The operation and descriptor set are
 //! frozen before the adapter can request startup.
 use super::*;
+use crate::core::contracts::diagnostic_event::ChildEvent;
 use std::{
     os::unix::fs::DirBuilderExt,
     path::PathBuf,
@@ -385,7 +386,7 @@ impl Server {
         let mut child = Running(command.spawn()?);
         drop(command);
         if trace {
-            child_sample::record(&logs, &mut child, "worker.managed.started")?;
+            child_sample::record(&logs, &mut child, ChildEvent::ManagedStarted)?;
         }
         control.write_all(&child.0.id().to_le_bytes())?;
         loop {
@@ -414,7 +415,7 @@ impl Server {
                     let byte = step.advance(action)?;
                     if action == b'V' {
                         if trace {
-                            child_sample::record(&logs, &mut child, "reuse.server.preflight")?;
+                            child_sample::record(&logs, &mut child, ChildEvent::ServerPreflight)?;
                         }
                         dispatch.preflight()?;
                         reader

@@ -111,7 +111,7 @@ def source_reader(body):
     files = HOST.read_text()
     methods = text[text.index("    pub(super) fn collect("):text.index("    fn finish(")]
     host = "".join(function(files, name) for name in (
-        "same_directory", "same_version", "component", "open", "open_with"
+        "same_directory", "same_version", "validate_component", "component", "open", "open_with"
     ))
     pilot(COMMON + HOST_TYPES + function(text, "invalid")
           + function(text, "parse").replace("fn parse(", "fn production_parse(")

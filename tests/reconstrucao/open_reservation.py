@@ -10,7 +10,7 @@ from .selecao import ROOT
 DIRECT = r"""
 use std::{cell::Cell, fs::File, io, os::unix::fs::MetadataExt};
 mod core {
-    pub mod services { pub mod telemetry { pub use crate::activation; } }
+    pub mod services { pub mod telemetry { pub use crate::activation; pub mod session {pub use crate::core::app::profile::Capture;} } }
     pub mod contracts { pub mod telemetry {
         pub struct Context { pub session: u64, pub generation: u64, pub process: u32, pub pid: u32 }
     }}
@@ -227,13 +227,18 @@ class OpenReservation(unittest.TestCase):
     def pilot(self, body):
         visual = ROOT / "src/core/app/activity/visual"
         activation = ROOT / "src/core/services/telemetry/activation.rs"
+        storage = ROOT / "src/core/contracts/profile_storage.rs"
+        module = f'#[path="{storage}"] pub mod profile_storage;'
         if body == DIRECT:
+            body = body.replace("pub mod contracts {", "pub mod contracts {" + module)
             container = (visual / "container.rs").read_text()
             manifest = (ROOT / "src/subsystems/environment/manifest.rs").read_text()
             random = container[container.index("fn random()"):].split("\n}", 1)[0] + "\n}"
             hex_fn = manifest[manifest.index("fn hex("):].split("\n}", 1)[0] + "\n}"
             body = (body.replace("/* NONCE */", random).replace("/* HEX */", hex_fn)
                     .replace("/* PROFILE */", str(visual / "profiling.rs")))
+        else:
+            body = "mod core { pub mod contracts {" + module + "}}" + body
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
             source, binary = directory / "probe.rs", directory / "probe"

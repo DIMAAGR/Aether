@@ -135,9 +135,10 @@ class PrivateObjects(unittest.TestCase):
     def test_entry_allocations(self):
         source = (ROOT / "src/platforms/macos/private_files.rs").read_text()
         code = source[source.index("pub(crate) struct Entry {"):source.index("impl Entry {")]
-        pilot(COMMON + function(source, "component") + function(source, "path_of") + code + ENTRY)
+        pilot(COMMON + function(source, "validate_component") + function(source, "component")
+              + function(source, "path_of") + code + ENTRY)
 
     def test_complete_note(self):
         source = (ROOT / "src/platforms/macos/private_files.rs").read_text()
-        code = "\n".join(function(source, n) for n in ("component", "create_note", "read_note"))
+        code = "\n".join(function(source, n) for n in ("validate_component", "component", "create_note", "read_note"))
         pilot(COMMON + code + NOTE)

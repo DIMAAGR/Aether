@@ -102,6 +102,10 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
             Err(msg) => usage_error(&msg),
         } as u8);
     }
+    #[cfg(all(feature = "keystore", feature = "telemetry"))]
+    if verb == Some("profile-next") {
+        return ExitCode::from(profile::run_next(&raw_args[1..]) as u8);
+    }
     #[cfg(feature = "keystore")]
     if matches!(verb, Some("profile" | "run")) {
         // Consume only the profile extensions here, before the natural parser
@@ -125,6 +129,8 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
             }
         }
         println!("{USAGE}\n\n{}", natural::examples::NATURAL_OVERVIEW);
+        #[cfg(all(feature = "keystore", feature = "telemetry"))]
+        println!("{}", profile::NEXT_USAGE);
         #[cfg(feature = "keystore")]
         println!(
             "\nperfil experimental: aether activity <install|open> <ambiente> <activity-probe.apk>"

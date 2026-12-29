@@ -183,6 +183,8 @@ pub use regime::Regime;
 pub use crate::subsystems::environment::ManifestInstallSource;
 #[cfg(feature = "telemetry")]
 pub use visual::profiling::{ProfileMode, launch_profiled};
+#[cfg(feature = "telemetry")]
+pub use visual::next_profile::{NextProfile, profile_next};
 pub use visual::{
     AppPermissions, Environment, InstallOptions, InstallPreview, Installation, InstalledApp,
     LaunchLogs, PendingApp, Usage, bind_installed_worker, check_visual_source, container_states,

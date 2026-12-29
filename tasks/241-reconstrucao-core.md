@@ -150,3 +150,5 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_delivery_frame.md). Revisão ativa 022258.1fQ9XlB1 e índice 022258.FrfbB392. Ambos com 6575 decisões em src. Com os últimos recibos de Admin e Studio, 6819 decisões e 751 pendências na árvore ativa, 740 no índice. Verificação offline da CLI e alvos de teste com avisos.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_50dad60e.md). Inventário do índice com 7562 decisões. Onze métodos exclusivos do checkout em complemento separado. As provas de instrumentação e a revisão das migrações seguem abertas.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_6c97e75c.md). Quatro raízes Rust com 7.740 decisões e 945 seletores cadastrados. CLI, Settings, ciclos e medições focais. Migração tem 94 origens sem destino presente e 23 parciais.

@@ -1,6 +1,7 @@
 //! Each worker receives one private Binder client and only its named grants.
 //! No process identifiers or executable paths are accepted from the adapter.
 use super::*;
+use crate::core::contracts::diagnostic_event::ChildEvent;
 
 pub(super) struct Profile {
     marker: u8,
@@ -168,12 +169,7 @@ impl Service {
                 self.control.write_all(&child.0.id().to_le_bytes())?;
                 // Pending already owns the log directory. Move it only once
                 // the adapter can request termination of this exact child.
-                if grants.trace
-                    && matches!(
-                        spec.name,
-                        "installd" | "provider" | "gatekeeper" | "keystore" | "vold"
-                    )
-                {
+                if grants.trace && ChildEvent::before_stop(spec.name).is_some() {
                     self.stop_sample = Some((std::mem::take(logs), spec.name));
                 }
                 self.state = State::Active(child, settings);
@@ -196,11 +192,9 @@ impl Service {
                             .stop_sample
                             .take()
                             .map(|(logs, name)| {
-                                child_sample::record(
-                                    &logs,
-                                    child,
-                                    &format!("worker.{name}.before_stop"),
-                                )
+                                let event = ChildEvent::before_stop(name)
+                                    .ok_or(io::ErrorKind::InvalidData)?;
+                                child_sample::record(&logs, child, event)
                             })
                             .transpose();
                         // Reap even if the diagnostic destination disappeared.

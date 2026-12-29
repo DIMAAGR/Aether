@@ -44,12 +44,17 @@ fn stamp() -> io::Result<Stamp> {
 pub(crate) fn begin(
     store: &Store<'_>,
     actual: Target,
-    context: Context,
+    context: impl FnOnce(Binding) -> Context,
 ) -> io::Result<Option<Capture>> {
-    let Some(mode) = store.consume(actual)? else {
+    let Some((mode, binding)) = store.claim(actual)? else {
         return Ok(None);
     };
-    start(context, mode).map(Some)
+    // A v2 record can carry an internal mode the installed launcher cannot
+    // deliver. Discard that one-shot request without starting a collector.
+    if actual == Target::Next && mode == crate::core::services::telemetry::activation::Mode::Trace {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    start(context(binding), mode).map(Some)
 }
 
 /// Também atende o pedido explícito na própria chamada, sem escrever uma
@@ -175,12 +180,12 @@ mod reconstrucao_bridge {
             process: 8,
             pid: std::process::id(),
         };
-        assert!(begin(&store, Target::Next, ctx)?.is_none());
+        assert!(begin(&store, Target::Next, |_| ctx)?.is_none());
         store.arm(Target::Next, Mode::Detailed)?;
-        assert!(begin(&store, Target::Next, ctx).is_err());
+        assert!(begin(&store, Target::Next, |_| ctx).is_err());
         active.set(true);
-        let capture = begin(&store, Target::Next, ctx)?.expect("authorized opening");
-        assert!(begin(&store, Target::Next, ctx)?.is_none());
+        let capture = begin(&store, Target::Next, |_| ctx)?.expect("authorized opening");
+        assert!(begin(&store, Target::Next, |_| ctx)?.is_none());
         observe(&capture, 1, 1, || stages::mark("process.main"));
         let report = capture.finish()?;
         assert_eq!(report.events, 1);

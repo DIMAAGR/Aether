@@ -83,3 +83,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_installed_lists.md). PV8–9 aprovados e PV6 repetido. Listas de pacotes e sessões compartilham o Writer. [INS1–5](../docs/research/reconstrucao/tdd_installer_snapshots.md), [ACX1–4](../docs/research/reconstrucao/tdd_authority_calls.md) e [VOLX1–3](../docs/research/reconstrucao/tdd_volume_calls.md) aprovados nos pilotos. Sem alegação de paginação, compatibilidade integrada ou alteração nas regras de identidade.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_delivery_frame.md). DF1–5 verificados. Recusa antes do cabeçalho e das referências, mesmas posições no fluxo e fechamento do canal após falha de continuação. Repetidos PLAN1–3, BUF2, BB1–2 e BB5. Supervisor integrado pendente.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_binder_submission.md). SUB1–3 passaram. Separação parcial, com publicação e entrega ainda em revisão.

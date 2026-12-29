@@ -97,6 +97,7 @@ HEADER = "file\torigin\tmethod\tsha256\tdecision\tevidence"
 DEFAULT_SCOPE = ("src", "revisoes.tsv")
 SCOPES = {
     "admin": ("interfaces/admin/src", "revisoes_admin.tsv"),
+    "settings": ("interfaces/settings/src", "settings.tsv"),
     "studio": ("interfaces/studio/src", "revisoes_studio.tsv"),
 }
 

@@ -127,10 +127,16 @@ pub(crate) fn publish(dir: &File, name: &[u8], bytes: &[u8], replace: bool) -> i
     result
 }
 
-fn component(name: &[u8]) -> io::Result<CString> {
+// The CStr type (or CString constructor) separately excludes interior NUL.
+fn validate_component(name: &[u8]) -> io::Result<()> {
     if name.is_empty() || matches!(name, b"." | b"..") || name.contains(&b'/') {
         return Err(io::ErrorKind::InvalidInput.into());
     }
+    Ok(())
+}
+
+fn component(name: &[u8]) -> io::Result<CString> {
+    validate_component(name)?;
     CString::new(name).map_err(Into::into)
 }
 
@@ -597,7 +603,13 @@ pub(crate) fn entries(dir: &File) -> io::Result<Vec<(Vec<u8>, bool)>> {
 
 /// A name inside a directory as the volume has it, never through a link.
 pub(crate) fn status_of(dir: &File, name: &[u8]) -> io::Result<libc::stat> {
-    let name = component(name)?;
+    status_of_component(dir, &CString::new(name)?)
+}
+
+/// Inspect a borrowed component without allocating a terminated copy. The
+/// result describes the entry itself, including a dangling link, at lookup time.
+pub(crate) fn status_of_component(dir: &File, name: &CStr) -> io::Result<libc::stat> {
+    validate_component(name.to_bytes())?;
     let mut status = std::mem::MaybeUninit::uninit();
     // SAFETY: the directory and the component live through the call, which
     // fills the buffer when it succeeds.

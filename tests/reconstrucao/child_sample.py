@@ -10,12 +10,13 @@ from .allocations import FRESH_COUNTER
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def samples():
+def sample_prelude():
     platform = (ROOT / "src/platforms/macos/process.rs").read_text()
     start = platform.index("pub(crate) fn child_usage(")
     observe = platform[start:platform.index("\n}", start) + 2]
     app = (ROOT / "src/core/app/activity/child_sample.rs").read_text()
     encode = app[app.index("use super::*;"):app.index("pub(in crate::core::app::activity) fn activity")]
+    encode = encode.replace("use crate::core::contracts::diagnostic_event::ChildEvent;", "")
     program = FRESH_COUNTER + r"""
 use std::{io, path::Path, process::ExitStatus, os::unix::process::ExitStatusExt};
 static CLOCK: AtomicUsize = AtomicUsize::new(0);
@@ -87,6 +88,15 @@ mod process {
     }
 """ + observe + "\n}\nmod sample {\n" + encode + r"""
 }
+"""
+    return program
+
+
+def samples():
+    # The counter fixture uses its original synthetic label. DCE1 and DCE2
+    # independently supply the production vocabulary at this same boundary.
+    program = sample_prelude() + r"""
+type ChildEvent = &'static str;
 fn main() {
     for mode in 0..6 {
         MODE.store(mode, Relaxed);

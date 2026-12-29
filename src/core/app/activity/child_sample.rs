@@ -1,8 +1,9 @@
 //! Transition-only observations for children owned by the hosted supervisor.
 use super::*;
+use crate::core::contracts::diagnostic_event::ChildEvent;
 use std::fmt::Write as _;
 
-pub(super) fn record(logs: &Path, child: &mut Running, event: &str) -> io::Result<()> {
+pub(super) fn record(logs: &Path, child: &mut Running, event: ChildEvent) -> io::Result<()> {
     let start = uptime_ns()?;
     let sample = process::child_usage(&mut child.0, true);
     // Append one complete numeric snapshot. 512 is a starting capacity

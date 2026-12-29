@@ -71,6 +71,7 @@ class Review(unittest.TestCase):
             scopes = [
                 ("core", "src", "revisoes.tsv", "kept"),
                 ("admin", "interfaces/admin/src", "revisoes_admin.tsv", "changed"),
+                ("settings", "interfaces/settings/src", "settings.tsv", "changed"),
                 ("studio", "interfaces/studio/src", "revisoes_studio.tsv", "kept"),
             ]
             # Identical name, position and bytes, distinct decisions and evidence.

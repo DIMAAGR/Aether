@@ -34,7 +34,7 @@ mod libc {
         pub fn write(fd:i32, data:*const std::ffi::c_void, length:usize) -> isize;
     }
 """ + abi + "}\nmod private_files { use super::*;\n" + "\n".join(
-        function(private, n) for n in ("component", "open", "open_with")
+        function(private, n) for n in ("validate_component", "component", "open", "open_with")
     ) + "\n}\nmod fd_events { use super::*;\n" + function(events, "write_pipe") + (
         "\n}\n" + control[control.index("const NAME:"):control.index("pub(crate) struct SessionControl")]
         + "\n".join(function(control, n) for n in ("checked", "connect", "ask", "end_background", "write"))

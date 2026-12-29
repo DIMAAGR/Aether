@@ -41,3 +41,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_lab_binder.md). LAB8–11 verdes. Amostras independentes e retirada de conteúdo bruto da ativação do relatório.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_lab_timeline.md). LAB12–14 verdes no Node. Nove fases, referência ausente e precisão de microssegundo.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_profile_next.md). Reserva por instalação, consumo e invalidação em andamento. Consultar CLI, Settings, eventos de filhos e limites do launcher no relatório da AET-241.

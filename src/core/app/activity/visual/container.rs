@@ -474,19 +474,35 @@ pub(super) fn admitted_splits(app: AdmittedApp) -> io::Result<Vec<ReadOnlyMap>> 
 /// Makes the next preparation build `runtime` again, around the data. Where
 /// the data is inside it, from before AET-076, there is nothing to build from.
 fn forget_runtime(container: &File) -> io::Result<()> {
+    use crate::core::contracts::profile_storage::{REPORT, REQUEST_NAME};
     let absent = |e: &io::Error| e.kind() == ErrorKind::NotFound;
-    let kept = files::open_directory(container, b"data")
-        .and_then(|data| files::open_directory(&data, b"volume"));
-    match kept {
+    let runtime = match files::open_directory(container, b"runtime") {
         Err(e) if absent(&e) => return Ok(()),
         other => other?,
     };
-    match files::open_directory(container, b"runtime")
-        .and_then(|runtime| files::remove(&runtime, b"launcher-v1"))
+    // The exclusive installation lock excludes consumers before manifest
+    // publication. Even legacy layouts can hold an old diagnostic. Keep the
+    // stable lock inode and leave their only launcher record intact.
+    let split = match files::open_directory(container, b"data")
+        .and_then(|data| files::open_directory(&data, b"volume"))
     {
-        Err(e) if absent(&e) => Ok(()),
-        other => other,
+        Err(e) if absent(&e) => false,
+        Ok(_) => true,
+        Err(error) => return Err(error),
+    };
+    let mut changed = false;
+    let launcher = split.then_some(b"launcher-v1".as_slice());
+    for name in [REQUEST_NAME.to_bytes(), REPORT].into_iter().chain(launcher) {
+        match files::remove(&runtime, name) {
+            Err(e) if absent(&e) => continue,
+            other => other?,
+        }
+        changed = true;
     }
+    if changed {
+        runtime.sync_all()?;
+    }
+    Ok(())
 }
 
 /// Only the store path carries this precondition. Explicit installs may
@@ -747,17 +763,32 @@ fn publish_with_options(
 pub(super) fn share(app: AdmittedApp) -> io::Result<Held> {
     let parent = root(&home()?, false)?;
     let name = app.package();
-    let held = Held::shared(locate(&parent, name)?).map_err(busy)?;
-    // It may have been removed between the open and the lock.
-    let current = locate(&parent, name)?;
-    if !files::same_directory(&held.0.metadata()?, &current.metadata()?) {
-        return Err(busy(ErrorKind::WouldBlock.into()));
-    }
+    let held = hold_current(&parent, name)?;
     // Containers from before the index. Opening does not depend on it.
     if let Err(e) = remember(&parent, name, &held.0) {
         eprintln!("A posição de {name} não foi registrada ({e})");
     }
     Ok(held)
+}
+
+/// The second lookup is intentional. A removal or replacement can win
+/// between locating the directory and acquiring its shared installation lock.
+fn hold_current(parent: &File, name: &str) -> io::Result<Held> {
+    let held = Held::shared(locate(parent, name)?).map_err(busy)?;
+    // It may have been removed between the open and the lock.
+    let current = locate(parent, name)?;
+    if !files::same_directory(&held.0.metadata()?, &current.metadata()?) {
+        return Err(busy(ErrorKind::WouldBlock.into()));
+    }
+    Ok(held)
+}
+
+/// A package named by the administrative API is never a path or a launcher
+/// alias. Keep its lock through authorization without repairing the index.
+#[cfg(feature = "telemetry")]
+pub(super) fn profile_target(name: &str) -> io::Result<(AdmittedApp, Held)> {
+    let held = hold_current(&root(&home()?, false)?, name)?;
+    Ok((installed_app(&held.0, name)?, held))
 }
 
 pub(super) fn busy(error: io::Error) -> io::Error {
@@ -1305,9 +1336,13 @@ pub(super) fn from_path(request: &Path) -> io::Result<AdmittedApp> {
             "esta pasta .aet é uma cópia de {name}, que já está instalado"
         )));
     }
+    installed_app(&managed, name)
+}
+
+fn installed_app(managed: &File, name: &str) -> io::Result<AdmittedApp> {
     match AdmittedApp::all().find(|app| app.package() == name) {
         Some(app) => Ok(app),
-        None => external_app_with_data(&managed, name).map(|(app, _, _)| app),
+        None => external_app_with_data(managed, name).map(|(app, _, _)| app),
     }
 }
 

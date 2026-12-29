@@ -1,7 +1,8 @@
 //! The only door to Aether. Every reading and every change is a command of the
 //! CLI, which owns the records, their validation and their locks.
 use crate::model::{
-    Account, App, Decision, Environment, GraphicsEngine, Installation, Loss, Preview, Usage, WindowShape,
+    Account, AccountIdentity, App, Decision, Environment, GraphicsEngine, Installation, Loss,
+    Preview, ProfileAction, ProfileState, Usage, WindowShape,
 };
 use serde_json::Value;
 use std::{
@@ -90,6 +91,25 @@ impl Cli {
         })
     }
 
+    /// The command emits one fixed record. A lost reply may follow a committed
+    /// change, so never repeat a mutation or guess the resulting state.
+    pub fn profile_next(&self, package: &str, action: ProfileAction) -> Result<ProfileState, ()> {
+        use ProfileAction::*;
+        let verb = match action {
+            Status => "status",
+            Aggregate | Detailed => "arm",
+            Cancel => "cancel",
+        };
+        let deep = (action == Detailed).then_some("--deep");
+        let args = ["profile-next", verb, package].into_iter().chain(deep);
+        match (action, self.run(args).map_err(|_| ())?.as_str()) {
+            (Status | Cancel, "{\"state\":\"off\"}\n") => Ok(ProfileState::Off),
+            (Status | Aggregate, "{\"state\":\"aggregate\"}\n") => Ok(ProfileState::Aggregate),
+            (Status | Detailed, "{\"state\":\"detailed\"}\n") => Ok(ProfileState::Detailed),
+            _ => Err(()),
+        }
+    }
+
     fn accounts(&self) -> Result<Vec<Account>, String> {
         let accounts = parse_with(&self.run(["accounts", "list", "--json"])?, account)?;
         let grants = parse_with(&self.run(["accounts", "allowed", "--json"])?, grant)?;
@@ -120,7 +140,7 @@ impl Cli {
             .map(drop)
     }
 
-    pub fn revoke_account(&self, account: &Account, package: &str) -> Result<(), String> {
+    pub fn revoke_account(&self, account: &AccountIdentity, package: &str) -> Result<(), String> {
         let (kind, name) = (&*account.account_type, &*account.name);
         self.run(["accounts", "revoke", kind, name, package])
             .map(drop)

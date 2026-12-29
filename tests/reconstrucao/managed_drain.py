@@ -79,7 +79,7 @@ mod services {
 }
 mod child_sample {
     use super::*;
-    pub fn record(_: &Path, _: &mut Running, _: &str) -> io::Result<()> { Ok(()) }
+    pub fn record(_: &Path, _: &mut Running, _: ChildEvent) -> io::Result<()> { Ok(()) }
     pub fn mark(_: &Path, event: &str) -> io::Result<()> {
         if event == "session.drain.completed" {
             File::create_new("marked")?;
@@ -214,7 +214,9 @@ class ManagedDrain(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             probe = root / "probe.rs"
-            probe.write_text(COMMON + template.replace("/* BODY */", body))
+            contract = ROOT / "src/core/contracts/diagnostic_event.rs"
+            events = f'#[path="{contract}"] mod diagnostic_event;\nuse diagnostic_event::ChildEvent;\n'
+            probe.write_text(COMMON + events + template.replace("/* BODY */", body))
             binary = root / "probe"
             subprocess.run(["rustc", "--edition=2024", probe, "-o", binary], check=True)
             for mode in modes:

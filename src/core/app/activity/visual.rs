@@ -13,6 +13,8 @@ use std::rc::Rc;
 
 #[cfg(feature = "telemetry")]
 pub(super) mod profiling;
+#[cfg(feature = "telemetry")]
+pub(super) mod next_profile;
 mod administration;
 pub use administration::{
     InstalledApp, Usage, environment_usage, installed_app, installed_apps, reset_app,
@@ -400,7 +402,7 @@ fn open_with_preverified(
     fresh: Option<volume::SettingsTables>,
     preverified: Option<(ApkBytes, package::Outline)>,
     opening: Opening,
-    #[cfg(feature = "telemetry")] request: Option<(&profiling::Ticket, &File)>,
+    #[cfg(feature = "telemetry")] request: Option<next_profile::Request<'_>>,
 ) -> io::Result<bool> {
     let Opening {
         hold,
@@ -484,8 +486,14 @@ fn open_with_preverified(
         )
     };
     #[cfg(feature = "telemetry")]
-    if let Some((ticket, directory)) = request {
-        return ticket.admitted(room, entry, directory, |id| dispatch(Some(id)));
+    match request {
+        Some(next_profile::Request::Direct(ticket, directory)) => {
+            return ticket.admitted(room, entry, directory, |id| dispatch(Some(id)));
+        }
+        Some(next_profile::Request::Next(directory)) => {
+            return next_profile::open(room, entry, directory, dispatch);
+        }
+        None => {}
     }
     dispatch(
         #[cfg(feature = "telemetry")]
@@ -864,6 +872,28 @@ fn wait_closed(dir: &Path) -> io::Result<()> {
     }
 }
 
+/// A direct request owns this call. Existing-window Show, measurements,
+/// background services and logged launches leave a one-shot request alone.
+#[cfg(feature = "telemetry")]
+fn profile_request<'a>(
+    opening: &Opening<'_>,
+    shared: Option<&'a private_files::Held>,
+    direct: Option<&'a profiling::Ticket>,
+) -> io::Result<Option<next_profile::Request<'a>>> {
+    use next_profile::Request;
+    if let Some(ticket) = direct {
+        let held = shared.ok_or(io::ErrorKind::NotFound)?;
+        return Ok(Some(Request::Direct(ticket, &held.0)));
+    }
+    if opening.container
+        && matches!(opening.hold, Window::Interactive(_))
+        && matches!(opening.logs, LaunchLogs::Off)
+    {
+        return Ok(shared.map(|held| Request::Next(&held.0)));
+    }
+    Ok(None)
+}
+
 fn launch_installed(
     target: &str,
     opening: Opening<'_>,
@@ -883,9 +913,7 @@ fn launch_installed(
         .then(|| container::share(app))
         .transpose()?;
     #[cfg(feature = "telemetry")]
-    let request = profile.map(|ticket| {
-        shared.as_ref().map(|held| (ticket, &held.0)).ok_or(io::ErrorKind::NotFound)
-    }).transpose()?;
+    let request = profile_request(&opening, shared.as_ref(), profile)?;
     let dir = installed(app)?;
     if hold != Window::Background {
         end_background(&dir)?;

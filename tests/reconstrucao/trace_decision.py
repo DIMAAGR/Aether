@@ -19,7 +19,8 @@ def scope_case(case):
     base = services[begin:services.index("    pub(super) fn command(")]
     prepare = services[services.index("    pub(super) fn prepare("):services.index("    pub(super) fn manager_grants(")]
     advance = services[services.index("    pub(super) fn advance("):services.index("pub(super) fn request(")]
-    body = r'''
+    contract = ROOT / "src/core/contracts/diagnostic_event.rs"
+    body = f'#[path="{contract}"] mod diagnostic_event;\nuse diagnostic_event::ChildEvent;\n' + r'''
 use std::{fs::File, io::{self,Read,Write},os::unix::net::UnixStream,
     path::Path,process::{Child,Command},time::Duration,sync::atomic::{AtomicUsize,Ordering::Relaxed}};
 
@@ -46,7 +47,8 @@ fn request(_:&mut UnixStream, child:&mut Running, _:bool, op:u8)->io::Result<boo
 }
 mod child_sample {
     use super::*;
-    pub fn record(path:&Path,_:&mut Running,phase:&str)->io::Result<()> {
+    pub fn record(path:&Path,_:&mut Running,phase:ChildEvent)->io::Result<()> {
+        let phase=phase.to_string();
         assert_eq!(path,Path::new("session"));
         assert!(phase.starts_with("worker.") && phase.ends_with(".before_stop"));
         SAMPLES.fetch_add(1,Relaxed);

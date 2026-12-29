@@ -18,7 +18,7 @@ use objc2_app_kit::*;
 use objc2_foundation::*;
 use std::{
     cell::{Cell, OnceCell, RefCell},
-    sync::mpsc,
+    sync::{Arc, mpsc},
 };
 
 const MARK: &[u8] = include_bytes!("../../../assets/brand/aether-mark.png");
@@ -37,6 +37,7 @@ const MICROG_WARNING: &str = "AVISO (ADR 104 — não recomendado sem necessidad
 
 enum Job {
     Load,
+    Profile(ProfileRequest),
     Decide {
         package: String,
         permissions: Vec<String>,
@@ -55,7 +56,7 @@ enum Job {
     Stop(String),
     ResetEnvironment(String),
     RemoveAccount { account_type: String, name: String },
-    RevokeAccount { account: Account, package: String },
+    RevokeAccount { account: Arc<AccountIdentity>, package: String },
     SetZoom(u32),
     SetShape(WindowShape),
     ResetWindow(String),
@@ -65,6 +66,7 @@ enum Job {
 
 enum Answer {
     Loaded(Result<Snapshot, String>),
+    Profile(ProfileRequest, Result<ProfileState, ()>),
     Preview {
         loss: Loss,
         package: String,
@@ -87,13 +89,14 @@ enum Content {
 /// What a control on the current page refers to, by tag.
 enum Target {
     Open(Page),
+    Profile(String, ProfileAction),
     Choice { package: String, category: Category },
     Launch(String),
     Stop(String),
     Lose { loss: Loss, package: String },
     ResetEnvironment(Environment),
-    RemoveAccount(Account),
-    RevokeAccount { account: Account, package: String },
+    RemoveAccount(Arc<AccountIdentity>),
+    RevokeAccount { account: Arc<AccountIdentity>, package: String },
     ZoomControl,
     ShapeControl,
     ResetWindow(String),
@@ -114,6 +117,7 @@ pub struct State {
     jobs: mpsc::Sender<Job>,
     parts: OnceCell<Parts>,
     content: RefCell<Content>,
+    profile: RefCell<ProfilePanel>,
     history: RefCell<History>,
     rows: RefCell<Vec<Row>>,
     targets: RefCell<Vec<Target>>,
@@ -358,6 +362,7 @@ impl Controller {
             jobs,
             parts: OnceCell::new(),
             content: RefCell::new(Content::Loading),
+            profile: RefCell::default(),
             history: RefCell::new(History::new(Page::Section(Section::Privacy))),
             rows: RefCell::default(),
             targets: RefCell::default(),
@@ -660,6 +665,9 @@ impl Controller {
         let ivars = self.ivars();
         let parts = self.parts();
         let page = ivars.history.borrow().current().clone();
+        if ivars.shown.borrow().as_ref() != Some(&page) {
+            ivars.profile.borrow_mut().invalidate();
+        }
         parts
             .window
             .setTitle(&NSString::from_str(&self.title(&page)));
@@ -831,13 +839,11 @@ impl Controller {
             "What the Android apps installed in Aether ask for, by kind of data.",
         );
         views.push(self.effect());
+        let counts = Category::app_counts(apps);
         let rows: Vec<_> = Category::ALL
             .into_iter()
             .filter_map(|category| {
-                let count = apps
-                    .iter()
-                    .filter(|app| app.choice(category).is_some())
-                    .count();
+                let count = counts[category as usize];
                 let value = match count {
                     0 if category == Category::Other => return None,
                     0 => "None".to_owned(),
@@ -1114,10 +1120,16 @@ impl Controller {
             }
         };
         let cards = accounts.iter().map(|account| {
+            // Share this card's key through the confirmation and worker queue.
+            // A later catalog can reorder or replace an account with this name.
+            let identity = Arc::new(AccountIdentity {
+                account_type: account.account_type.clone(),
+                name: account.name.clone(),
+            });
                 let button = self.button(
                     "Remove…",
                     &format!("Remove account {}", account.name),
-                    Some(Target::RemoveAccount(account.clone())),
+                Some(Target::RemoveAccount(Arc::clone(&identity))),
                 );
                 let details = [format!("{} · {}", account.account_type, account.owner)];
                 let mut rows = vec![row(None, &account.name, &details, Some(&button), mtm)];
@@ -1128,7 +1140,7 @@ impl Controller {
                         "Remove Access…",
                         &format!("Remove access of {name} to {}", account.name),
                         Some(Target::RevokeAccount {
-                            account: account.clone(),
+                            account: Arc::clone(&identity),
                             package: package.clone(),
                         }),
                     );
@@ -1310,6 +1322,24 @@ impl Controller {
     fn perform(&self, sender: &NSButton) {
         let targets = self.ivars().targets.borrow();
         match targets.get(sender.tag() as usize) {
+            Some(Target::Profile(package, action)) => {
+                let ivars = self.ivars();
+                // Tags and the observation belong to this page. A redraw
+                // rebuilds the tag table, so release the borrow before show.
+                if !matches!(ivars.history.borrow().current(), Page::App(p) if p == package) {
+                    return;
+                }
+                let request = ivars.profile.borrow_mut().begin(package, *action);
+                drop(targets);
+                if let Some(request) = request {
+                    if let Err(mpsc::SendError(Job::Profile(failed))) =
+                        ivars.jobs.send(Job::Profile(request))
+                    {
+                        ivars.profile.borrow_mut().finish(&failed, Err(()));
+                    }
+                    self.show();
+                }
+            }
             Some(Target::Launch(path)) => {
                 let url = NSURL::fileURLWithPath(&NSString::from_str(path));
                 if !NSWorkspace::sharedWorkspace().openURL(&url) {
@@ -1360,7 +1390,7 @@ impl Controller {
                     "The app asks you again the next time it wants to sign in with this account. The account stays in Aether.",
                     ("Remove Access", "Cancel"),
                     Job::RevokeAccount {
-                        account: account.clone(),
+                        account: Arc::clone(account),
                         package: package.clone(),
                     },
                 );
@@ -1560,6 +1590,46 @@ impl Controller {
         views
     }
 
+    fn profile_card(&self, app: &App) -> Retained<NSView> {
+        use ProfileAction::*;
+        let mtm = self.mtm();
+        let panel = self.ivars().profile.borrow();
+        let mut rows = Vec::new();
+        for (action, title, button, detail) in [
+            (Status, "Next launch profile", "Check", panel.description()),
+            (
+                Aggregate,
+                "Aggregate profile",
+                "Arm",
+                "Collect totals on the next launch.",
+            ),
+            (
+                Detailed,
+                "Detailed profile",
+                "Arm",
+                "Collect more detail on the next launch with additional overhead.",
+            ),
+            (
+                Cancel,
+                "Scheduled profile",
+                "Cancel",
+                "Leave the current session unchanged.",
+            ),
+        ] {
+            let enabled = panel.permits(action);
+            if !enabled && action != Status {
+                continue;
+            }
+            let button = self.button(
+                button,
+                &format!("{button} {title} for {}", app.name()),
+                enabled.then(|| Target::Profile(app.package.clone(), action)),
+            );
+            rows.push(row(None, title, &[detail.to_owned()], Some(&button), mtm));
+        }
+        card(&rows, mtm)
+    }
+
     fn app_page(&self, app: &App) -> Vec<(Retained<NSView>, f64)> {
         let mtm = self.mtm();
         let title = label(app.name(), 15.0, true, Tone::Primary, mtm);
@@ -1575,6 +1645,9 @@ impl Controller {
                 views.push((self.text(text, 12.0), 12.0));
             }
             views.push((self.manage(app, installation), 20.0));
+            if installation.complete {
+                views.push((self.profile_card(app), 20.0));
+            }
         }
         match &app.permissions {
             Err(error) => views.push((
@@ -1716,6 +1789,7 @@ impl Controller {
     fn answered(&self, answer: Answer) {
         match answer {
             Answer::Loaded(result) => {
+                self.ivars().profile.borrow_mut().invalidate();
                 let content = match result {
                     Ok(snapshot) => Content::Ready(snapshot),
                     Err(error) => Content::Failed(error),
@@ -1723,6 +1797,12 @@ impl Controller {
                 self.ivars().content.replace(content);
                 self.fill_sidebar();
                 self.show();
+            }
+            Answer::Profile(request, result) => {
+                let current = self.ivars().profile.borrow_mut().finish(&request, result);
+                if current {
+                    self.show();
+                }
             }
             Answer::Refused { what, why } => self.refused(&what, &why),
             Answer::Revoked(package) => {
@@ -1799,6 +1879,11 @@ fn work(cli: &Cli, jobs: &mpsc::Receiver<Job>) {
         let mut revoked = None;
         let (what, result) = match job {
             Job::Load => ("", Ok(())),
+            Job::Profile(request) => {
+                let result = cli.profile_next(&request.package, request.action);
+                deliver(Answer::Profile(request, result));
+                continue;
+            }
             Job::Decide {
                 package,
                 permissions,

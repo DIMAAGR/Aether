@@ -91,10 +91,14 @@ fn id(p:*mut u8)->Option<u64> {
 
 
 def check(body):
-    src = (ROOT / "src/platforms/macos/alloc_profile.rs").read_text()
+    folder = ROOT / "src/platforms/macos/alloc_profile"
+    src = (folder / "mod.rs").read_text()
+    records = (folder / "records.rs").read_text()
+    report = (folder / "report.rs").read_text()
+    src = src.replace("mod records;", "mod records {\n" + records[records.index("use super::*;"):] + "}\n")
+    src = src.replace("mod report;", "mod report {\nuse super::*;\n" + report[report.index("struct Buf<"):] + "}\n")
     src = src[src.index("use std::alloc"):].replace("Layout, System", "Layout")
     src = src[:src.index('unsafe extern "C"')] + src[src.index("fn current_tid()"):]
-    src = src[:src.index("fn write_raw(")] + src[src.index("struct Buf<"):]
     src = src[:src.index('extern "C" fn atexit_finish')] + src[src.index("pub fn finish()"):]
     src = src.replace("ALLOC_SLOTS: usize = 65_536", "ALLOC_SLOTS: usize = 4")
     # No global hook. Only the explicit TrackingAlloc calls enter the profiler.

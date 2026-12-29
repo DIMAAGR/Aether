@@ -1,0 +1,30 @@
+# AET-249 · Primeira redistribuição física do Binder
+
+Base 1100ef62. [Mapa de migração](indices/migracao.tsv) filtrado por AET-249 e decisão redistribuir. Confrontei os 37 caminhos atuais com o índice e com a base 977a6640. Todos estavam iguais ao índice e 34 diferentes da base. Os três inalterados na comparação de conteúdo eram host_service.rs e as duas classes Java. Mudar conteúdo não comprova a divisão. Quatro destinos já eram as próprias origens, dois novos existem (context_transport/admission.rs e linux/binder/delivery.rs). Nenhuma das 37 linhas tinha todos os destinos presentes. A tarefa também tem 15 linhas de revisão local que não exigem redistribuição. Nada deste recorte envolve package_installer ou alterações do mantenedor.
+
+## Conferência das origens
+
+Cada linha agrupa origens por dono e identifica o que falta confrontar. Caminhos relativos a src/subsystems/android salvo indicação explícita.
+
+| Grupo | Origens | Situação e dependência |
+| --- | --- | --- |
+| Core (1) | src/core/app/activity/visual/neighbors.rs | Catálogo, identidade, conexão, código e mudanças continuam no arquivo de entrada. A mudança de transporte não deve transferir a decisão de identidade do Core. |
+| Autoridade (13) | activity/authority.rs, authority/{accounts,broadcasts,companions,documents,grants,handoff,jobs,media,neighbors,neighbors/providers,services,shared_files}.rs sob activity | Há filhos de accounts (adding, choice, consent), media (observed) e neighbors (changes, identity, providers, screens). Eles não esgotam a proposta de protocolo, descoberta, autorização e ciclo. Escolher uma família por vez, conservando posse dos registros e ordem de resposta. |
+| Activity (2) | activity/{bind,transaction}.rs | A composição de objetos e o transporte ainda convivem. AEX3 e AEX4 e os decodificadores congelados condicionam a extração. |
+| Áudio (1) | audio/mod.rs | Fachada existente, sem todos os destinos attributes, volume, protocol e events. |
+| Binder Android (7) | binder/{bridge,bundle,context_transport,domain,host_service,parcel,policy}.rs | O recorte admission já existe. host_service declara artd e launch. Os pilotos abaixo ainda extraem funções desses sete caminhos. Não mover integralmente os arquivos. |
+| Fachadas (6) | facades.rs, facades/{accounts,audio,channels,connectivity,media_session}.rs | Há módulos de serviço sob a fachada, inclusive accounts/vault. Os desenhos de estado, despachos, canais, cliente e protocolo seguem distintos no mapa. O cofre tem sua própria linha em 253. |
+| Outros (6) | intent.rs, settings/mod.rs, vold.rs, web/provider/java/dev/aether/webview/{Fetch,Page}.java, zygote.rs | Preservar as entradas Settings e classes Java. Desmembramento por resposta, permissão, canal, origem e navegação continua pendente. Não juntar alteração de empacotamento Java à de IPC. |
+| Binder Linux (1) | src/subsystems/linux/binder.rs | O filho delivery.rs revalida páginas. Elegível agora o caminho de submissão. A entrada ioctl e o recebimento permanecem onde estão até nova unidade. |
+
+## Dependências de extração e escolha
+
+- bridge.rs é lido por binder_bridge.py. bundle.rs por bundle.py, account_choice.py, installer_snapshots.py, android_inputs.py e outros. context_transport.rs por transport_buffer.py, delivery_frame.py e suspend_broker.py. domain.rs por binder_domain.py. host_service.rs por facades.py, display_authority.py e outros. parcel.rs fornece constantes, limpeza e trechos de codec a vários pilotos, incluindo parcel_queue.py e wire_objects.py. policy.rs fornece a implementação a binder_arena.py e observation_controls.py. O primeiro lê também a seção anterior ao teste de visual. Converter esses arquivos a diretórios agora quebraria os adaptadores. Não duplicar corpos nem criar atalhos artificiais de inclusão.
+- tests/reconstrucao/file_entry.py:183, R241-FE4, extrai read_bytes de linux/binder.rs. Manter essa função e o caminho. src/subsystems/linux/mod.rs:9 declara binder. dispatch.rs:237 chama ioctl para 29 após netlink. threads/mod.rs:124 chama detach por TID. Nenhuma mudança nesses consumidores. A busca de caminhos literais em src, tests, tools e build.rs não indicou outro consumidor que exigisse o corpo de submit_parcel nesse arquivo. Antes de uma futura mudança para mod.rs, adaptar a montagem de FE4 em unidade autorizada, sem alterar sua expectativa.
+- binder.rs:77–516 mantém ioctl, memória convidada, write_read e o tratamento da fila por thread. O ramo BC_TRANSACTION ou BC_REPLY chama submit_parcel em 379. Um -EACCES de chamada publica Submission::Refused. Em resposta usa refused_reply em 387 para entregar FAILED_TRANSACTION ao solicitante. O push na fila e a contagem consumida continuam no chamador. receive_parcel, publication_failed e close_failed_delivery mantêm o caminho oposto. O teste inline de binder/delivery.rs fica intacto.
+- Extrair os dois corpos em 518–680 para src/subsystems/linux/binder/submission.rs, filho privado com apenas duas funções pub(super). Usar imports explícitos locais para o contrato Android e os empréstimos do pai. Preservar o ponto em que FILES é solto antes do envio ao Domain. Domain::submit_parcel permanece no Android, o método Linux de mesmo nome continua responsável pela transformação das regiões de memória e dos descritores do convidado. Sem abstração dinâmica, segunda tradução, alocação, thread ou concessão nova.
+- [Plano de provas e recibos](tdd_binder_submission.md). Em falha de compatibilidade restaurar o par no pai, retirar seus imports e a declaração do filho na mesma mudança. Não desfazer a validação de páginas em delivery nem mudar os consumidores.
+
+## Situação depois do piloto
+
+Aplicado o corte de submissão em linux/binder/submission.rs. São agora três destinos novos presentes nas 37 origens. A linha linux/binder.rs ainda é parcial. O recebimento em si continua no pai, ao lado de ioctl. O plano de médio prazo deve decidir o movimento de read_bytes em conjunto com a montagem do piloto FE4. A chegada do novo arquivo não encerra a migração nem a validação operacional. [Recibos e identidade dos corpos](tdd_binder_submission.md).

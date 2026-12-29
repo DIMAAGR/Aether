@@ -24,13 +24,14 @@ The same architecture executable scans `src` relative to its working directory. 
 |---|---|---|---|
 | Repository root | Omit the option | `src` | `revisoes.tsv` |
 | `interfaces/admin` | `--scope admin` | `interfaces/admin/src` | `revisoes_admin.tsv` |
+| `interfaces/settings` | `--scope settings` | `interfaces/settings/src` | `settings.tsv` |
 | `interfaces/studio` | `--scope studio` | `interfaces/studio/src` | `revisoes_studio.tsv` |
 
 Start in the repository root with `ARCHITECTURE_BIN` set to the absolute path of the existing architecture executable. Choose one scope. Set `receipt` to the absolute path of the successful scan's original `stdout.log` before running the last command.
 
 ```sh
 evidence="$HOME/.local/share/aether-context-tools/bin/evidence-run"
-scope=admin  # or studio
+scope=admin  # or settings or studio
 (cd "interfaces/$scope" && "$evidence" "$ARCHITECTURE_BIN" --calls)
 "$evidence" python3 -B tools/architecture/review.py --scope "$scope" "$receipt"
 ```

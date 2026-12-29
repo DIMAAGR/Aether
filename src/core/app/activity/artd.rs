@@ -1,5 +1,6 @@
 //! Only Binder's authorized activation channel can start a generation.
 use super::*;
+use crate::core::contracts::diagnostic_event::{ArtdPhase, ChildEvent};
 use std::{ffi::OsString, path::PathBuf, time::Instant};
 
 /// Grants of one artd generation (ADR 079): the hosted base, the volume
@@ -149,7 +150,7 @@ impl Supervisor {
         self.binding.checked(&self.store)?;
         let mut child = Running(command.spawn()?);
         drop(command);
-        self.event(&mut child, "started")?;
+        self.event(&mut child, ArtdPhase::Started)?;
         let exited =
             process::watch_child(queue, &mut child.0, Instant::now(), Duration::from_secs(1))?
                 .is_some();
@@ -164,27 +165,23 @@ impl Supervisor {
         let Some(mut child) = self.current.take() else {
             return Ok(());
         };
-        self.event(&mut child, "before_cleanup")?;
+        self.event(&mut child, ArtdPhase::BeforeCleanup)?;
         let outcome = if child.0.try_wait()?.is_none() {
             child.0.kill()?;
             process::wait_for_exit(&mut child.0, Duration::from_secs(3), [], |_, _| {})?
                 .ok_or(io::ErrorKind::TimedOut)?;
-            "kill_requested.reaped"
+            ArtdPhase::KillRequestedReaped
         } else {
-            "already_exited.reaped"
+            ArtdPhase::AlreadyExitedReaped
         };
         self.event(&mut child, outcome)
     }
 
-    fn event(&self, child: &mut Running, phase: &str) -> io::Result<()> {
+    fn event(&self, child: &mut Running, phase: ArtdPhase) -> io::Result<()> {
         if !self.trace {
             return Ok(());
         }
-        child_sample::record(
-            &self.logs,
-            child,
-            &format!("worker.artd-{}.{phase}", self.generation),
-        )
+        child_sample::record(&self.logs, child, ChildEvent::Artd(self.generation, phase))
     }
 }
 

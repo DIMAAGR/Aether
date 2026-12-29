@@ -1,6 +1,7 @@
 //! The private shell worker receives only its Binder client, package inputs
 //! and an independent read-only property projection. No volume FD crosses.
 use super::*;
+use crate::core::contracts::diagnostic_event::ChildEvent;
 use std::{
     io::{Seek, SeekFrom},
     path::PathBuf,
@@ -79,7 +80,7 @@ impl DispatchGate {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
         if *trace {
-            child_sample::record(logs, child, "worker.installer.before_unlock")?;
+            child_sample::record(logs, child, ChildEvent::InstallerBeforeUnlock)?;
         }
         file.seek(SeekFrom::End(0))?;
         input.write_all(&[byte])?;
@@ -118,7 +119,7 @@ impl DispatchGate {
         verify()?;
         if *trace {
             child_sample::mark(logs, "core.visual.dispatch")?;
-            child_sample::record(logs, child, "worker.installer.before_dispatch")?;
+            child_sample::record(logs, child, ChildEvent::InstallerBeforeDispatch)?;
         }
         input.write_all(&[byte])?;
         *step = Step::Complete;
@@ -363,7 +364,7 @@ impl Client {
                 let result = Running::reported_code(status);
                 if let Some(done) = finished.take() {
                     if *trace {
-                        child_sample::record(logs, child, "shell.wait.end")?;
+                        child_sample::record(logs, child, ChildEvent::ShellWaitEnd)?;
                     }
                     if status.success() {
                         done.send(()).map_err(|_| io::ErrorKind::BrokenPipe)?;

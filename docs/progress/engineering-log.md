@@ -95,6 +95,18 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Review and integration over 6c97e75c](../research/reconstrucao/metodos_6c97e75c.md).** Four Rust scopes account for 7,740 reviewed methods and 945 new selectors are registered. Four serial checks and frozen test fingerprints passed. The migration check still reports missing destinations.
+
+**2026-12-29 · [AET-245](../../tasks/245-perfil-controles.md) · [One-shot opening capture](../research/reconstrucao/tdd_profile_next.md).** Nine new probes and seven focused service and opening tests passed. The CLI and Settings compile. Native clicks, launcher acknowledgement and integrated costs remain open.
+
+**2026-12-29 · [AET-242](../../tasks/242-governanca-arquitetural.md) · [Settings review scope](../research/reconstrucao/tdd_settings_scope.md).** The Settings ledger matched all 146 scanned methods. Nested callbacks were reviewed separately.
+
+**2026-12-29 · [AET-244](../../tasks/244-perfil-hierarquico.md) · [Darwin allocation records](../research/reconstrucao/tdd_alloc_split.md).** AS1–3 and DAR1–3 passed. The largest decimal value used one buffer append, down from twenty in the probe.
+
+**2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [Binder submission](../research/reconstrucao/tdd_binder_submission.md).** Three focused submission probes passed with the extracted module. No Binder boot.
+
+**2026-12-29 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Visual dispatch ownership](../research/reconstrucao/migracao_sessao.md).** Three focused probes preserved receipt order, revocation and final ownership. No Android launch.
+
 **2026-12-29 · [AET-253](../../tasks/253-preservacao-isolamento.md) · [Physical migration coverage](../research/reconstrucao/tdd_migration.md).** Five local controls passed. The report returned 1 with 118 incomplete original mappings and 19 missing proposed additions. Migration is still in progress.
 
 **2026-12-29 · [AET-247](../../tasks/247-admissao-identidade.md) · [Silent update receipt and destination](../research/reconstrucao/tdd_update_identity.md).** Five targeted tests passed after integration. Reuse the received APK set and revalidate destination identity before publication.

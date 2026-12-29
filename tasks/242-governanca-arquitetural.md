@@ -39,3 +39,5 @@ R242-HEADLESS isolou sete definições necessárias com e sem keystore. [Compila
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_review_scope.md). R242-Q4 passou. Inventários e decisões específicos de src, Admin e Studio. O recibo de cada execução conserva a origem.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_review_positions.md). Q1–6 verificaram o vínculo explícito entre posições e assinaturas. Conferidas as duas árvores sem absorver edições locais.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_settings_scope.md). Q4 ampliado para quatro raízes passou. A tabela da interface separa os 24 callbacks opacos.

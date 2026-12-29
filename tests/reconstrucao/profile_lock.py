@@ -8,10 +8,14 @@ from .selecao import ROOT, function, pilot
 ACTIVATION = ROOT / "src/core/services/telemetry/activation.rs"
 
 
+STORAGE = ROOT / "src/core/contracts/profile_storage.rs"
+CONTRACTS = f'mod core {{ pub mod contracts {{ #[path="{STORAGE}"] pub mod profile_storage; }} }}'
+
+
 class Reservation(unittest.TestCase):
     def test_fixed_record(self):
         source = ACTIVATION.read_text()
-        pilot(FRESH_COUNTER + source[source.index("use std::fs::File;"):] + r'''
+        pilot(FRESH_COUNTER + CONTRACTS + source[source.index("use std::fs::File;"):] + r'''
 fn main() {
     let binding = Binding {
         owner: 0x04030201,
@@ -58,7 +62,7 @@ fn main() {
         profile = (ROOT / "src/core/app/profile.rs").read_text()
         private = (ROOT / "src/platforms/macos/private_files.rs").read_text()
         decisions = (ROOT / "src/subsystems/android/permissions/decisions.rs").read_text()
-        opens = [function(private, n) for n in ("component", "open", "open_with")]
+        opens = [function(private, n) for n in ("validate_component", "component", "open", "open_with")]
         if "fn open_lock(" in private:
             opens.append(function(private, "open_lock"))
         setup = profile[profile.index("ops: Ops {"):profile.index("lock: file::lock_exclusive,")]
@@ -66,7 +70,7 @@ fn main() {
         guard = fixture().split("#[test]")[0].replace(
             "mod private_files {",
             "mod private_files {\nuse std::{ffi::CString, os::fd::FromRawFd};\n" + "\n".join(opens))
-        pilot(guard + r'''
+        pilot(guard + CONTRACTS + r'''
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 static OPENS: AtomicUsize = AtomicUsize::new(0);
 mod libc {

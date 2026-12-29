@@ -23,21 +23,31 @@ impl Ticket {
         work: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<T> {
         Target::Session(generation).require_session(binding)?;
-        let capture = profile::start(
-            Context {
-                session: correlation,
-                generation: binding.generation.into(),
-                process: 1,
-                pid: std::process::id(),
-            },
-            self.mode,
-        )?;
-        let result = profile::observe(&capture, 1, 1, || timed("launch.admitted", work));
-        let report = capture.finish();
+        let capture = profile::start(context(binding, correlation), self.mode)?;
+        let (result, report) = measure(capture, work);
         let value = result?;
-        self.report.set(Some(report?.json));
+        self.report.set(Some(report?));
         Ok(value)
     }
+}
+
+pub(super) fn context(binding: Binding, correlation: u64) -> Context {
+    Context {
+        session: correlation,
+        generation: binding.generation.into(),
+        process: 1,
+        pid: std::process::id(),
+    }
+}
+
+/// Drain exactly once even on an application error. An explicit CLI request
+/// needs both results. An automatic capture must never retry the application.
+pub(super) fn measure<T>(
+    capture: crate::core::services::telemetry::session::Capture,
+    work: impl FnOnce() -> io::Result<T>,
+) -> (io::Result<T>, io::Result<Vec<u8>>) {
+    let result = profile::observe(&capture, 1, 1, || timed("launch.admitted", work));
+    (result, capture.finish().map(|report| report.json))
 }
 
 /// O pedido direto pertence a esta chamada. O launcher normal continua
@@ -79,40 +89,54 @@ impl Ticket {
         container: &File,
         launch: impl FnOnce([u8; 16]) -> io::Result<T>,
     ) -> io::Result<T> {
-        let denied = io::ErrorKind::PermissionDenied;
-        let runtime = private_files::open_directory(container, b"runtime")?;
-        let pinned = room.reservation.0.metadata()?;
-        let volume = room.lease.root.metadata()?;
-        if !private_files::same_directory(&runtime.metadata()?, &pinned)
-            || pinned.uid() != volume.uid()
-            || container.metadata()?.uid() != volume.uid()
-        {
-            return Err(denied.into());
-        }
-        let receipt = container::checked_receipt(container, entry.app)?;
-        let details = receipt.details.ok_or(denied)?;
-        let instance = u128::from_str_radix(&details.instance, 16)
-            .map_err(|_| denied)?
-            .to_be_bytes();
-        let mut binding = Binding {
-            owner: volume.uid(),
-            volume: (volume.dev(), volume.ino()),
-            instance,
-            generation: details.generation,
-            session: None,
-        };
-        // Uma falha de entropia não deve ocultar uma instalação recusada
-        // pelo perfil. A sessão só existe após validar os fatos do recibo.
-        binding.require_installation()?;
-        // One draw, disjoint bytes. The private control generation is never
-        // exported, even in the detailed report.
-        let mut random = [0; 24];
-        process::entropy(&mut random)?;
-        let generation = random[..16].try_into().unwrap();
-        let correlation = u64::from_ne_bytes(random[16..].try_into().unwrap());
+        let mut binding = installation(room, entry, container)?;
+        let (generation, correlation) = session()?;
         binding.session = Some(generation);
         self.capture(binding, generation, correlation, || launch(generation))
     }
+}
+
+/// Keep identity checks shared by the direct ticket and the reservation.
+/// The caller owns the container, runtime and volume guards throughout.
+pub(super) fn installation(
+    room: &Room,
+    entry: catalog::Entry,
+    container: &File,
+) -> io::Result<Binding> {
+    let denied = io::ErrorKind::PermissionDenied;
+    let runtime = private_files::open_directory(container, b"runtime")?;
+    let pinned = room.reservation.0.metadata()?;
+    let volume = room.lease.root.metadata()?;
+    if !private_files::same_directory(&runtime.metadata()?, &pinned)
+        || pinned.uid() != volume.uid()
+        || container.metadata()?.uid() != volume.uid()
+    {
+        return Err(denied.into());
+    }
+    let receipt = container::checked_receipt(container, entry.app)?;
+    let details = receipt.details.ok_or(denied)?;
+    let instance = u128::from_str_radix(&details.instance, 16)
+        .map_err(|_| denied)?
+        .to_be_bytes();
+    let binding = Binding {
+        owner: volume.uid(),
+        volume: (volume.dev(), volume.ino()),
+        instance,
+        generation: details.generation,
+        session: None,
+    };
+    binding.require_installation()?;
+    Ok(binding)
+}
+
+pub(super) fn session() -> io::Result<([u8; 16], u64)> {
+    // One draw, disjoint bytes. The private control generation is never
+    // exported, even in the detailed report.
+    let mut random = [0; 24];
+    process::entropy(&mut random)?;
+    let generation = random[..16].try_into().unwrap();
+    let correlation = u64::from_ne_bytes(random[16..].try_into().unwrap());
+    Ok((generation, correlation))
 }
 
 #[cfg(test)]

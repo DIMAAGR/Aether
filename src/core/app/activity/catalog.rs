@@ -194,6 +194,23 @@ impl Entry {
         digest: &str,
         bytes: &[u8],
     ) -> io::Result<Self> {
+        Self::resolve_record(dir, volume, app, digest, Some(bytes))
+    }
+
+    /// Administrative operations may inspect an existing binding. Only an
+    /// actual opening with authenticated bytes may migrate a missing record.
+    #[cfg(feature = "telemetry")]
+    pub(super) fn recorded(dir: &File, volume: &File, app: AdmittedApp) -> io::Result<Self> {
+        Self::resolve_record(dir, volume, app, app.digest(), None)
+    }
+
+    fn resolve_record(
+        dir: &File,
+        volume: &File,
+        app: AdmittedApp,
+        digest: &str,
+        migration: Option<&[u8]>,
+    ) -> io::Result<Self> {
         let entry = Self::pinned(app, identity(dir)?)?;
         if identity(volume)? != entry.owner || digest != app.digest() {
             return Err(DENIED.into());
@@ -213,7 +230,7 @@ impl Entry {
             Ok(_) => return Err(DENIED.into()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 // First committed install or migration from a pre-catalog volume.
-                entry.inspect(bytes)?;
+                entry.inspect(migration.ok_or(e)?)?;
                 private_files::publish(dir, NAME, expected.as_bytes(), false)?;
             }
             Err(e) => return Err(e),
