@@ -35,3 +35,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_zephyr_session.md). ZS1–6 passaram. Retirada antes da demanda dispensa consulta de pressão e apresentador. Encerramento terminal e recuperação da abertura cobertos em isolamento, sem afirmar liberação física de Metal.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_metal_host.md). MT1–2 passaram. Recusar dimensões antes do mapeamento, consultar endereços do slot uma vez em cada lado por submissão com desenho.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_display_inputs.md). DI1–5 e [DA1–4](../docs/research/reconstrucao/tdd_display_authority.md). Pilotos de composição, troca e autoridade. Sem sessão Android.

@@ -34,14 +34,12 @@ struct Companion {
 
 struct ProviderRequest {
     waiter: Waiter,
-    authority: String,
     index: usize,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum Waiter {
     /// Another process of this app, by its `IApplicationThread`.
-    Thread(u32),
+    Thread { thread: u32, authority: String },
     /// An app in another session, with the number of its request.
     Session { session: u32, id: u32 },
 }
@@ -79,8 +77,8 @@ fn notify_waiting(app: &impl App, process: &mut Companion) -> Vec<(u32, u32, Opt
     let mut others = Vec::new();
     for waiter in process.waiting.drain(..) {
         let handle = process.handles.get(waiter.index).copied().flatten();
-        let thread = match waiter.waiter {
-            Waiter::Thread(thread) => thread,
+        let (thread, authority) = match waiter.waiter {
+            Waiter::Thread { thread, authority } => (thread, authority),
             Waiter::Session { session, id } => {
                 others.push((session, id, handle));
                 continue;
@@ -94,7 +92,7 @@ fn notify_waiting(app: &impl App, process: &mut Companion) -> Vec<(u32, u32, Opt
             &mut w,
             &mut objects,
         );
-        w.string(&waiter.authority)
+        w.string(&authority)
             .i32(0)
             .i32(handle.is_some().into());
         if let Err(error) = app.send(
@@ -170,12 +168,18 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// `ProcessList.startProcessLocked`, for a process that is not running.
     pub(super) fn ensure_process(&mut self, process: &str) -> Result<(), Refusal> {
-        let running = |c: &Companion| c.bind.process_name == process;
         if self.is_main(process) {
             return self.wake();
         }
-        if self.companions.live.iter().any(running) {
-            return Ok(());
+        self.secondary(process).map(|_| ())
+    }
+
+    // Only for a non-main process. The borrow prevents a second lookup
+    // and cannot survive any other change to the live process table.
+    fn secondary(&mut self, process: &str) -> Result<&mut Companion, Refusal> {
+        let running = |c: &Companion| c.bind.process_name == process;
+        if let Some(index) = self.companions.live.iter().position(running) {
+            return Ok(&mut self.companions.live[index]);
         }
         if self.companions.live.len() >= MAX_COMPANIONS {
             return Err(unavailable("too many processes of the app"));
@@ -195,6 +199,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         let sequence = self.start.start_seq + self.companions.issued + 1;
         let started = spawn(sequence as u64).map_err(unavailable)?;
         self.companions.issued += 1;
+        let index = self.companions.live.len();
         self.companions.live.push(Companion {
             pid: started.pid,
             sequence,
@@ -212,7 +217,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             },
             queued: Vec::new(),
         });
-        Ok(())
+        Ok(&mut self.companions.live[index])
     }
 
     /// The caller's UID, PID, application thread, package and user have already
@@ -267,13 +272,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             );
             return Ok(true);
         }
-        self.ensure_process(&process)?;
-        let peer = self
-            .companions
-            .live
-            .iter_mut()
-            .find(|p| p.bind.process_name == process)
-            .ok_or_else(|| unavailable("missing provider process"))?;
+        let peer = self.secondary(&process)?;
         let index = peer
             .bind
             .providers
@@ -286,8 +285,10 @@ impl<A: App> ActivityAuthority<'_, A> {
                 return Err(unavailable("too many provider requests"));
             }
             peer.waiting.push(ProviderRequest {
-                waiter: Waiter::Thread(thread),
-                authority: authority.into(),
+                waiter: Waiter::Thread {
+                    thread,
+                    authority: authority.into(),
+                },
                 index,
             });
         } else if handle.is_none() {
@@ -315,10 +316,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             let found = (self.providers.iter()).find(|(at, _)| Some(*at) == place);
             return found.map(|(_, handle)| Some(*handle)).ok_or_else(absent);
         }
-        self.ensure_process(process)?;
-        let peer = (self.companions.live.iter_mut())
-            .find(|peer| peer.bind.process_name == process)
-            .ok_or_else(|| unavailable("missing provider process"))?;
+        let peer = self.secondary(process)?;
         let index = (peer.bind.providers.iter()).position(matches).ok_or_else(absent)?;
         if peer.published {
             let handle = peer.handles.get(index).copied().flatten();
@@ -329,7 +327,6 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         peer.waiting.push(ProviderRequest {
             waiter: Waiter::Session { session, id },
-            authority: authority.into(),
             index,
         });
         Ok(None)
@@ -368,10 +365,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         if self.is_main(process) {
             return self.send(code, parcel);
         }
-        self.ensure_process(process)?;
-        let companion = (self.companions.live.iter_mut())
-            .find(|companion| companion.bind.process_name == process)
-            .expect("ensured above");
+        let companion = self.secondary(process)?;
         match companion.thread.filter(|_| companion.ready) {
             Some(thread) => {
                 // Its end arrives as a death. This session goes on.
@@ -485,7 +479,9 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         if let Some(mut companion) = ended {
             for peer in &mut self.companions.live {
-                peer.waiting.retain(|w| w.waiter != Waiter::Thread(handle));
+                peer.waiting.retain(|w| {
+                    !matches!(w.waiter, Waiter::Thread { thread, .. } if thread == handle)
+                });
             }
             for (session, id, handle) in notify_waiting(self.app, &mut companion) {
                 self.settle_provider(session, id, handle);

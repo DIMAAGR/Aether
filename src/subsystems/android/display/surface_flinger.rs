@@ -313,21 +313,35 @@ impl Service for SurfaceFlinger<'_> {
                 super::window_manager::PUSH_ACTIVITY | super::window_manager::POP_ACTIVITY
             );
             let presented_base = self.offered.filter(|id| {
+                if !matches!(self.preview, Some((_, _, Some(_)))) {
+                    return false;
+                }
+                let Some(queue) = self.pending.get(id) else {
+                    return false;
+                };
+                if !transition {
+                    return queue.presented_base();
+                }
+                // can_switch includes presented_base. Only a switch blocked
+                // by the panel can need a lookup of a retiring modal.
+                if !queue.can_switch() {
+                    return false;
+                }
+                if self.panel.idle_for_switch() {
+                    return true;
+                }
+                if !self.panel.uses_base(*id) {
+                    return false;
+                }
                 let scene = self.windows.scene();
                 // WindowSessions still verifies the originating token,
                 // live focus and absence of a modal window. A removed
                 // modal's composition may outlive the logical window.
-                let retiring_modal = self.panel.uses_base(*id)
-                    && scene
-                        .windows
-                        .iter()
-                        .find(|w| w.layer == *id)
-                        .is_some_and(|base| scene.dialog(base).is_none());
-                matches!(self.preview, Some((_, _, Some(_))))
-                    && self.pending.get(id).is_some_and(Queue::presented_base)
-                    && (!transition
-                        || ((self.panel.idle_for_switch() || retiring_modal)
-                            && self.pending.get(id).is_some_and(Queue::can_switch)))
+                scene
+                    .windows
+                    .iter()
+                    .find(|w| w.layer == *id)
+                    .is_some_and(|base| scene.dialog(base).is_none())
             });
             let before = self.offered;
             let answer = manager.answer(

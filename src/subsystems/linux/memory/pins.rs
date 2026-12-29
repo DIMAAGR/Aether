@@ -55,9 +55,8 @@ impl AddressSpace {
         child_tid: usize,
     ) -> Result<Range<usize>, Pending> {
         let Some(mapping) = self
-            .owned
-            .iter()
-            .find(|m| m.range.contains(&sp) && m.backing == Backing::Anonymous)
+            .mapping_at(sp)
+            .filter(|m| m.backing == Backing::Anonymous)
         else {
             return Err(Pending("clone sem reserva anônima própria"));
         };
@@ -78,30 +77,39 @@ impl AddressSpace {
         {
             return Err(Pending("clone: pilha, TID ou TLS fora da reserva RW"));
         }
-        if self
-            .thread_mappings
-            .iter()
-            .any(|r| r.start < range.end && range.start < r.end)
-        {
-            return Err(Pending("clone: reserva de pilha já em uso"));
-        }
-        self.thread_mappings.push(range.clone());
+        let at = self
+            .thread_position(&range)
+            .ok_or(Pending("clone: reserva de pilha já em uso"))?;
+        self.thread_mappings.insert(at, range.clone());
         Ok(range)
     }
 
     pub(in crate::subsystems::linux) fn unpin_thread_mapping(&mut self, range: &Range<usize>) {
-        self.thread_mappings.retain(|r| r != range);
+        let at = self
+            .thread_mappings
+            .partition_point(|r| r.start < range.start);
+        if self.thread_mappings.get(at) == Some(range) {
+            self.thread_mappings.remove(at);
+        }
+    }
+
+    // Only pin_thread_mapping inserts, always at a free position. Disjoint
+    // reservations ordered by start are also ordered by end, so only the
+    // first reservation reaching past range.start can block insertion.
+    fn thread_position(&self, range: &Range<usize>) -> Option<usize> {
+        let at = self
+            .thread_mappings
+            .partition_point(|r| r.end <= range.start);
+        self.thread_mappings
+            .get(at)
+            .is_none_or(|r| r.start >= range.end)
+            .then_some(at)
     }
 
     pub(super) fn check_thread_backing(&self, range: &Range<usize>) -> Result<(), Pending> {
-        if self
-            .thread_mappings
-            .iter()
-            .any(|r| r.start < range.end && range.start < r.end)
-        {
-            return Err(Pending("memória pertence à pilha ou TLS de thread ativa"));
-        }
-        Ok(())
+        self.thread_position(range)
+            .map(|_| ())
+            .ok_or(Pending("memória pertence à pilha ou TLS de thread ativa"))
     }
 
     pub(super) fn check_unpinned(&self, range: &Range<usize>) -> Result<(), Pending> {

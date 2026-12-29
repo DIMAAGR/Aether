@@ -44,9 +44,22 @@ pub(in crate::subsystems::linux) fn getcwd(address: usize, size: u64) -> Result<
     write_result(address, cwd, cwd.len() as i64)
 }
 
-pub(in crate::subsystems::linux) fn name() -> Vec<u8> {
-    let value = NAME.get();
-    value.iter().copied().take_while(|&b| b != 0).collect()
+/// A captura atravessa o spawn de clone_bionic. O filho e report_abort
+/// consomem só o prefixo até NUL, sem emprestar a TLS da thread de origem.
+/// PR_GET_NAME continua entregando o campo inteiro, inclusive o padding.
+pub(in crate::subsystems::linux) struct ThreadName([u8; 16]);
+
+impl std::ops::Deref for ThreadName {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        let end = self.0.iter().position(|&b| b == 0).unwrap_or(self.0.len());
+        &self.0[..end]
+    }
+}
+
+pub(in crate::subsystems::linux) fn name() -> ThreadName {
+    ThreadName(NAME.get())
 }
 
 pub(in crate::subsystems::linux) fn process_name() -> [u8; 16] {
@@ -66,18 +79,12 @@ pub(in crate::subsystems::linux) fn set_name(name: &[u8]) {
 pub(in crate::subsystems::linux) fn thread_name(args: [u64; 6]) -> Result<i64, Pending> {
     let [option, address, ..] = args;
     let address = address as usize;
-    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     if option == 16 {
-        if !space.accessible(address, 16, true)? {
-            return Ok(-EFAULT);
-        }
-        // SAFETY: saída de 16 bytes graváveis mantida pelo lock.
-        return Ok(if unsafe { copy::write(address, &NAME.get()) } {
-            0
-        } else {
-            -EFAULT
-        });
+        return write_result(address, &NAME.get(), 0);
     }
+    // Um NUL na última posição acessível encerra um nome válido. Ler
+    // antecipadamente os 15 bytes poderia cruzar a próxima proteção.
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let mut data = [0; 15];
     for (index, byte) in data.iter_mut().enumerate() {
         let Some(at) = address.checked_add(index) else {

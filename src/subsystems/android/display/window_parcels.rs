@@ -62,8 +62,10 @@ fn string8(reader: &mut Reader<'_>) -> io::Result<Option<String>> {
     if bytes[n] != 0 {
         return Err(bad());
     }
-    String::from_utf8(bytes[..n].to_vec())
-        .map(Some)
+    // CharSequence permits embedded NULs unlike Reader::string8. Validate
+    // the title before allocating storage owned by LayoutParams.
+    std::str::from_utf8(&bytes[..n])
+        .map(|value| Some(value.to_owned()))
         .map_err(|_| bad())
 }
 

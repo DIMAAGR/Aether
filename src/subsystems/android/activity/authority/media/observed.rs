@@ -67,8 +67,10 @@ fn difference(old: &[Item], new: &[Item]) -> Vec<(i32, Vec<String>)> {
             expand(item, item.media, download, &mut changed);
         }
     }
-    for item in old.iter().filter(|item| gone.contains_key(&item.id)) {
-        expand(item, item.media, downloaded(item), &mut removed);
+    if !gone.is_empty() {
+        for item in old.iter().filter(|item| gone.contains_key(&item.id)) {
+            expand(item, item.media, downloaded(item), &mut removed);
+        }
     }
     [(INSERT, added), (UPDATE, changed), (DELETE, removed)]
         .into_iter()

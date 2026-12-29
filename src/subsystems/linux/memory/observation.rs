@@ -68,6 +68,21 @@ impl AddressSpace {
 
     pub(in crate::subsystems::linux) fn views(&self) -> Result<Vec<Map>, Pending> {
         let mut result = Vec::new();
+        if self.image.is_empty() && self.owned.is_empty() {
+            return Ok(result);
+        }
+        // clear_names splits or removes overlaps before naming or moving
+        // pages. The names are disjoint but may arrive in any order. Sort
+        // references only for this snapshot, without copying label bytes.
+        let single = self.names.first();
+        let mut sorted;
+        let names = if self.names.len() <= 1 {
+            single.as_slice()
+        } else {
+            sorted = self.names.iter().collect::<Vec<_>>();
+            sorted.sort_unstable_by_key(|(r, _)| r.start);
+            sorted.as_slice()
+        };
         for pages in self.image.chunk_by(|a, b| {
             a.address + PAGE_SIZE == b.address
                 && a.purpose == b.purpose
@@ -85,7 +100,12 @@ impl AddressSpace {
                 (if stack { b"[stack]".as_slice() } else { b"" }, 0),
                 |(name, offset)| (name.as_bytes(), *offset),
             );
-            self.describe_range(&mut result, start..end, Map::new(name, offset, 0, 0, false))?;
+            self.describe_range(
+                &mut result,
+                start..end,
+                Map::new(name, offset, 0, 0, false),
+                names,
+            )?;
         }
         for mapping in &self.owned {
             let shared = matches!(
@@ -114,7 +134,7 @@ impl AddressSpace {
             } else {
                 Map::new(b"", 0, 0, 0, shared)
             };
-            self.describe_range(&mut result, mapping.range.clone(), view)?;
+            self.describe_range(&mut result, mapping.range.clone(), view, names)?;
         }
         result.sort_unstable_by_key(|m| m.range.start);
         Ok(result)
@@ -125,32 +145,52 @@ impl AddressSpace {
         result: &mut Vec<Map>,
         range: Range<usize>,
         view: Map,
+        names: &[&(Range<usize>, Vec<u8>)],
     ) -> Result<(), Pending> {
         // Mach VM só é consultado dentro dos intervalos publicados. A resposta
         // já vem recortada ao intervalo e não leva nomes nem endereços do host.
         for region in crate::platforms::memory::protections(range.clone()).map_err(host)? {
             let start = range.start + region.range.start;
             let end = range.start + region.range.end;
-            let mut points = vec![start, end];
-            for (named, _) in &self.names {
-                points.extend(
-                    [named.start, named.end]
-                        .into_iter()
-                        .filter(|p| start < *p && *p < end),
-                );
+            if start >= end {
+                continue;
             }
-            points.sort_unstable();
-            points.dedup();
-            for pair in points.windows(2) {
-                let mut row = view.clone();
-                row.range = pair[0]..pair[1];
-                row.protection = region.protection.to_string();
-                if let Some((_, name)) = self.names.iter().find(|(r, _)| r.contains(&pair[0])) {
-                    row.name = [b"[anon:", name.as_slice(), b"]"].concat();
-                } else if row.name.starts_with(b"/") {
-                    row.offset += (pair[0] - range.start) as u64;
+            let mut emit = |part: Range<usize>, name: Option<&[u8]>| {
+                let mut offset = view.offset;
+                let name = if let Some(name) = name {
+                    [b"[anon:", name, b"]"].concat()
+                } else {
+                    if view.name.starts_with(b"/") {
+                        offset += (part.start - range.start) as u64;
+                    }
+                    view.name.clone()
+                };
+                result.push(Map {
+                    range: part,
+                    protection: region.protection.to_string(),
+                    name,
+                    offset,
+                    dev: view.dev,
+                    inode: view.inode,
+                    shared: view.shared,
+                });
+            };
+            // Preserve each named boundary, including adjacent equal labels.
+            let first = names.partition_point(|(r, _)| r.end <= start);
+            let mut cursor = start;
+            for (named, name) in &names[first..] {
+                if named.start >= end {
+                    break;
                 }
-                result.push(row);
+                if cursor < named.start {
+                    emit(cursor..named.start, None);
+                }
+                let stop = named.end.min(end);
+                emit(cursor.max(named.start)..stop, Some(name));
+                cursor = stop;
+            }
+            if cursor < end {
+                emit(cursor..end, None);
             }
         }
         Ok(())

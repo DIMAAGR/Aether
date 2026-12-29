@@ -47,15 +47,16 @@ pub(super) struct AccountRecord {
 }
 
 /// Any text as a part of the index, without what separates the others.
-fn escape(text: &str) -> String {
-    let mut out = String::new();
+fn escape(out: &mut String, text: &str) {
+    use std::fmt::Write;
     for c in text.chars() {
         match c {
-            '%' | ',' | '\t' | '\n' | '\r' => out.push_str(&format!("%{:02x}", c as u32)),
+            '%' | ',' | '\t' | '\n' | '\r' => {
+                write!(out, "%{:02x}", c as u32).expect("writing into a String")
+            }
             _ => out.push(c),
         }
     }
-    out
 }
 
 fn unescape(text: &str) -> Option<String> {
@@ -72,6 +73,17 @@ fn unescape(text: &str) -> Option<String> {
 impl AccountRecord {
     pub(super) fn key(&self) -> (String, String) {
         (self.account_type.clone(), self.name.clone())
+    }
+
+    // Both ordinary and forced notifications need only the identity and
+    // visibility seen by account_news. Never hold credentials in the queue.
+    fn notice(&self) -> Self {
+        Self {
+            account_type: self.account_type.clone(),
+            name: self.name.clone(),
+            visibility: self.visibility.clone(),
+            ..Default::default()
+        }
     }
 
     fn has_secrets(&self) -> bool {
@@ -324,25 +336,32 @@ fn load_index(dir: &Path) -> io::Result<Records> {
 fn save_all(dir: &Path, records: &Records) -> io::Result<()> {
     ensure_private_dir(dir)?;
     let mut index = String::new();
+    use std::fmt::Write;
     for rec in records.values() {
-        let vis: Vec<String> = rec
-            .visibility
-            .iter()
-            .map(|(pkg, v)| format!("{pkg}={v}"))
-            .collect();
-        let grants: Vec<String> = (rec.token_grants.iter())
-            .map(|(package, kind)| format!("{package}={}", escape(kind)))
-            .collect();
-        index.push_str(&format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
-            rec.account_type,
-            rec.name,
-            rec.owner_package,
-            vis.join(","),
+        write!(index, "{}\t{}\t{}\t", rec.account_type, rec.name, rec.owner_package)
+            .expect("writing into a String");
+        for (i, (package, visibility)) in rec.visibility.iter().enumerate() {
+            if i != 0 {
+                index.push(',');
+            }
+            write!(index, "{package}={visibility}").expect("writing into a String");
+        }
+        write!(
+            index,
+            "\t{}\t{}\t",
             rec.authenticated_ms,
-            rec.previous_name.as_deref().unwrap_or_default(),
-            grants.join(",")
-        ));
+            rec.previous_name.as_deref().unwrap_or_default()
+        )
+        .expect("writing into a String");
+        for (i, (package, kind)) in rec.token_grants.iter().enumerate() {
+            if i != 0 {
+                index.push(',');
+            }
+            index.push_str(package);
+            index.push('=');
+            escape(&mut index, kind);
+        }
+        index.push('\n');
     }
     let secrets_path = dir.join("secrets.bin");
     // The index goes last: until it is there, the accounts are the old ones.
@@ -439,12 +458,7 @@ fn told(old: &Records, new: &Records) -> Vec<AccountRecord> {
     let gone = (old.iter()).filter(|(key, was)| new.get(key).is_none_or(|now| !same(was, now)));
     let came = (new.iter()).filter(|(key, now)| old.get(key).is_none_or(|was| !same(was, now)));
     gone.chain(came)
-        .map(|(_, record)| AccountRecord {
-            account_type: record.account_type.clone(),
-            name: record.name.clone(),
-            visibility: record.visibility.clone(),
-            ..Default::default()
-        })
+        .map(|(_, record)| record.notice())
         .collect()
 }
 
@@ -469,7 +483,8 @@ impl Vault {
     fn refresh(&mut self, dir: &Path) -> io::Result<()> {
         let now = stamp(dir)?;
         if now != self.seen {
-            self.seen = None;
+            // Keep the stamp paired with the cached records until load succeeds.
+            // Otherwise a later missing index can look like a hit after an error.
             let records = match now {
                 Some(_) => load(dir)?,
                 None => Records::new(),
@@ -489,7 +504,9 @@ impl Vault {
 
     /// Tell of this account although nothing that shows changed.
     pub(super) fn touch(&mut self, key: &(String, String)) {
-        self.news.extend(self.records.get(key).cloned());
+        if let Some(record) = self.records.get(key) {
+            self.news.push(record.notice());
+        }
     }
 
     pub(super) fn take_news(&mut self) -> Vec<AccountRecord> {
@@ -577,7 +594,7 @@ pub fn list_token_grants(home: &Path) -> io::Result<Vec<TokenGrant>> {
     let records = load_index(&accounts_dir(home))?.into_values();
     Ok(records
         .flat_map(|record| {
-            let (account_type, name) = record.key();
+            let (account_type, name) = (record.account_type, record.name);
             (record.token_grants.into_iter()).map(move |(package, token_type)| TokenGrant {
                 account_type: account_type.clone(),
                 name: name.clone(),

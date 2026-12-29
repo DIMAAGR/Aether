@@ -73,3 +73,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_settings_table.md). STB1–5 passaram, com uma leitura da tabela no GET e preenchimento contíguo no registro do dono.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_properties_area.md). PRP1–6 passaram. Leitura mínima do serial e o mesmo plano para inserção antes e depois do mapeamento.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_facade_accounts.md). FACCT1–6 e [AMED1–6](../docs/research/reconstrucao/tdd_activity_media.md) cobrem conta obsoleta, mídia e processos secundários. AMED6 diagnóstico de watch, sem mudança.

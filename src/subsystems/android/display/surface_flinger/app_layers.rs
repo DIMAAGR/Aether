@@ -286,6 +286,7 @@ fn sample(
     crop: [i32; 4],
     y: i32,
     out: &mut [u32],
+    rows: &mut [Vec<u32>; 2],
 ) {
     let [left, top, right, bottom] = item.frame;
     let step = [
@@ -302,8 +303,8 @@ fn sample(
         crop[1],
         crop[3],
     );
-    let width = image.size[0] as usize;
-    let mut rows = [vec![0; width], vec![0; width]];
+    // Reuse storage only. Another process can change the shared source
+    // between reads, even when both samples land on the same edge.
     pixels.read((y0 * image.stride) as usize, &mut rows[0]);
     pixels.read((y1 * image.stride) as usize, &mut rows[1]);
     for (x, out) in (item.clip[0]..).zip(out) {
@@ -329,11 +330,13 @@ fn paint(canvas: &mut [u32], [w, _]: [i32; 2], stride: i32, item: &Item<'_>) -> 
     debug_assert!(right <= w);
     let (image, crop, rows) = match &item.source {
         Source::Color(color) => {
-            let line = vec![*color; (right - left) as usize];
-            for y in top..bottom {
-                if copy {
-                    canvas[span(y)].copy_from_slice(&line);
-                } else {
+            if copy {
+                for y in top..bottom {
+                    canvas[span(y)].fill(*color);
+                }
+            } else {
+                let line = vec![*color; (right - left) as usize];
+                for y in top..bottom {
                     blend(&mut canvas[span(y)], &line, alpha);
                 }
             }
@@ -347,7 +350,15 @@ fn paint(canvas: &mut [u32], [w, _]: [i32; 2], stride: i32, item: &Item<'_>) -> 
         && y.fract() == 0.
         && item.frame[2] - x == (crop[2] - crop[0]) as f32
         && item.frame[3] - y == (crop[3] - crop[1]) as f32;
-    let mut line = vec![0; (right - left) as usize];
+    // Exact opaque rows go straight to the canvas. Only scaling needs
+    // source rows in addition to the line passed to blend.
+    let mut line = if exact && copy {
+        Vec::new()
+    } else {
+        vec![0; (right - left) as usize]
+    };
+    let width = if exact { 0 } else { image.size[0] as usize };
+    let mut scratch = [vec![0; width], vec![0; width]];
     let mut row = |canvas: &mut [u32], at: i32| {
         if exact {
             let source = (at - y as i32 + crop[1]) * image.stride + (left - x as i32 + crop[0]);
@@ -357,7 +368,7 @@ fn paint(canvas: &mut [u32], [w, _]: [i32; 2], stride: i32, item: &Item<'_>) -> 
             }
             pixels.read(source as usize, &mut line);
         } else {
-            sample(&pixels, item, image, crop, at, &mut line);
+            sample(&pixels, item, image, crop, at, &mut line, &mut scratch);
         }
         if item.opaque {
             line.iter_mut().for_each(|pixel| *pixel |= BLACK);
@@ -671,12 +682,22 @@ impl AppLayers {
         if !middle(clip) || crop[0] >= crop[2] || crop[1] >= crop[3] {
             return Ok(Seen::Elsewhere);
         }
+        // Layer::item clips to the image. Check those bounds before computing
+        // a narrower read, keeping the coordinates of lit pixels image-relative.
+        if crop[0] < 0
+            || crop[1] < 0
+            || crop[2] > image.size[0]
+            || crop[3] > image.size[1]
+            || image.stride < image.size[0]
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
         let pixels = Pixels::source(&*image.rows()?, image.bytes())?;
-        let mut row = vec![0; image.size[0] as usize];
+        let mut row = vec![0; (crop[2] - crop[0]) as usize];
         let mut lit: Option<[i32; 4]> = None;
         for y in crop[1]..crop[3] {
-            pixels.read((y * image.stride) as usize, &mut row);
-            let row = &row[crop[0] as usize..crop[2] as usize];
+            let start = y as usize * image.stride as usize + crop[0] as usize;
+            pixels.read(start, &mut row);
             let shown = |pixel: &u32| pixel & 0x00ff_ffff != 0;
             let Some(first) = row.iter().position(shown) else {
                 continue;

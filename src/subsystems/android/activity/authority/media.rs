@@ -312,14 +312,24 @@ fn row(item: &Item, extras: usize) -> Row {
     let or_null = |value: Value| if file { value } else { Value::Null };
     let name = item.name();
     let folder = item.folder();
-    let bucket = if folder.is_empty() {
-        ROOT.into()
+    // Directories have no title or bucket. Do not compute discarded values.
+    let (title, bucket_id, bucket_name) = if file {
+        let title = match name.rsplit_once('.') {
+            Some((title, _)) if !title.is_empty() => title,
+            _ => name,
+        };
+        let bucket = if folder.is_empty() {
+            ROOT.into()
+        } else {
+            format!("{ROOT}/{folder}")
+        };
+        (
+            text(title),
+            Value::Integer(java_hash(&bucket.to_lowercase()).into()),
+            text(bucket.rsplit('/').next().unwrap_or_default()),
+        )
     } else {
-        format!("{ROOT}/{folder}")
-    };
-    let title = match name.rsplit_once('.') {
-        Some((title, _)) if !title.is_empty() => title,
-        _ => name,
+        (Value::Null, Value::Null, Value::Null)
     };
     // MtpConstants, by the group of the type.
     let format = match item.media {
@@ -329,17 +339,19 @@ fn row(item: &Item, extras: usize) -> Row {
         Some(TYPE_VIDEO) => 0xb980,
         Some(_) => 0x3000,
     };
-    let mut row = vec![
+    let width = COLUMNS.len() + UNKNOWN.len() + extras;
+    let mut row = Vec::with_capacity(width);
+    row.extend([
         Value::Integer(item.id),
         Value::Integer(0),
         Value::Integer(item.parent),
         text(VOLUME),
         Value::Text(format!("{ROOT}/{}", item.path)),
         text(name),
-        or_null(text(title)),
+        title,
         Value::Text(format!("{folder}/")),
-        or_null(Value::Integer(java_hash(&bucket.to_lowercase()).into())),
-        or_null(text(bucket.rsplit('/').next().unwrap_or_default())),
+        bucket_id,
+        bucket_name,
         item.kind().map_or(Value::Null, text),
         item.media.map_or(Value::Null, Value::Integer),
         Value::Integer(format),
@@ -348,9 +360,9 @@ fn row(item: &Item, extras: usize) -> Row {
         Value::Integer(item.modified),
         Value::Integer((file && downloaded(item)).into()),
         or_null(Value::Integer(0)),
-    ];
+    ]);
     row.resize(COLUMNS.len(), Value::Integer(0));
-    row.resize(COLUMNS.len() + UNKNOWN.len() + extras, Value::Null);
+    row.resize(width, Value::Null);
     row
 }
 
@@ -469,8 +481,17 @@ impl Selection {
         Ok(selection)
     }
 
-    fn sql(&self, projection: &[String]) -> String {
-        let mut sql = format!("SELECT {} FROM files", projection.join(", "));
+    fn sql<'a>(&self, projection: impl Iterator<Item = &'a str> + Clone) -> String {
+        let names = projection.clone().map(|name| name.len() + 2).sum::<usize>();
+        let mut sql = String::with_capacity("SELECT  FROM files".len() + names);
+        sql.push_str("SELECT ");
+        for (index, column) in projection.enumerate() {
+            if index != 0 {
+                sql.push_str(", ");
+            }
+            sql.push_str(column);
+        }
+        sql.push_str(" FROM files");
         for (word, text, close) in [
             (" WHERE (", &self.clause, ")"),
             (" GROUP BY ", &self.group, ""),
@@ -584,13 +605,6 @@ impl Media {
         let columns: Vec<_> = (COLUMNS.into_iter())
             .chain(UNKNOWN.iter().chain(extras).map(|name| (*name, Kind::Text)))
             .collect();
-        let every: Vec<String>;
-        let projection = if projection.is_empty() {
-            every = columns.iter().map(|(name, _)| (*name).into()).collect();
-            &every
-        } else {
-            projection
-        };
         if let Some(column) = projection.iter().find(|name| !declared(name, &columns)) {
             return Err(Refusal::Exception(
                 DB_ILLEGAL_ARGUMENT,
@@ -599,7 +613,13 @@ impl Media {
         }
         let items = self.items(target)?;
         let rows = items.iter().map(|item| row(item, extras.len()));
-        let sql = selection.sql(projection);
+        // Only caller-supplied names require validation. The default is
+        // exactly the schema already passed to the host table.
+        let sql = if projection.is_empty() {
+            selection.sql(columns.iter().map(|(name, _)| *name))
+        } else {
+            selection.sql(projection.iter().map(String::as_str))
+        };
         table_query::select(&columns, rows, &sql, &selection.arguments).map_err(|failure| {
             match failure {
                 Failure::Statement(reason) => Refusal::Exception(DB_SQLITE, reason),
@@ -662,7 +682,15 @@ impl Media {
         }
         let (_, chosen) = self.select(&target, &["_id".into()], selection)?;
         let mut items = self.items(&target)?;
-        items.retain(|item| chosen.iter().any(|row| row[0] == Value::Integer(item.id)));
+        // A second scan preserves changes during the query. Use its order,
+        // with membership by id only, including repeated file numbers.
+        let mut ids = std::collections::HashSet::with_capacity(chosen.len());
+        for row in chosen {
+            if let Some(Value::Integer(id)) = row.first() {
+                ids.insert(*id);
+            }
+        }
+        items.retain(|item| ids.contains(&item.id));
         let mut count = 0;
         // What is inside a directory comes after it, and leaves before it.
         for item in items.iter().rev() {

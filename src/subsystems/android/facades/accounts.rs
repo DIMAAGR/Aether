@@ -316,17 +316,18 @@ impl<A: App> Facades<'_, A> {
         hidden: bool,
     ) -> io::Result<Vec<(String, i32)>> {
         let of_type = |rec: &&AccountRecord| rec.account_type == account_type;
-        let seen = (self.accounts.read()?.values().filter(of_type)).map(|rec| {
-            let visibility = match managed {
-                true => VISIBILITY_VISIBLE,
-                false => resolved(Some(rec), package),
-            };
-            (rec.name.clone(), visibility)
-        });
-        Ok(seen
-            .filter(|(_, visibility)| {
-                is_visible(*visibility)
-                    || hidden && *visibility == VISIBILITY_USER_MANAGED_NOT_VISIBLE
+        let records = self.accounts.read()?;
+        Ok(records
+            .values()
+            .filter(of_type)
+            .filter_map(|rec| {
+                let visibility = match managed {
+                    true => VISIBILITY_VISIBLE,
+                    false => resolved(Some(rec), package),
+                };
+                (is_visible(visibility)
+                    || hidden && visibility == VISIBILITY_USER_MANAGED_NOT_VISIBLE)
+                    .then(|| (rec.name.clone(), visibility))
             })
             .collect())
     }
@@ -358,6 +359,13 @@ impl<A: App> Facades<'_, A> {
     /// of this app waits for one of those.
     pub(crate) fn account_news(&mut self, package: &str) -> Option<bool> {
         let news = self.accounts.take_news();
+        if news.is_empty() {
+            return None;
+        }
+        if self.account_listeners.is_empty() {
+            // LOGIN_ACCOUNTS_CHANGED still goes out for a nonempty batch.
+            return Some(false);
+        }
         let types = Types(&self.account_types);
         let waits = news.iter().any(|record| {
             (types.managed(&record.account_type) || is_visible(resolved(Some(record), package)))
@@ -365,7 +373,7 @@ impl<A: App> Facades<'_, A> {
                     (wanted.as_ref()).is_none_or(|types| types.contains(&record.account_type))
                 })
         });
-        (!news.is_empty()).then_some(waits)
+        Some(waits)
     }
 
     /// Notice what another session changed.
@@ -391,31 +399,48 @@ fn put(
         return Ok(());
     };
     // The type of a token may name every scope that it opens.
-    if key.is_empty()
-        || key.len() > MAX_SECRET_LEN
-        || value.len() > MAX_SECRET_LEN
-        || !entries.contains_key(key) && entries.len() >= MAX_ENTRIES
-    {
-        return Err(Refusal::Exception(
-            EX_ILLEGAL_ARGUMENT,
-            "account entry outside the limits".into(),
-        ));
+    let invalid = || {
+        Refusal::Exception(EX_ILLEGAL_ARGUMENT, "account entry outside the limits".into())
+    };
+    if key.is_empty() || key.len() > MAX_SECRET_LEN || value.len() > MAX_SECRET_LEN {
+        return Err(invalid());
     }
-    entries.insert(key.to_owned(), value);
+    if let Some(current) = entries.get_mut(key) {
+        *current = value;
+    } else if entries.len() >= MAX_ENTRIES {
+        return Err(invalid());
+    } else {
+        entries.insert(key.to_owned(), value);
+    }
     Ok(())
 }
 
 fn write_accounts<'a>(reply: &mut Writer, accounts: impl Iterator<Item = &'a AccountRecord>) {
-    let accounts: Vec<_> = accounts.collect();
-    reply.i32(accounts.len() as i32);
-    for rec in accounts {
+    write_filtered(reply, accounts, |reply, rec| {
         // Account.writeToParcel: presence(1), name, type, accessId(null)
         reply
             .i32(1)
             .string(&rec.name)
             .string(&rec.account_type)
             .i32(-1);
+    });
+}
+
+// A filtered array or map has no known count until the final item.
+// Use an index across reallocations and evaluate each visibility exactly once.
+fn write_filtered<T>(
+    reply: &mut Writer,
+    items: impl Iterator<Item = T>,
+    mut emit: impl FnMut(&mut Writer, T),
+) {
+    let start = reply.bytes.len();
+    reply.i32(0);
+    let mut count = 0usize;
+    for item in items {
+        emit(reply, item);
+        count += 1;
     }
+    reply.bytes[start..start + 4].copy_from_slice(&(count as i32).to_le_bytes());
 }
 
 fn read_account(request: &mut Reader<'_>) -> Result<(String, String), Refusal> {
@@ -527,9 +552,9 @@ pub(super) fn answer(
             let user_id = request.i32().map_err(malformed)?;
             finish(request)?;
             this_user(user_id)?;
-            let visible: Vec<_> = types.0.iter().filter(|known| known.visible).collect();
-            reply.i32(visible.len() as i32);
-            for Registered { authenticator, .. } in visible {
+            let visible = types.0.iter().filter(|known| known.visible);
+            write_filtered(reply, visible, |reply, known| {
+                let authenticator = &known.authenticator;
                 reply
                     .i32(1)
                     .string(&authenticator.account_type)
@@ -539,7 +564,7 @@ pub(super) fn answer(
                     .i32(authenticator.small_icon)
                     .i32(authenticator.preferences)
                     .i32(authenticator.custom_tokens.into());
-            }
+            });
         }
         GET_ACCOUNTS_FOR_PACKAGE => {
             let target = request.nullable_string().map_err(malformed)?;
@@ -587,9 +612,9 @@ pub(super) fn answer(
                 account_type
                     .as_ref()
                     .is_none_or(|wanted| rec.account_type == *wanted)
-                    && (types.managed(&rec.account_type)
-                        || types.of(&rec.account_type).is_some()
-                            && is_visible(resolved(Some(rec), package)))
+                    && types.of(&rec.account_type).is_some_and(|known| {
+                        known.managed || is_visible(resolved(Some(rec), package))
+                    })
             };
             write_accounts(reply, accounts.read()?.values().filter(seen));
         }
@@ -625,8 +650,10 @@ pub(super) fn answer(
             }
             let _op_pkg = request.nullable_string().map_err(malformed)?;
             finish(request)?;
-            own(&key.0)?;
-            let owner = types.of(&key.0).ok_or_else(denied)?;
+            let owner = types
+                .of(&key.0)
+                .filter(|known| known.managed)
+                .ok_or_else(denied)?;
             let record = AccountRecord {
                 account_type: key.0.clone(),
                 name: key.1.clone(),
@@ -760,9 +787,10 @@ pub(super) fn answer(
             finish(request)?;
             own(&key.0)?;
             let record = accounts.read()?.get(&key);
-            let set = record.and_then(|rec| rec.visibility.get(&target).copied());
             reply.i32(match target.as_str() {
-                LEGACY_VISIBLE => (set.filter(|set| *set != VISIBILITY_UNDEFINED))
+                LEGACY_VISIBLE => record
+                    .and_then(|rec| rec.visibility.get(&target).copied())
+                    .filter(|set| *set != VISIBILITY_UNDEFINED)
                     .unwrap_or(VISIBILITY_USER_MANAGED_VISIBLE),
                 name if name == package => VISIBILITY_VISIBLE,
                 name => resolved(record, name),
@@ -782,9 +810,8 @@ pub(super) fn answer(
             finish(request)?;
             own(&key.0)?;
             let set = (accounts.read()?.get(&key)).map(|rec| &rec.visibility);
-            let set: Vec<_> = set.into_iter().flatten().collect();
-            reply.i32(set.len() as i32);
-            for (target, visibility) in set {
+            reply.i32(set.map_or(0, |entries| entries.len() as i32));
+            for (target, visibility) in set.into_iter().flatten() {
                 reply
                     .i32(VAL_STRING)
                     .string(target)
@@ -800,21 +827,24 @@ pub(super) fn answer(
             own(&account_type)?;
             let target = target.unwrap_or_default();
             let of_type = |rec: &&AccountRecord| rec.account_type == account_type;
-            let found: Vec<_> = accounts.read()?.values().filter(of_type).collect();
-            reply.i32(found.len() as i32);
-            for rec in found {
-                let mut account = Writer::default();
-                (account.string("android.accounts.Account"))
+            let found = accounts.read()?.values().filter(of_type);
+            write_filtered(reply, found, |reply, rec| {
+                // Parcel.writeValue counts only the payload after this length.
+                reply.i32(VAL_PARCELABLE);
+                let start = reply.bytes.len();
+                reply
+                    .i32(0)
+                    .string("android.accounts.Account")
                     .string(&rec.name)
                     .string(&rec.account_type)
                     .i32(-1);
-                reply.i32(VAL_PARCELABLE).i32(account.bytes.len() as i32);
-                reply.bytes.extend(account.bytes);
+                let len = (reply.bytes.len() - start - 4) as i32;
+                reply.bytes[start..start + 4].copy_from_slice(&len.to_le_bytes());
                 reply.i32(VAL_INTEGER).i32(match target == package {
                     true => VISIBILITY_VISIBLE,
                     false => resolved(Some(rec), &target),
                 });
-            }
+            });
         }
         REGISTER_ACCOUNT_LISTENER | UNREGISTER_ACCOUNT_LISTENER => {
             let types = match request.i32().map_err(malformed)? {

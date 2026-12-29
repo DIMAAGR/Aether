@@ -129,19 +129,25 @@ impl<A: App> WindowManager<'_, A> {
             if std::mem::replace(&mut id.focused, focused) == focused {
                 continue;
             }
-            for &observer in &id.observers {
-                let mut request = Writer::default();
-                let mut offsets = Vec::new();
-                request.interface(OBSERVER);
-                push_binder(&mut request, &mut offsets, id.node);
-                let code = if focused { FOCUS_GAINED } else { FOCUS_LOST };
-                let sent = self
-                    .app
-                    .send(observer, code, Parcel::new(request.bytes, offsets));
-                if let Err(error) = sent {
+            // The destination is outside the parcel. Every send takes ownership,
+            // so the last observer can consume the original encoding.
+            let Some((&last, earlier)) = id.observers.split_last() else {
+                continue;
+            };
+            let mut request = Writer::default();
+            let mut offsets = Vec::new();
+            request.interface(OBSERVER);
+            push_binder(&mut request, &mut offsets, id.node);
+            let code = if focused { FOCUS_GAINED } else { FOCUS_LOST };
+            let send = |observer, bytes, offsets| {
+                if let Err(error) = self.app.send(observer, code, Parcel::new(bytes, offsets)) {
                     eprintln!("window-manager: focus observer failed: {error}");
                 }
+            };
+            for &observer in earlier {
+                send(observer, request.bytes.clone(), offsets.clone());
             }
+            send(last, request.bytes, offsets);
         }
     }
 
@@ -165,11 +171,16 @@ impl<A: App> WindowManager<'_, A> {
                 self.forget_observer(observer, true);
             }
         }
-        while let Some(at) = self.ids.iter().position(|id| {
+        // Forgetting observers cannot revoke a process. Recheck only the
+        // replacement moved into this slot by release_window_id.
+        let mut at = 0;
+        while let Some(id) = self.ids.get(at) {
             let session = &id.session;
-            self.windows.process(session.uid, session.pid).is_none()
-        }) {
-            self.release_window_id(at);
+            if self.windows.process(session.uid, session.pid).is_some() {
+                at += 1;
+            } else {
+                self.release_window_id(at);
+            }
         }
     }
 

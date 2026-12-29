@@ -37,3 +37,5 @@ R242-HEADLESS isolou sete definições necessárias com e sem keystore. [Compila
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_macro_arguments.md). MAC1 e MAC2 aprovados. Modo separado para argumentos sem expansão de macros. Conferência de bindings e condições por método permanece manual.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_review_scope.md). R242-Q4 passou. Inventários e decisões específicos de src, Admin e Studio. O recibo de cada execução conserva a origem.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_review_positions.md). Q1–6 verificaram o vínculo explícito entre posições e assinaturas. Conferidas as duas árvores sem absorver edições locais.

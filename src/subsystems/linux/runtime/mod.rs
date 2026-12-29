@@ -28,34 +28,40 @@ pub(super) fn uname(address: usize) -> Result<i64, Pending> {
 pub(super) fn getrlimit(resource: u64, address: usize) -> Result<i64, Pending> {
     const RLIMIT_STACK: u64 = 3;
     const RLIMIT_NOFILE: u64 = 7;
-    if resource == RLIMIT_NOFILE {
-        let limit = (super::descriptors::OPEN_FILES as u64).to_le_bytes();
-        return write_result(address, &[limit, limit].concat(), 0);
-    }
-    if resource != RLIMIT_STACK {
+    if !matches!(resource, RLIMIT_STACK | RLIMIT_NOFILE) {
         return Err(Pending("getrlimit: recurso ainda não representado"));
     }
+
+    // A reserva da pilha e a saída devem pertencer à mesma imagem. Manter
+    // SPACE até a cópia evita consultar outra imagem ou travar duas vezes.
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    let size = space
-        .initial_stack_size()
-        .ok_or(Pending("getrlimit: pilha inicial não publicada"))?;
-    let mut encoded = [0u8; 16];
-    // A reserva inicial tem capacidade fixa, sem crescimento além das guardas.
-    encoded[..8].copy_from_slice(&size.to_le_bytes());
-    encoded[8..].copy_from_slice(&size.to_le_bytes());
-    if !space.accessible(address, encoded.len(), true)? {
-        return Ok(-EFAULT);
-    }
-    // SAFETY: a saída rlimit64 pertence ao convidado e continua RW sob o lock.
-    Ok(if unsafe { copy::write(address, &encoded) } {
-        0
+    let limit = if resource == RLIMIT_STACK {
+        space
+            .initial_stack_size()
+            .ok_or(Pending("getrlimit: pilha inicial não publicada"))?
     } else {
-        -EFAULT
-    })
+        super::descriptors::OPEN_FILES as u64
+    };
+    // O convidado tem limites fixos. rlim_cur e rlim_max são dois u64
+    // contíguos, mesmo quando a quantidade de descritores cabe em i32.
+    let word = limit.to_le_bytes();
+    let mut encoded = [0; 16];
+    encoded[..8].copy_from_slice(&word);
+    encoded[8..].copy_from_slice(&word);
+    write_locked(&space, address, &encoded, 0)
 }
 
 fn write_result(address: usize, data: &[u8], result: i64) -> Result<i64, Pending> {
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    write_locked(&space, address, data, result)
+}
+
+fn write_locked(
+    space: &super::AddressSpace,
+    address: usize,
+    data: &[u8],
+    result: i64,
+) -> Result<i64, Pending> {
     if !space.accessible(address, data.len(), true)? {
         return Ok(-EFAULT);
     }

@@ -329,12 +329,19 @@ impl<'a, A: App> WindowManager<'a, A> {
         let Some((token, pid)) = self.windows.sized(layer, size, half) else {
             return;
         };
-        let mut bytes = vec![pid.to_le_bytes(), size[0].to_le_bytes(), size[1].to_le_bytes()];
-        if half { bytes.push(1i32.to_le_bytes()); }
+        // WINDOW_SIZED omits the fourth word for a full-size window.
+        let mut bytes = Vec::with_capacity(if half { 16 } else { 12 });
+        bytes.extend_from_slice(&pid.to_le_bytes());
+        for edge in size {
+            bytes.extend_from_slice(&edge.to_le_bytes());
+        }
+        if half {
+            bytes.extend_from_slice(&1i32.to_le_bytes());
+        }
         if let Err(error) = self.app.send(
             token,
             crate::android::activity::authority::WINDOW_SIZED,
-            Parcel::new(bytes.concat(), Vec::new()),
+            Parcel::new(bytes, Vec::new()),
         ) {
             eprintln!("window-manager: size notice failed: {error}");
         }
@@ -617,11 +624,14 @@ impl<'a, A: App> WindowManager<'a, A> {
         }
         // A dead window or callback retires every session of the process.
         // Release each distinct callback once, acknowledging only its own death.
-        while let Some(index) = self
-            .sessions
-            .iter()
-            .position(|s| self.windows.process(s.uid, s.pid).is_none())
-        {
+        // Revocation is complete. Releasing windows and forgetting callbacks
+        // leave the live prefix valid, but swap_remove brings in an unchecked session.
+        let mut index = 0;
+        while let Some(s) = self.sessions.get(index) {
+            if self.windows.process(s.uid, s.pid).is_some() {
+                index += 1;
+                continue;
+            }
             let session = self.sessions.swap_remove(index);
             self.windows.released(session.node, windows);
             self.forget_last(session.callback, u64::from(session.callback) == cookie);

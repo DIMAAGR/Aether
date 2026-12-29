@@ -103,18 +103,49 @@ SCOPES = {
 
 def read_ledger(path):
     ledger = {}
+    claimed = set()
     with path.open(encoding="utf-8") as stream:
         if next(stream, "").rstrip("\n") != HEADER:
             raise ValueError("invalid ledger header")
         for number, line in enumerate(stream, 2):
             source, point, name, digest, decision, proof = line.rstrip("\n").split("\t")
             key = source, point
+            hashes = digest.split(",")
+            positions = point.split(",")
+            if len(positions) == 1:
+                positions *= len(hashes)
             if (not re.fullmatch(r"[0-9a-f]{64}(?:,[0-9a-f]{64})*", digest) or
+                    len(set(hashes)) != len(hashes) or len(positions) != len(hashes) or
+                    any(not re.fullmatch(r"[1-9][0-9]*:[1-9][0-9]*", pos) for pos in positions) or
                     decision not in {"kept", "changed"} or key in ledger or
                     Path(proof).name != proof or not (NOTES / proof).is_file()):
                 raise ValueError(f"invalid review at line {number}")
+            # Reject ambiguous claims even in the snapshot we aren't using.
+            for version, pos in zip(hashes, positions, strict=True):
+                if (source, version, pos) in claimed:
+                    raise ValueError(f"invalid review at line {number}")
+                claimed.add((source, version, pos))
             ledger[key] = name, digest, decision, proof
     return ledger
+
+
+def locate(ledger, digests):
+    """Bind positions to exact file bytes before matching any method name.
+
+    A single position is common to every listed revision. Unknown content
+    stays at the first position for queue's recheck or relocation error.
+    """
+    selected = {}
+    for (source, point), item in ledger.items():
+        if "," in point:
+            positions = point.split(",")
+            origins = dict(zip(item[1].split(","), positions, strict=True))
+            point = origins.get(digests.get(source), positions[0])
+        key = source, point
+        if key in selected:
+            raise ValueError(f"invalid review collision at {source}:{point}")
+        selected[key] = item
+    return selected
 
 
 def main():
@@ -145,6 +176,7 @@ def main():
             if path in reviewed:
                 digests[path] = hashlib.sha256(file.read_bytes()).hexdigest()
         bodies = inventory(stream, sizes)
+    ledger = locate(ledger, digests)
     rows = queue(bodies, ledger, digests)
     print("file\torigin\tmethod\tsites\tgroups\toccurrences\tmacros\tloop_sites\twait_sites\tstatus\tevidence")
     for row in rows:
