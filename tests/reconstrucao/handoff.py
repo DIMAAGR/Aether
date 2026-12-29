@@ -1,6 +1,7 @@
 """AET-249. Private task transitions, using only synthetic activities and handles."""
 import unittest
 
+from .activity_owners import leaf, unit
 from .account_choice import counter, part
 from .selecao import ROOT, function, pilot
 from .wire_objects import FIXTURE as OBJECTS
@@ -11,18 +12,20 @@ def exercise(main):
     android = ROOT / "src/subsystems/android"
     binder = android / "binder"
     activity = android / "activity"
-    authority = (activity / "authority.rs").read_text()
-    transaction = (activity / "transaction.rs").read_text()
-    source = (activity / "authority/handoff.rs").read_text()
+    authority = (activity / "authority/attach.rs").read_text().replace("pub(super) fn ", "fn ")
+    transaction = (activity / "transaction/mod.rs").read_text() + (activity / "transaction/delivery.rs").read_text()
+    front = unit("authority/handoff")
+    request, task, finish = (leaf("handoff", name) for name in ("request", "task", "finish"))
+    source = (front[:front.index("    #[cfg(test)]")] + task + request + finish)
     limit = next(l for l in (binder / "parcel/mod.rs").read_text().splitlines() if "const MAX_PARCEL:" in l)
     methods = part(source, "    /// Place an admitted launch", "    fn deliver_to_top(")
     methods = counter(methods, "fn reuse(&self, launch: &LaunchActivity) -> Result<Reuse, Refusal> {", "handoff::REUSE")
     methods += part(source, "    /// The top Activity is on screen", "    pub(super) fn takes_another")
     methods += part(source, "    /// Pause the top Activity", "    /// Apply what waited")
-    methods += part(source, "    fn leaves_no_history(", "    fn launch_caller(")
-    methods += part(source, "    /// An Activity of this app that", "    pub(super) fn finish_activity(")
+    methods += part(source, "    fn leaves_no_history(", "    /// A live Activity of this task")
+    methods += part(source, "    /// An Activity of this app that", "\n}")
     methods += part(source, "    fn deliver_queued" if "fn deliver_queued" in source else "    fn pop_activity(", "    pub(super) fn paused(")
-    methods += part(source, "    fn restore_caller(", "\n}\n\n#[test]")
+    methods += part(source, "    fn restore_caller(", "\n}")
     methods += part(authority, "    fn launch_items(", "    /// `ActivityTaskSupervisor.realStart")
     pilot(HARNESS.split("const VALUES:")[0] + limit + "\n"
           + f'#[path="{binder}/wire.rs"] pub mod wire;\n'
@@ -38,7 +41,7 @@ def exercise(main):
           + "mod bind{pub const DESCRIPTOR:&str=\"app\";}mod transaction {use super::*;use crate::handoff::Item;\n"
           + function(transaction, "schedule") + "\n}\n"
           + "mod handoff {use super::*;\n"
-          + part(source, "pub(super) const NEXT:", "/// Refuse the options")
+          + part(front, "pub(super) const NEXT:", "#[track_caller]")
           + part(source, "pub(super) const START_INTENT_NOT_RESOLVED:", "impl<A: App>")
           + FIXTURE + methods + "\n}\n" + main + "\n}\nfn main(){handoff::run()}\n")
 

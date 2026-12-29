@@ -75,8 +75,9 @@ private final class Courier: NSObject, WKURLSchemeHandler, URLSessionDataDelegat
         let number: Int, task: WKURLSchemeTask, main: Bool
         var request: URLRequest
         var transfer: URLSessionDataTask?
-        /// The app has a stream open for it.
-        var open = false
+        /// A fetch can own an app stream before its first reply reaches the
+        /// window. Keep its pending callback through the gap between pieces.
+        var question: Int?
         /// Text of the app, whole before the addresses in it are changed.
         var text: Data?
         init(_ number: Int, _ task: WKURLSchemeTask) {
@@ -108,16 +109,23 @@ private final class Courier: NSObject, WKURLSchemeHandler, URLSessionDataDelegat
         let own = Pages.isFile(url)
         // Only a page that the app wrote or has in its files gets the others.
         guard !own || page.files else { return fail(job, NSURLErrorNoPermissionsToReadFile) }
+        let device = Pages.device(url)
         var question: Body = [
             "id": job.number, "url": Pages.outward(url.absoluteString), "method": job.request.httpMethod ?? "GET",
-            "main": job.main, "headers": job.request.allHTTPHeaderFields ?? [:], "device": Pages.device(url),
+            "main": job.main, "headers": job.request.allHTTPHeaderFields ?? [:], "device": device,
         ]
-        if Pages.device(url), let body = job.request.httpBody { question["post"] = body.base64EncodedString() }
-        page.ask(Kind.fetch, question) { [weak self] answer in
+        if device, let body = job.request.httpBody { question["post"] = body.base64EncodedString() }
+        job.question = page.ask(Kind.fetch, question) { [weak self] answer in
             guard let self, self.alive(job) else { return }
             guard let answer else { return self.fail(job, NSURLErrorCancelled) }
-            if answer["network"] as? Bool == true { return own ? self.fail(job, NSURLErrorFileDoesNotExist) : self.go(job) }
-            if let error = answer["error"] as? Int { return self.fail(job, error) }
+            if answer["network"] as? Bool == true {
+                job.question = nil
+                return own ? self.fail(job, NSURLErrorFileDoesNotExist) : self.go(job)
+            }
+            if let error = answer["error"] as? Int {
+                job.question = nil
+                return self.fail(job, error)
+            }
             self.head(job, url, answer, own)
         }
     }
@@ -134,7 +142,7 @@ private final class Courier: NSObject, WKURLSchemeHandler, URLSessionDataDelegat
     private func drop(_ job: Job) {
         jobs[job.number] = nil
         job.transfer?.cancel()
-        if job.open { page.ask(Kind.fetch, ["id": job.number, "cancel": true]) { _ in } }
+        if let question = job.question { page.cancelFetch(question, job.number) }
     }
 
     private func fail(_ job: Job, _ code: Int) {
@@ -161,15 +169,14 @@ private final class Courier: NSObject, WKURLSchemeHandler, URLSessionDataDelegat
                                              httpVersion: "HTTP/1.1", headerFields: fields) else {
             return fail(job, NSURLErrorBadServerResponse)
         }
-        job.open = true
         let kinds = ["html", "javascript", "css", "svg"]
         if page.files, kinds.contains(where: mime.lowercased().contains) { job.text = Data() }
         job.task.didReceive(response)
-        next(job)
+        if alive(job) { next(job) }
     }
 
     private func next(_ job: Job) {
-        page.ask(Kind.fetch, ["id": job.number, "next": true]) { [weak self] answer in
+        job.question = page.ask(Kind.fetch, ["id": job.number, "next": true]) { [weak self] answer in
             guard let self, self.alive(job) else { return }
             guard let answer, let data = Data(base64Encoded: answer["data"] as? String ?? "") else {
                 return self.fail(job, NSURLErrorNetworkConnectionLost)
@@ -178,6 +185,7 @@ private final class Courier: NSObject, WKURLSchemeHandler, URLSessionDataDelegat
             guard self.alive(job) else { return }
             if answer["end"] as? Bool != true { return self.next(job) }
             if let text = job.text { job.task.didReceive(Pages.inward(text)) }
+            guard self.alive(job) else { return }
             self.jobs[job.number] = nil
             job.task.didFinish()
         }
@@ -655,13 +663,31 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
+    /// Script completion precedes rendering. Request one point after pending
+    /// screen updates and discard the image. Each callback acknowledges only
+    /// the request that started it, never a later change to the same view.
+    private func visualState(_ request: Int) {
+        guard request != 0 else { return }
+        let current = view()
+        let part = WKSnapshotConfiguration()
+        part.afterScreenUpdates = true
+        part.rect = CGRect(x: 0, y: 0, width: 1, height: 1)
+        current.takeSnapshot(with: part) { [weak self, weak current] image, error in
+            guard let self, let current, self.web === current else { return }
+            self.pages.send(Kind.reply, self.number, request, ["ready": image != nil && error == nil])
+        }
+    }
+
     func receive(_ kind: Int, _ request: Int, _ body: Body) {
         switch kind {
         case Kind.place:
             place = body
             layout()
         case Kind.load: load(body)
-        case Kind.command: command(body["name"] as? String ?? "")
+        case Kind.command:
+            let name = body["name"] as? String ?? ""
+            if name == "visualState" { visualState(request) }
+            else { command(name) }
         case Kind.evaluate:
             view().evaluateJavaScript(Pages.inward(body["script"] as? String ?? "")) { [weak self] value, _ in
                 guard request != 0, let self else { return }
@@ -793,10 +819,19 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         pages.send(kind, number, 0, body)
     }
 
-    fileprivate func ask(_ kind: Int, _ body: Body, _ answer: @escaping (Body?) -> Void) {
+    @discardableResult
+    fileprivate func ask(_ kind: Int, _ body: Body, _ answer: @escaping (Body?) -> Void) -> Int {
         lastRequest += 1
         waiting[lastRequest] = answer
         pages.send(kind, number, lastRequest, body)
+        return lastRequest
+    }
+
+    /// Cancelling must not install another callback while end() drains the page.
+    /// A late reply has no recipient, even if Java had already sent the data.
+    fileprivate func cancelFetch(_ question: Int, _ job: Int) {
+        waiting.removeValue(forKey: question)
+        pages.send(Kind.fetch, number, 0, ["id": job, "cancel": true])
     }
 
     private func changed() {

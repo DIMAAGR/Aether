@@ -1,13 +1,15 @@
 """AET-249. Count field construction and inspect real Binder parcels without sockets."""
 import unittest
 
+from .facade_owners import network_source
+
 from .account_choice import counter, part
 from .jobs_broadcasts import ANDROID, base
 from .selecao import pilot
 
 
 def exercise(body):
-    src = (ANDROID / "facades/connectivity.rs").read_text()
+    src = network_source()
     code = (part(src, "pub(super) const GET_ACTIVE_NETWORK:", "pub(super) fn known(")
             + part(src, "/// ACCESS_NETWORK_STATE", "fn host_link(")
             + part(src, "#[derive(Clone, Debug, PartialEq, Eq)]\nstruct Current", "fn network_info(")

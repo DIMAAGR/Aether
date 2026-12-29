@@ -1,7 +1,7 @@
 """AET-249. Isolated AccountManager callback and reference-count observations."""
 import unittest
 
-from .account_choice import part, counter
+from .account_choice import part, counter, account_source
 from .selecao import ROOT, function, pilot
 from .wire_text import HARNESS
 
@@ -9,8 +9,7 @@ from .wire_text import HARNESS
 def exercise(main):
     android = ROOT / "src/subsystems/android"
     binder = android / "binder"
-    host = android / "activity/authority/accounts.rs"
-    parent = host.read_text()
+    parent = account_source(android / "activity/authority/accounts")
     wire = counter((binder / "wire.rs").read_text(),
                    "pub(crate) fn interface(&mut self, descriptor: &str) -> &mut Self {",
                    "HEADERS")

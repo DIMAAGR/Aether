@@ -85,7 +85,7 @@ def harness():
     src = SOURCE.parents[3]
     activity = src / "core/app/activity"
     worker = (activity / "app_worker.rs").read_text()
-    authority = (src / "subsystems/android/activity/authority.rs").read_text()
+    authority = (src / "subsystems/android/activity/authority/mod.rs").read_text()
     diagnostics = activity / "diagnostics"
     guest = (diagnostics / "guest.rs").read_text()
     receipt = (diagnostics / "receipt.rs").read_text()
@@ -102,7 +102,7 @@ def harness():
         + "\n} pub(super) use receipt::End;\n}\nmod domain { use super::*;\n"
         + extract((activity / "binder_domain/mod.rs").read_text(), "pub(super) fn log(", "\nfn log_reader")
         + "\n}\nuse domain::log;\n"
-        + extract((activity / "presenter.rs").read_text(), "const GONE:", "\n#[cfg(test)]")
+        + extract((activity / "binder_domain/direct/presenter/mod.rs").read_text(), "const GONE:", "\n#[cfg(test)]")
     )
 
 

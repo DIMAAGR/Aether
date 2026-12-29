@@ -89,3 +89,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_ioctl_scope.md). IOC1–4, SUB1–3 e FE4 passaram. Preservada a validação nas cópias.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_binder_owners.md). Seis origens e doze controles de Binder. Autoridades e fachadas continuam em andamento.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_e8b1e115.md). Atividades e fachadas distribuídas. A reconstrução do provedor mudou o digest. Validação de desenho e diferencial pendentes.

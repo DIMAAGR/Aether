@@ -9,10 +9,8 @@ use crate::android::{
 use crate::platforms::stages::{self, timed};
 use std::sync::{Arc, mpsc::Receiver};
 
-mod participants;
-#[path = "../../angle.rs"]
 mod angle;
-#[path = "../../presenter.rs"]
+mod participants;
 pub(in super::super) mod presenter;
 
 pub(in super::super) struct Session<'a> {

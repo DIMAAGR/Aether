@@ -1,6 +1,7 @@
 """AET-249. Media SQL boundary and companion ownership, no real shared volume."""
 import unittest
 
+from .activity_owners import leaf, unit
 from .account_choice import counter, part
 from .properties_area import METER
 from .selecao import ROOT, function, pilot
@@ -12,15 +13,21 @@ AUTH = ANDROID / "activity/authority"
 
 
 def media(case, observe=False):
-    src = (AUTH / "media.rs").read_text()
+    front = unit("authority/media")
+    inv, query, cursor = (leaf("media", name) for name in ("inventory", "query", "cursor"))
     h = function((ANDROID / "binder/bundle/validation.rs").read_text(), "java_hash")
     h = counter(h, "fn java_hash(key: &str) -> i32 {", "HASHES")
-    real = part(src, "const ROOT:", "/// \x60ModernMediaScanner")
-    real += part(src, "#[derive(Clone, Copy, Debug, PartialEq)]\nenum Collection", "impl Selection {")
-    real += "\nimpl Selection {\n" + part(src, "    fn sql", "/// \x60ContentValues\x60 reduced")
+    real = (part(front, "const ROOT:", "/// `MediaProvider.sMutableColumns`")
+            + inv[:inv.index("/// `ModernMediaScanner")]
+            + part(query, "impl Collection {", "impl Selection {")
+            + part(inv, "fn downloaded(", "impl Media {")
+            + part(cursor, "fn row(", "/// `ContentValues` reduced")
+            + "\nimpl Selection {\n" + part(query, "    fn sql", "impl Media {"))
     real = counter(real, "fn declared(column: &str, columns: &[(&str, Kind)]) -> bool {", "CHECKS")
-    real += part(src, "fn failed(", "    fn parent(")
-    real += part(src, "    fn delete(", "    /// The path of a row")
+    real += part(front, "fn failed(", "#[cfg(test)]")
+    real += part(inv, "impl Media {", "    fn parent(")
+    real += part(query, "    fn select(", "\n}") + "\n"
+    real += part(inv, "    fn delete(", "    /// The path of a row")
     real += "\nfn parent(&self,_:&Item)->io::Result<File>{self.root.as_ref().unwrap().try_clone()}}\n"
     if observe:
         observed = (AUTH / "media/observed.rs").read_text()
@@ -254,7 +261,9 @@ class ActivityMedia(unittest.TestCase):
 
 def companions(case):
     import re
-    src = (AUTH / "companions.rs").read_text()
+    front = unit("authority/companions")
+    src = (front[:front.index("mod members;")] + front[front.index("const MAX_COMPANIONS:"):]
+           + leaf("companions", "members") + leaf("companions", "providers"))
     src = re.sub(r"(?<![\w.])(\w+)\.bind\.process_name == process\b",
                  lambda m: "crate::same(&" + m.group(1) + ".bind.process_name, &process)", src)
     wire = (ANDROID / "binder/wire.rs").read_text()

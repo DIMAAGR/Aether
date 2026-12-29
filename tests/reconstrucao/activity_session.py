@@ -1,6 +1,7 @@
 """AET-249 session authority with synthetic UIDs, providers and private staging."""
 import unittest
 
+from .activity_owners import leaf, unit
 from .account_choice import part
 from .properties_area import METER
 from .selecao import ROOT, function, pilot
@@ -8,9 +9,12 @@ from .selecao import ROOT, function, pilot
 
 ANDROID = ROOT / "src/subsystems/android"
 ACT = ANDROID / "activity"
-AUTH = (ACT / "authority.rs").read_text()
+
+AUTH = "".join(unit("authority", name).replace("pub(super) fn ", "fn ")
+               for name in ("session", "providers", "requests"))
 PAGES = (ACT / "authority/pages.rs").read_text()
-SHARE = (ACT / "authority/shared_files.rs").read_text()
+SHARE = (unit("authority/shared_files").partition("#[cfg(test)]\nmod tests;")[0]
+         + leaf("shared_files", "staging") + leaf("shared_files", "acquisition"))
 CONFIG = (ACT / "configuration.rs").read_text()
 
 
@@ -270,8 +274,8 @@ fn main(){
 """)
 
     def test_retention(self):
-        publication = part(AUTH, "    fn publish_providers(", "    fn dispatch(")
-        neighbor = (ACT / "authority/neighbors.rs").read_text()
+        publication = part(AUTH, "    fn publish_providers(", "\n}")
+        neighbor = leaf("neighbors", "links")
         death = part(neighbor, "    pub(super) fn neighbor_died(", "    /// Try again what is due.")
         pilot(SESSION + r"""
 struct Reader<'a>(&'a[u32]);

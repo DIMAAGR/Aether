@@ -168,9 +168,17 @@ BINDER_ROUTES = {
         "direct_domain": ("direct/mod.rs", "direct/participants.rs"),
     }.items()
 }
+PRESENTER = BINDER + "direct/presenter/"
+PRESENTER_CHILDREN = ("command", "orders", "window")
+DISPLAY_ROUTES = {
+    ACTIVITY + "angle.rs": (BINDER + "direct/angle.rs",),
+    ACTIVITY + "presenter.rs": tuple(PRESENTER + name + ".rs"
+                                    for name in ("mod", *PRESENTER_CHILDREN)),
+}
+BINDER_ORIGINS = BINDER_ROUTES.keys() | DISPLAY_ROUTES.keys()
 
 
-def declarations(path, required, *, suite=False, ancestor=False):
+def declarations(path, required, *, suite=False, ancestor=False, free_test=None):
     """Recognize only the reviewed spelling, modulo comments and whitespace.
 
     An external module must be an item in the declaring file, never an
@@ -190,7 +198,12 @@ def declarations(path, required, *, suite=False, ancestor=False):
         if word in ("#", "include", "macro_rules") and words[i + 1:i + 2] == ["!"]:
             raise ValueError(path)
         if suite and word == "#" and words[i + 1:i + 4] == ["[", "test", "]"] and stack != ["}"]:
-            raise ValueError(path)
+            # Presenter has exactly one historical test at the module root.
+            # No extra attribute or wrapper may hide it from libtest. The
+            # manifest still checks the full body and module context.
+            if stack or i != start or not free_test or words[i + 4:i + 7] != ["fn", free_test, "("]:
+                raise ValueError(path)
+            free_test = None
         if word == "mod":
             name, end = words[i + 1:i + 3]
             if name == "r" and end == "#":
@@ -208,7 +221,7 @@ def declarations(path, required, *, suite=False, ancestor=False):
                 raise ValueError(path)
         if not stack and word in (";", "}"):
             start = i + 1
-    if stack or seen != expected.keys():
+    if stack or seen != expected.keys() or free_test:
         raise ValueError(path)
 
 
@@ -216,7 +229,7 @@ def present(path):
     return path.is_symlink() or path.exists()
 
 
-def require_routes(plan, routes):
+def require_routes(plan, routes, task="AET-248"):
     # Also reject aliases from unrelated rows on case-insensitive volumes.
     seen = set()
     reserved = {name.casefold() for group in routes.values() for name in group}
@@ -229,7 +242,7 @@ def require_routes(plan, routes):
                 raise ValueError(old)
             continue
         if (old in seen or targets != routes[old]
-                or row.get("tarefa") != "AET-248" or row.get("decisão") != "redistribuir"):
+                or row.get("tarefa") != task or row.get("decisão") != "redistribuir"):
             raise ValueError(old)
         seen.add(old)
     if seen != routes.keys():
@@ -264,10 +277,18 @@ def unique_module(root, name):
 def binder_targets(root, plan):
     """Resolve one coherent snapshot, never independent per-row guesses."""
     destinations = {target for group in BINDER_ROUTES.values() for target in group}
+    display = {target for group in DISPLAY_ROUTES.values() for target in group}
+    # A nested transfer cannot precede its parent. A dangling link must
+    # enter validation too, even though it cannot be opened as a source.
+    for name in display | DISPLAY_ROUTES.keys():
+        unique_module(root, name)
+    transferred = any(present(root / name) for name in display)
     if not any(present(root / name) for name in destinations):
         # Keep the pre-migration contract. A new table row alone cannot
         # authorize a different facade for a missing historical module.
-        return {name: name for name in BINDER_ROUTES}
+        if transferred:
+            raise ValueError(PRESENTER)
+        return {name: name for name in BINDER_ORIGINS}
     require_routes(plan, BINDER_ROUTES)
 
     # Direct can be transferred independently after its parent. In either
@@ -277,6 +298,12 @@ def binder_targets(root, plan):
     if partial:
         targets[DIRECT] = DIRECT
         destinations.difference_update(BINDER_ROUTES[DIRECT])
+    if transferred:
+        if partial or any(present(root / name) for name in DISPLAY_ROUTES):
+            raise ValueError(PRESENTER)
+        require_routes(plan, DISPLAY_ROUTES, task="AET-250")
+        destinations.update(display)
+        targets.update({old: paths[0] for old, paths in DISPLAY_ROUTES.items()})
     obsolete = BINDER_ROUTES.keys() - set(targets.values())
     if partial:
         obsolete.update(BINDER_ROUTES[DIRECT])
@@ -285,12 +312,12 @@ def binder_targets(root, plan):
             raise ValueError(name)
 
     active = destinations | set(targets.values())
-    for name in active:
+    for name in active - display:
         unique_module(root, name)
     if partial and present(root / (BINDER + "direct.rs")):
         raise ValueError(DIRECT)
 
-    for sibling in ("broker_trace", "broker_layout", "angle", "presenter"):
+    for sibling in ("broker_trace", "broker_layout"):
         source(root, ACTIVITY + sibling + ".rs")
     declarations(source(root, ACTIVITY + "session_broker.rs"), ['#[path="broker_trace.rs"] mod trace;'])
     direct = "pub(super) mod direct;"
@@ -298,15 +325,25 @@ def binder_targets(root, plan):
               "mod grants;", "mod services;", "mod participants;", "mod broker;",
               '#[path="../broker_layout.rs"] mod layout;', '#[path="../session_broker.rs"] mod session;',
               '#[path="../direct_domain.rs"] ' + direct if partial else direct]
-    prefix = "" if partial else "../../"
-    children = [f'#[path="{prefix}angle.rs"] mod angle;',
-                f'#[path="{prefix}presenter.rs"] pub(in super::super) mod presenter;']
+    if transferred:
+        children = ["mod angle;", "pub(in super::super) mod presenter;"]
+    else:
+        for old in DISPLAY_ROUTES:
+            source(root, old)
+            targets[old] = old
+        prefix = "" if partial else "../../"
+        children = [f'#[path="{prefix}angle.rs"] mod angle;',
+                    f'#[path="{prefix}presenter.rs"] pub(in super::super) mod presenter;']
     if not partial:
         children.append("mod participants;")
     modules = {BINDER + "mod.rs": parent, targets[DIRECT]: children}
+    if transferred:
+        modules[PRESENTER + "mod.rs"] = [f"mod {child};" for child in PRESENTER_CHILDREN]
     for name in active:
         declarations(source(root, name), modules.get(name, ()),
-                     suite=name in targets.values() and name != BINDER + "child_sample.rs")
+                     suite=name in targets.values() and name != BINDER + "child_sample.rs",
+                     free_test="launcher_requests_are_whole_and_known"
+                     if name == PRESENTER + "mod.rs" else None)
     return targets
 
 
@@ -331,7 +368,7 @@ def check(root, output):
     plan = rows(migrations) if migrations.exists() else []
     moves = {r["origem"]: r["destinos"].split(",") for r in plan}
     resolved = {}
-    has_binder = not inline.keys().isdisjoint(BINDER_ROUTES)
+    has_binder = not inline.keys().isdisjoint(BINDER_ORIGINS)
     if ACTIVITY_ROOT in inline or has_binder:
         try:
             resolved[ACTIVITY_ROOT] = activity_target(root, plan, ACTIVITY_ROOT in inline)
@@ -343,7 +380,7 @@ def check(root, output):
     errors = []
     for name, original in saved["files"].items():
         try:
-            if (name == ACTIVITY_ROOT or name in BINDER_ROUTES) and name in inline:
+            if (name == ACTIVITY_ROOT or name in BINDER_ORIGINS) and name in inline:
                 if name not in resolved:
                     raise ValueError(name)
                 target = resolved[name]

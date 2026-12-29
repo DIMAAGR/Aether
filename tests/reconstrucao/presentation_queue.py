@@ -137,7 +137,7 @@ class PresentationQueue(unittest.TestCase):
 
     def test_stats(self):
         wire = (ANDROID / "binder/wire.rs").read_text()
-        host = (ANDROID / "binder/host_service.rs").read_text()
+        host = (ANDROID / "binder/host_service/contract.rs").read_text()
         pilot(FRESH_COUNTER + r'''
 mod vsync{pub fn max_acquired_buffers(_:super::Refresh)->i32{3}}
 struct Refresh;

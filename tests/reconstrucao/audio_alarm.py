@@ -1,6 +1,8 @@
 """AET-249. Focus ownership, alarm mutations and media session state."""
 import unittest
 
+from .facade_owners import mounted
+
 from .selecao import ROOT, function, pilot
 from .wire_text import HARNESS
 
@@ -9,7 +11,7 @@ def example(module, case):
     android = ROOT / "src/subsystems/android"
     binder = android / "binder"
     root = android / "facades"
-    facade = root.with_suffix(".rs").read_text()
+    facade = (root / "mod.rs").read_text()
     limit = next(l for l in (binder / "parcel/mod.rs").read_text().splitlines() if "const MAX_PARCEL:" in l)
     finish = function(facade, "finish").replace("if request.is_empty()", "FINISH.fetch_add(1,Relaxed); if request.is_empty()")
     body = (HARNESS.split("const VALUES:")[0] + limit + "\n"
@@ -20,7 +22,7 @@ def example(module, case):
             + function(facade, "unanswered") + "\n" + finish + "\n")
     body += "mod facades { use super::*;\n"
     for name in (("alarm", "media_session") if module == "media_session" else (module,)):
-        source = (root / f"{name}.rs").read_text()
+        source = mounted(root / name) if (root / name / "mod.rs").exists() else (root / f"{name}.rs").read_text()
         if name == "alarm":
             marker = "#[derive(Clone, Copy, Debug, PartialEq)]\npub(super) enum Target"
             assert source.count(marker) == 1

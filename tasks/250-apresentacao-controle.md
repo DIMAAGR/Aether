@@ -47,3 +47,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_display_windows.md). DW1–8 com correção do endereço de dez capturas protegidas e quatro invariantes de capacidade.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_display_owners.md). Sete origens, nove controles e caminho relativo corrigido na compilação integrada.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_presenter_routes.md). Rotas diretas conferidas com a declaração e o catálogo.

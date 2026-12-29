@@ -27,3 +27,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_migration.md). M1–5 passaram. As 3642 origens estão contabilizadas. Ainda existem diferenças físicas e lacunas de integração.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_manual_evidence.md). Dois controles da comparação e oito de mensuração sintética. Coleta real pendente.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_web_page.md). Resposta de outra página recusada em WP3. Desenho Android real ainda pendente.

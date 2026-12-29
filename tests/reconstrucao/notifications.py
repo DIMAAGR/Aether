@@ -1,6 +1,8 @@
 """AET-249. Notification parsing, channel lists, replies and toast ownership."""
 import unittest
 
+from .facade_owners import mounted
+
 from .account_choice import counter
 from .selecao import ROOT, function, pilot
 from .wire_text import HARNESS
@@ -10,7 +12,7 @@ def example(module, case):
     android = ROOT / "src/subsystems/android"
     binder = android / "binder"
     root = android / "facades"
-    facade = root.with_suffix(".rs").read_text()
+    facade = (root / "mod.rs").read_text()
     parcel = (binder / "parcel/mod.rs").read_text()
     limit = next(l for l in parcel.splitlines() if "const MAX_PARCEL:" in l)
     body = (HARNESS.split("const VALUES:")[0] + limit + "\n"
@@ -21,7 +23,7 @@ def example(module, case):
             + function(facade, "malformed") + "\n" + function(facade, "unanswered") + "\n"
             + function(facade, "finish") + "\n")
     for name in ("channels", "notification", "toast"):
-        source = (root / f"{name}.rs").read_text()
+        source = mounted(root / name) if (root / name / "mod.rs").exists() else (root / f"{name}.rs").read_text()
         if name == "notification":
             source = counter(source, "fn plain(text: &str, limit: usize, lines: bool) -> String {", "PLAIN")
         body += "mod " + name + "{\n" + source + "\n"

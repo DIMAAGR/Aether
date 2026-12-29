@@ -42,14 +42,14 @@ impl Local {
 #[derive(Default)]
 struct Services{held:Vec<(u32,usize)>}
 impl Services {
-""" + method("authority/services.rs", "hold<") + "\n" + method("authority/services.rs", "release<") + r"""
+""" + method("authority/services/registry.rs", "hold<") + "\n" + method("authority/services/registry.rs", "release<") + r"""
 }
 struct Owner<'a> {app:&'a Client, services:Services, released:Released, senders:Local, accounts:Local}
 impl<'a> Owner<'a> {
     fn new(app:&'a Client)->Self {
         Self{app,services:Services::default(),released:Released::default(),senders:Local,accounts:Local}
     }
-""" + method("authority/handoff.rs","keep_bundle(") + "\n" + method("authority.rs","let_go(") + r"""
+""" + method("authority/handoff/request.rs","keep_bundle(") + "\n" + method("authority/session.rs","let_go(") + r"""
 }
 fn payload(ids:&[u32])->PrivateExtras {
     let objects=ids.iter().map(|&v|(HANDLE,u64::from(v),0)).collect::<Vec<_>>();

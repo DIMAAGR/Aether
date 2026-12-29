@@ -8,14 +8,14 @@ def examine(test):
     mac = ROOT / "src/platforms/macos"
     proc = (mac / "process/watch.rs").read_text()
     hub = (mac / "iosurface_hub/mod.rs").read_text()
-    view = (ROOT / "src/core/app/activity/presenter.rs").read_text()
+    view = (ROOT / "src/core/app/activity/binder_domain/direct/presenter/window.rs").read_text()
     section = proc[proc.index("/// Watch only an owned"):proc.index("/// Arm NOTE_EXIT")]
     trait = "pub(crate) trait WaitChild"
     if trait in proc:
         section = proc[proc.index(trait):proc.index("/// Watch only an owned")] + section
     section += proc[proc.index("fn watch_and_wait"):]
     process = hub[hub.index("pub(crate) struct SpawnedProc"):hub.index("/// Spawns a trusted")]
-    window = view[view.index("enum ViewProc"):view.index("fn observe(")]
+    window = view[view.index("enum ViewProc"):view.index("pub(super) fn observe(")]
     setup = view[view.index("    let startup = Duration::from_secs(65)"):view.index("    let mut deadline = Some(start + startup)")]
     pilot(r"""
 use std::{io,fs::File,process::{Child,ExitStatus},os::{unix::process::ExitStatusExt,

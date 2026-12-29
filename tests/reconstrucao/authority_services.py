@@ -9,8 +9,19 @@ from .wire_text import HARNESS
 def exercise(main):
     android = ROOT / "src/subsystems/android"
     binder = android / "binder"
-    source = (android / "activity/authority/services.rs").read_text()
-    host = (binder / "host_service.rs").read_text()
+    folder = android / "activity/authority/services"
+    def leaf(name):
+        return (folder / (name + ".rs")).read_text().removeprefix("use super::*;\n\n").replace(
+            "pub(in super::super) fn ", "pub(super) fn ")
+    front = leaf("mod")
+    registry, start, binding = leaf("registry"), leaf("start"), leaf("binding")
+    source = (front[:front.index("mod binding;")] + front[front.index("/// The tokens"):]
+              + registry.rstrip()[:-1] + part(start, "    /// `startServiceLocked`", "    pub(super) fn stop_token")
+              + part(binding, "    pub(super) fn request_binding", "    /// A binder a process gave")
+              + start[start.index("    pub(super) fn stop_token"):start.index("    /// `killServicesLocked`")]
+              + leaf("foreground").split("\n", 1)[1] + binding[binding.index("    /// A binder a process gave"):].rstrip()[:-1]
+              + start[start.index("    /// `killServicesLocked`"):])
+    host = (binder / "host_service/contract.rs").read_text()
     limit = next(l for l in (binder / "parcel/mod.rs").read_text().splitlines() if "const MAX_PARCEL:" in l)
     pilot(HARNESS.split("const VALUES:")[0] + limit + '\n'
           + f'#[path="{binder}/wire.rs"] pub mod wire;\n'

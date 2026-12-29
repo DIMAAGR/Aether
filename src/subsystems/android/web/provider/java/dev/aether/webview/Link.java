@@ -32,7 +32,19 @@ final class Link extends Binder {
     private final IBinder pages;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Map<Integer, Page> open = new HashMap<>();
-    private final Map<Integer, Consumer<JSONObject>> waiting = new HashMap<>();
+    // Request numbers are process-wide. Page zero belongs to cookie calls,
+    // which must survive destruction of any individual WebView.
+    private static final class Pending {
+        final int page;
+        final Consumer<JSONObject> answer;
+
+        Pending(int page, Consumer<JSONObject> answer) {
+            this.page = page;
+            this.answer = answer;
+        }
+    }
+
+    private final Map<Integer, Pending> waiting = new HashMap<>();
     private final StringBuilder partial = new StringBuilder();
     private int lastPage;
     private int lastRequest;
@@ -82,21 +94,39 @@ final class Link extends Binder {
 
     synchronized void remove(int page) {
         open.remove(page);
+        waiting.values().removeIf(call -> call.page == page);
+    }
+
+    private synchronized Consumer<JSONObject> takeReply(int page, int request) {
+        Pending call = waiting.get(request);
+        if (call == null || call.page != page) return null;
+        waiting.remove(request);
+        return call.answer;
     }
 
     /** Sends a question. Its answer comes in a thread of the Binder. */
     void ask(int kind, int page, JSONObject body, Consumer<JSONObject> answer) {
-        int request;
+        int request = 0;
         synchronized (this) {
-            request = ++lastRequest;
-            if (!gone) waiting.put(request, answer);
-        }
-        if (!send(kind, page, request, body)) {
-            Consumer<JSONObject> left;
-            synchronized (this) {
-                left = waiting.remove(request);
+            if (!gone && (page == 0 || open.containsKey(page))) {
+                do {
+                    request = ++lastRequest;
+                } while (request == 0 || waiting.containsKey(request));
+                waiting.put(request, new Pending(page, answer));
             }
-            if (left != null) left.accept(null);
+        }
+        if (request == 0) {
+            answer.accept(null);
+            return;
+        }
+        boolean sent = false;
+        try {
+            sent = send(kind, page, request, body);
+        } finally {
+            if (!sent) {
+                Consumer<JSONObject> left = takeReply(page, request);
+                if (left != null) left.accept(null);
+            }
         }
     }
 
@@ -166,7 +196,7 @@ final class Link extends Binder {
                 return true;
             }
             page = open.get(number);
-            if (kind == Kind.REPLY) answer = waiting.remove(request);
+            if (kind == Kind.REPLY) answer = takeReply(number, request);
         }
         if (kind == Kind.GONE) end();
         else if (kind == Kind.REPLY) {
@@ -181,12 +211,18 @@ final class Link extends Binder {
 
     /** Nobody answers any more, so nobody waits. */
     private void end() {
-        Map<Integer, Consumer<JSONObject>> left;
+        Pending[] left;
+        Page[] detached;
         synchronized (this) {
+            if (gone) return;
             gone = true;
-            left = new HashMap<>(waiting);
+            left = waiting.values().toArray(new Pending[0]);
             waiting.clear();
+            detached = open.values().toArray(new Page[0]);
+            open.clear();
         }
-        for (Consumer<JSONObject> answer : left.values()) answer.accept(null);
+        // Both stream shutdown and application callbacks may reenter Binder.
+        for (Page page : detached) page.fetch.end();
+        for (Pending call : left) call.answer.accept(null);
     }
 }

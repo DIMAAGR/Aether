@@ -1,6 +1,8 @@
 """AET-249. Pending work, terminal callbacks and ordered broadcast delivery."""
 import unittest
 
+from .facade_owners import network_source
+
 from .account_choice import counter, part
 from .selecao import ROOT, function, pilot
 from .wire_text import HARNESS
@@ -14,7 +16,7 @@ BINDER = ANDROID / "binder"
 def base():
     parcel = (BINDER / "parcel/mod.rs").read_text()
     limit = next(l for l in parcel.splitlines() if "const MAX_PARCEL:" in l)
-    parent = AUTHORITY.with_suffix(".rs").read_text()
+    parent = (AUTHORITY / "requests.rs").read_text().replace("pub(super) fn ", "fn ")
     return (HARNESS.split("const VALUES:")[0] + limit + "\n"
             + f'#[path="{BINDER}/wire.rs"] pub mod wire;\n'
             + f'#[path="{BINDER}/kept.rs"] mod kept;\n'
@@ -49,10 +51,20 @@ impl ActivityInfo{fn write_to(&self,w:&mut Writer){w.i32(37);}}
 
 
 def jobs(case):
-    source = (AUTHORITY / "jobs.rs").read_text()
-    support = (ANDROID / "facades/connectivity.rs").read_text()
-    service = (ANDROID / "facades.rs").read_text()
-    parent = AUTHORITY.with_suffix(".rs").read_text()
+    folder = AUTHORITY / "jobs"
+    front = (folder / "mod.rs").read_text()
+    protocol = (folder / "protocol.rs").read_text()
+    constraints = (folder / "constraints.rs").read_text().removeprefix("use super::*;\n\n")
+    execution = (folder / "execution.rs").read_text()
+    source = (front[:front.index("struct Run {")] + constraints[:constraints.index("impl Job {")]
+              + part(front, "struct Run {", "impl Jobs {") + part(protocol, "impl Asked {", "impl Job {")
+              + constraints[constraints.index("impl Job {"):].rstrip()[:-1]
+              + part(protocol, "    /// `JobParameters", "impl<A: App>")
+              + part(front, "impl Jobs {", "fn denied(") + protocol[protocol.index("impl<A: App>"):]
+              + execution + front[front.index("fn denied("):]).replace("pub(in super::super) fn ", "pub(super) fn ")
+    support = network_source()
+    service = (ANDROID / "facades/state.rs").read_text()
+    parent = (AUTHORITY / "transport.rs").read_text()
     owner = (part(source, "pub(super) const FIRST_JOB_NODE:", "impl Asked {")
              + part(source, "impl Job {", "    /// `JobParameters.writeToParcel`") + "}\n"
              + part(source, "fn write_optional(", "impl<A: App> ActivityAuthority"))
@@ -418,7 +430,14 @@ pub fn run(){
 
 
 def broadcasts(case):
-    source = (AUTHORITY / "broadcasts.rs").read_text()
+    folder = AUTHORITY / "broadcasts"
+    front = (folder / "mod.rs").read_text()
+    delivery = (folder / "delivery.rs").read_text()
+    filters = (folder / "filters.rs").read_text()
+    source = (front[:front.index("struct Delivery")] + part(delivery, "impl Results", "impl<A: App>")
+              + part(front, "struct Delivery", "impl Broadcasts")
+              + filters[filters.index("/// `Parcel.writeStringArray`"):]
+              + delivery[delivery.index("impl<A: App>"):]).replace("pub(super) fn ", "fn ").replace("pub(in super::super) fn ", "pub(super) fn ")
     types = (part(source, "const REGISTER:", "const BATTERY_CHANGED:")
              + part(source, "struct Filter {", "/// `Parcel.writeStringArray`"))
     methods = (part(source, "    /// `IApplicationThread.scheduleReceiver", "    fn send_broadcast(")

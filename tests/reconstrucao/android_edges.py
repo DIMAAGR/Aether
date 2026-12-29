@@ -132,7 +132,7 @@ fn main(){
 """)
 
     def test_services(self):
-        bind=source("activity/bind")
+        bind=source("activity/bind/mod") + source("activity/bind/encode").replace("pub(super) fn common_services", "fn common_services")
         java=function(source("binder/bundle/validation"),"java_hash")
         harness(r"""
 static HASH:AtomicUsize=AtomicUsize::new(0);
@@ -167,8 +167,10 @@ fn main(){
 """)
 
     def test_transaction(self):
-        src=source("activity/transaction")
-        body=part(src,"pub(crate) const SCHEDULE_TRANSACTION:","/// Reads back what")
+        src=source("activity/transaction/mod")
+        body=part(src,"pub(crate) const SCHEDULE_TRANSACTION:","mod delivery;")
+        body += source("activity/transaction/encode").removeprefix("use super::*;")
+        body += source("activity/transaction/delivery").removeprefix("use super::*;")
         harness(r"""
 mod bind{pub const DESCRIPTOR:&str="app";}
 #[derive(Clone,Copy,PartialEq,Debug,Default)]struct Rect{left:i32,top:i32,right:i32,bottom:i32}

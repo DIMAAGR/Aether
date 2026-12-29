@@ -1,38 +1,21 @@
 package dev.aether.webview;
 
-import android.graphics.Bitmap;
 import android.net.Uri;
-import android.net.http.SslCertificate;
-import android.os.Bundle;
 import android.os.Handler;
-import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.Message;
-import android.util.Base64;
-import android.util.Log;
-import android.view.View;
 import android.webkit.DownloadListener;
-import android.webkit.JsPromptResult;
-import android.webkit.JsResult;
 import android.webkit.ValueCallback;
 import android.webkit.WebBackForwardList;
 import android.webkit.WebChromeClient;
-import android.webkit.WebHistoryItem;
-import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.WebViewProvider;
-import java.nio.charset.Charset;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** One {@code WebView}. The page itself is in the window of the Mac. */
@@ -52,34 +35,24 @@ public final class Page {
             "getRendererPriorityWaivedWhenNotVisible", "setTextClassifier",
             "getCertificate");
 
-    private static Handler javaBridge;
-
     final WebViewProvider provider = Dispatch.of(WebViewProvider.class, this, NOTHING, true);
 
     final WebView view;
-    private final Surface surface;
+    final Surface surface;
     private final ViewDelegates delegates;
-    private final Bridge bridge = new Bridge();
+    final Navigation navigation = new Navigation(this);
+    private final PageCallbacks callbacks = new PageCallbacks(this);
     final Fetch fetch = new Fetch(this);
     final Settings settings = new Settings(this::setting);
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Link link;
     private final int number;
-    private volatile WebViewClient client;
-    private WebChromeClient chrome;
-    private DownloadListener downloads;
     private WebView.FindListener finds;
     /** The last search. What an older one answers is late. */
     private int search;
     private android.webkit.WebViewRenderProcessClient processClient;
-    private History history = new History(new ArrayList<>(), -1);
-    private String url;
-    private String original;
-    private String title;
-    private int progress = 100;
-    private int height;
     private boolean paused;
-    private boolean destroyed;
+    volatile boolean destroyed;
 
     private static final class ViewDelegates {
         final WebViewProvider.ViewDelegate view;
@@ -135,8 +108,8 @@ public final class Page {
 
     public void destroy() {
         if (destroyed) return;
-        send(Kind.CLOSE, Link.body());
         destroyed = true;
+        link.send(Kind.CLOSE, number, 0, Link.body());
         link.remove(number);
         fetch.end();
     }
@@ -144,51 +117,23 @@ public final class Page {
     // What is loaded.
 
     public void loadUrl(String address) {
-        loadUrl(address, null);
+        navigation.loadUrl(address);
     }
 
     public void loadUrl(String address, Map<String, String> headers) {
-        if (address == null) return;
-        if (address.regionMatches(true, 0, "javascript:", 0, 11)) {
-            evaluateJavaScript(Uri.decode(address.substring(11)), null);
-            return;
-        }
-        begin(address);
-        send(Kind.LOAD, Link.body("url", address,
-                "headers", headers == null ? new JSONObject() : new JSONObject(headers)));
+        navigation.loadUrl(address, headers);
     }
 
     public void postUrl(String address, byte[] data) {
-        begin(address);
-        send(Kind.LOAD, Link.body("url", address, "headers", new JSONObject(),
-                "post", Base64.encodeToString(data == null ? new byte[0] : data, Base64.NO_WRAP)));
+        navigation.postUrl(address, data);
     }
 
     public void loadData(String data, String mime, String encoding) {
-        String text = data == null ? "" : data;
-        byte[] bytes = "base64".equalsIgnoreCase(encoding)
-                ? Base64.decode(text, Base64.DEFAULT)
-                : Uri.decode(text).getBytes(StandardCharsets.UTF_8);
-        content(null, bytes, mime, "UTF-8");
+        navigation.loadData(data, mime, encoding);
     }
 
     public void loadDataWithBaseURL(String base, String data, String mime, String encoding, String history) {
-        content(base, (data == null ? "" : data).getBytes(StandardCharsets.UTF_8), mime, "UTF-8");
-    }
-
-    private void content(String base, byte[] bytes, String mime, String charset) {
-        String kind = mime == null || mime.isEmpty() ? "text/html" : mime;
-        int extra = kind.indexOf(';');
-        begin(base == null ? "about:blank" : base);
-        send(Kind.LOAD, Link.body("base", base == null ? "about:blank" : base,
-                "mime", extra < 0 ? kind : kind.substring(0, extra).trim(), "charset", charset,
-                "data", Base64.encodeToString(bytes, Base64.NO_WRAP)));
-    }
-
-    private void begin(String address) {
-        original = address;
-        url = address;
-        progress = 0;
+        navigation.loadDataWithBaseURL(base, data, mime, encoding, history);
     }
 
     public void evaluateJavaScript(String script, ValueCallback<String> callback) {
@@ -199,32 +144,30 @@ public final class Page {
             return;
         }
         link.ask(Kind.EVALUATE, number, body, answer -> {
-            if (answer != null) main.post(() -> callback.onReceiveValue(answer.optString("value", "null")));
+            if (answer != null) main.post(() -> {
+                if (!destroyed) callback.onReceiveValue(answer.optString("value", "null"));
+            });
         });
     }
 
     public void stopLoading() {
-        command("stop");
+        navigation.command("stop");
     }
 
     public void reload() {
-        command("reload");
+        navigation.command("reload");
     }
 
     public void clearHistory() {
-        command("clearHistory");
+        navigation.command("clearHistory");
     }
 
     public void clearCache(boolean disk) {
-        command("clearCache");
+        navigation.command("clearCache");
     }
 
     public void clearView() {
         loadUrl("about:blank");
-    }
-
-    private void command(String name) {
-        send(Kind.COMMAND, Link.body("name", name));
     }
 
     // History and state, as the last message told them.
@@ -238,8 +181,8 @@ public final class Page {
     }
 
     public boolean canGoBackOrForward(int steps) {
-        int to = history.index + steps;
-        return to >= 0 && to < history.items.size();
+        int to = callbacks.history.index + steps;
+        return to >= 0 && to < callbacks.history.getSize();
     }
 
     public void goBack() {
@@ -255,27 +198,27 @@ public final class Page {
     }
 
     public WebBackForwardList copyBackForwardList() {
-        return history.clone();
+        return callbacks.history.clone();
     }
 
     public String getUrl() {
-        return url;
+        return navigation.url;
     }
 
     public String getOriginalUrl() {
-        return original;
+        return navigation.original;
     }
 
     public String getTitle() {
-        return title;
+        return callbacks.title;
     }
 
     public int getProgress() {
-        return progress;
+        return navigation.progress;
     }
 
     public int getContentHeight() {
-        return height;
+        return callbacks.height;
     }
 
     public int getContentWidth() {
@@ -353,7 +296,15 @@ public final class Page {
     }
 
     public void insertVisualStateCallback(long id, WebView.VisualStateCallback callback) {
-        evaluateJavaScript("0", ignored -> callback.onComplete(id));
+        if (destroyed) return;
+        // Only WebKit can attest that pending visual updates have been
+        // incorporated. A script result can arrive before the next draw.
+        link.ask(Kind.COMMAND, number, Link.body("name", "visualState"), answer -> {
+            if (answer == null || !answer.optBoolean("ready")) return;
+            main.post(() -> {
+                if (!destroyed) callback.onComplete(id);
+            });
+        });
     }
 
     public void documentHasImages(Message answer) {
@@ -382,25 +333,26 @@ public final class Page {
     // The app's side.
 
     public void setWebViewClient(WebViewClient value) {
-        client = value;
+        callbacks.client = value;
         send(Kind.SETTING, Link.body("name", "Client", "value", value != null));
         send(Kind.SETTING, Link.body("name", "Intercept", "value", Fetch.answers(value)));
     }
 
     public WebViewClient getWebViewClient() {
-        return client == null ? new WebViewClient() : client;
+        WebViewClient current = callbacks.client;
+        return current == null ? new WebViewClient() : current;
     }
 
     public void setWebChromeClient(WebChromeClient value) {
-        chrome = value;
+        callbacks.chrome = value;
     }
 
     public WebChromeClient getWebChromeClient() {
-        return chrome;
+        return callbacks.chrome;
     }
 
     public void setDownloadListener(DownloadListener value) {
-        downloads = value;
+        callbacks.downloads = value;
     }
 
     public void setWebViewRenderProcessClient(java.util.concurrent.Executor executor,
@@ -414,161 +366,25 @@ public final class Page {
 
     public void addJavascriptInterface(Object object, String name) {
         if (object == null || name == null) return;
-        bridge.put(name, object);
-        send(Kind.OBJECTS, bridge.names());
+        callbacks.bridge.put(name, object);
+        send(Kind.OBJECTS, callbacks.bridge.names());
     }
 
     public void removeJavascriptInterface(String name) {
-        bridge.remove(name);
-        send(Kind.OBJECTS, bridge.names());
+        callbacks.bridge.remove(name);
+        send(Kind.OBJECTS, callbacks.bridge.names());
     }
 
-    // What the page says.
-
-    /** The page waits, so the app answers in a thread that nothing else holds. */
     void called(int request, JSONObject question) {
-        synchronized (Page.class) {
-            if (javaBridge == null) {
-                HandlerThread thread = new HandlerThread("JavaBridge");
-                thread.start();
-                javaBridge = new Handler(thread.getLooper());
-            }
-        }
-        javaBridge.post(() -> link.send(Kind.ANSWER, number, request, bridge.call(question)));
+        if (!destroyed) callbacks.called(request, question);
+    }
+
+    void receive(int kind, int request, JSONObject body) {
+        callbacks.receive(kind, request, body);
     }
 
     void answer(int request, JSONObject body) {
         if (!destroyed) link.send(Kind.ANSWER, number, request, body);
-    }
-
-    void receive(int kind, int request, JSONObject body) {
-        if (destroyed) return;
-        String address = body.optString("url", "");
-        switch (kind) {
-            case Kind.STARTED:
-                url = address;
-                if (client != null) client.onPageStarted(view, address, null);
-                break;
-            case Kind.COMMITTED:
-                if (client != null) client.onPageCommitVisible(view, address);
-                break;
-            case Kind.FINISHED:
-                if (client != null) client.onPageFinished(view, address);
-                break;
-            case Kind.STATE:
-                state(body);
-                break;
-            case Kind.SCROLLED:
-                height = body.optInt("height", height);
-                surface.content(pixels(body, "width"), pixels(body, "height"));
-                surface.scrolled(pixels(body, "x"), pixels(body, "y"));
-                break;
-            case Kind.FAILED:
-                failed(body);
-                break;
-            case Kind.HTTP_ERROR:
-                if (client != null) {
-                    int status = body.optInt("status");
-                    if (status < 400 || status > 599) break;
-                    client.onReceivedHttpError(view, new Request(body), new WebResourceResponse(
-                            body.optString("mime"), null, status, "HTTP " + status, new HashMap<>(), null));
-                }
-                break;
-            case Kind.NAVIGATE: {
-                boolean taken = client != null && client.shouldOverrideUrlLoading(view, new Request(body));
-                answer(request, Link.body("override", taken));
-                break;
-            }
-            case Kind.DIALOG:
-                dialog(request, body);
-                break;
-            case Kind.DOWNLOAD:
-                if (downloads != null) {
-                    downloads.onDownloadStart(address, settings.getUserAgentString(),
-                            body.optString("disposition"), body.optString("mime"), body.optLong("length", -1));
-                } else {
-                    Log.w(Factory.TAG, "a download that the app does not take");
-                }
-                break;
-            default:
-                Log.w(Factory.TAG, "message of kind " + kind + " ignored");
-        }
-    }
-
-    private int pixels(JSONObject body, String name) {
-        return (int) Math.round(body.optDouble(name, 0) * getScale());
-    }
-
-    private void state(JSONObject body) {
-        JSONArray list = body.optJSONArray("history");
-        List<Item> items = new ArrayList<>();
-        for (int i = 0; list != null && i < list.length(); i++) {
-            JSONObject one = list.optJSONObject(i);
-            if (one != null) items.add(new Item(one.optString("url"), one.optString("title")));
-        }
-        int before = history.index;
-        String previous = url;
-        history = new History(items, body.optInt("index", -1));
-        url = body.optString("url", url);
-        String name = body.optString("title", "");
-        int done = body.optInt("progress", progress);
-        height = body.optInt("height", height);
-        if (done != progress) {
-            progress = done;
-            if (chrome != null) chrome.onProgressChanged(view, done);
-        }
-        if (!name.isEmpty() && !name.equals(title)) {
-            title = name;
-            if (chrome != null) chrome.onReceivedTitle(view, name);
-        }
-        if (client != null && (before != history.index || !java.util.Objects.equals(previous, url))) {
-            client.doUpdateVisitedHistory(view, url, body.optBoolean("reload"));
-        }
-    }
-
-    private void failed(JSONObject body) {
-        if (client == null) return;
-        int code = body.optInt("code", WebViewClient.ERROR_UNKNOWN);
-        String words = body.optString("description");
-        client.onReceivedError(view, new Request(body), new WebResourceError() {
-            @Override
-            public int getErrorCode() {
-                return code;
-            }
-
-            @Override
-            public CharSequence getDescription() {
-                return words;
-            }
-        });
-    }
-
-    /** An app that does not take it leaves the dialog to the Mac. */
-    private void dialog(int request, JSONObject body) {
-        if (chrome == null) {
-            answer(request, Link.body("result", false));
-            return;
-        }
-        String address = body.optString("url");
-        String words = body.optString("message");
-        boolean taken;
-        switch (body.optString("type")) {
-            case "alert":
-                taken = chrome.onJsAlert(view, address, words, new JsResult(r ->
-                        answer(request, Link.body("result", r.getResult()))));
-                break;
-            case "confirm":
-                taken = chrome.onJsConfirm(view, address, words, new JsResult(r ->
-                        answer(request, Link.body("result", r.getResult()))));
-                break;
-            default:
-                taken = chrome.onJsPrompt(view, address, words, body.optString("value"),
-                        new JsPromptResult(r -> {
-                            String text = ((JsPromptResult) r).getStringResult();
-                            answer(request, Link.body("result", r.getResult(), "text", text == null ? "" : text));
-                        }));
-        }
-        if (!taken) answer(request, Link.body("show", true));
     }
 
     static final class Request implements WebResourceRequest {
@@ -614,76 +430,6 @@ public final class Page {
                 }
             }
             return headers;
-        }
-    }
-
-    private static final class Item extends WebHistoryItem {
-        private final String url;
-        private final String title;
-
-        Item(String url, String title) {
-            this.url = url;
-            this.title = title;
-        }
-
-        @Override
-        public String getUrl() {
-            return url;
-        }
-
-        @Override
-        public String getOriginalUrl() {
-            return url;
-        }
-
-        @Override
-        public String getTitle() {
-            return title;
-        }
-
-        @Override
-        public Bitmap getFavicon() {
-            return null;
-        }
-
-        @Override
-        protected WebHistoryItem clone() {
-            return new Item(url, title);
-        }
-    }
-
-    private static final class History extends WebBackForwardList {
-        final transient List<Item> items;
-        final int index;
-
-        History(List<Item> items, int index) {
-            this.items = items;
-            this.index = index;
-        }
-
-        @Override
-        public WebHistoryItem getCurrentItem() {
-            return getItemAtIndex(index);
-        }
-
-        @Override
-        public int getCurrentIndex() {
-            return index;
-        }
-
-        @Override
-        public WebHistoryItem getItemAtIndex(int at) {
-            return at < 0 || at >= items.size() ? null : items.get(at);
-        }
-
-        @Override
-        public int getSize() {
-            return items.size();
-        }
-
-        @Override
-        protected WebBackForwardList clone() {
-            return new History(new ArrayList<>(items), index);
         }
     }
 }

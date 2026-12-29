@@ -8,7 +8,7 @@ from .wire_text import HARNESS
 
 def example(module, case, dispatch=False):
     android = ROOT / "src/subsystems/android"
-    facade = (android / "facades.rs").read_text()
+    facade = (android / "facades/mod.rs").read_text()
     wire = (android / "binder/wire.rs").read_text()
     wire = counter(wire, "pub(crate) fn interface(&mut self, descriptor: &str) -> &mut Self {", "TOKENS")
     wire = counter(wire, "pub(crate) fn interface(&mut self, descriptor: &str) -> io::Result<()> {", "CHECKS")
@@ -26,9 +26,10 @@ def example(module, case, dispatch=False):
     if module == "content":
         body += CONTENT
     if module == "discovery":
-        host = (android / "binder/host_service.rs").read_text()
+        host = (android / "binder/host_service/contract.rs").read_text()
         body += DISCOVERY + function(host, "push_binder") + "\n" + function(host, "push_stable_binder") + "\n"
     if dispatch:
+        facade = (android / "facades/dispatch.rs").read_text()
         prefix = part(facade, "        let mut request = Reader::with_objects(call.parcel, call.objects);\n        let mut reply",
                       "            (NOTIFICATION_NODE, code)")
         account = part(facade, "            (ACCOUNT_NODE, _) =>", "            (node, _) if node >= FIRST_ABSENT_NODE")

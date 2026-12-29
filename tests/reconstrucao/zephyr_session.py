@@ -59,7 +59,7 @@ mod platforms {pub mod memory_pressure{
 
 class ZephyrSession(unittest.TestCase):
     def test_demand(self):
-        angle = (SRC / "core/app/activity/angle.rs").read_text()
+        angle = (SRC / "core/app/activity/binder_domain/direct/angle.rs").read_text()
         stream = (SRC / "platforms/macos/unix_stream.rs").read_text()
         peek = part(stream, "pub(crate) fn first_byte(", "\n}\n") + "\n}\n"
         run(r"""

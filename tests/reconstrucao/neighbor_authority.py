@@ -2,6 +2,7 @@
 import re
 import unittest
 
+from .activity_owners import leaf, unit
 from .account_choice import counter, part
 from .properties_area import METER
 from .selecao import ROOT, function, pilot
@@ -9,8 +10,10 @@ from .wire_text import HARNESS
 
 
 AUTH = ROOT / "src/subsystems/android/activity/authority"
-SOURCE = (AUTH / "neighbors.rs").read_text()
-PROVIDERS = (AUTH / "neighbors/providers.rs").read_text()
+SOURCE = leaf("neighbors", "links")
+PROVIDERS = unit("authority/neighbors/providers")
+ACQUISITION = leaf("neighbors/providers", "acquisition").replace("pub(in super::super::super)", "pub(in super::super)")
+PATHS = leaf("neighbors/providers", "paths").replace("pub(in super::super::super)", "pub(in super::super)")
 
 
 def run(body):
@@ -59,7 +62,7 @@ impl<'a> Owner<'a>{
 
 class NeighborAuthority(unittest.TestCase):
     def test_pressure(self):
-        methods = part(SOURCE, "    fn leave_when_unused(", "\n}\n\n#[cfg(test)]\nmod tests;")
+        methods = part(SOURCE, "    fn leave_when_unused(", "\n}")
         run(r"""
 use std::time::{Instant,Duration};
 mod platforms{pub mod memory_pressure{
@@ -148,8 +151,8 @@ fn main(){
 """)
 
     def test_refs(self):
-        leave = part(PROVIDERS, "    fn leave_provider(", "    /// The other app is gone")
-        count = part(PROVIDERS, "    fn count(", "    /// \x60ContentProviderHolder")
+        leave = part(ACQUISITION, "    fn leave_provider(", "    /// The other app is gone")
+        count = part(ACQUISITION, "    fn count(", "    /// \x60ContentProviderHolder")
         wire("impl Wanted{\n" + count + "}\nimpl Owner<'_>{\n" + leave + r"""
 }
 fn main(){
@@ -171,7 +174,7 @@ fn main(){
 """)
 
     def test_orphan(self):
-        settle = part(PROVIDERS, "    pub(in super::super) fn settle_provider(", "    /// \x60ContentProviderHelper")
+        settle = part(ACQUISITION, "    pub(in super::super) fn settle_provider(", "    pub(super) fn unprovide(")
         wire("impl Owner<'_>{\n" + settle.replace("pub(in super::super) ", "") + r"""
 }
 fn main(){
@@ -219,9 +222,9 @@ fn main(){
 """)
 
     def test_grants(self):
-        helpers = part(PROVIDERS, "pub(super) fn authority_of(", "impl<A: App>")
+        helpers = part(PATHS, "pub(super) fn authority_of(", "impl<A: App>")
         helpers = counter(helpers, "fn path_of(uri: &str) -> &str {", "PATHS")
-        methods = part(PROVIDERS, "    fn grant(", "\n}\n\nfn nullable_uri")
+        methods = part(PATHS, "    fn grant(", "\n}")
         run(r"""
 use std::{io,cell::RefCell};
 const EX_SECURITY:i32=-1;const MODES:i32=3;const PREFIX:i32=128;

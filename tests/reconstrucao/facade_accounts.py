@@ -1,6 +1,8 @@
 """AET-249. Local AccountManager calls on disposable, synthetic indexes only."""
 import unittest
 
+from .facade_owners import mounted
+
 from .account_choice import counter
 from .facades import FIXTURE
 from .selecao import ROOT, function, pilot
@@ -11,17 +13,17 @@ ANDROID = ROOT / "src/subsystems/android"
 
 
 def example(case, private=""):
-    source = (ANDROID / "facades/accounts.rs").read_text()
+    source = mounted(ANDROID / "facades/accounts").replace("fn read_account(", "pub(super) fn read_account(") + "\nuse protocol::read_account;\n"
     source = counter(source, "fn of(self, account_type: &str) -> Option<&'a Registered> {", "LOOKUPS")
-    vault = (ANDROID / "facades/accounts/vault.rs").read_text()
+    vault = mounted(ANDROID / "facades/accounts/vault").replace("fn told(", "pub(super) fn told(") + "\nuse revision::told;\n"
     # No accidental fallback to a user directory, even on a broken fixture.
     vault = vault.replace("std::env::home_dir()", "crate::no_home()")
-    vault = counter(vault, "pub(super) fn key(&self) -> (String, String) {", "KEYS")
+    vault = counter(vault, "pub(in super::super) fn key(&self) -> (String, String) {", "KEYS")
     source = source.replace("mod vault;", "mod vault{\n" + vault + "\n" + private + "\n}")
     mock = FIXTURE.replace("mod android{", "mod android{\n" + TYPES)
     mock = mock.replace("pub mod binder{", "pub mod binder{\n" + BUNDLE)
     wire = (ANDROID / "binder/wire.rs").read_text()
-    facade = (ANDROID / "facades.rs").read_text()
+    facade = (ANDROID / "facades/mod.rs").read_text()
     helpers = "\n".join(function(facade, name) for name in ["finish", "malformed"])
     pilot(HARNESS.split("const VALUES:")[0] + "\nmod wire{\n" + wire + "\n}" + mock
           + helpers + MODEL + "\nmod accounts{\n" + source + HELPERS

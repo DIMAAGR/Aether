@@ -1,5 +1,6 @@
 """AET-249. Document grants and permission refresh, with private synthetic data."""
 import unittest
+from .activity_owners import leaf, unit
 
 from .account_choice import part
 from .selecao import ROOT, function, pilot as rust_pilot
@@ -14,8 +15,9 @@ def pilot(source):
 def documents(case):
     android = ROOT / "src/subsystems/android"
     authority = android / "activity/authority"
-    source = (authority / "documents.rs").read_text()
-    parent = authority.with_suffix(".rs").read_text()
+    source = (unit("authority/documents").partition("#[cfg(test)]")[0] +
+              leaf("documents", "permissions") + leaf("documents", "picker"))
+    parent = (authority / "requests.rs").read_text()
     provider = (authority / "provider.rs").read_text()
     pilot(HARNESS.split("const VALUES:")[0]
           + f'#[path="{android}/binder/wire.rs"] mod wire;\n'
@@ -166,8 +168,8 @@ fn main(){
 """)
 
     def test_refresh(self):
-        grants = (ROOT / "src/subsystems/android/activity/authority/grants.rs").read_text()
-        methods = part(grants, "    pub(super) fn exact_alarms_allowed(", "    pub(super) fn permission_manager(")
+        grants = leaf("grants", "choices") + leaf("grants", "prompt")
+        methods = part(grants, "    pub(super) fn exact_alarms_allowed(", "\n}")
         pilot(REFRESH + methods + r"""
 }
 fn main(){
@@ -194,8 +196,8 @@ fn main(){
 
     def test_callbacks(self):
         authority = ROOT / "src/subsystems/android/activity/authority"
-        docs = (authority / "documents.rs").read_text()
-        grants = (authority / "grants.rs").read_text()
+        docs = leaf("documents", "picker")
+        grants = leaf("grants", "choices")
         pilot(CALLBACKS
               + part(docs, "    pub(super) fn document_chosen(", "    fn hand_over(")
               + part(docs, "    pub(super) fn deliver(", "\n}\n")

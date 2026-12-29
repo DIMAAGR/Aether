@@ -95,6 +95,14 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Integrated ownership review](../research/reconstrucao/metodos_e8b1e115.md).** 114 of 130 source transfers complete. Preserved 1,521 compiled test names and 22 ignored names. Feature check and four public controls passed.
+
+**2026-12-29 · [AET-253](../../tasks/253-preservacao-isolamento.md) · [WebView response isolation](../research/reconstrucao/tdd_web_page.md).** A cross-page reply no longer consumes the caller’s callback. Evidence uses controlled peers.
+
+**2026-12-29 · [AET-250](../../tasks/250-apresentacao-controle.md) · [Direct presenter test routes](../research/reconstrucao/tdd_presenter_routes.md).** Four focused controls and sixteen affected selectors passed. Preserved the ten original test names and bodies.
+
+**2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [Android ownership and WebView lifecycle](../research/reconstrucao/metodos_e8b1e115.md).** Activity, facade and WebView controls passed. Two independent provider builds reproduced the pinned DEX. No APK was installed.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Source ownership and compiled test catalog](../research/reconstrucao/metodos_d2642f2a.md).** 19 origins, 7,763 method records across four inventories. Integrated compilation and four public probes passed. All 1,521 listed tests and 22 ignored names preserved without running the legacy suite.
 
 **2026-12-29 · [AET-253](../../tasks/253-preservacao-isolamento.md) · [Manual comparison and measurement controls](../research/reconstrucao/tdd_manual_evidence.md).** Ten focused controls on synthetic inputs. No Android run or production cost measurement.

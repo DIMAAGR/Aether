@@ -16,12 +16,33 @@ def counter(source, marker, name):
     return source.replace(marker, marker + f" crate::{name}.fetch_add(1,crate::Relaxed);")
 
 
+def account_source(accounts):
+    # Project the same wire and callback slices under a single synthetic owner.
+    front = (accounts / "mod.rs").read_text()
+    protocol, discovery, session = (
+        (accounts / (name + ".rs")).read_text()
+        .replace("pub(super) fn ", "fn ").replace("pub(in super::super) fn ", "pub(super) fn ")
+        for name in ("protocol", "discovery", "session")
+    )
+    return (front[:front.index("/// What an app asked")] + protocol[:protocol.index("fn put_text")]
+            + part(front, "/// What an app asked", "/// What the app that asked")
+            + part(protocol, "fn put_text", "impl Outcome")
+            + part(front, "/// What the app that asked", "/// Who hears")
+            + part(protocol, "impl Outcome", "impl Asker")
+            + part(front, "/// Who hears", "struct Session {")
+            + protocol[protocol.index("impl Asker"):]
+            + part(front, "struct Session {", "#[derive(Default)]\npub(super) struct Sessions")
+            + discovery[discovery.index("/// A Bundle"):discovery.index("impl<A: App>")]
+            + front[front.index("/// The text under"):] + discovery[discovery.index("impl<A: App>"):].rstrip()[:-1]
+            + session[session.index("    fn open_account_session("):])
+
+
 def exercise(main):
     android = ROOT / "src/subsystems/android"
     binder = android / "binder"
     accounts = android / "activity/authority/accounts"
-    parent = accounts.with_suffix(".rs").read_text()
-    host = (binder / "host_service.rs").read_text()
+    parent = account_source(accounts)
+    host = (binder / "host_service/contract.rs").read_text()
     bundle = bundle_source(binder)
     bundle = counter(bundle, "pub(crate) fn with(&self, removed: &[&str], added: &[(&str, Extra<'_>)]) -> io::Result<Self> {", "BUILDS")
     bundle = counter(bundle, "pub(crate) fn write(&self, writer: &mut Writer) {", "COPIES")
