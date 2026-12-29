@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Borrowed UTF-16 interface tokens](../research/reconstrucao/tdd_wire_text.md).** Three new pilots passed. No transient allocation in the reserved writer or interface comparison. Ten observation, lifetime and mediation controls passed.
+
 **2026-12-28 · [AET-245](../../tasks/245-perfil-controles.md) · [Timing chart in Node](../research/reconstrucao/tdd_lab_timeline.md).** Three Node pilots passed for nine phases, missing observations and microsecond precision. No browser test.
 
 **2026-12-28 · [AET-245](../../tasks/245-perfil-controles.md) · [Independent journal samples](../research/reconstrucao/tdd_lab_binder.md).** Four synthetic cases passed. Separate budgets preserve activation samples under Binder traffic. No live profiling.

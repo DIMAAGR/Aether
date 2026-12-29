@@ -14,7 +14,7 @@ def observe(case):
     start = domain.index("        let lookup =", domain.index("let offer = if packages"))
     end = domain.index("        if let Some(capture)", start)
     wire = source("wire")
-    marker = "fn nullable_string(&mut self) -> io::Result<Option<String>> {"
+    marker = "fn nullable_utf16(&mut self) -> io::Result<Option<&'a [u8]>> {"
     assert wire.count(marker) == 1
     wire = wire.replace(marker, marker + " super::READ.fetch_add(1,super::Relaxed);")
     trace = source("first_use").replace("#[cfg(test)]\n    pub(super) fn dispatched(", "pub(super) fn dispatched(")

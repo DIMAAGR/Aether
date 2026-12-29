@@ -406,3 +406,6 @@ R165-END4	python	tests.reconstrucao.binder_release.BinderRelease.test_limit	-
 R241-SCRATCH1	python	tests.reconstrucao.scratch_privacy.ScratchPrivacy.test_terminal_privacy	-
 R241-SCRATCH2	python	tests.reconstrucao.scratch_privacy.ScratchPrivacy.test_ownership	-
 R241-SCRATCH3	python	tests.reconstrucao.scratch_privacy.ScratchPrivacy.test_direct_load	-
+R249-WIRE1	python	tests.reconstrucao.wire_text.WireText.test_writer	-
+R249-WIRE2	python	tests.reconstrucao.wire_text.WireText.test_reader	-
+R249-WIRE3	python	tests.reconstrucao.wire_text.WireText.test_interface	-

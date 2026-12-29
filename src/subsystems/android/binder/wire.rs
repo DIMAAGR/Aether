@@ -133,8 +133,9 @@ impl<'a> Reader<'a> {
         self.bytes.is_empty()
     }
 
-    /// `null` is the length -1.
-    pub(crate) fn nullable_string(&mut self) -> io::Result<Option<String>> {
+    /// Borrow the whole field before decoding so a bad surrogate leaves the
+    /// cursor after the padding, just like a malformed terminator.
+    fn nullable_utf16(&mut self) -> io::Result<Option<&'a [u8]>> {
         let units = self.i32()?;
         if units == -1 {
             return Ok(None);
@@ -148,11 +149,27 @@ impl<'a> Reader<'a> {
         if terminator != [0, 0] {
             return Err(invalid());
         }
-        let text: Vec<u16> = text
+        Ok(Some(text))
+    }
+
+    // The slice from nullable_utf16 contains whole LE units but need not be
+    // aligned for u16. Both owned text and interface tokens reject lone surrogates.
+    fn scalars(text: &[u8]) -> impl Iterator<Item = io::Result<char>> + '_ {
+        let units = text
             .chunks_exact(2)
-            .map(|unit| u16::from_le_bytes([unit[0], unit[1]]))
-            .collect();
-        String::from_utf16(&text).map(Some).map_err(|_| invalid())
+            .map(|u| u16::from_le_bytes([u[0], u[1]]));
+        char::decode_utf16(units).map(|scalar| scalar.map_err(|_| invalid()))
+    }
+
+    pub(crate) fn nullable_string(&mut self) -> io::Result<Option<String>> {
+        let Some(text) = self.nullable_utf16()? else {
+            return Ok(None);
+        };
+        let mut value = String::with_capacity(text.len() / 2);
+        for scalar in Self::scalars(text) {
+            value.push(scalar?);
+        }
+        Ok(Some(value))
     }
 
     pub(crate) fn string(&mut self) -> io::Result<String> {
@@ -269,7 +286,17 @@ impl<'a> Reader<'a> {
 
     pub(crate) fn interface(&mut self, descriptor: &str) -> io::Result<()> {
         self.take(8)?;
-        if self.i32()? as u32 != INTERFACE_HEADER || self.string()? != descriptor {
+        if self.i32()? as u32 != INTERFACE_HEADER {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        let text = self.nullable_utf16()?.ok_or_else(invalid)?;
+        let mut expected = descriptor.chars();
+        let mut matches = true;
+        // A mismatch must not hide InvalidData later in the token.
+        for scalar in Self::scalars(text) {
+            matches &= Some(scalar?) == expected.next();
+        }
+        if !matches || expected.next().is_some() {
             return Err(ErrorKind::PermissionDenied.into());
         }
         Ok(())
@@ -307,11 +334,16 @@ impl Writer {
     }
 
     pub(crate) fn string(&mut self, value: &str) -> &mut Self {
-        let units: Vec<u16> = value.encode_utf16().collect();
-        self.i32(units.len() as i32);
-        for unit in units.into_iter().chain([0]) {
+        // Backfill the UTF-16 unit count before writing the terminator.
+        // Keep an index across potential reallocations of the Parcel.
+        let start = self.bytes.len();
+        self.i32(0);
+        for unit in value.encode_utf16() {
             self.bytes.extend_from_slice(&unit.to_le_bytes());
         }
+        let count = ((self.bytes.len() - start - 4) / 2) as i32;
+        self.bytes[start..start + 4].copy_from_slice(&count.to_le_bytes());
+        self.bytes.extend_from_slice(&[0, 0]);
         self.bytes.resize(self.bytes.len().next_multiple_of(4), 0);
         self
     }
