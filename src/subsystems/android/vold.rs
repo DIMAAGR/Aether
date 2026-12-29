@@ -409,9 +409,9 @@ impl Vold<'_> {
         Ok(())
     }
 
-    fn dispatch(&mut self, call: &Call<'_>) -> Result<Writer, i32> {
+    fn dispatch(&mut self, call: &Call<'_>, out: &mut Writer) -> Result<(), i32> {
         let (flags, binder) = request(call)?;
-        let mut out = Writer::default();
+        out.i32(0);
         match call.code {
             SET_LISTENER => {
                 let handle = binder.ok_or(BAD_PARCEL)?;
@@ -529,7 +529,7 @@ impl Vold<'_> {
             }
             _ => return Err(UNSUPPORTED),
         }
-        Ok(out)
+        Ok(())
     }
 }
 
@@ -541,16 +541,15 @@ impl Service for Vold<'_> {
             0x5f4e_5446 => {
                 reply.string(DESCRIPTOR);
             }
-            _ => match self.dispatch(call) {
-                Ok(out) => {
-                    reply.i32(0);
-                    reply.bytes.extend(out.bytes);
-                }
-                Err(exception) => {
+            _ => {
+                if let Err(exception) = self.dispatch(call, &mut reply) {
+                    // Discard the success header and any partial output before
+                    // serializing the exception in the same allocation.
+                    reply.bytes.clear();
                     eprintln!("vold: rejected code={} exception={exception}", call.code);
                     reply.i32(exception).string("IVold").i32(0);
                 }
-            },
+            }
         }
         Parcel::new(reply.bytes, vec![])
     }

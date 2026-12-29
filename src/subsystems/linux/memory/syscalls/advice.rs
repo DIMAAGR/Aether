@@ -260,10 +260,9 @@ impl AddressSpace {
             else {
                 return Ok(-ENOMEM);
             };
-            if self.owned.iter().any(|m| {
-                matches!(m.backing, Backing::SharedMemory { .. })
-                    && m.range.start <= range.start
-                    && range.end <= m.range.end
+            let owner = self.mapping_at(start);
+            if owner.is_some_and(|m| {
+                matches!(m.backing, Backing::SharedMemory { .. }) && range.end <= m.range.end
             }) {
                 if flags == MS_ASYNC {
                     return Ok(0); // Linux starts nothing either.
@@ -275,50 +274,44 @@ impl AddressSpace {
                     Err(_) => -5, // EIO
                 });
             }
-        }
-        if flags == MS_SYNC && size > 0 {
-            let start = address as usize;
-            let Some(end) = start.checked_add(size as usize) else {
-                return Ok(-ENOMEM);
-            };
-            let Some(mapping) = self
-                .owned
-                .iter()
-                .find(|m| m.range.contains(&start) && end <= m.range.end)
-            else {
-                return Ok(-ENOMEM);
-            };
-            if let Some(FileView {
-                source:
-                    ViewSource::Index {
-                        _pin: pin,
-                        private_file: None,
-                        ..
-                    },
-                offset,
-                ..
-            }) = &mapping.file
-                && (mapping.backing == Backing::RecoveryIndex
-                    || matches!(mapping.backing, Backing::PendingIndex { .. })
-                        && matches!(pin.format, IndexFormat::IcingArray { .. }))
-                && pin.format != IndexFormat::Wal
-            {
-                let backed = match mapping.backing {
-                    Backing::PendingIndex { backed } => backed,
-                    _ => pin.end,
+            if flags == MS_SYNC {
+                // The checked page-rounded end above bounds the exact index write.
+                let end = start + size as usize;
+                let Some(mapping) = owner.filter(|m| end <= m.range.end) else {
+                    return Ok(-ENOMEM);
                 };
-                if offset
-                    .checked_add((end - mapping.range.start) as u64)
-                    .is_none_or(|limit| limit > backed)
+                if let Some(FileView {
+                    source:
+                        ViewSource::Index {
+                            _pin: pin,
+                            private_file: None,
+                            ..
+                        },
+                    offset,
+                    ..
+                }) = &mapping.file
+                    && (mapping.backing == Backing::RecoveryIndex
+                        || matches!(mapping.backing, Backing::PendingIndex { .. })
+                            && matches!(pin.format, IndexFormat::IcingArray { .. }))
+                    && pin.format != IndexFormat::Wal
                 {
-                    return Ok(-EINVAL);
+                    let backed = match mapping.backing {
+                        Backing::PendingIndex { backed } => backed,
+                        _ => pin.end,
+                    };
+                    if offset
+                        .checked_add((end - mapping.range.start) as u64)
+                        .is_none_or(|limit| limit > backed)
+                    {
+                        return Ok(-EINVAL);
+                    }
+                    // SAFETY: the exclusive address-space borrow keeps this entire
+                    // shared view and its inode pin live until Darwin returns.
+                    return Ok(match unsafe { file::sync_shared(start, size as usize) } {
+                        Ok(()) => 0,
+                        Err(_) => -5, // EIO
+                    });
                 }
-                // SAFETY: the exclusive address-space borrow keeps this entire
-                // shared view and its inode pin live until Darwin returns.
-                return Ok(match unsafe { file::sync_shared(start, size as usize) } {
-                    Ok(()) => 0,
-                    Err(_) => -5, // EIO
-                });
             }
         }
         if flags != 0 {
@@ -331,12 +324,7 @@ impl AddressSpace {
         // Com flags zero, Linux consulta as VMAs e não bloqueia em writeback.
         // Ausência na visão do convidado inclui regiões reservadas ao host.
         for page in (start..end).step_by(PAGE_SIZE) {
-            if !self.owned.iter().any(|m| m.range.contains(&page))
-                && self
-                    .image
-                    .binary_search_by_key(&page, |p| p.address)
-                    .is_err()
-            {
+            if !self.owns_page(page) {
                 return Ok(-ENOMEM);
             }
         }

@@ -71,7 +71,7 @@ impl Buckets {
         const LONG: i32 = 0x30;
         const OTHER: i32 = 0xc0 | 0x300 | 0x1000_0000; // direction, round, compat
         let crosses = |limits: &[i32], a: i32, b: i32| {
-            limits.iter().any(|limit| (a < *limit) != (b < *limit))
+            a != b && limits.iter().any(|limit| (a < *limit) != (b < *limit))
         };
         if !crosses(&self.horizontal, old.screen_width_dp, new.screen_width_dp)
             && !crosses(&self.vertical, old.screen_height_dp, new.screen_height_dp)
@@ -120,6 +120,10 @@ impl Sizes {
             if changed {
                 diff |= flag;
             }
+        }
+        // Buckets can only remove these three flags.
+        if diff & (CONFIG_SCREEN_LAYOUT | CONFIG_SCREEN_SIZE | CONFIG_SMALLEST_SCREEN_SIZE) == 0 {
+            return diff;
         }
         match self.buckets.iter().find(|(known, _)| *known == node) {
             Some((_, buckets)) => buckets.filter(diff, old, new),

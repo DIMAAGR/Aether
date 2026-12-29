@@ -95,6 +95,16 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Dual snapshot review](../research/reconstrucao/tdd_installed_lists.md).** Both CLI configurations and the library and test targets passed offline single-job cargo check with warnings. Receipts 020824.aO2nomKb, 020836.tZq5HD8O and 020840.nrFNazGY. Both inventories agree on 6090 decisions under src. Frozen test hash check 020726.n6DLK42j passed without running the suite.
+
+**2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [Package and session lists](../research/reconstrucao/tdd_installed_lists.md).** PV8–9 reduced unrequested projections from 12 to zero and simultaneous projected records from four to one in the fixture. The same Binder framing now serves installer sessions. INS1–5, ACX1–4 and VOLX1–3 passed in isolated probes.
+
+**2026-12-29 · [AET-247](../../tasks/247-admissao-identidade.md) · [Package snapshots and catalog](../research/reconstrucao/tdd_catalog_calls.md).** CATX1–6 passed. Merging 256 records required two fresh allocations down from 770. Five items needed five classifications down from 20, with 96 additional bytes of temporary vector capacity. SNP1–5 characterized the two snapshots separately.
+
+**2026-12-29 · [AET-250](../../tasks/250-apresentacao-controle.md) · [Queue admission and transaction callbacks](../research/reconstrucao/tdd_presentation_queue.md).** PQ1–3 passed. Rejected hits and misses preserve the three cached geometries. All 48 callback combinations matched including offsets. Credits and file references were modeled.
+
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Guest mapping windows](../research/reconstrucao/tdd_mapping_calls.md).** MC1–4 passed. The last-window query on 4096 sorted mappings used 14 comparisons and visits. The split and disjoint name models preserved owners and offsets. No guest code ran.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Runner admission, ABI text and loader](../research/reconstrucao/tdd_runner_entry.md).** ER1–4 verified one preflight per entry and one metadata query per provider. [EL1–4](../research/reconstrucao/tdd_elf_loader.md) used inert images. Sequential offline locked CLI checks 015325.ZUoyO9Ug and 015334.Behbmw73 and library/test compilation 015338.L5LrSou5 passed with warnings. Frozen hashes matched 015237.RvsOJAC6.
 
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Descriptor admission and allocation](../research/reconstrucao/tdd_descriptor_grants.md).** DG1–6 rejected guest path-only handles as private readers, preserved native offsets, and reduced visits from 2725 to 97 for a batch of 25 synthetic transfers. [FE1–4](../research/reconstrucao/tdd_file_entry.md) preserved page-bounded path reads. No real Binder exchange.

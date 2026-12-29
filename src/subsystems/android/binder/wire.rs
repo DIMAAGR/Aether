@@ -347,6 +347,42 @@ impl Writer {
         self
     }
 
+    /// Write a bounded Parcel sequence whose element count is known only
+    /// after filtering. Append each item exactly once, including duplicates.
+    /// An index stays valid even when an item grows the buffer.
+    pub(crate) fn counted<T>(
+        &mut self,
+        items: impl IntoIterator<Item = T>,
+        mut write: impl FnMut(&mut Self, T),
+    ) {
+        let at = self.bytes.len();
+        self.i32(0);
+        let mut count = 0i32;
+        for item in items {
+            write(self, item);
+            count += 1;
+        }
+        self.bytes[at..at + 4].copy_from_slice(&count.to_le_bytes());
+    }
+
+    /// Present ParceledListSlice with every element inline. Package and
+    /// installer replies use the same framing. Empty lists omit the class.
+    pub(crate) fn inline_list<T>(
+        &mut self,
+        class: &str,
+        items: impl IntoIterator<Item = T>,
+        mut write: impl FnMut(&mut Self, T),
+    ) {
+        self.i32(1);
+        self.counted(items.into_iter().enumerate(), |w, (index, item)| {
+            if index == 0 {
+                w.string(class);
+            }
+            w.i32(1);
+            write(w, item);
+        });
+    }
+
     pub(crate) fn f32(&mut self, value: f32) -> &mut Self {
         self.i32(value.to_bits() as i32)
     }

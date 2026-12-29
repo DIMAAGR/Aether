@@ -140,3 +140,7 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_descriptor_grants.md). DG1–6 e [FE1–4](../docs/research/reconstrucao/tdd_file_entry.md). Revisão em duas versões sem incluir mudanças locais. open_inner segue pendente por divergência de flags.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_runner_entry.md). ER1–4 e [EL1–4](../docs/research/reconstrucao/tdd_elf_loader.md). Compilação sem executar legado. Fila de 5923 decisões com 1632 pendências no índice e 1643 na ativa.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_mapping_calls.md). MC1–4 aprovados com janelas, nomes, proteção e msync simulados. Em 4096 mapas, consulta final de 4096 visitas para 14 comparações e visitas. Preservados offsets e referências.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_installed_lists.md). Revisões 020807.NSgG7gED e 020808.VnXtZGEj. Em src, 6090 decisões sobre 6780 métodos locais e 6769 no índice. Com Admin e Studio, 6334 decisões e 1236 ou 1225 pendentes. Verificação estática nos dois perfis da CLI e alvos de teste com avisos. Nenhuma bateria iniciada.

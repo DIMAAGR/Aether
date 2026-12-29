@@ -129,10 +129,12 @@ pub(super) struct Mapping {
 
 impl AddressSpace {
     pub(super) fn overlaps_immutable_file(&self, range: &Range<usize>) -> bool {
-        self.owned.iter().any(|m| {
-            m.range.start < range.end
-                && m.range.end > range.start
-                && matches!(
+        let first = self.owned.partition_point(|m| m.range.end <= range.start);
+        self.owned[first..]
+            .iter()
+            .take_while(|m| m.range.start < range.end)
+            .any(|m| {
+                matches!(
                     m.backing,
                     Backing::BinderReceiver
                         | Backing::PendingIndex { .. }
@@ -141,63 +143,72 @@ impl AddressSpace {
                         | Backing::ExecutableFile
                         | Backing::Relro { sealed: true }
                 )
-        })
+            })
     }
 
     pub(super) fn remove(&mut self, range: &Range<usize>) {
         // Only the sorted window that meets `range` changes; the rest of
         // `owned` keeps its place.
-        let first = self.owned.partition_point(|m| m.range.end <= range.start);
-        let last = first + self.owned[first..].partition_point(|m| m.range.start < range.end);
-        if first < last {
-            let mut kept = Vec::with_capacity(2);
-            for Mapping {
-                range: owned,
-                backing,
-                aux,
-                file,
-            } in self.owned.drain(first..last).collect::<Vec<_>>()
-            {
-                if owned.start < range.start {
-                    kept.push(Mapping {
-                        range: owned.start..range.start,
-                        backing,
-                        aux: aux.clone(),
-                        file: file.clone(),
-                    });
-                }
-                if owned.end > range.end {
-                    kept.push(Mapping {
-                        range: range.end..owned.end,
-                        backing,
-                        aux,
-                        file: file.map(|mut f| {
-                            f.offset += (range.end - owned.start) as u64;
-                            f
-                        }),
-                    });
-                }
+        let mut first = self.owned.partition_point(|m| m.range.end <= range.start);
+        let mut last = first + self.owned[first..].partition_point(|m| m.range.start < range.end);
+        if first < last && self.owned[first].range.start < range.start {
+            let left = &mut self.owned[first];
+            if left.range.end > range.end {
+                // Only a split needs two holders of the reservation and credit.
+                // Leave the original start on the suffix until offset adjustment.
+                let prefix = Mapping {
+                    range: left.range.start..range.start,
+                    backing: left.backing,
+                    aux: left.aux.clone(),
+                    file: left.file.clone(),
+                };
+                self.owned.insert(first, prefix);
+                last += 1;
+            } else {
+                left.range.end = range.start;
             }
-            self.owned.splice(first..first, kept);
+            first += 1;
+        }
+        if first < last && self.owned[last - 1].range.end > range.end {
+            last -= 1;
+            let right = &mut self.owned[last];
+            if let Some(file) = &mut right.file {
+                file.offset += (range.end - right.range.start) as u64;
+            }
+            right.range.start = range.end;
+        }
+        if first < last {
+            self.owned.drain(first..last);
         }
         self.clear_names(range);
     }
 
     pub(super) fn clear_names(&mut self, range: &Range<usize>) {
-        let mut kept = Vec::with_capacity(self.names.len());
-        for (named, name) in self.names.drain(..) {
-            if named.end <= range.start || named.start >= range.end {
-                kept.push((named, name));
-                continue;
+        // Names are disjoint but follow insertion order. At most one straddles
+        // both edges, and its suffix must remain next to the retained prefix.
+        let mut kept = 0;
+        let mut split = None;
+        self.names.retain_mut(|(named, name)| {
+            if named.start < range.end && named.end > range.start {
+                if named.start < range.start {
+                    if named.end > range.end {
+                        split = Some((kept + 1, (range.end..named.end, name.clone())));
+                    }
+                    named.end = range.start;
+                } else if named.end > range.end {
+                    named.start = range.end;
+                } else {
+                    return false;
+                }
             }
-            if named.start < range.start {
-                kept.push((named.start..range.start, name.clone()));
-            }
-            if named.end > range.end {
-                kept.push((range.end..named.end, name));
-            }
+            kept += 1;
+            true
+        });
+        if let Some((at, right)) = split {
+            self.names.insert(at, right);
+        } else if self.names.is_empty() {
+            self.names = Vec::new();
         }
-        self.names = kept;
     }
 
     pub(super) fn insert(
@@ -222,10 +233,15 @@ impl AddressSpace {
 
     /// Fim do trecho contínuo do convidado que começa em `range.start`.
     pub(super) fn mapped_prefix(&self, range: &Range<usize>) -> usize {
+        let first = self.owned.partition_point(|m| m.range.end <= range.start);
         let mut end = range.start;
-        for Mapping { range: owned, .. } in &self.owned {
-            if owned.start <= end && owned.end > end {
-                end = owned.end.min(range.end);
+        for mapping in &self.owned[first..] {
+            if mapping.range.start > end {
+                break;
+            }
+            end = mapping.range.end.min(range.end);
+            if end == range.end {
+                break;
             }
         }
         end

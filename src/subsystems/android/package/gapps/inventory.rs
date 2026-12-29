@@ -39,12 +39,12 @@ pub enum Group {
 }
 
 impl Kind {
-    fn of(path: &str, signed: impl FnOnce() -> bool) -> Self {
+    fn of(path: &str) -> Self {
         let folder = |name: &str| path.split('/').rev().skip(1).any(|part| part == name);
         let extension = path.rsplit_once('.').map_or("", |(_, extension)| extension);
         match extension {
             "apk" if folder("overlay") => Self::Overlay,
-            "apk" => Self::App { signed: signed() },
+            "apk" => Self::App { signed: false },
             "jar" if folder("framework") => Self::JavaLibrary,
             "so" if folder("lib") || folder("lib64") => Self::NativeLibrary,
             "xml" if folder("etc") => Self::Configuration,
@@ -101,7 +101,9 @@ impl Item {
         size: u64,
         content: &mut dyn Read,
     ) -> io::Result<Self> {
-        let mut scan = path.ends_with(".apk").then(SignatureScan::default);
+        // Overlays are hashed like all other files but never become candidates.
+        let kind = Kind::of(path);
+        let mut scan = matches!(kind, Kind::App { .. }).then(SignatureScan::default);
         let mut hash = Sha256::new();
         let mut buffer = vec![0; CHUNK];
         loop {
@@ -122,7 +124,9 @@ impl Item {
             path: path.to_owned(),
             size,
             sha256: digest_hex(&hash.finalize()),
-            kind: Kind::of(path, || scan.is_some_and(|scan| scan.finish())),
+            kind: scan.map_or(kind, |scan| Kind::App {
+                signed: scan.finish(),
+            }),
         })
     }
 
@@ -206,17 +210,16 @@ impl Inventory {
 
 /// Keeps one of each file. The same path with other content is refused: no
 /// reader could tell which of them the package means.
-pub(super) fn merge(items: Vec<Item>) -> Result<Vec<Item>, GappsError> {
-    let mut known: HashMap<(String, String), String> = HashMap::with_capacity(items.len());
-    let mut out = Vec::with_capacity(items.len());
-    for item in items {
-        let key = (item.component.clone(), item.path.clone());
-        match known.get(&key) {
-            None => {
-                known.insert(key, item.sha256.clone());
-                out.push(item);
-            }
-            Some(sha256) if *sha256 == item.sha256 => {}
+pub(super) fn merge(mut items: Vec<Item>) -> Result<Vec<Item>, GappsError> {
+    // Borrow the keys only during validation. Retain in source order once
+    // the map has gone away so no reference survives a move within items.
+    let mut known = HashMap::with_capacity(items.len());
+    let mut keep = Vec::with_capacity(items.len());
+    for item in &items {
+        let key = (item.component.as_str(), item.path.as_str());
+        match known.insert(key, item.sha256.as_str()) {
+            None => keep.push(true),
+            Some(sha256) if sha256 == item.sha256 => keep.push(false),
             Some(_) => {
                 return Err(GappsError::new(
                     ErrorKind::Conflict,
@@ -228,5 +231,8 @@ pub(super) fn merge(items: Vec<Item>) -> Result<Vec<Item>, GappsError> {
             }
         }
     }
-    Ok(out)
+    drop(known);
+    let mut keep = keep.into_iter();
+    items.retain(|_| keep.next().expect("one decision per item"));
+    Ok(items)
 }

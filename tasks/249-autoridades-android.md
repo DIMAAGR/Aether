@@ -79,3 +79,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_neighbor_authority.md). NBR1–6 reduziram consultas, preservando a decisão, e corrigiram a soma de referências saturadas. NBR7 diagnóstico pendente no broker.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_android_inputs.md). AIN1–8, [PV1–7](../docs/research/reconstrucao/tdd_package_visibility.md), [ASE1–6](../docs/research/reconstrucao/tdd_activity_session.md). Fila Web zerou na desconexão. ASE6 identificou falta de forget explícito na drenagem. Sem prova de retenção após término do endpoint.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_installed_lists.md). PV8–9 aprovados e PV6 repetido. Listas de pacotes e sessões compartilham o Writer. [INS1–5](../docs/research/reconstrucao/tdd_installer_snapshots.md), [ACX1–4](../docs/research/reconstrucao/tdd_authority_calls.md) e [VOLX1–3](../docs/research/reconstrucao/tdd_volume_calls.md) aprovados nos pilotos. Sem alegação de paginação, compatibilidade integrada ou alteração nas regras de identidade.

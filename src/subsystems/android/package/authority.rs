@@ -189,6 +189,22 @@ pub(crate) struct Installed {
 }
 
 impl Installed {
+    /// Both PackageInfo routes project certificates only after visibility
+    /// and admission have selected the package. This read-only projection
+    /// is never evidence for identity checks or installation.
+    fn reported_signing(
+        &self,
+        flags: i64,
+        microg_compat_enabled: bool,
+    ) -> Option<parcel_info::SigningInfo> {
+        if !parcel_info::PackageInfo::requests_signing(flags) {
+            return None;
+        }
+        self.signing.as_ref().map(|signing| {
+            super::microg::effective_signing(microg_compat_enabled, &self.manifest.package, signing)
+        })
+    }
+
     pub(crate) fn application_info(
         &self,
         flags: i64,
@@ -825,19 +841,7 @@ impl PackageAuthority {
             {
                 return Ok(parcel_info::package_reply(None));
             }
-            // This is the read-only certificate projection for PackageInfo.
-            // Admission and visibility have already selected the installed package.
-            let effective = package
-                .signing
-                .as_ref()
-                .filter(|_| parcel_info::PackageInfo::requests_signing(flags))
-                .map(|signing| {
-                    super::microg::effective_signing(
-                        self.microg_compat_enabled,
-                        &package.manifest.package,
-                        signing,
-                    )
-                });
+            let effective = package.reported_signing(flags, self.microg_compat_enabled);
             app_info::complete(
                 &mut info,
                 &package.manifest,

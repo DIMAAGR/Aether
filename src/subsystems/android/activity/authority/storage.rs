@@ -205,7 +205,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                     && let Some(below) = own_directory(&path, package)
                 {
                     check()?;
-                    make_all(root, &below)
+                    make_all(root, below)
                         .map_err(|error| unanswered(format!("mkdirs {path}: {error}")))?;
                     return Ok(());
                 }
@@ -230,15 +230,24 @@ impl<A: App> ActivityAuthority<'_, A> {
 }
 
 /// The components below the mount of a directory of the calling app itself.
-fn own_directory<'a>(path: &'a str, package: &str) -> Option<Vec<&'a str>> {
+fn own_directory<'a>(path: &'a str, package: &str) -> Option<std::str::Split<'a, char>> {
     let rest = path.strip_prefix(EMULATED)?.strip_prefix('/')?;
-    let parts: Vec<&str> = rest.trim_end_matches('/').split('/').collect();
-    let own = matches!(parts.as_slice(), ["Android", "data" | "media" | "obb", owner, ..] if *owner == package);
-    let plain = |part: &&str| !matches!(*part, "" | "." | "..");
-    (own && parts.iter().all(plain)).then_some(parts)
+    let parts = rest.trim_end_matches('/').split('/');
+    // Validate the entire suffix before the first mkdir. Both cursors borrow
+    // the same immutable parcel string, so validation survives the lease check.
+    let mut check = parts.clone();
+    if check.next()? != "Android"
+        || !matches!(check.next()?, "data" | "media" | "obb")
+        || check.next()? != package
+        || matches!(package, "" | "." | "..")
+        || check.any(|part| matches!(part, "" | "." | ".."))
+    {
+        return None;
+    }
+    Some(parts)
 }
 
-fn make_all(root: &File, below: &[&str]) -> io::Result<()> {
+fn make_all<'a>(root: &File, below: impl Iterator<Item = &'a str>) -> io::Result<()> {
     let mut directory = private_files::open_directory(root, b"0")?;
     for part in below {
         match private_files::make_directory(&directory, part.as_bytes()) {

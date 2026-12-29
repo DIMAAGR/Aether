@@ -694,17 +694,7 @@ impl Queue {
                 }
                 // The Binder loan ends with this call. Own one read-only
                 // descriptor per allocation, independently of frame count.
-                let file = Arc::new(reader.try_clone()?);
-                self.cache.insert(
-                    frame.buffer,
-                    Cached {
-                        format: frame.format,
-                        size,
-                        file: Arc::clone(&file),
-                        credit: credit.clone(),
-                    },
-                );
-                file
+                Arc::new(reader.try_clone()?)
             } else {
                 let entry = self
                     .cache
@@ -714,6 +704,21 @@ impl Queue {
                 credit = entry.credit.clone();
                 Arc::clone(&entry.file)
             };
+            // Resolve once on arrival, before the producer can reuse the buffer.
+            // A failed resolution must neither retain new rights nor promote
+            // an existing entry at the expense of an admitted size.
+            frame.slot = resolve(&frame, &file)?;
+            if source.is_some() {
+                self.cache.insert(
+                    frame.buffer,
+                    Cached {
+                        format: frame.format,
+                        size,
+                        file: Arc::clone(&file),
+                        credit: credit.clone(),
+                    },
+                );
+            }
             // Android can return to a previous allocation without sending
             // its descriptor again. Keep at most three size sets per layer.
             // In-flight frames hold independent rights until their receipt.
@@ -728,10 +733,6 @@ impl Queue {
         } else {
             Arc::new(source.ok_or(io::ErrorKind::PermissionDenied)?.try_clone()?)
         };
-        // Read once, on arrival. The producer can write to its buffer later.
-        if matches!(frame.format, 1 | 2) {
-            frame.slot = resolve(&frame, &file)?;
-        }
         let dropped = self.supersede(&mut frame);
         self.charges.insert(frame.buffer, credit);
         self.frames.push_back((frame, file));
@@ -1129,24 +1130,29 @@ pub(super) fn stats(
     latch: i64,
     commit: bool,
 ) -> Option<Parcel> {
-    let ids: Vec<_> = frame
+    let mut ids = frame
         .callbacks
         .iter()
         .filter(|(_, kind)| *kind == i32::from(commit))
-        .collect();
-    if ids.is_empty() {
-        return None;
-    }
+        .peekable();
+    ids.peek()?;
     let mut w = Writer::default();
     let mut offsets = Vec::new();
     w.interface("android.gui.ITransactionComposerListener");
-    w.i32(1).i32(1).i32(1).i32(ids.len() as i32);
-    for &(id, kind) in ids {
+    w.i32(1).i32(1).i32(1);
+    w.counted(ids, |w, &(id, kind)| {
         w.i32(1).i64(id).i32(kind);
-    }
+    });
     w.i64(latch).i32(0).i32(1).i32(1);
     push_binder(&mut w, &mut offsets, layer.binder());
     let (buffer, number) = previous.unwrap_or_default();
+    // The previous number is also sent independently of the release pair.
+    let (released_buffer, released_number) = if release && !commit {
+        (buffer as i64, number)
+    } else {
+        (0, 0)
+    };
+    let period = Refresh::DEFAULT.period();
     w.i32(0)
         .i64(-1)
         .i32(0)
@@ -1157,14 +1163,14 @@ pub(super) fn stats(
         .i64(number)
         .i32(0)
         .i64(0)
-        .i64(Refresh::DEFAULT.period())
-        .i64(Refresh::DEFAULT.period())
+        .i64(period)
+        .i64(period)
         .i64(latch)
         .i64(0)
         .i32(0)
         .i32(1)
-        .i64(if commit || !release { 0 } else { buffer as i64 })
-        .i64(if commit || !release { 0 } else { number });
+        .i64(released_buffer)
+        .i64(released_number);
     Some(Parcel::new(w.bytes, offsets))
 }
 

@@ -32,18 +32,26 @@ impl Identity {
             mode,
             label,
         } = self;
-        format!("{uid} {gid} {mode:o} {label}").into_bytes()
+        use std::fmt::Write;
+        // Two decimal u32s, one octal u32 and three separators.
+        const HEADER_MAX: usize = 10 + 10 + 11 + 3;
+        let mut record = String::with_capacity(HEADER_MAX + label.len());
+        write!(&mut record, "{uid} {gid} {mode:o} {label}").expect("writing to String");
+        record.into_bytes()
     }
 
     pub(crate) fn decode(bytes: &[u8]) -> Option<Self> {
         let mut words = std::str::from_utf8(bytes).ok()?.split(' ');
-        let identity = Self {
-            uid: words.next()?.parse().ok()?,
-            gid: words.next()?.parse().ok()?,
-            mode: u32::from_str_radix(words.next()?, 8).ok()?,
-            label: words.next()?.to_owned(),
-        };
-        words.next().is_none().then_some(identity)
+        let uid = words.next()?.parse().ok()?;
+        let gid = words.next()?.parse().ok()?;
+        let mode = u32::from_str_radix(words.next()?, 8).ok()?;
+        let label = words.next()?;
+        words.next().is_none().then(|| Self {
+            uid,
+            gid,
+            mode,
+            label: label.to_owned(),
+        })
     }
 
     fn recorded(value: Option<Vec<u8>>) -> io::Result<Self> {

@@ -147,7 +147,6 @@ pub(super) fn status_fill_intent(
     package_name: Option<&str>,
     preapproval: Option<i32>,
 ) -> Option<Intent> {
-    const BUNDLE_MAGIC: i32 = 0x4C44_4E42;
     const VAL_STRING: i32 = 0;
     const VAL_INTEGER: i32 = 1;
     const VAL_BOOLEAN: i32 = 9;
@@ -169,13 +168,9 @@ pub(super) fn status_fill_intent(
         body.string(EXTRA_LEGACY_STATUS).i32(VAL_INTEGER).i32(legacy);
         body.string(EXTRA_PRE_APPROVAL).i32(VAL_BOOLEAN).i32(1);
     }
-    let mut parcel = Writer::default();
-    parcel.i32(body.bytes.len() as i32).i32(BUNDLE_MAGIC);
-    parcel.bytes.extend_from_slice(&body.bytes);
-    let extras = crate::android::binder::bundle::PrivateExtras::read(&mut Reader::new(
-        &parcel.bytes,
-    ))
-    .ok()??;
+    // The local body has no Binder objects. Apply the body and size checks
+    // directly, without wrapping and reading a second parcel.
+    let extras = PrivateExtras::from_body_with_objects(&body.bytes, &[]).ok()?;
     Some(Intent {
         extras: Some(extras),
         ..Default::default()
@@ -496,7 +491,12 @@ impl Session {
     ) -> io::Result<Self> {
         let mut entropy = [0u8; 12];
         crate::platforms::process::entropy(&mut entropy)?;
-        let hex: String = entropy.iter().map(|b| format!("{b:02x}")).collect();
+        use std::fmt::Write as _;
+        // The staging name needs every byte, including leading zeros.
+        let mut hex = String::with_capacity(entropy.len() * 2);
+        for b in entropy {
+            write!(hex, "{b:02x}").expect("writing into a String");
+        }
         let staging = parent.join(format!("{STAGING_PREFIX}{id}-{hex}"));
         DirBuilder::new().mode(0o700).create(&staging)?;
         Ok(Self {
@@ -809,19 +809,15 @@ impl PackageInstaller {
     }
 
     fn write_session_slice(&self, reply: &mut Writer, installer_package: &str) {
-        let matching: Vec<&Session> = self
+        let matching = self
             .sessions
             .values()
-            .filter(|s| s.installer_package == installer_package)
-            .collect();
-        reply.i32(1).i32(matching.len() as i32);
-        if !matching.is_empty() {
-            reply.string("android.content.pm.PackageInstaller$SessionInfo");
-        }
-        for session in matching {
-            reply.i32(1);
-            session.write_info(reply);
-        }
+            .filter(|s| s.installer_package == installer_package);
+        reply.inline_list(
+            "android.content.pm.PackageInstaller$SessionInfo",
+            matching,
+            |w, session| session.write_info(w),
+        );
     }
 }
 
@@ -1774,6 +1770,12 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// `sendOnUserActionRequired`.
     fn deliver_question(&mut self, id: i32) {
+        let receiver = self.installer.sessions.get(&id).and_then(|s| s.status_receiver);
+        // Keep the missing-receiver diagnostic without building a nested Intent.
+        if receiver.is_none() {
+            self.send_status(None, None);
+            return;
+        }
         let mut extras = Writer::default();
         bundle::write(&mut extras, vec![(EXTRA_SESSION_ID, Reply::Integer(id))]);
         let question = Intent {
@@ -1782,17 +1784,16 @@ impl<A: App> ActivityAuthority<'_, A> {
             extras: PrivateExtras::read(&mut Reader::new(&extras.bytes)).ok().flatten(),
             ..Default::default()
         };
-        let receiver = self.installer.sessions.get(&id).and_then(|s| s.status_receiver);
         self.send_status(receiver, question_fill_intent(id, &question));
     }
 
     fn deliver_status(&mut self, id: i32, status: i32, message: Option<&str>) {
         let Some((receiver, pkg)) = self.installer.sessions.get(&id).and_then(|s| {
-            Some((s.status_receiver?, s.params.app_package_name.clone()))
+            Some((s.status_receiver?, s.params.app_package_name.as_deref()))
         }) else {
             return;
         };
-        let fill = status_fill_intent(id, status, message, pkg.as_deref(), None);
+        let fill = status_fill_intent(id, status, message, pkg, None);
         self.send_status(Some(receiver), fill);
     }
 

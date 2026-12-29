@@ -45,9 +45,16 @@ impl Kind {
     }
 }
 
-fn list<T>(items: impl IntoIterator<Item = T>, one: impl Fn(T) -> String) -> String {
-    let items: Vec<String> = items.into_iter().map(one).collect();
-    format!("[{}]", items.join(","))
+// Stream each array into the final document, including nested alternatives.
+fn list<T>(out: &mut String, items: impl IntoIterator<Item = T>, one: impl Fn(&mut String, T)) {
+    out.push('[');
+    for (index, item) in items.into_iter().enumerate() {
+        if index != 0 {
+            out.push(',');
+        }
+        one(out, item);
+    }
+    out.push(']');
 }
 
 fn properties(p: &Properties) -> String {
@@ -83,35 +90,51 @@ fn amount(bytes: u64) -> String {
 
 impl Inventory {
     pub fn to_json(&self) -> String {
-        let items = list(&self.items, |item| {
-            let signed = match item.kind {
-                Kind::App { signed } => format!(",\"signingBlock\":{signed}"),
-                _ => String::new(),
-            };
-            format!(
-                "{{\"component\":{},\"path\":{},\"size\":{},\"sha256\":{},\"kind\":{}{signed},\"group\":{},\"reason\":{}}}",
+        let mut out = format!(
+            "{{\"format\":1,\"distribution\":{},\"sha256\":{},\"size\":{},\"opened\":{},\"components\":",
+            properties(&self.properties),
+            quoted(&self.sha256),
+            self.size,
+            self.opened()
+        );
+        list(&mut out, &self.components, |out, c| {
+            out.push_str(&component(c))
+        });
+        out.push_str(",\"items\":");
+        list(&mut out, &self.items, |out, item| {
+            let _ = write!(
+                out,
+                "{{\"component\":{},\"path\":{},\"size\":{},\"sha256\":{},\"kind\":{}",
                 quoted(&item.component),
                 quoted(&item.path),
                 item.size,
                 quoted(&item.sha256),
-                quoted(item.kind.id()),
+                quoted(item.kind.id())
+            );
+            if let Kind::App { signed } = item.kind {
+                let _ = write!(out, ",\"signingBlock\":{signed}");
+            }
+            let _ = write!(
+                out,
+                ",\"group\":{},\"reason\":{}}}",
                 quoted(item.kind.group().id()),
                 quoted(item.kind.reason())
-            )
+            );
         });
-        let alternatives = list(self.alternatives(), |(place, items)| {
-            let items = list(items, |i| quoted(&format!("{}/{}", i.component, i.path)));
-            format!("{{\"place\":{},\"items\":{items}}}", quoted(place))
+        out.push_str(",\"alternatives\":");
+        list(&mut out, self.alternatives(), |out, (place, items)| {
+            let _ = write!(out, "{{\"place\":{},\"items\":", quoted(place));
+            list(out, items, |out, i| {
+                out.push_str(&quoted(&format!("{}/{}", i.component, i.path)))
+            });
+            out.push('}');
         });
-        format!(
-            "{{\"format\":1,\"distribution\":{},\"sha256\":{},\"size\":{},\"opened\":{},\"components\":{},\"items\":{items},\"alternatives\":{alternatives},\"outside\":{}}}",
-            properties(&self.properties),
-            quoted(&self.sha256),
-            self.size,
-            self.opened(),
-            list(&self.components, component),
-            list(&self.outside, |name| quoted(name)),
-        )
+        out.push_str(",\"outside\":");
+        list(&mut out, &self.outside, |out, name| {
+            out.push_str(&quoted(name))
+        });
+        out.push('}');
+        out
     }
 
     pub fn to_text(&self) -> String {
@@ -129,10 +152,15 @@ impl Inventory {
             amount(self.size),
             amount(self.opened())
         );
+        // Group is a dense fieldless enum. Use its slot only for storage:
+        // GROUPS controls presentation order. Drop each bucket after writing
+        // so none of its references overlap the alternatives index.
+        let mut groups = GROUPS.map(|_| Vec::new());
+        for item in &self.items {
+            groups[item.kind.group() as usize].push(item);
+        }
         for group in GROUPS {
-            let mut items: Vec<_> = (self.items.iter())
-                .filter(|item| item.kind.group() == group)
-                .collect();
+            let mut items = std::mem::take(&mut groups[group as usize]);
             if items.is_empty() {
                 continue;
             }
@@ -140,8 +168,9 @@ impl Inventory {
             items.sort_by_key(|item| item.kind.reason());
             let mut last = "";
             for item in items {
-                if last != item.kind.reason() {
-                    last = item.kind.reason();
+                let reason = item.kind.reason();
+                if last != reason {
+                    last = reason;
                     let _ = writeln!(out, "  {last}");
                 }
                 let _ = writeln!(

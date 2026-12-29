@@ -100,17 +100,30 @@ fn descriptor(r: &mut Reader<'_>) -> io::Result<Option<Layout>> {
         let usage = r.i64()?;
         let reserved = r.i64()?;
         let options = r.i32()?;
-        if !(1..=16384).contains(&width) || !(1..=16384).contains(&height)
-            || layers != 1 || pixel_bytes(format).is_none()
-            || usage == 0 || usage & !USAGES != 0 || reserved != 0 || options != 0 || !r.is_empty()
+        if (1..=16384).contains(&width)
+            && (1..=16384).contains(&height)
+            && layers == 1
+            && let Some(bytes) = pixel_bytes(format)
+            && usage != 0
+            && usage & !USAGES == 0
+            && reserved == 0
+            && options == 0
+            && r.is_empty()
         {
-            eprintln!("allocator: unsupported {width}x{height} layers={layers} format={format} usage={usage:#x} reserved={reserved} options={options}");
-            return Ok(None);
+            // Rows of a multiple of four pixels, as in the measured M3 profile.
+            let stride = (width + 3) & !3;
+            let size = stride as u64 * height as u64 * bytes;
+            return Ok(valid_buffer_size(size).then_some(Layout {
+                width,
+                height,
+                stride,
+                format,
+                usage: usage as i32,
+                size,
+            }));
         }
-        // Rows of a multiple of four pixels, as in the measured M3 profile.
-        let stride = (width + 3) & !3;
-        let size = stride as u64 * height as u64 * pixel_bytes(format).unwrap_or(4);
-        Ok(valid_buffer_size(size).then_some(Layout { width, height, stride, format, usage: usage as i32, size }))
+        eprintln!("allocator: unsupported {width}x{height} layers={layers} format={format} usage={usage:#x} reserved={reserved} options={options}");
+        Ok(None)
     })
 }
 
@@ -200,6 +213,20 @@ impl Allocator {
         }
         let mut input = Reader::new(call.parcel);
         input.interface(DESCRIPTOR).map_err(|_| (SECURITY, 0))?;
+        // allocate owns the entire reply, including status and object offsets.
+        if call.code == 2 {
+            let layout = descriptor(&mut input).map_err(|_| (BAD_PARCEL, 0))?;
+            let count = input.i32().map_err(|_| (BAD_PARCEL, 0))?;
+            if !input.is_empty() {
+                return Err((BAD_PARCEL, 0));
+            }
+            let Some(layout) = layout.filter(|_| count == 1) else {
+                return Err((SERVICE_SPECIFIC, UNSUPPORTED_DESCRIPTOR));
+            };
+            return self
+                .allocate(layout, call.uid == 10009)
+                .map_err(|_| (SERVICE_SPECIFIC, NO_RESOURCES));
+        }
         reply.i32(0);
         match call.code {
             0x00ff_ffff => {
@@ -217,19 +244,6 @@ impl Allocator {
                         .map_err(|_| (BAD_PARCEL, 0))?
                         .is_some(),
                 ));
-            }
-            2 => {
-                let layout = descriptor(&mut input).map_err(|_| (BAD_PARCEL, 0))?;
-                let count = input.i32().map_err(|_| (BAD_PARCEL, 0))?;
-                if !input.is_empty() {
-                    return Err((BAD_PARCEL, 0));
-                }
-                let Some(layout) = layout.filter(|_| count == 1) else {
-                    return Err((SERVICE_SPECIFIC, UNSUPPORTED_DESCRIPTOR));
-                };
-                return self
-                    .allocate(layout, call.uid == 10009)
-                    .map_err(|_| (SERVICE_SPECIFIC, NO_RESOURCES));
             }
             _ => return Err((UNSUPPORTED, 0)),
         }

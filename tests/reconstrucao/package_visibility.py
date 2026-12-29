@@ -14,6 +14,13 @@ def region(text, start, stop):
     return text[first:text.index(stop, first)]
 
 
+def projection():
+    if "fn reported_signing(" not in AUTH:
+        return ""
+    body = region(AUTH, "    fn reported_signing(", "\n    }") + "\n    }"
+    return "impl Installed {\n" + body.replace("super::microg::", "microg::") + "\n}"
+
+
 class PackageVisibility(unittest.TestCase):
     def test_providers(self):
         src = (PACKAGE/"app_provider.rs").read_text()
@@ -209,9 +216,9 @@ mod microg{
     }
 }
 fn unsupported(s:&str)->io::Error{io::Error::new(io::ErrorKind::Unsupported,s.to_owned())}
-mod parcel_info{pub use super::PackageInfo;pub fn package_reply(_:Option<&PackageInfo>)->Option<PackageInfo>{None}}
+mod parcel_info{pub type SigningInfo=super::SigningInfo;pub use super::PackageInfo;pub fn package_reply(_:Option<&PackageInfo>)->Option<PackageInfo>{None}}
 '''
-              + helper.replace("pub(in crate::subsystems::android::package) ","") + r'''
+              + projection() + helper.replace("pub(in crate::subsystems::android::package) ","") + r'''
 impl Authority{
 fn project(&self,package:&Installed,flags:i64,factory:bool,system:bool)->io::Result<Option<PackageInfo>>{
     let mut info=PackageInfo{application_info:Some(App{flags:i32::from(system)}),signature:None,signing:None};

@@ -117,6 +117,10 @@ fn tag(body: &str) -> io::Result<Token> {
         return Err(invalid("bad element name"));
     }
     let mut rest = body[split..].trim_start();
+    // Keep short tags allocation-free beyond the token itself. Large tags
+    // index only their tail, borrowing keys from the XML, not the growing Vec.
+    const INLINE: usize = 8;
+    let mut extra = BTreeSet::new();
     let mut attributes = Vec::new();
     while !rest.is_empty() {
         let eq = rest
@@ -139,7 +143,12 @@ fn tag(body: &str) -> io::Result<Token> {
         if raw.contains('<') {
             return Err(invalid("'<' in attribute"));
         }
-        if attributes.iter().any(|(k, _): &(String, String)| k == key) {
+        if attributes
+            .iter()
+            .take(INLINE)
+            .any(|(k, _): &(String, String)| k == key)
+            || (attributes.len() >= INLINE && !extra.insert(key))
+        {
             return Err(invalid("duplicate attribute"));
         }
         attributes.push((key.to_owned(), unescape(raw)?));
@@ -335,48 +344,51 @@ impl Collector {
                         };
                         // Only the reviewed system partition supplies
                         // platform rules. APEX permissions do not set GIDs.
-                        match (name.as_str(), get("name")) {
+                        match name.as_str() {
                             #[cfg(any(test, feature = "keystore"))]
-                            ("library" | "apex-library", name) => {
+                            "library" | "apex-library" => {
                                 // Record every potentially available Java
                                 // library and its declared guest file path.
-                                match (name, get("file")) {
+                                match (get("name"), get("file")) {
                                     (Some(name), Some(file))
                                         if !name.is_empty() && !file.is_empty() =>
                                     {
-                                        self.libraries
-                                            .insert(name.to_owned(), file.to_owned());
+                                        self.libraries.insert(name.to_owned(), file.to_owned());
                                     }
                                     _ => self.incomplete_library_config = true,
                                 }
                             }
-                            ("group", _) if partition == Partition::Platform => {
+                            "group" if partition == Partition::Platform => {
                                 self.has_permission_groups = true;
                             }
-                            ("feature", Some(feature)) => {
-                                // XmlUtils.readIntAttribute: absent or bad is 0.
-                                let version =
-                                    get("version").and_then(|v| v.parse().ok()).unwrap_or(0);
-                                if !self.low_ram || get("notLowRam") != Some("true") {
-                                    self.add(feature, version);
+                            "feature" => {
+                                if let Some(feature) = get("name") {
+                                    // XmlUtils.readIntAttribute: absent or bad is 0.
+                                    let version =
+                                        get("version").and_then(|v| v.parse().ok()).unwrap_or(0);
+                                    if !self.low_ram || get("notLowRam") != Some("true") {
+                                        self.add(feature, version);
+                                    }
                                 }
                             }
-                            ("unavailable-feature", Some(feature)) => {
-                                self.unavailable.insert(feature.to_owned());
+                            "unavailable-feature" => {
+                                if let Some(feature) = get("name") {
+                                    self.unavailable.insert(feature.to_owned());
+                                }
                             }
-                            ("split-permission", Some(permission))
-                                if partition == Partition::Platform && !empty =>
-                            {
-                                // A bad targetSdk skips the element.
-                                let target_sdk = match get("targetSdk") {
-                                    None | Some("") => Some(CUR_DEVELOPMENT + 1),
-                                    Some(value) => value.parse().ok(),
-                                };
-                                split = target_sdk.map(|target_sdk| SplitPermission {
-                                    split: permission.to_owned(),
-                                    new: Vec::new(),
-                                    target_sdk,
-                                });
+                            "split-permission" if partition == Partition::Platform && !empty => {
+                                if let Some(permission) = get("name") {
+                                    // A bad targetSdk skips the element.
+                                    let target_sdk = match get("targetSdk") {
+                                        None | Some("") => Some(CUR_DEVELOPMENT + 1),
+                                        Some(value) => value.parse().ok(),
+                                    };
+                                    split = target_sdk.map(|target_sdk| SplitPermission {
+                                        split: permission.to_owned(),
+                                        new: Vec::new(),
+                                        target_sdk,
+                                    });
+                                }
                             }
                             _ => {}
                         }
@@ -453,7 +465,9 @@ impl Collector {
         }
         let mut resolved = Vec::new();
         for request in &requests {
-            if let Some(path) = self.libraries.get(&request.name)
+            // An unstaged declaration still matters for optional libraries.
+            let declared = self.libraries.get(&request.name);
+            if let Some(path) = declared
                 && staged_system_jars.contains(&path.as_str())
             {
                 resolved.push(ResolvedJavaLibrary {
@@ -471,9 +485,7 @@ impl Collector {
             if NOT_CARRIED.contains(&request.name.as_str()) {
                 continue;
             }
-            if self.libraries.contains_key(&request.name)
-                || provided_by_image.contains(&request.name)
-            {
+            if declared.is_some() || provided_by_image.contains(&request.name) {
                 return Err(unsupported(format!(
                     "biblioteca Java opcional declarada pela imagem sem contrato de classloader: {}",
                     request.name

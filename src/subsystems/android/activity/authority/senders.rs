@@ -88,13 +88,19 @@ impl Senders {
         if !(-1..=64).contains(&count) {
             return Err(malformed(io::ErrorKind::InvalidData.into()));
         }
-        let mut intents = Vec::new();
+        // Only the final position enters the key, even if null. Mutability
+        // checks cover every position and still follow full request validation.
+        let mut intent = None;
+        let mut implicit = false;
         for _ in 0..count {
-            intents.push(match request.i32().map_err(malformed)? {
+            intent = match request.i32().map_err(malformed)? {
                 0 => None,
                 1 => Some(Intent::read_pending(request).map_err(malformed)?),
                 _ => return Err(malformed(io::ErrorKind::InvalidData.into())),
-            });
+            };
+            implicit |= intent
+                .as_ref()
+                .is_some_and(|item| item.component.is_none() && item.package.is_none());
         }
         let types = request.i32().map_err(malformed)?;
         if types >= 0 && types != count {
@@ -123,10 +129,6 @@ impl Senders {
                 "PendingIntent outside the admitted session".into(),
             ));
         }
-        let implicit = intents
-            .iter()
-            .flatten()
-            .any(|intent| intent.component.is_none() && intent.package.is_none());
         if implicit
             && target_sdk >= UPSIDE_DOWN_CAKE
             && flags & (FLAG_MUTABLE | FLAG_NO_CREATE | FLAG_ALLOW_UNSAFE_IMPLICIT_INTENT)
@@ -136,7 +138,6 @@ impl Senders {
                 "a mutable PendingIntent needs an explicit Intent from target 34",
             ));
         }
-        let mut intent = intents.pop().flatten();
         let sent = intent.clone().unwrap_or_default();
         if let Some(intent) = &mut intent {
             // The parcelled form of the same URI may differ. filterEquals ignores flags and extras, and a package that only

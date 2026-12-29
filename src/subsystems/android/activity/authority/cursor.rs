@@ -34,47 +34,66 @@ fn room(row: &[Value]) -> usize {
     })
 }
 
+#[derive(Default)]
+struct Window {
+    held: usize,
+    bytes: usize,
+}
+
+impl Window {
+    // Admission checks even rows beyond the first window. Later reads need
+    // only the contiguous prefix that fits, never a smaller row after a gap.
+    fn measure(rows: &[Row], validate_all: bool) -> Option<Self> {
+        let mut window = Self::default();
+        for (index, row) in rows.iter().enumerate() {
+            let size = room(row);
+            if size > WINDOW {
+                return None;
+            }
+            if window.held == index && size <= WINDOW - window.bytes {
+                window.bytes += size;
+                window.held += 1;
+            } else if !validate_all {
+                break;
+            }
+        }
+        Some(window)
+    }
+}
+
 /// `CursorWindow::writeToParcel`, inline. Strings grow from the start and the
 /// slots from the end, the first column of the first row last.
-fn push_window(reply: &mut Writer, rows: &[Row], columns: usize, start: usize) {
-    let mut size = 0;
-    let held = (rows.iter().skip(start))
-        .take_while(|row| {
-            size += room(row);
-            size <= WINDOW
-        })
-        .count();
-    let (mut data, mut slots) = (Vec::new(), Vec::new());
-    for value in rows.iter().skip(start).take(held).flatten() {
+fn push_window(reply: &mut Writer, rows: &[Row], columns: usize, start: usize, window: Window) {
+    let len = window.bytes.next_multiple_of(4);
+    (reply.i32(start as i32).string8(Some("aether")))
+        .i32(window.held as i32)
+        .i32(columns as i32)
+        .i32(len as i32)
+        .i32(0);
+    let base = reply.bytes.len();
+    // Zero fill supplies every string terminator, padding and unused slot tail.
+    reply.bytes.resize(base + len, 0);
+    let data = &mut reply.bytes[base..];
+    let (mut front, mut back) = (0, len);
+    for value in rows.iter().take(window.held).flatten() {
         let (kind, value) = match value {
             Value::Null => (0i32, 0),
             Value::Integer(value) => (1, *value as u64),
             Value::Real(value) => (2, value.to_bits()),
             Value::Text(text) => {
-                let at = data.len() as u64;
-                data.extend_from_slice(text.as_bytes());
-                data.push(0);
+                let at = front as u64;
+                data[front..front + text.len()].copy_from_slice(text.as_bytes());
+                front += text.len() + 1;
                 (3, at | (text.len() as u64 + 1) << 32)
             }
         };
-        let mut slot = [0u8; SLOT];
+        back -= SLOT;
+        let slot = &mut data[back..back + SLOT];
         slot[..4].copy_from_slice(&kind.to_le_bytes());
         slot[4..12].copy_from_slice(&value.to_le_bytes());
-        slots.push(slot);
     }
-    data.resize(data.len().next_multiple_of(4), 0);
-    for slot in slots.iter().rev() {
-        data.extend_from_slice(slot);
-    }
-    (reply.i32(start as i32).string8(Some("aether")))
-        .i32(held as i32)
-        .i32(columns as i32)
-        .i32(data.len() as i32)
-        .i32(0);
-    reply.bytes.extend_from_slice(&data);
 }
 
-/// The cursors that the app has not closed.
 #[derive(Default)]
 pub(super) struct Cursors {
     open: Vec<(u64, usize, Vec<Row>)>,
@@ -89,10 +108,9 @@ impl Cursors {
         reply: &mut Writer,
         offsets: &mut Vec<u64>,
     ) -> Result<(), Refusal> {
-        if rows.iter().any(|row| room(row) > WINDOW) {
-            return Err(unanswered("a row larger than a window"));
-        }
-        let whole = rows.iter().map(|row| room(row)).sum::<usize>() <= WINDOW;
+        let window =
+            Window::measure(&rows, true).ok_or_else(|| unanswered("a row larger than a window"))?;
+        let whole = window.held == rows.len();
         let node = if whole {
             CURSOR_NODE
         } else {
@@ -107,7 +125,7 @@ impl Cursors {
             reply.string(column);
         }
         reply.i32(0).i32(rows.len() as i32).i32(1);
-        push_window(reply, &rows, columns.len(), 0);
+        push_window(reply, &rows, columns.len(), 0, window);
         if !whole {
             self.open.push((node, columns.len(), rows));
         }
@@ -147,8 +165,12 @@ impl Cursors {
                     // `AbstractCursor` never asks past the last row.
                     return refuse_cursor(call.code);
                 }
+                let rows = &rows[start..];
+                let Some(window) = Window::measure(rows, false) else {
+                    return refuse_cursor(call.code);
+                };
                 reply.i32(0).i32(1);
-                push_window(&mut reply, rows, *columns, start);
+                push_window(&mut reply, rows, *columns, start, window);
             }
             DEACTIVATE | CLOSE => {
                 self.open.retain(|(node, ..)| *node != call.node);

@@ -160,24 +160,24 @@ impl PackageAuthority {
             if flags & !app_info::ANSWERED_FLAGS != 0 {
                 return Err(unanswered(format!("installed applications flags {flags:#x}")));
             }
-            let mut apps = vec![own.application_info(flags, now).map_err(refused)?];
-            for other in &self.others {
-                match other.installed.application_info(flags, now) {
-                    Ok(app) => apps.push(app),
-                    Err(error) => eprintln!(
-                        "package-authority: skipped {} in getInstalledApplications: {error}",
-                        other.installed.manifest.package
-                    ),
-                }
-            }
-            reply.i32(1).i32(apps.len() as i32);
-            if !apps.is_empty() {
-                reply.string("android.content.pm.ApplicationInfo");
-            }
-            for app in &apps {
-                reply.i32(1);
-                app.write_to(reply);
-            }
+            let first = own.application_info(flags, now).map_err(refused)?;
+            let others = self.others.iter().filter_map(|other| {
+                other
+                    .installed
+                    .application_info(flags, now)
+                    .inspect_err(|error| {
+                        eprintln!(
+                            "package-authority: skipped {} in getInstalledApplications: {error}",
+                            other.installed.manifest.package
+                        );
+                    })
+                    .ok()
+            });
+            reply.inline_list(
+                "android.content.pm.ApplicationInfo",
+                std::iter::once(first).chain(others),
+                |w, app| app.write_to(w),
+            );
             return Ok(());
         }
         // `ComputerEngine.getInstalledPackagesBody`: the factory version of the
@@ -193,13 +193,7 @@ impl PackageAuthority {
         }
         let build_pkg = |pkg: &Installed, requested: &[(String, i32)]| -> io::Result<_> {
             let mut info = pkg.package_info(flags & !app_info::PARTS, now)?;
-            let effective = pkg.signing.as_ref().map(|signing| {
-                super::super::microg::effective_signing(
-                    self.microg_compat_enabled,
-                    &pkg.manifest.package,
-                    signing,
-                )
-            });
+            let effective = pkg.reported_signing(flags, self.microg_compat_enabled);
             app_info::complete(
                 &mut info,
                 &pkg.manifest,
@@ -210,30 +204,29 @@ impl PackageAuthority {
             )?;
             Ok(info)
         };
-        let mut infos = vec![build_pkg(own, &self.requested).map_err(refused)?];
-        for other in &self.others {
-            match build_pkg(&other.installed, &other.requested) {
-                Ok(info) => infos.push(info),
-                Err(error) => eprintln!(
-                    "package-authority: skipped {} in getInstalledPackages: {error}",
-                    other.installed.manifest.package
-                ),
-            }
-        }
-        if only_system {
-            infos.retain(|info| {
-                (info.application_info.as_ref())
+        // Resolve the caller before writing any reply. A malformed neighbor
+        // is skipped, so the remaining records can stream directly into it.
+        let first = build_pkg(own, &self.requested).map_err(refused)?;
+        let others = self.others.iter().filter_map(|other| {
+            build_pkg(&other.installed, &other.requested)
+                .inspect_err(|error| {
+                    eprintln!(
+                        "package-authority: skipped {} in getInstalledPackages: {error}",
+                        other.installed.manifest.package
+                    );
+                })
+                .ok()
+        });
+        let visible = std::iter::once(first).chain(others).filter(|info| {
+            !only_system
+                || info
+                    .application_info
+                    .as_ref()
                     .is_some_and(|app| app.flags & app_info::FLAG_SYSTEM != 0)
-            });
-        }
-        reply.i32(1).i32(infos.len() as i32);
-        if !infos.is_empty() {
-            reply.string("android.content.pm.PackageInfo");
-        }
-        for info in &infos {
-            reply.i32(1);
-            info.write_to(reply);
-        }
+        });
+        reply.inline_list("android.content.pm.PackageInfo", visible, |w, info| {
+            info.write_to(w)
+        });
         Ok(())
     }
 
