@@ -449,7 +449,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Ok(START_ABORTED);
         }
         if self.settled() && self.task.deferred.is_empty() {
-            return self.visit(launch, wanted);
+            return self.visit_resolved(launch, wanted, reuse);
         }
         (self.task.deferred).push_back(Deferred::Start(launch, wanted));
         Ok(0)
@@ -475,13 +475,15 @@ impl<A: App> ActivityAuthority<'_, A> {
         let has = |flag: i32| intent.flags & flag != 0;
         let wanted = class(launch);
         let mode = launch.info.launch_mode;
-        let Some((lowest, _)) = self.live().last() else {
+        let mut live = self.live().peekable();
+        if live.peek().is_none() {
             return Ok(Reuse::New);
-        };
+        }
         if has(NEW_TASK) && has(CLEAR_TASK) {
+            let (lowest, _) = live.last().expect("nonempty task");
             return Ok(Reuse::Replace(lowest));
         }
-        let found = (self.live().enumerate()).find(|(_, (_, live))| class(live) == wanted);
+        let found = live.enumerate().find(|(_, (_, live))| class(live) == wanted);
         let found = found.map(|(depth, (token, _))| (depth == 0, token));
         // ActivityStarter.isDocumentLaunchesIntoExisting: this task is the one
         // of the document. Task.performClearTop then keeps its Activity.
@@ -528,8 +530,17 @@ impl<A: App> ActivityAuthority<'_, A> {
         let clears = launch.intent.flags & (NEW_TASK | CLEAR_TASK) == NEW_TASK | CLEAR_TASK;
         if (alone && self.task.root.is_none()) || clears {
             let class = class(launch).unwrap_or_default().to_owned();
-            let mut intent = launch.intent.clone();
-            intent.extras = None;
+            // Only the task filter survives the opening Activity. Its extras
+            // may own Binder references and are never part of the comparison.
+            let first = &launch.intent;
+            let intent = Intent {
+                action: first.action.clone(),
+                categories: first.categories.clone(),
+                uri: first.uri.clone(),
+                mime_type: first.mime_type.clone(),
+                identifier: first.identifier.clone(),
+                ..Default::default()
+            };
             self.task.root = Some((class, intent));
         }
     }
@@ -623,7 +634,19 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// Pause the top Activity so that another one covers it.
     pub(super) fn visit(&mut self, launch: Box<LaunchActivity>, request: Option<i32>) -> Result<i32, Refusal> {
-        let replaced: Vec<u64> = match self.reuse(&launch)? {
+        let reuse = self.reuse(&launch)?;
+        self.visit_resolved(launch, request, reuse)
+    }
+
+    // Only an immediate open can reuse its decision. A queued visit resolves
+    // against the stack it actually encounters when the task settles.
+    fn visit_resolved(
+        &mut self,
+        launch: Box<LaunchActivity>,
+        request: Option<i32>,
+        reuse: Reuse,
+    ) -> Result<i32, Refusal> {
+        let replaced: Vec<u64> = match reuse {
             Reuse::Front => return Ok(START_DELIVERED_TO_TOP),
             Reuse::Deliver(token) if token == self.handoff.node() => {
                 return self.deliver_to_top(launch, request);
@@ -631,9 +654,14 @@ impl<A: App> ActivityAuthority<'_, A> {
             Reuse::Deliver(token) => return self.deliver_below(token, launch.intent),
             Reuse::New => Vec::new(),
             Reuse::Replace(last) => {
-                let tokens: Vec<u64> = self.live().map(|(token, _)| token).collect();
-                let count = tokens.iter().position(|token| *token == last);
-                tokens[..=count.unwrap_or_default()].to_vec()
+                let mut tokens = Vec::new();
+                for (token, _) in self.live() {
+                    tokens.push(token);
+                    if token == last {
+                        break;
+                    }
+                }
+                tokens
             }
         };
         // Each ancestor retains a base window, as do the current
@@ -1320,11 +1348,15 @@ impl<A: App> ActivityAuthority<'_, A> {
             // (including ActivityInfo and configuration) cannot. Check the
             // actual wire size before pausing. Tokens are fixed-width.
             launch.intent.extras = Some(extras);
-            let items = Self::launch_items(launch.clone(), self.token());
+            let items = Self::launch_items(launch, self.token());
             let fits = transaction::schedule(&items).0.len() <= crate::android::binder::MAX_PARCEL;
             if !fits {
                 return Err(unanswered("private Activity launch exceeds Binder limit"));
             }
+            let [Item::Launch(checked), _] = items else {
+                unreachable!("launch_items starts with the admitted Activity");
+            };
+            launch = checked;
         }
         Ok(Destination::Private(launch, wanted))
     }
@@ -2009,6 +2041,26 @@ impl<A: App> ActivityAuthority<'_, A> {
         true
     }
 
+    // One turn of the original queue delivers matching items in order and
+    // retains every other caller in order. Both Vec conversions reuse storage.
+    fn deliver_queued<T>(queue: &mut Vec<(u64, T)>, parent: u64, mut deliver: impl FnMut(T)) {
+        if !queue.iter().any(|(token, _)| *token == parent) {
+            return;
+        }
+        let mut pending = std::collections::VecDeque::from(std::mem::take(queue));
+        for _ in 0..pending.len() {
+            let (token, item) = pending.pop_front().expect("one turn of the queue");
+            if token == parent {
+                deliver(item);
+            } else {
+                pending.push_back((token, item));
+            }
+        }
+        if !pending.is_empty() {
+            *queue = pending.into();
+        }
+    }
+
     fn pop_activity(&mut self) -> Result<(), Refusal> {
         let Handoff::Visiting { parent, child, .. } = self.handoff else {
             unreachable!()
@@ -2043,27 +2095,19 @@ impl<A: App> ActivityAuthority<'_, A> {
         let token = Token::Node(parent);
         let mut items = Vec::from_iter(self.reconfigure(sequence));
         // The result precedes the resume, as in resumeTopActivity.
-        let (due, kept) = std::mem::take(&mut self.task.results)
-            .into_iter()
-            .partition(|(caller, _)| *caller == parent);
-        self.task.results = kept;
-        let due: Vec<_> = due;
-        items.extend(
-            due.into_iter()
-                .map(|(_, result)| Item::Result { token, result }),
-        );
+        Self::deliver_queued(&mut self.task.results, parent, |result| {
+            items.push(Item::Result { token, result });
+        });
         if let Visit::Returning(Some(result)) = phase {
             items.push(Item::Result { token, result });
         }
-        let (due, kept): (Vec<_>, _) = std::mem::take(&mut self.task.intents)
-            .into_iter()
-            .partition(|(target, _)| *target == parent);
-        self.task.intents = kept;
-        items.extend(due.into_iter().map(|(_, intent)| Item::NewIntent {
-            token,
-            intent,
-            referrer: Some(self.start.bind.package_name.clone()),
-        }));
+        Self::deliver_queued(&mut self.task.intents, parent, |intent| {
+            items.push(Item::NewIntent {
+                token,
+                intent,
+                referrer: Some(self.start.bind.package_name.clone()),
+            });
+        });
         items.push(Item::Resume {
             token,
             proc_state: -1,

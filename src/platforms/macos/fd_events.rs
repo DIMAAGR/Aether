@@ -388,7 +388,17 @@ impl ReadQueue {
             tv_sec: d.as_secs() as _,
             tv_nsec: d.subsec_nanos() as _,
         });
-        let mut output = vec![std::mem::MaybeUninit::<libc::kevent>::uninit(); capacity];
+        let limit = i32::try_from(capacity).map_err(|_| io::ErrorKind::InvalidInput)?;
+        // Small control queues need no heap scratch, even on timeout. Keep
+        // the full native capacity for epoll and pass zero through unchanged.
+        let mut local = [std::mem::MaybeUninit::<libc::kevent>::uninit(); 16];
+        let mut large;
+        let output = if capacity <= local.len() {
+            &mut local[..capacity]
+        } else {
+            large = vec![std::mem::MaybeUninit::uninit(); capacity];
+            large.as_mut_slice()
+        };
         // SAFETY: kevent initializes the reported prefix of the owned output.
         let count = unsafe {
             libc::kevent(
@@ -396,19 +406,21 @@ impl ReadQueue {
                 std::ptr::null(),
                 0,
                 output.as_mut_ptr().cast(),
-                capacity as i32,
+                limit,
                 timeout.as_ref().map_or(std::ptr::null(), |t| t),
             )
         };
         if count < 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(output
-            .into_iter()
-            .take(count as usize)
+        let ready = output
+            .get(..count as usize)
+            .ok_or(io::ErrorKind::InvalidData)?;
+        Ok(ready
+            .iter()
             .map(|entry| {
                 // SAFETY: elements before the reported count were initialized by kevent.
-                let event = unsafe { entry.assume_init() };
+                let event = unsafe { entry.assume_init_ref() };
                 QueueEvent {
                     #[cfg(all(test, feature = "keystore"))]
                     exit_pid: (event.filter == libc::EVFILT_PROC

@@ -48,9 +48,22 @@ impl SuspendBlockers {
                     .release()?;
                 self.assertion = None;
                 self.names.pop_first();
+                self.trim();
             }
         }
         Ok(())
+    }
+
+    /// A still-connected endpoint has no idle storage budget. pop_first
+    /// releases the key, but an empty tree can retain its root allocation.
+    /// Decide from the owner after a confirmed native release. A failed
+    /// release keeps both the assertion and the key for the next attempt.
+    fn trim(&mut self) -> bool {
+        if self.assertion.is_some() || !self.names.is_empty() {
+            return false;
+        }
+        self.names = Default::default();
+        true
     }
 }
 

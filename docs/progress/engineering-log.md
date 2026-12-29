@@ -95,6 +95,14 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Read queues and signal rollback](../research/reconstrucao/tdd_fd_events.md).** KQ1 and SIG1 passed. Small waits saved one scratch allocation and six injected setup failures restored signal handlers. Both CLI checks passed with warnings. Legacy hashes matched.
+
+**2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Activity handoff](../research/reconstrucao/tdd_handoff.md).** HOF1–4 passed with one immediate reuse decision and no extra Launch clone during size validation. HOF5 remains an open diagnostic.
+
+**2026-12-28 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Worker input ownership](../research/reconstrucao/tdd_app_worker.md).** AW1–2 passed. Companions no longer duplicate a discarded writer. The foreground and background presenter still receive an independent writer.
+
+**2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [Suspend blocker storage and idle trim](../research/reconstrucao/tdd_suspend_trim.md).** ST1–3 passed. A live idle endpoint retained zero requested bytes after release, down from 280 on this toolchain. SUSP, INS and WIRE5 passed again.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Startup logs, sheet ownership and archive costs](../research/reconstrucao/tdd_startup_reader.md).** SR1–3 passed on a single preview pass. [WA1–2](../research/reconstrucao/tdd_window_actions.md) preserved pending replies in all 36 pairs. [TAR1–4](../research/reconstrucao/tdd_tar.md) passed. Both CLI checks passed with warnings. Legacy hashes matched. 1,961 of 7,488 active methods reviewed.
 
 **2026-12-28 · [AET-250](../../tasks/250-apresentacao-controle.md) · [Window event costs](../research/reconstrucao/tdd_window_packet.md).** Twelve state samples replaced 22 for twelve events. [Receipt ordering](../research/reconstrucao/tdd_window_state.md) survived revocation. No live AppKit measurement.

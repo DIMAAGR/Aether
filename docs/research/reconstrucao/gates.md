@@ -47,3 +47,6 @@ O schema 1 permanece reservado a Health. O [schema 2](tdd_broker_wire.md) manté
 ## Encerramento das ofertas e atribuição · 28/12/2026
 
 [END5–6](tdd_binder_release.md) e [OR1–7](tdd_offer_report.md) ligam a saída da autoridade ao detalhe de serviços no QGK Inspector. A confirmação só estabelece a ausência de referências fortes até o instante observado para aquela oferta. Atestar uma revogação no ServiceManager exige outra fonte. A geração de um Gate continua no dono. O relatório não confere posse nem inicia o Gate. O [perfil direto](tdd_profile_gate.md) não concede os destinos de captura da sessão. Atribuição temporal por filho exige escopo de início e fim e orçamento de retenção disponível. A prova com relógio controlado não fornece o custo real de escrita de Traces.
+## Retenção de memória após saída · 28/12/2026
+
+[ST1–3](tdd_suspend_trim.md) acrescentam ao contrato de saída da última chave o saldo de memória solicitado ao alocador. A árvore vazia de SuspendBlockers retinha 280 bytes nesta ferramenta. Agora são zero, incluindo recuperação de falha e reativação. O Trim é local, recusado pelo dono durante uso, sem aquisição ao inspecionar. As provas SUSP, INS e WIRE5 foram repetidas. Seguem em aberto a solicitação administrativa autenticada e as medições integradas de R165-09.

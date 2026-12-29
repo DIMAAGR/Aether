@@ -59,6 +59,7 @@ fn counts()->[usize;3]{[SEARCH.swap(0,Relaxed),FIRST.swap(0,Relaxed),POP.swap(0,
 struct BTreeSet<T>(Tree<T>);
 impl BTreeSet<Vec<u8>>{
     fn len(&self)->usize{self.0.len()}
+    fn is_empty(&self)->bool{self.0.is_empty()}
     fn insert(&mut self,v:Vec<u8>)->bool{self.0.insert(v)}
     fn contains(&self,n:&[u8])->bool{SEARCH.fetch_add(1,Relaxed);self.0.contains(n)}
     fn remove(&mut self,n:&[u8])->bool{SEARCH.fetch_add(1,Relaxed);self.0.remove(n)}

@@ -31,7 +31,7 @@ use std::os::unix::net::UnixDatagram;
 #[cfg(test)]
 use std::os::unix::process::ExitStatusExt;
 use std::os::{
-    fd::{AsFd, OwnedFd},
+    fd::{AsFd, BorrowedFd, OwnedFd},
     unix::ffi::OsStrExt,
 };
 
@@ -640,10 +640,15 @@ impl Worker {
         Ok(())
     }
 
-    fn release_activity(&mut self, ready: impl FnOnce(File) -> io::Result<()>) -> io::Result<()> {
+    // A companion needs only the release byte. Borrow the writer until the
+    // handoff succeeds and consume it even if the supervisor refuses.
+    fn release_activity(
+        &mut self,
+        ready: impl FnOnce(BorrowedFd<'_>) -> io::Result<()>,
+    ) -> io::Result<()> {
         self.require_live()?;
         let mut input = self.child.0.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
-        ready(File::from(input.as_fd().try_clone_to_owned()?))?;
+        ready(input.as_fd())?;
         input.write_all(&[RUN_ACTIVITY])
     }
 
@@ -1052,10 +1057,12 @@ impl Worker {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         self.require_live()?;
-        // Without a window it goes on when the session needs it.
+        // The presenter keeps its own writer, even if the window will only
+        // be shown later. Duplicate before ready can commit component use.
+        let presenter_input = |input: BorrowedFd<'_>| input.try_clone_to_owned().map(File::from);
         let waits = if start.background {
             let mut input = self.child.0.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
-            let copy = File::from(input.as_fd().try_clone_to_owned()?);
+            let copy = presenter_input(input.as_fd())?;
             start.wake = Some(Box::new(move || input.write_all(&[RUN_ACTIVITY])));
             Some(copy)
         } else {
@@ -1065,7 +1072,7 @@ impl Worker {
             start.serve_visual(connect, app, compositor_timeout, drain_timeout, |finish| {
                 match waits {
                     Some(input) => ready(pid, finish, input),
-                    None => self.release_activity(|input| ready(pid, finish, input)),
+                    None => self.release_activity(|input| ready(pid, finish, presenter_input(input)?)),
                 }
             });
         match drained {

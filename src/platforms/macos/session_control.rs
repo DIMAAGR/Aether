@@ -44,7 +44,7 @@ pub(crate) struct SessionControl {
 }
 
 /// The dispositions this session replaced. One session per process.
-struct Signals([libc::sighandler_t; 3]);
+struct Signals([Option<libc::sighandler_t>; 3]);
 
 static TAKEN: AtomicBool = AtomicBool::new(false);
 const ENDING: [libc::c_int; 3] = [libc::SIGINT, libc::SIGHUP, libc::SIGTERM];
@@ -60,8 +60,10 @@ impl Signals {
         if TAKEN.swap(true, Ordering::AcqRel) {
             return Ok(None);
         }
-        let mut before = [libc::SIG_DFL; 3];
-        for (signal, before) in ENDING.into_iter().zip(&mut before) {
+        // From here on Drop owns TAKEN and the successfully replaced prefix.
+        // The caller still owns the queue and closes it on any setup error.
+        let mut saved = Self([None; 3]);
+        for (signal, before) in ENDING.into_iter().zip(&mut saved.0) {
             let change = libc::kevent {
                 ident: signal as _,
                 filter: libc::EVFILT_SIGNAL,
@@ -88,16 +90,21 @@ impl Signals {
                 {
                     return Err(io::Error::last_os_error());
                 }
-                *before = libc::signal(signal, action);
+                let previous = libc::signal(signal, action);
+                if previous == libc::SIG_ERR {
+                    return Err(io::Error::last_os_error());
+                }
+                *before = Some(previous);
             }
         }
-        Ok(Some(Self(before)))
+        Ok(Some(saved))
     }
 }
 
 impl Drop for Signals {
     fn drop(&mut self) {
         for (signal, before) in ENDING.into_iter().zip(self.0) {
+            let Some(before) = before else { break };
             // SAFETY: restores the value signal returned for this process.
             unsafe { libc::signal(signal, before) };
         }

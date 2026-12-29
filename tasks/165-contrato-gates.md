@@ -62,3 +62,5 @@ Todos cabem no caminho já ativado por `-l`, sem custo quando ninguém pede evid
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_offer_report.md). Ligação END6 e OR1–7 verificadas do broker controlado até o leitor. Studio em check. A ausência de referências fortes é um limite superior por oferta. Não comprova o instante de revogação.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_titular.md). OWN1–3 verdes, o PID da primeira oferta permanece numérico. A projeção preserva o ordinal mesmo após filtro e ordenação. Sem medição de desenho real.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_suspend_trim.md). ST1–3 passaram. Trim local recusado com consumidor ativo e saldo do alocador zerado depois da liberação, inclusive na reativação. SUSP1–3, INS1–3 e WIRE5 repetidos. Não há controle remoto de Trim nesta mudança.

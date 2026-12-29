@@ -499,3 +499,14 @@ R241-TAR3	python	tests.reconstrucao.tar_reader.DistributionTests.test_copy	-
 R241-TAR4	python	tests.reconstrucao.tar_reader.DistributionTests.test_stamp	-
 R250-W4	python	tests.reconstrucao.window_packet.WindowPacket.test_turn_work	-
 R250-W5	python	tests.reconstrucao.window_packet.WindowPacket.test_turn_order	-
+R165-ST1	python	tests.reconstrucao.suspend_trim.SuspendTrim.test_capacity	-
+R165-ST2	python	tests.reconstrucao.suspend_trim.SuspendTrim.test_observed	-
+R165-ST3	python	tests.reconstrucao.suspend_trim.SuspendTrim.test_decision	-
+R248-AW1	python	tests.reconstrucao.app_worker.AppWorker.test_companion_release	-
+R248-AW2	python	tests.reconstrucao.app_worker.AppWorker.test_visual_handoff	-
+R249-HOF1	python	tests.reconstrucao.handoff.HandoffCosts.test_root	-
+R249-HOF2	python	tests.reconstrucao.handoff.HandoffCosts.test_preflight	-
+R249-HOF3	python	tests.reconstrucao.handoff.HandoffCosts.test_reuse	-
+R249-HOF4	python	tests.reconstrucao.handoff.HandoffCosts.test_return	-
+R241-KQ1	python	tests.reconstrucao.fd_events.FdEvents.test_wait_capacity	-
+R241-SIG1	python	tests.reconstrucao.fd_events.FdEvents.test_signal_rollback	-
