@@ -30,6 +30,7 @@ pub(crate) use inspection::inspect_with_arm64_native_compat_and_digest;
 pub(crate) use inspection::{built_for_4k, loadable_library};
 #[cfg(feature = "keystore")]
 pub(crate) use inspection::{platform_manifest_from_file, provided_libraries_from_file};
+pub(crate) use inspection::DigestCheckedApk;
 pub use inspection::{
     extract_native_library, inspect, inspect_file, native_code_images, read_file,
 };

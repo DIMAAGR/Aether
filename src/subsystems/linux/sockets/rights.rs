@@ -132,13 +132,15 @@ pub(super) fn encode(fds: &[i32], capacity: usize) -> Vec<u8> {
         return Vec::new();
     }
     let len = HEADER + fds.len() * 4;
-    let mut data = Vec::with_capacity(len);
+    // cmsg_len excludes the optional padding copied into msg_control.
+    let padded = len.next_multiple_of(8).min(capacity);
+    let mut data = Vec::with_capacity(padded.max(len));
     data.extend_from_slice(&(len as u64).to_le_bytes());
     data.extend_from_slice(&1i32.to_le_bytes());
     data.extend_from_slice(&1i32.to_le_bytes());
     for fd in fds {
         data.extend_from_slice(&fd.to_le_bytes());
     }
-    data.resize(len.next_multiple_of(8).min(capacity), 0);
+    data.resize(padded, 0);
     data
 }

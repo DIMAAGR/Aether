@@ -229,19 +229,29 @@ impl<'a, A: App> DisplayManager<'a, A> {
         }
         self.app_size = size;
         self.info = None;
-        for callback in &self.callbacks {
-            if callback.events & EVENT_FLAG_DISPLAY_CHANGED == 0 {
-                continue;
-            }
-            let mut event = Writer::default();
-            (event.interface(CALLBACK_DESCRIPTOR))
-                .i32(DEFAULT_DISPLAY)
-                .i32(EVENT_DISPLAY_CHANGED);
-            let parcel = Parcel::new(event.bytes, Vec::new());
+        // The event carries no per-listener fields. Each send owns its bytes,
+        // so move the original encoding to the last subscribed process.
+        let mut listeners = self
+            .callbacks
+            .iter()
+            .filter(|callback| callback.events & EVENT_FLAG_DISPLAY_CHANGED != 0);
+        let Some(last) = listeners.next_back() else {
+            return;
+        };
+        let mut event = Writer::default();
+        (event.interface(CALLBACK_DESCRIPTOR))
+            .i32(DEFAULT_DISPLAY)
+            .i32(EVENT_DISPLAY_CHANGED);
+        let send = |callback: &Callback, bytes| {
+            let parcel = Parcel::new(bytes, Vec::new());
             if let Err(error) = self.app.send(callback.handle, ON_DISPLAY_EVENT, parcel) {
                 eprintln!("display-manager: display event not sent: {error}");
             }
+        };
+        for callback in listeners {
+            send(callback, event.bytes.clone());
         }
+        send(last, event.bytes);
     }
 
     fn register(&mut self, call: &Call<'_>, request: &mut Reader<'_>) -> Result<(), Refusal> {

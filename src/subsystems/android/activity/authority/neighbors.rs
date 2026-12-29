@@ -808,15 +808,25 @@ impl<A: App> ActivityAuthority<'_, A> {
     /// Under host memory pressure (`Warning` or `Critical`), an idle attended
     /// background session terminates immediately instead of lingering.
     fn leave_when_unused(&mut self, now: Instant) -> Option<Instant> {
-        let pressure = crate::platforms::memory_pressure::PressureLevel::current()
-            .unwrap_or(crate::platforms::memory_pressure::PressureLevel::Normal);
-        self.leave_when_unused_at(now, pressure)
+        self.leave_if_idle(now, || {
+            crate::platforms::memory_pressure::PressureLevel::current()
+                .unwrap_or(crate::platforms::memory_pressure::PressureLevel::Normal)
+        })
     }
 
+    #[cfg(test)]
     pub(super) fn leave_when_unused_at(
         &mut self,
         now: Instant,
         pressure: crate::platforms::memory_pressure::PressureLevel,
+    ) -> Option<Instant> {
+        self.leave_if_idle(now, || pressure)
+    }
+
+    fn leave_if_idle(
+        &mut self,
+        now: Instant,
+        pressure: impl FnOnce() -> crate::platforms::memory_pressure::PressureLevel,
     ) -> Option<Instant> {
         if !self.start.background || !(self.state == State::Attached || self.asleep()) {
             return None;
@@ -829,7 +839,8 @@ impl<A: App> ActivityAuthority<'_, A> {
             self.neighbors.unused = None;
             return None;
         }
-        if self.neighbors.attended
+        // Host pressure can shorten linger only after the first request.
+        if let Some(pressure) = self.neighbors.attended.then(pressure)
             && pressure != crate::platforms::memory_pressure::PressureLevel::Normal
         {
             eprintln!(

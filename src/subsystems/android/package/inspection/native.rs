@@ -85,6 +85,30 @@ pub struct NativeCodeImage {
 /// extraída pelo NativeLibraryHelper) e, se armazenada e alinhada a 16 KiB,
 /// o próprio APK com faixas absolutas (carga direta pelo linker).
 pub fn native_code_images(apk: &[u8]) -> Result<Vec<NativeCodeImage>, ApkError> {
+    collect_images(apk, None)
+}
+
+/// APK bytes that match the caller's expected digest. This is not a signer
+/// check. The session still owns the decision to trust the expected digest.
+pub(crate) struct DigestCheckedApk<'a> {
+    bytes: &'a [u8],
+    digest: String,
+}
+
+impl<'a> DigestCheckedApk<'a> {
+    pub(crate) fn check(bytes: &'a [u8], expected: &str) -> Option<Self> {
+        let digest = sha256_hex(bytes);
+        (digest == expected).then_some(Self { bytes, digest })
+    }
+
+    pub(crate) fn images(self) -> Result<Vec<NativeCodeImage>, ApkError> {
+        collect_images(self.bytes, Some(self.digest))
+    }
+}
+
+// Only the direct-load image covers the original archive. Extracted and
+// realigned libraries must keep their own digests, even for the same APK.
+fn collect_images(apk: &[u8], checked: Option<String>) -> Result<Vec<NativeCodeImage>, ApkError> {
     use crate::subsystems::execution::elf;
     let archive = ZipArchive::parse(apk)?;
     let mut budget = Budget(MAX_TOTAL_EXTRACTED);
@@ -149,7 +173,7 @@ pub fn native_code_images(apk: &[u8]) -> Result<Vec<NativeCodeImage>, ApkError> 
     if !whole.is_empty() {
         images.push(NativeCodeImage {
             entry: None,
-            digest: sha256_hex(apk),
+            digest: checked.unwrap_or_else(|| sha256_hex(apk)),
             len: apk.len() as u64,
             ranges: whole,
             late: None,

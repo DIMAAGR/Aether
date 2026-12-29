@@ -129,6 +129,7 @@ fn unused_libraries(index: &Index) -> impl Iterator<Item = String> + '_ {
 }
 
 pub(super) fn sample(fd: i32, bytes: &[u8]) {
+    use std::fmt::Write as _;
     let Some(index) = INDEX.get() else { return };
     if fd != 1 {
         return;
@@ -141,20 +142,31 @@ pub(super) fn sample(fd: i32, bytes: &[u8]) {
         return;
     };
     let [first, repeats, first_ns, repeat_ns] = jar_summary(index);
-    let row = format!("visual-jars {stage} {first} {repeats} {first_ns} {repeat_ns}\n");
+    // Other descriptors also write to this destination. Format each whole
+    // row before taking the lock and reuse the buffer only in this sample.
+    let mut row = String::with_capacity(128);
+    writeln!(
+        row,
+        "visual-jars {stage} {first} {repeats} {first_ns} {repeat_ns}"
+    )
+    .unwrap();
     let _ = std::io::stderr().lock().write_all(row.as_bytes());
     if stage == "destroyed" {
         for id in unused_libraries(index) {
-            let row = format!("visual-idle-dso {id}\n");
+            row.clear();
+            writeln!(row, "visual-idle-dso {id}").unwrap();
             let _ = std::io::stderr().lock().write_all(row.as_bytes());
         }
     }
     for (group, [files, opened, read, mapped, opens, reads, bytes, maps, span]) in
         GROUPS.into_iter().zip(totals(index))
     {
-        let row = format!(
-            "visual-io {stage} {group} {files} {opened} {read} {mapped} {opens} {reads} {bytes} {maps} {span}\n"
-        );
+        row.clear();
+        writeln!(
+            row,
+            "visual-io {stage} {group} {files} {opened} {read} {mapped} {opens} {reads} {bytes} {maps} {span}"
+        )
+        .unwrap();
         let _ = std::io::stderr().lock().write_all(row.as_bytes());
     }
 }

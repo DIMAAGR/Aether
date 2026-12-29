@@ -130,3 +130,9 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_linux_runtime.md). LR1–4, [PIN1–3](../docs/research/reconstrucao/tdd_thread_pins.md) e [LI5–7](../docs/research/reconstrucao/tdd_netlink_compare.md). Pilotos separados da prova em convidado. Inventário com 4938 decisões e 2600 pendências no índice Git, 2611 na árvore ativa.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_review_positions.md). CLI com recursos e sem defaults, incluindo DT em curso, passou com avisos. Sem execução de testes legados.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_audio_netd.md). AN1–4, [TS1–2](../docs/research/reconstrucao/tdd_thread_signals.md) e [SV1–4](../docs/research/reconstrucao/tdd_socket_views.md) com pilotos locais. Nenhum sinal real ou tráfego de rede.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_native_admission.md). NA1–2 e [LR5](../docs/research/reconstrucao/revisao_linux_entry.md) com arquivos locais. 5418 decisões e 2128 pendências no índice Git, 2139 na árvore ativa.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_native_admission.md). Compilação da CLI em dois perfis e dos alvos de teste com avisos. Os hashes do legado conferiram em 013843.wo1H2EIT.

@@ -122,6 +122,11 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     pub(in super::super) fn tell_neighbors(&self, call: &Call<'_>) {
+        if self.neighbors.visitors.is_empty()
+            && self.neighbors.known.iter().all(|neighbor| neighbor.root.is_none())
+        {
+            return;
+        }
         if let Ok(notice) = Notice::read(call) {
             self.tell_change(None, notice.flags, &notice.uris);
         }
@@ -131,26 +136,37 @@ impl<A: App> ActivityAuthority<'_, A> {
         let joined = (self.neighbors.known.iter())
             .filter_map(|neighbor| Some((neighbor.uid, neighbor.root?)))
             .chain(self.neighbors.visitors.iter().copied());
-        let mut told = Vec::from_iter(except);
-        for (uid, session) in joined {
-            if told.contains(&uid) {
-                continue;
+        let mut told = Vec::new();
+        let mut destinations = joined.filter_map(|(uid, session)| {
+            if except == Some(uid) || told.contains(&uid) {
+                return None;
             }
             told.push(uid);
-            let mut w = Writer::default();
-            w.interface(LINK).i32(flags).i32(uris.len() as i32);
-            for uri in uris {
-                w.string8(Some(uri));
-            }
-            if w.bytes.len() > MAX_NEWS {
-                eprintln!("neighbors: change of {} URIs not told", uris.len());
-                return;
-            }
-            if let Err(error) = (self.app).send(session, CHANGED, Parcel::new(w.bytes, Vec::new()))
-            {
+            Some(session)
+        });
+        let Some(mut last) = destinations.next() else {
+            return;
+        };
+        let mut w = Writer::default();
+        w.interface(LINK).i32(flags).i32(uris.len() as i32);
+        for uri in uris {
+            w.string8(Some(uri));
+        }
+        if w.bytes.len() > MAX_NEWS {
+            eprintln!("neighbors: change of {} URIs not told", uris.len());
+            return;
+        }
+        let send = |session, bytes| {
+            if let Err(error) = self.app.send(session, CHANGED, Parcel::new(bytes, Vec::new())) {
                 eprintln!("neighbors: change: {error}");
             }
+        };
+        // Each send takes ownership. The final recipient can use the original.
+        for next in destinations {
+            send(last, w.bytes.clone());
+            last = next;
         }
+        send(last, w.bytes);
     }
 
     pub(super) fn told_of_change(

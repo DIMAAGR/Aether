@@ -33,9 +33,15 @@ pub(super) fn mime(path: &Path) -> &'static str {
     let extension = path
         .extension()
         .and_then(|e| e.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    match extension.as_str() {
+        .unwrap_or_default();
+    // The longest recognized suffix is "markdown".
+    let mut buffer = [0; "markdown".len()];
+    let Some(bytes) = buffer.get_mut(..extension.len()) else {
+        return "application/octet-stream";
+    };
+    bytes.copy_from_slice(extension.as_bytes());
+    bytes.make_ascii_lowercase();
+    match std::str::from_utf8(bytes).expect("ASCII folding preserves UTF-8") {
         "txt" | "text" | "log" | "conf" | "ini" => "text/plain",
         "md" | "markdown" => "text/markdown",
         "htm" | "html" => "text/html",

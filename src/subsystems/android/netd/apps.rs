@@ -272,24 +272,28 @@ fn resolver(queries: &Arc<AtomicUsize>) -> io::Result<OwnedFd> {
 
 /// DnsProxyListener.cpp. The question ends in NUL.
 fn answer_query(channel: &mut UnixStream) -> io::Result<()> {
-    let mut question = Vec::new();
-    let mut part = [0; 256];
-    while question.last() != Some(&0) {
-        let count = channel.read(&mut part)?;
-        question.extend_from_slice(&part[..count]);
-        if count == 0 || question.len() > MAX_QUERY {
+    // DnsProxyOperationFailed. Bionic consumes a four-byte value after
+    // the NUL and reports EAI_NODATA regardless of its contents.
+    const FAILED: &[u8; 8] = b"401\0\0\0\0\0";
+    // Even at MAX_QUERY without a terminator, read the next full chunk
+    // before rejecting overflow. Never pass that extra space to resolve.
+    const CHUNK: usize = 256;
+    let mut question = [0; MAX_QUERY + CHUNK];
+    let mut len = 0;
+    loop {
+        let count = channel.read(&mut question[len..len + CHUNK])?;
+        len += count;
+        if count == 0 || len > MAX_QUERY {
             return Ok(());
         }
+        if question[len - 1] == 0 {
+            break;
+        }
     }
-    question.pop();
-    let answer = std::str::from_utf8(&question).ok().and_then(resolve);
-    channel.write_all(&answer.unwrap_or_else(|| {
-        // DnsProxyOperationFailed. Bionic reads four more bytes and reports
-        // EAI_NODATA whatever they are.
-        let mut failed = b"401\0".to_vec();
-        failed.extend_from_slice(&[0; 4]);
-        failed
-    }))
+    let answer = std::str::from_utf8(&question[..len - 1])
+        .ok()
+        .and_then(resolve);
+    channel.write_all(answer.as_deref().unwrap_or(FAILED))
 }
 
 /// `getaddrinfo host service flags family socktype protocol netid`, with `^`

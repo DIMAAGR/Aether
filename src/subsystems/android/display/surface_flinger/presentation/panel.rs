@@ -12,6 +12,36 @@ pub(super) type Geometry = (scene::LayerId, [f32; 4]);
 pub(super) const SLOTS: usize = 6;
 const SLOT_SHIFT: u32 = 56;
 
+/// Body consumed by window::packet::panel after the separate marker and
+/// rights. A short write must finish before the caller records a flight.
+/// The last word of a modal body is reserved and stays zero.
+fn write_panel(
+    endpoint: &mut UnixStream,
+    producer: u32,
+    wire: i64,
+    dims: [i32; 2],
+    geometry: Option<Geometry>,
+    modal: Option<(u32, f32)>,
+) -> io::Result<()> {
+    let mut bytes = [0; 48];
+    bytes[..4].copy_from_slice(&producer.to_le_bytes());
+    bytes[4..12].copy_from_slice(&wire.to_le_bytes());
+    for (value, field) in dims.into_iter().zip(bytes[12..20].chunks_exact_mut(4)) {
+        field.copy_from_slice(&value.to_le_bytes());
+    }
+    let pose = geometry.map_or([0.; 4], |g| g.1);
+    for (value, field) in pose.into_iter().zip(bytes[20..36].chunks_exact_mut(4)) {
+        field.copy_from_slice(&value.to_le_bytes());
+    }
+    if let Some((base_frame, dim)) = modal {
+        bytes[36..40].copy_from_slice(&base_frame.to_le_bytes());
+        bytes[40..44].copy_from_slice(&dim.to_le_bytes());
+        endpoint.write_all(&bytes)
+    } else {
+        endpoint.write_all(&bytes[..36])
+    }
+}
+
 pub(super) struct Overlay {
     pub geometry: Option<Geometry>,
     pub bounds: [i32; 2],
@@ -242,14 +272,7 @@ impl Panel {
         }
         self.serial += 1;
         let wire = TAG | ((slot as i64 + 1) << SLOT_SHIFT) | self.serial;
-        endpoint.write_all(&producer.to_le_bytes())?;
-        endpoint.write_all(&wire.to_le_bytes())?;
-        for n in dims {
-            endpoint.write_all(&n.to_le_bytes())?;
-        }
-        for value in geometry.map_or([0.; 4], |g: Geometry| g.1) {
-            endpoint.write_all(&value.to_le_bytes())?;
-        }
+        write_panel(endpoint, producer, wire, dims, geometry, None)?;
         self.overlays[slot] = geometry;
         self.flight = Some((wire, submitted));
         self.yielded = true;
@@ -420,20 +443,15 @@ impl Panel {
             endpoint.write_all(&[2])?;
         }
         self.serial += 1;
-        endpoint.write_all(&producer.to_le_bytes())?;
         let wire = TAG | self.serial | if modal.is_some() { MODAL_BIT } else { 0 };
-        endpoint.write_all(&wire.to_le_bytes())?;
-        for n in dims {
-            endpoint.write_all(&n.to_le_bytes())?;
-        }
-        for value in geometry.map_or([0.; 4], |g| g.1) {
-            endpoint.write_all(&value.to_le_bytes())?;
-        }
-        if modal.is_some() {
-            endpoint.write_all(&base_frame.to_le_bytes())?;
-            endpoint.write_all(&dim.to_le_bytes())?;
-            endpoint.write_all(&0u32.to_le_bytes())?;
-        }
+        write_panel(
+            endpoint,
+            producer,
+            wire,
+            dims,
+            geometry,
+            modal.map(|_| (base_frame, dim)),
+        )?;
         if let Some((base, _)) = modal
             && self.modal() != geometry.is_some()
         {

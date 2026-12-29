@@ -133,11 +133,15 @@ impl Grant {
     fn covers(&self, package: &str, uri: &str, modes: i32) -> bool {
         self.package == package
             && self.modes & modes == modes
-            && (self.uri == uri
-                || self.prefix
-                    && uri
-                        .strip_prefix(self.uri.trim_end_matches('/'))
-                        .is_some_and(|rest| rest.starts_with('/')))
+            && Self::matches_uri(&self.uri, self.prefix, uri)
+    }
+
+    fn matches_uri(base: &str, prefix: bool, uri: &str) -> bool {
+        base == uri
+            || prefix
+                && uri
+                    .strip_prefix(base.trim_end_matches('/'))
+                    .is_some_and(|rest| rest.starts_with('/'))
     }
 }
 
@@ -379,7 +383,8 @@ impl<A: App> ActivityAuthority<'_, A> {
     fn leave_provider(&mut self, at: usize, index: usize) {
         let neighbor = &mut self.neighbors.known[at];
         let wanted = &neighbor.wanted[index];
-        if wanted.stable + wanted.unstable > 0 || !wanted.waiting.is_empty() {
+        // Counts saturate independently. Their sum need not fit in an i32.
+        if wanted.stable > 0 || wanted.unstable > 0 || !wanted.waiting.is_empty() {
             return;
         }
         let wanted = neighbor.wanted.swap_remove(index);
@@ -555,6 +560,9 @@ impl<A: App> ActivityAuthority<'_, A> {
                 .is_some_and(|others| !matches!(others.provider(authority, &|_| false), Ok(None)));
             return if theirs { refused() } else { Ok(()) };
         };
+        // A missing target can exit without looking at the path. Permission
+        // checks and all patterns can borrow the same slice when needed.
+        let path = std::cell::LazyCell::new(|| path_of(&uri));
         let holds = if package == self.start.bind.package_name {
             true
         } else {
@@ -566,7 +574,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             let Some(uid) = others.uid_of_any(&package).map_err(failed)? else {
                 return Ok(());
             };
-            may_open(&info, path_of(&uri), modes, |name| others.admits(uid, Some(name)))
+            may_open(&info, &path, modes, |name| others.admits(uid, Some(name)))
         };
         // Whoever may already open it needs no simple grant.
         if holds && !info.force_uri_permissions && modes & (PERSISTABLE | PREFIX) == 0 {
@@ -575,7 +583,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         let patterns = info.uri_permission_patterns.as_deref().unwrap_or_default();
         let allowed = match patterns {
             [] => info.grant_uri_permissions,
-            _ => (patterns.iter()).any(|pattern| pattern.accepts(path_of(&uri))),
+            _ => (patterns.iter()).any(|pattern| pattern.accepts(&path)),
         };
         if !allowed {
             return refused();
@@ -600,15 +608,9 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// The owner takes back the grants of the URI and of all below it.
     fn revoke(&mut self, package: Option<&str>, uri: &str, modes: i32) {
-        let whole = Grant {
-            package: String::new(),
-            uri: uri.to_owned(),
-            modes: MODES,
-            prefix: true,
-        };
         (self.neighbors.providers.grants).retain_mut(|grant| {
             if package.is_none_or(|package| package == grant.package)
-                && whole.covers("", &grant.uri, 0)
+                && Grant::matches_uri(uri, true, &grant.uri)
             {
                 grant.modes &= !modes;
             }

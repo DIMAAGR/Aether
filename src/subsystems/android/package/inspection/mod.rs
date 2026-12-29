@@ -18,6 +18,7 @@ pub use inventory::inspect;
 pub(crate) use inventory::inspect_with_arm64_native_compat_and_digest;
 #[cfg(feature = "keystore")]
 pub(crate) use inventory::{inspect_permissions, outline};
+pub(crate) use native::DigestCheckedApk;
 pub use native::{NativeCodeImage, extract_native_library, native_code_images};
 #[cfg(feature = "keystore")]
 pub(crate) use native::{built_for_4k, loadable_library};

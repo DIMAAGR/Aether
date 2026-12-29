@@ -103,7 +103,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     fn open_there(&mut self, mut intent: Intent, mut hears: Hears) -> Result<i32, Refusal> {
         let failed = |error: io::Error| unanswered(format!("another app: {error}"));
         let (Some((package, class)), Some(others)) =
-            (intent.component.clone(), &mut self.start.others)
+            (intent.component.as_ref(), &mut self.start.others)
         else {
             return Ok(START_CLASS_NOT_FOUND);
         };
@@ -111,16 +111,16 @@ impl<A: App> ActivityAuthority<'_, A> {
         // sees it or not. The other session checks that it was offered.
         let system = matches!(hears, Hears::Adding(_));
         let uid = match system {
-            true => others.uid_of_any(&package),
-            false => others.uid(&package),
+            true => others.uid_of_any(package),
+            false => others.uid(package),
         };
         let Some(uid) = uid.map_err(failed)? else {
             eprintln!("neighbors: {package} is not visible");
             return Ok(START_CLASS_NOT_FOUND);
         };
         let found = others.activity(
-            &package,
-            &class,
+            package,
+            class,
             &holds(&self.start.permissions, self.start.uid),
         );
         match found.map_err(failed)? {
@@ -136,6 +136,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         if known.iter().map(|n| n.screens.len()).sum::<usize>() >= MAX_SCREENS {
             return Ok(START_ABORTED);
         }
+        let package = package.to_owned();
         self.keep_extras(&mut intent)?;
         let token = self.token();
         if intent.flags & NEW_TASK != 0
@@ -244,10 +245,11 @@ impl<A: App> ActivityAuthority<'_, A> {
         finish(request)?;
         let known = &mut self.neighbors.known;
         let found = known.iter().enumerate().find_map(|(at, neighbor)| {
-            let index = neighbor.screens.iter().position(|wanted| wanted.id == id);
-            index
-                .filter(|_| neighbor.uid == call.uid)
-                .map(|index| (at, index))
+            if neighbor.uid != call.uid {
+                return None;
+            }
+            let index = neighbor.screens.iter().position(|wanted| wanted.id == id)?;
+            Some((at, index))
         });
         let Some((at, index)) = found else {
             return Ok(());
@@ -354,11 +356,12 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         // `ActivityRecord.getFilteredReferrer`: an app that this one could
         // not see yet stays unnamed.
+        let known = self.neighbors.screens.met.contains(&call.uid);
         let seen = met
-            || self.neighbors.screens.met.contains(&call.uid)
+            || known
             || (self.start.others.as_mut()).is_some_and(|others| others.sees(&package));
         launch.referrer = seen.then(|| package.clone());
-        if !self.neighbors.screens.met.contains(&call.uid) {
+        if !known {
             self.neighbors.screens.met.push(call.uid);
         }
         Ok((launch, (wants != 0).then_some((package, class))))

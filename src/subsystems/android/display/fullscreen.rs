@@ -79,7 +79,10 @@ pub(crate) fn task_configuration(
     let [width, height] = size.map(|side| u32::try_from(side).unwrap_or(0));
     let density = u32::try_from(global.density_dpi).unwrap_or(0) / if half_density { 2 } else { 1 };
     let window = DisplayConfiguration::new(width, height, density)?;
-    let mut activity = window.fullscreen(global.clone(), seq)?.activity;
+    // A resize only returns the activity. Preserve its locale and input
+    // settings without building a second, discarded global configuration.
+    let mut activity = global.clone();
+    window.configure_bounds(&mut activity)?;
     activity.window.max_bounds = global.window.bounds;
     // reduceScreenLayout: a window is never larger or longer than its display.
     let (own, all) = (activity.screen_layout, global.screen_layout);
@@ -89,7 +92,13 @@ pub(crate) fn task_configuration(
     } else {
         own & LONG
     };
-    Ok(activity)
+    Ok(standard_activity(activity, seq))
+}
+
+fn standard_activity(mut activity: Configuration, seq: i32) -> Configuration {
+    activity.window.activity_type = 1; // ACTIVITY_TYPE_STANDARD
+    activity.seq = seq;
+    activity
 }
 
 /// What the process has while this Activity is its last one, as
@@ -121,12 +130,17 @@ pub(crate) fn process_configuration(global: &Configuration, activity: &Configura
 
 impl DisplayConfiguration {
     /// The compositor and activity owner independently verify the same launch.
-    pub(crate) fn initial_layout(self, global: Configuration, seq: i32) -> io::Result<Fullscreen> {
-        let mut layout = self.fullscreen(global, seq)?;
-        if let Some(size) = self.initial_task {
-            layout.activity = activity_within(&layout.global, size, seq)?;
-        }
-        Ok(layout)
+    pub(crate) fn initial_layout(
+        self,
+        mut global: Configuration,
+        seq: i32,
+    ) -> io::Result<Fullscreen> {
+        let Some(size) = self.initial_task else {
+            return self.fullscreen(global, seq);
+        };
+        self.configure_bounds(&mut global)?;
+        let activity = activity_within(&global, size, seq)?;
+        Ok(Fullscreen { global, activity })
     }
 
     fn bounds(self) -> Rect {
@@ -138,14 +152,20 @@ impl DisplayConfiguration {
         }
     }
 
-    /// DisplayContent.computeScreenAppConfiguration. Non-display fields
-    /// (locale, inputs, UI mode, asset and global sequences) belong to the
-    /// session. All rotations have the same short edge without decor insets.
     pub(crate) fn fullscreen(
         self,
         mut global: Configuration,
         activity_seq: i32,
     ) -> io::Result<Fullscreen> {
+        self.configure_bounds(&mut global)?;
+        let activity = standard_activity(global.clone(), activity_seq);
+        Ok(Fullscreen { global, activity })
+    }
+
+    /// DisplayContent.computeScreenAppConfiguration. Non-display fields
+    /// (locale, inputs, UI mode, asset and global sequences) belong to the
+    /// session. All rotations have the same short edge without decor insets.
+    fn configure_bounds(self, global: &mut Configuration) -> io::Result<()> {
         let density = self.density_dpi as f32 / 160.0;
         let dp = |px: u32| (px as f32 / density + 0.5) as i32;
         let w = dp(self.width);
@@ -179,10 +199,7 @@ impl DisplayConfiguration {
             windowing_mode: 1, // WINDOWING_MODE_FULLSCREEN
             ..Default::default()
         };
-        let mut activity = global.clone();
-        activity.window.activity_type = 1; // ACTIVITY_TYPE_STANDARD
-        activity.seq = activity_seq;
-        Ok(Fullscreen { global, activity })
+        Ok(())
     }
 }
 

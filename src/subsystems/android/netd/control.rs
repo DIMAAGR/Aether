@@ -180,14 +180,19 @@ fn next_key<K: Copy + Ord + Into<u64>, V>(
     entries: &BTreeMap<K, V>,
     after: Option<K>,
 ) -> io::Result<u64> {
-    use std::ops::Bound::*;
-    let start = after
-        .filter(|k| entries.contains_key(k))
-        .map_or(Unbounded, Excluded);
-    entries
-        .range((start, Unbounded))
-        .next()
-        .map(|(&id, _)| id.into())
+    let next = match after {
+        None => entries.first_key_value(),
+        Some(cursor) => {
+            // A deleted cursor restarts enumeration. Including it in the
+            // range lets us distinguish that case from a live final key.
+            let mut suffix = entries.range(cursor..);
+            match suffix.next() {
+                Some((&key, _)) if key == cursor => suffix.next(),
+                _ => entries.first_key_value(),
+            }
+        }
+    };
+    next.map(|(&id, _)| id.into())
         .ok_or(io::ErrorKind::NotFound.into())
 }
 

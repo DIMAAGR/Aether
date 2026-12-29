@@ -576,11 +576,13 @@ fn package_code(
     let size = apk.metadata()?.len();
     let mut bytes = vec![0; usize::try_from(size).map_err(std::io::Error::other)?];
     timed_bytes("images.read", size, || apk.read_exact_at(&mut bytes, 0))?;
-    // The bytes parsed are the admitted package, not a later replacement.
-    if timed_bytes("images.hash", size, || crate::shared::algorithms::digest::sha256_hex(&bytes)) != digest {
-        return Err(std::io::ErrorKind::PermissionDenied.into());
-    }
-    let images = timed_bytes("images.inspect", size, || crate::android::package::native_code_images(&bytes))
+    // Keep this exact read borrowed through inspection. Direct loads can
+    // reuse its digest without trusting the filename or reading the APK twice.
+    let checked = timed_bytes("images.hash", size, || {
+        crate::android::package::DigestCheckedApk::check(&bytes, digest)
+    })
+    .ok_or(std::io::ErrorKind::PermissionDenied)?;
+    let images = timed_bytes("images.inspect", size, || checked.images())
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.message))?;
     images
         .into_iter()
@@ -903,10 +905,21 @@ pub fn publish_probe_cache(dir: std::fs::File, path: &[u8]) -> std::io::Result<(
 #[doc(hidden)]
 pub fn grant_shared_memory(mut boot: std::fs::File) -> std::io::Result<()> {
     use std::io::{Read, Seek};
-    let mut identifier = Vec::new();
-    (&mut boot).take(64).read_to_end(&mut identifier)?;
+    // Keep the 64-byte ceiling, not just the UUID itself. Reading past
+    // a valid prefix lets device_path reject trailing data, even when the
+    // first read was short. Only the retained device path needs a Vec.
+    let mut identifier = [0; 64];
+    let mut used = 0;
+    while used < identifier.len() {
+        match boot.read(&mut identifier[used..]) {
+            Ok(0) => break,
+            Ok(n) => used += n,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        }
+    }
     boot.rewind()?;
-    let path = ashmem::device_path(&identifier).ok_or(std::io::ErrorKind::InvalidData)?;
+    let path = ashmem::device_path(&identifier[..used]).ok_or(std::io::ErrorKind::InvalidData)?;
     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
     files.publish(ashmem::BOOT_IDENTIFIER, boot, None)?;
     files.grant_shared_memory(path)

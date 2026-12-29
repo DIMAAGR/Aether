@@ -173,9 +173,14 @@ pub(super) fn answer(
 ) -> Result<Writer, i32> {
     let request = request(call)?;
     let unique_ids = unique_ids.ok_or(INVALID_OPERATION)?;
-    let sessions = clients
-        .get_mut(&(call.node, call.uid, call.pid))
-        .map(|client| &mut client.sessions);
+    // Allocation belongs to the live audio service. Only reference changes
+    // need the authenticated client's session table.
+    let sessions = match request {
+        Request::Allocate(_) => None,
+        Request::Acquire(_) | Request::Release(_) => clients
+            .get_mut(&(call.node, call.uid, call.pid))
+            .map(|client| &mut client.sessions),
+    };
     let mut out = Writer::default();
     out.i32(0);
     match request {

@@ -40,6 +40,24 @@ fn guest_mask(mask: libc::sigset_t) -> u64 {
         .fold(0, |bits, n| bits | (1 << (n - 1)))
 }
 
+// Preserve unmapped bits on each side of delivery. Derive both masks at
+// compile time so the signal path only translates the two live masks.
+const REPRESENTED: (u64, libc::sigset_t) = {
+    let mut guest = 0;
+    let mut host = 0;
+    let mut n = 1;
+    while n <= 31 {
+        if let Some(signal) = host_signal(n) {
+            guest |= 1 << (n - 1);
+            host |= 1 << (signal - 1);
+        }
+        n += 1;
+    }
+    (guest, host)
+};
+const GUEST_BITS: u64 = REPRESENTED.0;
+const HOST_BITS: libc::sigset_t = REPRESENTED.1;
+
 pub(super) fn sigprocmask(args: [u64; 6]) -> Result<i64, Pending> {
     let [how, new, old, size, ..] = args;
     if size != 8 {
@@ -116,7 +134,7 @@ extern "C" fn deliver(host: i32, info: *mut libc::siginfo_t, context: *mut libc:
         return crate::platforms::signals::default_delivery(host);
     }
     let previous = MASK.get();
-    let effective = guest_mask(native.mask()) | (previous & !guest_mask(u32::MAX));
+    let effective = guest_mask(native.mask()) | (previous & !GUEST_BITS);
     MASK.set((effective | action.mask | (1 << (signal - 1))) & !UNCATCHABLE);
     let mut header = [0; 22];
     header[2] = stack.start as u64;
@@ -178,5 +196,5 @@ extern "C" fn deliver(host: i32, info: *mut libc::siginfo_t, context: *mut libc:
     );
     let restored = guest.header[5] & !UNCATCHABLE;
     MASK.set(restored);
-    native.set_mask((native.mask() & !host_mask(u64::MAX)) | host_mask(restored));
+    native.set_mask((native.mask() & !HOST_BITS) | host_mask(restored));
 }

@@ -37,3 +37,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_metal_host.md). MT1–2 passaram. Recusar dimensões antes do mapeamento, consultar endereços do slot uma vez em cada lado por submissão com desenho.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_display_inputs.md). DI1–5 e [DA1–4](../docs/research/reconstrucao/tdd_display_authority.md). Pilotos de composição, troca e autoridade. Sem sessão Android.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_display_timing.md). DT1–5 verificaram geometria, callbacks, parser e corpo do painel em uma escrita lógica, preservando os marcadores e descritores.

@@ -256,15 +256,7 @@ fn stat(space: &AddressSpace) -> Result<Vec<u8>, Pending> {
     fields[25 - 4] = u64::MAX; // o perfil não impõe RLIMIT_RSS.
     fields[28 - 4] = sp as u64;
     let pid = crate::platforms::process::pid();
-    let name = runtime::process_name();
-    let mut line = format!("{pid} (").into_bytes();
-    line.extend(name.into_iter().take_while(|&byte| byte != 0));
-    line.extend_from_slice(b") R");
-    for value in fields {
-        write!(line, " {value}").unwrap();
-    }
-    line.push(b'\n');
-    Ok(line)
+    Ok(stat_line(pid, b'R', &fields))
 }
 
 /// `<tid>/stat` of a live guest thread, without a host path.
@@ -287,7 +279,14 @@ fn task(tid: i32) -> Result<Vec<u8>, Pending> {
     fields[14 - 4] = user;
     fields[15 - 4] = system;
     fields[20 - 4] = threads::attached_count() as u64;
-    let mut line = format!("{tid} (").into_bytes();
+    Ok(stat_line(tid, state, &fields))
+}
+
+fn stat_line(id: i32, state: u8, fields: &[u64; 49]) -> Vec<u8> {
+    // Signed ID, 16-byte comm, punctuation and state, 49 space-separated
+    // fields (at most four nonzero today), newline. A hint, not a limit.
+    let mut line = Vec::with_capacity(11 + 16 + 5 + 49 * 2 + 4 * 19 + 1);
+    write!(line, "{id} (").unwrap();
     line.extend(
         runtime::process_name()
             .into_iter()
@@ -299,7 +298,7 @@ fn task(tid: i32) -> Result<Vec<u8>, Pending> {
         write!(line, " {value}").unwrap();
     }
     line.push(b'\n');
-    Ok(line)
+    line
 }
 
 fn maps(space: &AddressSpace) -> Result<Vec<u8>, Pending> {

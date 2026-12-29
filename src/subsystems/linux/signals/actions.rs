@@ -31,7 +31,7 @@ pub(super) static ACTIONS: [ActionSlot; 64] = [const {
         mask: AtomicU64::new(0),
     }
 }; 64];
-pub(super) fn host_signal(n: usize) -> Option<i32> {
+pub(super) const fn host_signal(n: usize) -> Option<i32> {
     Some(match n {
         1 => libc::SIGHUP,
         2 => libc::SIGINT,
@@ -224,13 +224,14 @@ pub(in crate::subsystems::linux) fn kill(args: [u64; 6], app: bool) -> Result<i6
     if signal > 64 {
         return Ok(-22);
     }
-    if pid == crate::platforms::process::pid() && signal == 0 {
+    let own = crate::platforms::process::pid();
+    if pid == own && signal == 0 {
         return Ok(0);
     }
-    if app && pid > 0 && pid != crate::platforms::process::pid() {
+    if app && pid > 0 && pid != own {
         return Ok(-1); // EPERM
     }
-    if app && pid == crate::platforms::process::pid() {
+    if app && pid == own {
         match own_signal(signal, ACTIONS[signal as usize - 1].load().handler) {
             OwnSignal::Ignored => return Ok(0),
             OwnSignal::Unsupported => {}
@@ -246,7 +247,6 @@ pub(in crate::subsystems::linux) fn kill(args: [u64; 6], app: bool) -> Result<i6
     // another, so a signal to another process or process group fails like
     // Linux without the capability. ProcessList's killProcessGroup after an
     // app died reaches here through libprocessgroup, which logs and returns.
-    let own = crate::platforms::process::pid();
     if !app && pid != 0 && pid != -1 && pid != own && pid != -own {
         return Ok(-1); // EPERM
     }

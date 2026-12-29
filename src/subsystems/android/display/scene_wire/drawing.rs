@@ -202,7 +202,9 @@ pub(in crate::subsystems::android::display) fn synchronous(
         _ => return Err(unsupported()),
     };
     r.i64()?;
-    r.list(|r| r.i64())?; // ids of the transactions merged into this one
+    // Read every merged ID, retaining only zero-sized values. A short ID
+    // must still fail at its original cursor position.
+    r.list(|r| r.i64().map(drop))?;
     if !r.is_empty() {
         return Err(invalid());
     }
@@ -312,7 +314,7 @@ fn transaction_end(r: &mut Reader<'_>, kind: End) -> io::Result<()> {
     if matches!(kind, End::Setup) {
         empty(r)?;
     } else {
-        r.list(|r| r.i64())?; // merged transactions
+        r.list(|r| r.i64().map(drop))?; // Same merged IDs as synchronous.
     }
     if !r.is_empty() {
         return Err(invalid());

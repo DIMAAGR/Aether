@@ -95,6 +95,16 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [CLI and test target compilation](../research/reconstrucao/tdd_native_admission.md).** Active checkout including ASE and PV. Offline locked checks with and without default features and library/test targets compiled with warnings. Receipts 014219.70sQXBXl, 014227.Kgwe9WXC, 014232.nRDc1Xco. No test suite executed.
+
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [One whole-file hash per admitted APK](../research/reconstrucao/tdd_native_admission.md).** NA1–2 eliminated the second 32907-byte hash without losing per-library checks or changing split rejection. [LR5](../research/reconstrucao/revisao_linux_entry.md) separated the first lock from the per-call allocation, which fell from two to one.
+
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Audio, netd, signals and sockets](../research/reconstrucao/tdd_audio_netd.md).** AN1–4 covered volume groups, client identity and bounded queries. [TS1–2](../research/reconstrucao/tdd_thread_signals.md) and [SV1–4](../research/reconstrucao/tdd_socket_views.md) covered PID and mask costs, rights and dump composition. No live signals or network.
+
+**2026-12-29 · [AET-250](../../tasks/250-apresentacao-controle.md) · [Display timing and panel writes](../research/reconstrucao/tdd_display_timing.md).** DT1–5 checked geometry, callback ownership and parsing. Panel payloads took one logical write instead of 8 or 11. A local socket pair transferred descriptors, readiness and metadata were simulated.
+
+**2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [Background provider lifetimes](../research/reconstrucao/tdd_neighbor_authority.md).** NBR1–6 preserved eligibility and avoided an overflowing sum of two live reference counters. NBR7 observed a retained lease after failed delivery. No lifetime change based solely on the simulated transport.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Worker compilation](../research/reconstrucao/tdd_review_positions.md).** Two sequential offline locked CLI checks on the active checkout, including pending display timing work, passed with warnings. Feature build 013056.H8O0pHHm and no defaults 013106.l3r1LJM9. Frozen inventory 012800.sfnhOpHe matched before DT.
 
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Linux runtime and thread mappings](../research/reconstrucao/tdd_linux_runtime.md).** LR1–4 eliminated the NOFILE and thread name allocations. [PIN1–3](../research/reconstrucao/tdd_thread_pins.md) cut synthetic mapping probes from 4096 to 13. [LI5–7](../research/reconstrucao/tdd_netlink_compare.md) exercised the comparator and built a signed 16 KiB APK. Guest differential pending.
