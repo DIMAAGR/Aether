@@ -47,3 +47,9 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_wire_objects.md). WIRE4–5 verdes, uma classificação por posição. Entradas nulas não pedem autorização de nó.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_bundle.md). BND1–4 verdes. A leitura das opções de conta compartilha os intervalos validados e preserva a ordem dos erros. BND5 diagnóstico, sem criar índice.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_escolha_conta.md). ACC1–6 verdes. ACC2D e ACC6 distinguem indisponibilidade da lista e lista vazia na escolha por diferença. Resultado explícito preservado. Sem referência executada.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_binder_kept.md). KPT1–3 verdes com devolução ao último consumidor, repetições e reversão na recusa. WIRE4–5 e BND1–4 repetidos após a integração.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_binder_capture.md). CAP1–3 verdes. Limite concorrente respeitado, sem leitura de descritor depois do teto e resposta pendente preservada.

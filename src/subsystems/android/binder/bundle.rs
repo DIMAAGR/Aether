@@ -108,11 +108,16 @@ pub(crate) fn envelope<'a>(request: &mut Reader<'a>) -> io::Result<Option<&'a [u
         return Err(invalid());
     }
     let data = request.take(length as usize)?;
+    validate_body(data)?;
+    Ok(Some(data))
+}
+
+fn validate_body(data: &[u8]) -> io::Result<()> {
     let count = Reader::new(data).i32()?;
     if count < 0 || count as usize > (data.len() - 4) / 8 || (count == 0 && data.len() != 4) {
         return Err(invalid());
     }
-    Ok(Some(data))
+    Ok(())
 }
 
 /// The texts at the start of a Bundle body, up to the first value of a type
@@ -285,11 +290,26 @@ impl PrivateExtras {
     }
 
     pub(crate) fn read(request: &mut Reader<'_>) -> io::Result<Option<Self>> {
-        use super::wire::Binder;
-
         let Some(data) = envelope(request)? else {
             return Ok(None);
         };
+        Self::from_field(request, data).map(Some)
+    }
+
+    /// A locally written body, with positions relative to its first byte.
+    /// No outer envelope exists yet. Apply the same checks as for a received body.
+    pub(crate) fn from_body_with_objects(body: &[u8], objects: &[u64]) -> io::Result<Self> {
+        let mut request = Reader::with_objects(body, objects);
+        let data = request.take(body.len())?;
+        if !data.is_empty() {
+            validate_body(data)?;
+        }
+        Self::from_field(&request, data)
+    }
+
+    fn from_field(request: &Reader<'_>, data: &[u8]) -> io::Result<Self> {
+        use super::wire::Binder;
+
         if data.len() > super::MAX_PARCEL {
             return Err(invalid());
         }
@@ -304,12 +324,12 @@ impl PrivateExtras {
                 Binder::Handle(handle) => handles.push((at, handle)),
             }
         }
-        Ok(Some(Self {
+        Ok(Self {
             body: data.into(),
             local_binders: local_binders.into(),
             handles: handles.into(),
             kept: None,
-        }))
+        })
     }
 
     /// The references inside, each as often as it is there.

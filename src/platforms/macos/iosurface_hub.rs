@@ -624,11 +624,21 @@ impl IosurfaceHub {
 
     fn registered(&self, key: Key, size: [u32; 2], wait: Duration) -> Option<Arc<Slot>> {
         let state = self.shared.state.lock().ok()?;
-        let (state, _) = (self.shared.registered)
-            .wait_timeout_while(state, wait, |state| !state.slots.contains_key(&key))
+        let mut found = None;
+        // A present name ends the wait even if the frame claims the wrong size.
+        // Take the matching reference during that same protected lookup.
+        let (_state, _) = (self.shared.registered)
+            .wait_timeout_while(state, wait, |state| {
+                let Some(slot) = state.slots.get(&key) else {
+                    return true;
+                };
+                if [slot.meta.width, slot.meta.height] == size {
+                    found = Some(Arc::clone(slot));
+                }
+                false
+            })
             .ok()?;
-        let slot = state.slots.get(&key)?;
-        ([slot.meta.width, slot.meta.height] == size).then(|| Arc::clone(slot))
+        found
     }
 }
 
@@ -671,8 +681,10 @@ impl Drop for IosurfaceHub {
 }
 
 fn relay_loop(recv_port: u32, shared: &Shared) {
+    // The hub starts empty and only this relay retires pictures. A new
+    // source of retirements would also need to wake the blocked receiver.
+    let mut waiting = false;
     loop {
-        let waiting = (shared.state.lock()).is_ok_and(|state| !state.retired.is_empty());
         let mut msg = SlotMsgRecv::default();
         // SAFETY: receives one message into stack buffer sized to include trailer.
         let kr = unsafe {
@@ -686,8 +698,16 @@ fn relay_loop(recv_port: u32, shared: &Shared) {
                 0,
             )
         };
-        let expired = (shared.state.lock()).map(|mut state| state.expired(Instant::now()));
-        drop(expired);
+        if waiting {
+            waiting = false;
+            if let Ok(mut state) = shared.state.lock() {
+                let expired = state.expired(Instant::now());
+                waiting = !state.retired.is_empty();
+                // The last frame can send an eviction when released.
+                drop(state);
+                drop(expired);
+            }
+        }
         if kr == MACH_RCV_TIMED_OUT {
             continue;
         }
@@ -717,6 +737,7 @@ fn relay_loop(recv_port: u32, shared: &Shared) {
                         && !state.retired.iter().any(|(old, _)| *old == key)
                     {
                         state.retired.push_back((key, Instant::now()));
+                        waiting = true;
                     }
                 }
             }

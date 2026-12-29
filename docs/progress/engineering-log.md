@@ -95,6 +95,16 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [IOSurface relay work](../research/reconstrucao/tdd_iosurface_hub.md).** IOS1–2 passed in a controlled relay. Four messages without pending retirement required no retirement mutex acquisitions or clock samples, down from eight and four. Mach transport remains unmeasured.
+
+**2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Borrowed projection parents](../research/reconstrucao/tdd_app_snapshot.md).** AS1–3 passed. Temporary root duplications dropped from one, one and three to zero. Replacing the directory still caused rejection.
+
+**2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Bounded reference capture](../research/reconstrucao/tdd_binder_capture.md).** CAP1–3 passed. Four threads reserved 512 unique IDs. Another 64 requests skipped decoding. Both CLI checks passed with warnings.
+
+**2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Binder reference lifetime](../research/reconstrucao/tdd_binder_kept.md).** KPT1–3 passed. Holding 64 occurrences went from four allocations and four growths to three allocations without growth. The first batch reused its buffer. WIRE4–5 and BND1–4 passed again.
+
+**2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Account choice and consent](../research/reconstrucao/tdd_escolha_conta.md).** ACC1–6 passed. ACC2D reproduced a false inference after a failed initial read. Missing evidence now prevents deriving an account by difference. Valid empty and explicit results remain distinct.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Readiness and producer lifetime](../research/reconstrucao/tdd_readiness.md).** RDY1–3 passed. Complete lines were borrowed and a split input copied five bytes instead of 32,775. The Darwin queue returned to the initial descriptor set. Both CLI checks and the Studio check passed.
 
 **2026-12-28 · [AET-244](../../tasks/244-perfil-hierarquico.md) · [Process accounting](../research/reconstrucao/tdd_session_usage.md).** VM1–2 passed. A failed child enumeration no longer produces an empty leaf. The ordered reduction of shared views made no extra allocations on four controlled inputs.

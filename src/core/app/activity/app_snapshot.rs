@@ -16,8 +16,10 @@ const JNI: [&str; 2] = [
     "/apex/com.android.tethering/lib64/libframework-connectivity-tiramisu-jni.so",
 ];
 
-pub(super) fn relative(root: &File, guest: &str, create: bool) -> io::Result<(File, String)> {
-    let mut parent = root.try_clone()?;
+/// None means the leaf is directly under the borrowed root. Resolve the
+/// path anew on each call so a check after cloning sees the named copy.
+fn descend<'a>(root: &File, guest: &'a str, create: bool) -> io::Result<(Option<File>, &'a str)> {
+    let mut directory = None;
     let mut parts = guest
         .strip_prefix('/')
         .ok_or(io::ErrorKind::InvalidData)?
@@ -25,22 +27,35 @@ pub(super) fn relative(root: &File, guest: &str, create: bool) -> io::Result<(Fi
         .peekable();
     while let Some(name) = parts.next() {
         if parts.peek().is_none() {
-            return Ok((parent, name.into()));
+            return Ok((directory, name));
         }
+        let parent = directory.as_ref().unwrap_or(root);
+        let component = name.as_bytes();
         if create {
-            match private_files::make_directory(&parent, name.as_bytes()) {
+            match private_files::make_directory(parent, component) {
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
                 other => other?,
             }
         }
-        parent = private_files::open_directory(&parent, name.as_bytes())?;
+        directory = Some(private_files::open_directory(parent, component)?);
     }
     Err(io::ErrorKind::InvalidData.into())
 }
 
+/// Package preparation retains this parent for later identity checks.
+pub(super) fn relative(root: &File, guest: &str, create: bool) -> io::Result<(File, String)> {
+    let (dir, name) = descend(root, guest, create)?;
+    let parent = match dir {
+        Some(dir) => dir,
+        None => root.try_clone()?,
+    };
+    Ok((parent, name.into()))
+}
+
 pub(super) fn source(root: &File, guest: &str) -> io::Result<File> {
-    let (dir, name) = relative(root, guest, false)?;
-    let file = private_files::open(&dir, name.as_bytes(), true, false, false)?;
+    let (dir, name) = descend(root, guest, false)?;
+    let parent = dir.as_ref().unwrap_or(root);
+    let file = private_files::open(parent, name.as_bytes(), true, false, false)?;
     if !file.metadata()?.is_file() {
         return Err(io::ErrorKind::InvalidData.into());
     }

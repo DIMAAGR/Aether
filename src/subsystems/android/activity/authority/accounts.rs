@@ -925,7 +925,17 @@ impl<A: App> ActivityAuthority<'_, A> {
                 if let Some(session) = self.accounts.live.iter_mut().find(|s| s.id == id)
                     && let Outcome::Result(result) = &outcome
                 {
-                    session.screen = adding::screen_in(result)
+                    let screen = adding::screen_in(result);
+                    if let Asker::Adding { id } = asker {
+                        // Keep just the identity here. The opener needs the full
+                        // Intent with its objects, or the original decoding error.
+                        session.screen = screen
+                            .as_ref()
+                            .and_then(|result| result.as_ref().ok())
+                            .and_then(|intent| intent.component.clone());
+                        return self.adding_reply(id, &outcome, |_| screen);
+                    }
+                    session.screen = screen
                         .and_then(Result::ok)
                         .and_then(|intent| intent.component);
                 }

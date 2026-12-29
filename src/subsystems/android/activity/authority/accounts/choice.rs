@@ -113,20 +113,21 @@ impl<A: App> ActivityAuthority<'_, A> {
     pub(in super::super) fn account_choices(&mut self, intent: &Intent) -> io::Result<Vec<Offer>> {
         self.find_authenticators(GET_ACCOUNT_BY_FEATURES);
         let accepts = Accepts::read(intent)?;
-        let package = self.start.bind.package_name.clone();
+        let package = &self.start.bind.package_name;
         let facades = (self.facades.as_mut()).ok_or(io::ErrorKind::NotConnected)?;
+        // Own only the admitted type names across mutable visibility reads.
         let known: Vec<_> = (facades.account_types().iter())
-            .map(|known| (known.authenticator.account_type.clone(), known.managed))
-            .filter(|(name, _)| {
+            .filter(|known| {
                 accepts
                     .types
                     .as_ref()
-                    .is_none_or(|types| types.contains(name))
+                    .is_none_or(|types| types.contains(&known.authenticator.account_type))
             })
+            .map(|known| (known.authenticator.account_type.clone(), known.managed))
             .collect();
         let mut choices = Vec::new();
-        for (account_type, managed) in known.iter().cloned() {
-            let shown = facades.accounts_shown(&account_type, &package, managed, true)?;
+        for (account_type, managed) in &known {
+            let shown = facades.accounts_shown(account_type, package, *managed, true)?;
             choices.extend(
                 shown
                     .into_iter()

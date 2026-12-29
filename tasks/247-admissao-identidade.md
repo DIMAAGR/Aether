@@ -51,3 +51,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_installer_completion.md). Sinal preservado antes de cancelar, manifesto e assinatura no mesmo descritor e remoção da varredura de componentes sem consumidor. Ver também tdd_neighbor_identity.md.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_package_cache.md). PC1–3 verdes. Os dois acessos à raiz usam o descritor emprestado. Publicação reutiliza os bytes conferidos sem perder o vínculo com o arquivo.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_app_snapshot.md). AS1–3 verdes. Preservado descritor independente quando a raiz é devolvida e a reabertura por nome após a cópia.

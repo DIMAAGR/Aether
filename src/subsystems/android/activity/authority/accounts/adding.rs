@@ -17,7 +17,9 @@ pub(super) struct Adding {
     account_type: String,
     /// What the app could get before. Some authenticators only say that they
     /// are done, and the new account is the one that was not there.
-    before: Vec<String>,
+    /// None means the list could not be read. Only a successful snapshot,
+    /// including an empty one, can prove that a name was absent.
+    before: Option<Vec<String>>,
     screen: Screen,
 }
 
@@ -55,15 +57,14 @@ pub(super) fn screen_in(result: &PrivateExtras) -> Option<io::Result<Intent>> {
 }
 
 impl<A: App> ActivityAuthority<'_, A> {
-    fn names_of(&mut self, account_type: &str) -> Vec<String> {
-        let managed = (self.authenticator(account_type)).is_some_and(|known| known.managed);
+    fn names_of(&mut self, account_type: &str, managed: bool) -> Option<Vec<String>> {
         let package = &self.start.bind.package_name;
-        let shown = (self.facades.as_mut())
-            .map(|facades| facades.accounts_shown(account_type, package, managed, true));
-        match shown {
-            Some(Ok(shown)) => shown.into_iter().map(|(name, _)| name).collect(),
-            _ => Vec::new(),
-        }
+        let shown = self
+            .facades
+            .as_mut()?
+            .accounts_shown(account_type, package, managed, true)
+            .ok()?;
+        Some(shown.into_iter().map(|(name, _)| name).collect())
     }
 
     /// The user wants a new account. `back` is the list that it was chosen
@@ -83,7 +84,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         };
         self.accounts.issued += 1;
         let id = self.accounts.issued;
-        let before = self.names_of(&ask.account_type);
+        let before = self.names_of(&ask.account_type, known.managed);
         self.accounts.adding.push(Adding {
             id,
             token,
@@ -112,11 +113,22 @@ impl<A: App> ActivityAuthority<'_, A> {
     /// What the authenticator says first, which should be a screen. From then
     /// on only the result of the screen counts.
     pub(in super::super) fn adding_told(&mut self, id: u64, outcome: &Outcome) {
+        self.adding_reply(id, outcome, screen_in);
+    }
+
+    /// A continuing local session already decoded the screen for its record.
+    /// Other replies decode only after checking that the addition still waits.
+    pub(super) fn adding_reply(
+        &mut self,
+        id: u64,
+        outcome: &Outcome,
+        screen_for: impl FnOnce(&PrivateExtras) -> Option<io::Result<Intent>>,
+    ) {
         if !matches!(self.adding(id), Some(adding) if matches!(adding.screen, Screen::None)) {
             return;
         }
         let screen = match outcome {
-            Outcome::Result(result) => screen_in(result),
+            Outcome::Result(result) => screen_for(result),
             Outcome::Error(consent::CANCELED, _) => return self.added(id, End::Canceled),
             _ => None,
         };
@@ -156,17 +168,26 @@ impl<A: App> ActivityAuthority<'_, A> {
         let Some(adding) = self.adding(id).filter(|_| done) else {
             return self.added(id, End::Canceled);
         };
-        let (account_type, before) = (adding.account_type.clone(), adding.before.clone());
+        let account_type = adding.account_type.clone();
         let entries = (data.and_then(|data| data.extras.as_ref()))
             .and_then(|extras| extras.whole_entries().ok())
             .unwrap_or_default();
         // The name that the authenticator gives counts only for its own type.
-        let named = (text(&entries, ACCOUNT_NAME).map(str::to_owned))
+        let named = text(&entries, ACCOUNT_NAME)
             .filter(|_| text(&entries, ACCOUNT_TYPE) == Some(&account_type));
-        let name = named.or_else(|| {
-            let mut now = self.names_of(&account_type).into_iter();
-            now.find(|name| !before.contains(name))
-        });
+        let name = if let Some(name) = named {
+            Some(name.to_owned())
+        } else if let Some(before) = adding.before.take() {
+            // This terminal transition consumes the snapshot. The authenticator
+            // and visible accounts may have changed while the screen was open.
+            let managed = self
+                .authenticator(&account_type)
+                .is_some_and(|known| known.managed);
+            self.names_of(&account_type, managed)
+                .and_then(|now| now.into_iter().find(|name| !before.contains(name)))
+        } else {
+            None
+        };
         let end = name.map_or(End::Canceled, |name| End::Made((account_type, name)));
         self.added(id, end);
     }

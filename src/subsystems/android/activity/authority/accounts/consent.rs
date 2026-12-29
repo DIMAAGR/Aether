@@ -21,6 +21,16 @@ pub(in super::super) const CANCELED: i32 = 4;
 const RETRY: &str = "retry";
 pub(super) const RESULT_OK: i32 = -1;
 
+/// Both response paths carry a retry only after the grant was saved.
+fn retry(allowed: bool) -> Option<PrivateExtras> {
+    if !allowed {
+        return None;
+    }
+    PrivateExtras::default()
+        .with(&[], &[(RETRY, Extra::Boolean(true))])
+        .ok()
+}
+
 /// A token that waits for the user.
 pub(super) struct Consent {
     id: u64,
@@ -58,13 +68,7 @@ fn bundle_of(mut entries: Vec<(&str, i32, Writer, Vec<u64>)>) -> io::Result<Priv
         objects.extend(inside.into_iter().map(|at| start + at));
         body.bytes.extend(value.bytes);
     }
-    // Read back, so that the objects inside are known as such.
-    let mut whole = Writer::default();
-    PrivateExtras::of(body.bytes).write(&mut whole);
-    const HEAD: u64 = 8;
-    let objects: Vec<u64> = objects.into_iter().map(|at| HEAD + at).collect();
-    PrivateExtras::read(&mut Reader::with_objects(&whole.bytes, &objects))?
-        .ok_or_else(|| io::ErrorKind::InvalidData.into())
+    PrivateExtras::from_body_with_objects(&body.bytes, &objects)
 }
 
 /// `newGrantCredentialsPermissionIntent`, without the category that only the
@@ -193,11 +197,11 @@ impl<A: App> ActivityAuthority<'_, A> {
             return false;
         };
         let consent = consents.remove(at);
-        let package = self.start.bind.package_name.clone();
+        let package = &self.start.bind.package_name;
         let saved = allow
             && (self.facades.as_mut()).is_some_and(|facades| {
                 facades
-                    .allow_account_token(&consent.key, &package, &consent.kind)
+                    .allow_account_token(&consent.key, package, &consent.kind)
                     .unwrap_or_else(|error| {
                         eprintln!("accounts: the choice was not saved: {error}");
                         false
@@ -205,9 +209,8 @@ impl<A: App> ActivityAuthority<'_, A> {
             });
         eprintln!("accounts: token consent allowed={saved}");
         if let Some(response) = consent.response {
-            let retry = PrivateExtras::default().with(&[], &[(RETRY, Extra::Boolean(true))]);
-            let outcome = match retry {
-                Ok(retry) if saved => Outcome::Result(retry),
+            let outcome = match retry(saved) {
+                Some(retry) => Outcome::Result(retry),
                 _ => Outcome::Error(CANCELED, "canceled".into()),
             };
             self.account_response(response, &outcome);
@@ -227,12 +230,11 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// `setResult` of the screen.
     pub(in super::super) fn consent_result(&self, request: i32, allowed: bool) -> ActivityResult {
-        let retry = PrivateExtras::default().with(&[], &[(RETRY, Extra::Boolean(true))]);
         ActivityResult {
             who: None,
             request,
             code: if allowed { RESULT_OK } else { 0 },
-            data: retry.ok().filter(|_| allowed).map(|extras| {
+            data: retry(allowed).map(|extras| {
                 Box::new(Intent {
                     content_user_hint: -2,
                     extras: Some(extras),

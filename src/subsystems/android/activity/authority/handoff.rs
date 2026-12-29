@@ -907,13 +907,16 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     pub(super) fn keep_bundle(&mut self, extras: &mut PrivateExtras) -> Result<(), Refusal> {
-        let mut held = Vec::new();
-        for handle in extras.handles() {
+        // The accepted prefix is the rollback log. Repeated handles
+        // each own a hold, even when the service has only one watch.
+        let held = extras.handles();
+        for (i, &handle) in held.iter().enumerate() {
             if let Err(refusal) = self.services.hold(self.app, handle) {
-                (held.into_iter()).for_each(|handle| self.services.release(self.app, handle));
+                for &previous in &held[..i] {
+                    self.services.release(self.app, previous);
+                }
                 return Err(refusal);
             }
-            held.push(handle);
         }
         let (senders, accounts) = (&self.senders, &self.accounts);
         extras.keep(Kept::new(held, &self.released), |node| {

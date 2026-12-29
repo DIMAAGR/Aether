@@ -73,13 +73,24 @@ impl ReferenceCapture {
         if self.activity_only && !matches!(sender, FixturePrincipal::ActivityProbe) {
             return None;
         }
+        // Exhaustion is permanent. Avoid even decoding the descriptor
+        // after the budget is gone, but leave admitted replies untouched.
+        let mut id = self.next.load(Ordering::Relaxed);
+        if id > MAX_CAPTURES {
+            return None;
+        }
         let descriptor = Reader::new(bytes).descriptor().ok()?;
         if !self.selected.get(&descriptor)?.contains(&code) {
             return None;
         }
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
-        if id > MAX_CAPTURES {
-            return None;
+        // Reuse the initial load. This counter reserves unique IDs only,
+        // without publishing parcel memory or ordering other threads' logs.
+        loop {
+            match self.next.compare_exchange_weak(id, id + 1, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => break,
+                Err(next) if next <= MAX_CAPTURES => id = next,
+                Err(_) => return None,
+            }
         }
         eprintln!(
             "binder-capture id={id} dir=request sender={} target={} interface={descriptor} code={code} objects={} hex={}",
@@ -105,17 +116,24 @@ fn list(objects: &[u64]) -> String {
     if objects.is_empty() {
         return "-".to_owned();
     }
-    objects
-        .iter()
-        .map(u64::to_string)
-        .collect::<Vec<_>>()
-        .join(",")
+    // A 256 KiB parcel needs at most six digits per offset, plus a
+    // separator. Larger synthetic offsets still grow the string normally.
+    let mut out = String::with_capacity(objects.len() * 7);
+    for (index, offset) in objects.iter().enumerate() {
+        if index != 0 {
+            out.push(',');
+        }
+        let _ = write!(out, "{offset}");
+    }
+    out
 }
 
 fn hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        let _ = write!(out, "{b:02x}");
+    for &byte in bytes {
+        out.push(DIGITS[usize::from(byte >> 4)] as char);
+        out.push(DIGITS[usize::from(byte & 15)] as char);
     }
     out
 }

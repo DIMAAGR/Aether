@@ -37,7 +37,16 @@ impl Eq for Kept {}
 
 impl Drop for Kept {
     fn drop(&mut self) {
-        let mut released = (self.released.0.lock()).unwrap_or_else(PoisonError::into_inner);
-        released.append(&mut self.handles);
+        if self.handles.is_empty() {
+            return;
+        }
+        let mut released = self.released.0.lock().unwrap_or_else(PoisonError::into_inner);
+        // The authority drains between calls. Hand over the first batch
+        // intact and append any later batches in the order they arrive.
+        if released.is_empty() {
+            *released = std::mem::take(&mut self.handles);
+        } else {
+            released.append(&mut self.handles);
+        }
     }
 }
