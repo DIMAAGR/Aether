@@ -301,7 +301,8 @@ impl<A: App> ActivityAuthority<'_, A> {
                 reply.i32(if neighbors::other_package(&intent, own).is_some() {
                     self.bind_other(intent, connection, flags)?
                 } else {
-                    self.bind_own(intent, Holder::App(connection), flags)?.into()
+                    self.bind_own(intent, Holder::App(connection), flags)?
+                        .into()
                 });
             }
             UNBIND_SERVICE => {
@@ -514,16 +515,14 @@ impl<A: App> ActivityAuthority<'_, A> {
         self.start_service(at, intent).map(|class| Some(Ok(class)))
     }
 
-    fn process_of(&self, at: usize) -> String {
+    fn process_of(&self, at: usize) -> &str {
         let process = &self.services.live[at].info.component.process_name;
-        (process.as_ref())
-            .unwrap_or(&self.start.bind.process_name)
-            .clone()
+        process.as_deref().unwrap_or(&self.start.bind.process_name)
     }
 
     /// Have the process of a service, or forget a service nobody uses yet.
     fn reach_process(&mut self, at: usize) -> Result<(), String> {
-        let process = self.process_of(at);
+        let process = self.process_of(at).to_owned();
         self.ensure_process(&process)
             .map_err(|Refusal::Exception(_, reason)| {
                 let record = &self.services.live[at];
@@ -551,13 +550,14 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// `realStartServiceLocked`, or only the new arguments when it runs.
     fn bring_up(&mut self, at: usize) -> Result<(), Refusal> {
-        let process = self.process_of(at);
-        let record = &mut self.services.live[at];
+        let record = &self.services.live[at];
         // It waits for its restart, whoever asks meanwhile.
         if record.restart.is_some() {
             return Ok(());
         }
         if !record.running {
+            let process = self.process_of(at).to_owned();
+            let record = &mut self.services.live[at];
             record.running = true;
             let mut w = Writer::default();
             let mut objects = Vec::new();
@@ -583,11 +583,11 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     fn send_arguments(&mut self, at: usize) -> Result<(), Refusal> {
-        let process = self.process_of(at);
-        let record = &mut self.services.live[at];
-        if record.pending.is_empty() {
+        if self.services.live[at].pending.is_empty() {
             return Ok(());
         }
+        let process = self.process_of(at).to_owned();
+        let record = &mut self.services.live[at];
         let mut w = Writer::default();
         let mut objects = Vec::new();
         w.interface(bind::DESCRIPTOR);
@@ -617,12 +617,13 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     fn request_binding(&mut self, at: usize, index: usize, again: bool) -> Result<(), Refusal> {
-        let process = self.process_of(at);
-        let record = &mut self.services.live[at];
-        let binding = &mut record.bindings[index];
+        let binding = &self.services.live[at].bindings[index];
         if binding.connections.is_empty() || binding.requested && !again {
             return Ok(());
         }
+        let process = self.process_of(at).to_owned();
+        let record = &mut self.services.live[at];
+        let binding = &mut record.bindings[index];
         binding.requested = true;
         binding.bound = true;
         binding.rebind = false;
@@ -668,6 +669,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         flags: i64,
     ) -> Result<bool, Refusal> {
         let auto_create = flags & BIND_AUTO_CREATE != 0;
+        let previous = self.services.live.len();
         let Some(at) = self.retrieve(&intent)? else {
             return Ok(false);
         };
@@ -675,7 +677,12 @@ impl<A: App> ActivityAuthority<'_, A> {
             eprintln!("services: {reason}");
             return Ok(false);
         }
-        self.bind_service(at, intent, connection, auto_create)?;
+        if let Err(reason) = self.bind_service(at, intent, connection, auto_create) {
+            if at == previous {
+                self.discard_idle(at);
+            }
+            return Err(reason);
+        }
         Ok(true)
     }
 
@@ -713,7 +720,6 @@ impl<A: App> ActivityAuthority<'_, A> {
         });
         let first = binding.connections.len() == 1;
         let (published, rebind) = (binding.published, binding.rebind);
-        let class = record.class.clone();
         if auto_create {
             self.bring_up(at)?;
         }
@@ -722,7 +728,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         match published {
             Some(binder) => {
-                self.connected(&class, connection, binder, false);
+                self.connected(&self.services.live[at].class, connection, binder, false);
                 if first && rebind {
                     self.request_binding(at, index, true)?;
                 }
@@ -738,10 +744,17 @@ impl<A: App> ActivityAuthority<'_, A> {
         intent: &Intent,
         binder: Option<u32>,
     ) -> Result<(), Refusal> {
-        let Some(record) = self.services.find(token) else {
+        let Some(at) = self
+            .services
+            .live
+            .iter()
+            .position(|record| record.token == token)
+        else {
             return Ok(());
         };
-        let Some(index) = (record.bindings.iter())
+        let Some(index) = self.services.live[at]
+            .bindings
+            .iter()
             .position(|b| same_filter(&b.intent, intent) && b.published.is_none())
         else {
             return Ok(());
@@ -749,16 +762,14 @@ impl<A: App> ActivityAuthority<'_, A> {
         if let Some(handle) = binder {
             self.services.hold(self.app, handle)?;
         }
-        let record = self.services.find(token).expect("checked above");
+        // Holding the publication changes held only. Notifications borrow live.
+        let record = &mut self.services.live[at];
         let binding = &mut record.bindings[index];
         binding.requested = true;
         binding.published = Some(binder);
-        let class = record.class.clone();
-        let waiting: Vec<Holder> = (record.bindings[index].connections.iter())
-            .map(|connection| connection.holder)
-            .collect();
-        for connection in waiting {
-            self.connected(&class, connection, binder, false);
+        let record = &self.services.live[at];
+        for connection in &record.bindings[index].connections {
+            self.connected(&record.class, connection.holder, binder, false);
         }
         Ok(())
     }
@@ -776,11 +787,40 @@ impl<A: App> ActivityAuthority<'_, A> {
             if record.running && binding.connections.is_empty() && binding.bound {
                 self.unbind(at, index)?;
             }
-            if auto_create {
-                self.bring_down_if_unused(at)?;
-            }
+            self.after_disconnect(at, auto_create)?;
         }
         Ok(found)
+    }
+
+    fn after_disconnect(&mut self, at: usize, auto_create: bool) -> Result<(), Refusal> {
+        if auto_create {
+            return self.bring_down_if_unused(at);
+        }
+        self.discard_idle(at);
+        Ok(())
+    }
+
+    // A refused connection or the last passive client can leave a record
+    // that never ran. Keeping it would pin an otherwise idle background app.
+    fn discard_idle(&mut self, at: usize) {
+        let record = &self.services.live[at];
+        if !record.running
+            && !record.started
+            && record.restart.is_none()
+            && record.pending.is_empty()
+            && record.delivered.is_empty()
+            && record.notice == 0
+            && record.foreground.is_none()
+            && record.bindings.iter().all(|b| {
+                b.connections.is_empty()
+                    && !b.bound
+                    && !b.requested
+                    && !b.rebind
+                    && b.published.is_none()
+            })
+        {
+            self.services.live.remove(at);
+        }
     }
 
     fn locate(&self, connection: Holder) -> Option<(usize, usize, usize)> {
@@ -796,7 +836,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     fn unbind(&mut self, at: usize, index: usize) -> Result<(), Refusal> {
-        let process = self.process_of(at);
+        let process = self.process_of(at).to_owned();
         let record = &mut self.services.live[at];
         let binding = &mut record.bindings[index];
         binding.bound = false;
@@ -871,12 +911,12 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
         }
         self.end_service(at, true);
-        let process = self.process_of(at);
         let record = self.services.live.remove(at);
         for binding in &record.bindings {
             for connection in &binding.connections {
                 self.connected(&record.class, connection.holder, None, true);
-                self.services.release_connection(self.app, connection.holder);
+                self.services
+                    .release_connection(self.app, connection.holder);
             }
             if let Some(Some(binder)) = binding.published {
                 self.services.release(self.app, binder);
@@ -891,6 +931,11 @@ impl<A: App> ActivityAuthority<'_, A> {
         let mut objects = Vec::new();
         w.interface(bind::DESCRIPTOR);
         push_binder(&mut w, &mut objects, record.token);
+        let process = record
+            .info
+            .component
+            .process_name
+            .unwrap_or_else(|| self.start.bind.process_name.clone());
         self.send_in(
             &process,
             SCHEDULE_STOP_SERVICE,
@@ -1060,10 +1105,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             let auto_create = binding.connections.remove(place).auto_create;
             let idle = record.running && binding.connections.is_empty() && binding.bound;
             let unbound = if idle { self.unbind(at, index) } else { Ok(()) };
-            let ended = unbound.and_then(|()| match auto_create {
-                true => self.bring_down_if_unused(at),
-                false => Ok(()),
-            });
+            let ended = unbound.and_then(|()| self.after_disconnect(at, auto_create));
             if let Err(Refusal::Exception(_, reason)) = ended {
                 eprintln!("services: {reason}");
             }
@@ -1080,7 +1122,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         let now = Instant::now();
         let mut at = 0;
         while at < self.services.live.len() {
-            if self.process_of(at) != process || !self.services.live[at].running {
+            if !self.services.live[at].running || self.process_of(at) != process {
                 at += 1;
                 continue;
             }
@@ -1150,7 +1192,8 @@ impl<A: App> ActivityAuthority<'_, A> {
         let record = self.services.live.remove(at);
         for connection in record.bindings.iter().flat_map(|b| &b.connections) {
             self.connected(&record.class, connection.holder, None, true);
-            self.services.release_connection(self.app, connection.holder);
+            self.services
+                .release_connection(self.app, connection.holder);
         }
     }
 

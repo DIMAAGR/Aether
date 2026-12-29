@@ -92,3 +92,5 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_readiness.md). RDY1–3 verdes. Nenhuma tabela de busca para igualdade ou sufixo. Prontidão com quebra de linha e cancelamento preservados na prova local.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_iosurface_hub.md). IOS1–2 verdes. Uma busca por consulta imediata. Sem varredura de retirada ociosa. Transporte Mach controlado.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_startup_reader.md). SR1–3, [WA1–2](../docs/research/reconstrucao/tdd_window_actions.md) e [TAR1–4](../docs/research/reconstrucao/tdd_tar.md) passaram. Subagentes com arquivos exclusivos, inventário central reconciliado. 1961 decisões em 7488 métodos, 5527 pendentes. CLI com e sem recursos passou com avisos, sem bateria ou M00.

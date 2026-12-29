@@ -2,6 +2,19 @@
 //! Duplicate names are refused: two readers must never see two values.
 
 const DEPTH: usize = 16;
+const INLINE_NAMES: usize = 16;
+
+/// The reader rejects duplicates inline through INLINE_NAMES. For a wider
+/// object, compare decoded names in a temporary index. Sorting references
+/// preserves encounter order for both the manifest and policy consumers.
+fn distinct(fields: &[(String, Json)]) -> bool {
+    if fields.len() <= INLINE_NAMES {
+        return true;
+    }
+    let mut names: Vec<_> = fields.iter().map(|(name, _)| name.as_str()).collect();
+    names.sort_unstable();
+    names.windows(2).all(|pair| pair[0] != pair[1])
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Json {
@@ -74,13 +87,14 @@ impl Reader<'_> {
                     reader.space();
                     reader.take(b':')?;
                     let value = reader.value(depth + 1)?;
-                    if fields.iter().any(|(known, _)| *known == name) {
+                    if fields.len() < INLINE_NAMES && fields.iter().any(|(known, _)| *known == name)
+                    {
                         return None;
                     }
                     fields.push((name, value));
                     Some(())
                 })?;
-                Some(Json::Object(fields))
+                distinct(&fields).then_some(Json::Object(fields))
             }
             b'-' | b'0'..=b'9' => self.number(),
             _ => {
@@ -152,12 +166,17 @@ impl Reader<'_> {
         self.take(b'"')?;
         let mut out = String::new();
         loop {
-            let c = self.text[self.at..].chars().next()?;
-            self.at += c.len_utf8();
-            match c {
-                '"' => return Some(out),
-                '\0'..='\x1f' => return None,
-                '\\' => {
+            // All delimiters are ASCII, so neither cut can split a UTF-8
+            // scalar. Copy a literal run once, even for long manifest paths.
+            let rest = &self.text[self.at..];
+            let end = rest
+                .bytes()
+                .position(|b| matches!(b, b'"' | b'\\' | 0..=0x1f))?;
+            out.push_str(&rest[..end]);
+            self.at += end + 1;
+            match rest.as_bytes()[end] {
+                b'"' => return Some(out),
+                b'\\' => {
                     let escape = self.peek()?;
                     self.at += 1;
                     out.push(match escape {
@@ -173,18 +192,21 @@ impl Reader<'_> {
                         _ => return None,
                     });
                 }
-                c => out.push(c),
+                _ => return None,
             }
         }
     }
 
     fn unit(&mut self) -> Option<u32> {
-        let digits = self.text.get(self.at..self.at + 4)?;
-        if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return None;
+        // Decode exactly four hex digits. A general integer parser can also
+        // accept a leading plus sign, which is not a JSON escape.
+        let digits = self.text.as_bytes().get(self.at..self.at + 4)?;
+        let mut value = 0;
+        for &digit in digits {
+            value = (value << 4) | char::from(digit).to_digit(16)?;
         }
         self.at += 4;
-        u32::from_str_radix(digits, 16).ok()
+        Some(value)
     }
 
     fn unicode(&mut self) -> Option<char> {

@@ -262,33 +262,37 @@ fn load_platform_rules(
 /// product inventory. The base snapshot contains no configuration trees.
 fn base_without_library_config(manifest: &str) -> io::Result<()> {
     fn config_path(path: &str) -> bool {
-        let segments: Vec<_> = path.split('/').collect();
-        !path.starts_with('/')
-            || segments
-                .iter()
-                .skip(1)
-                .any(|name| matches!(*name, "" | "." | ".."))
-            || segments
-                .windows(2)
-                .any(|pair| pair[0] == "etc" && matches!(pair[1], "permissions" | "sysconfig"))
+        let Some(relative) = path.strip_prefix('/') else {
+            return true;
+        };
+        let mut etc = false;
+        for segment in relative.split('/') {
+            if matches!(segment, "" | "." | "..")
+                || (etc && matches!(segment, "permissions" | "sysconfig"))
+            {
+                return true;
+            }
+            etc = segment == "etc";
+        }
+        false
     }
     if manifest.is_empty() {
         return Err(BAD.into());
     }
     for row in manifest.lines() {
-        let fields: Vec<_> = row.split_ascii_whitespace().collect();
-        let paths = match fields.as_slice() {
-            ["dir", _]
-            | ["dir", _, _, _]
-            | ["dir", _, _, _, _]
-            | ["file", _, _]
-            | ["file", _, _, _, _]
-            | ["file", _, _, _, _, _]
-            | ["fs", _, _] => &fields[1..2],
-            ["alias", _, _] => &fields[1..3],
+        let mut fields = row.split_ascii_whitespace();
+        let kind = fields.next().ok_or(BAD)?;
+        let path = fields.next().ok_or(BAD)?;
+        // Check the row shape before rejecting an unsupported path. Four
+        // fields after the first path is the maximum (a file with mode).
+        let third = fields.next();
+        let remaining = usize::from(third.is_some()) + fields.take(4).count();
+        let alias = match (kind, remaining) {
+            ("dir", 0 | 2 | 3) | ("file", 1 | 3 | 4) | ("fs", 1) => None,
+            ("alias", 1) => third,
             _ => return Err(BAD.into()),
         };
-        if paths.iter().any(|path| config_path(path)) {
+        if config_path(path) || alias.is_some_and(config_path) {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 "configuração de bibliotecas fora do inventário fixado",

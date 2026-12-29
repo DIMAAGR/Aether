@@ -170,24 +170,31 @@ pub(super) fn verify_apk(file: &File, volume: &File, digest: &str) -> io::Result
 }
 
 pub(super) fn verified_code(volume: &File, app: AdmittedApp) -> io::Result<(File, fs::Metadata)> {
-    verified_splits(volume, app)?;
+    // Setup and locale inspection need only the base. Close each verified
+    // split immediately, then resolve the base again by name.
+    verified_splits(volume, app, drop)?;
     verified_package(volume, app.package(), app.digest())
 }
 
-/// The other APKs of the app, checked like the base (ADR 119).
-fn verified_splits(volume: &File, app: AdmittedApp) -> io::Result<Vec<(File, fs::Metadata)>> {
-    if app.splits().is_empty() {
-        return Ok(Vec::new());
+/// Check each split like the base (ADR 119). Only InstalledCode retains
+/// the descriptors and versions for dispatch, in catalog order.
+fn verified_splits(
+    volume: &File,
+    app: AdmittedApp,
+    mut accept: impl FnMut((File, fs::Metadata)),
+) -> io::Result<()> {
+    let splits = app.splits();
+    if splits.is_empty() {
+        return Ok(());
     }
     let directory = installed_directory(volume, app.package())?;
-    (app.splits().iter())
-        .map(|split| {
-            let name = split.file();
-            let file = private_files::open(&directory, name.as_bytes(), true, false, false)?;
-            let version = verify_apk(&file, volume, &split.digest)?;
-            Ok((file, version))
-        })
-        .collect()
+    for split in splits {
+        let name = split.file();
+        let file = private_files::open(&directory, name.as_bytes(), true, false, false)?;
+        let version = verify_apk(&file, volume, &split.digest)?;
+        accept((file, version));
+    }
+    Ok(())
 }
 
 /// Check code on disk without conferring the authority of InstalledCode.
@@ -309,7 +316,8 @@ fn revalidate_code(
 
 impl InstalledCode {
     pub(super) fn acquire(volume: &File, app: AdmittedApp) -> io::Result<Self> {
-        let splits = verified_splits(volume, app)?;
+        let mut splits = Vec::new();
+        verified_splits(volume, app, |split| splits.push(split))?;
         let (installed, version) = verified_package(volume, app.package(), app.digest())?;
         Ok(Self {
             app,

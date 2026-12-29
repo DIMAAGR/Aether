@@ -27,3 +27,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_recursos.md). Sessão e apresentador escolhem o mesmo recurso sem antecipar a janela para Counter e Script. Cada uso ainda verifica o arquivo. A configuração e a validação por interfaces seguem pendentes.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_configuracao.md). Display compartilha a decodificação de três preferências. A política separa a leitura privada da decisão. Permanecem as verificações por interface e os testes de regressão autorizados apenas no fechamento.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_json_reader.md). JSON1–4, CFG1–5, ELF1–2 e RES1–4 passaram. Preservados escopos e duplicatas recusadas. Onze seleções avulsas vinculadas ao inventário, incluindo os dois perfis de recursos.

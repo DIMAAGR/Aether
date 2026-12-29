@@ -53,3 +53,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_package_cache.md). PC1–3 verdes. Os dois acessos à raiz usam o descritor emprestado. Publicação reutiliza os bytes conferidos sem perder o vínculo com o arquivo.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_app_snapshot.md). AS1–3 verdes. Preservado descritor independente quando a raiz é devolvida e a reabertura por nome após a cópia.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_visual_request.md). VR1–2 e [BF1–2](../docs/research/reconstrucao/tdd_boot_files.md) passaram. A prova inclui falha intermediária e nova busca da base. A geometria continua verificada em cada ocorrência.

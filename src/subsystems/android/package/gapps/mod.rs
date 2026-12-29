@@ -113,13 +113,12 @@ struct Stamp {
 }
 
 impl Stamp {
-    fn of(file: &File) -> io::Result<Self> {
-        let m = file.metadata()?;
-        Ok(Self {
+    fn of(m: &std::fs::Metadata) -> Self {
+        Self {
             size: m.len(),
             inode: m.ino(),
             modified: (m.mtime(), m.mtime_nsec()),
-        })
+        }
     }
 }
 
@@ -137,10 +136,13 @@ pub struct Distribution {
 impl Distribution {
     /// Recognizes the package in `file` by its content.
     pub fn open(file: File) -> Result<Self, GappsError> {
-        if !file.metadata()?.is_file() {
+        // Check type and capture the initial stamp from one observation.
+        // unchanged() must sample again after consuming the archive.
+        let meta = file.metadata()?;
+        if !meta.is_file() {
             return Err(GappsError::new(ErrorKind::Unknown, "não é um arquivo"));
         }
-        let stamp = Stamp::of(&file)?;
+        let stamp = Stamp::of(&meta);
         let zip = ZipFile::open(file.try_clone()?)?;
         if let Some(bad) = (zip.entries().iter()).find(|e| e.name.contains(char::is_control)) {
             return Err(GappsError::new(
@@ -269,12 +271,18 @@ impl Distribution {
     ) -> Result<u64, GappsError> {
         let mut copied = None;
         self.walk(component, |found, _, content| {
-            if found == path && copied.replace(io::copy(content, sink)?).is_some() {
+            if found != path {
+                return Ok(());
+            }
+            // The second name already proves a conflict. Writing its body
+            // could mask that error with an unrelated sink failure.
+            if copied.is_some() {
                 return Err(GappsError::new(
                     ErrorKind::Conflict,
                     format!("`{path}` aparece mais de uma vez"),
                 ));
             }
+            copied = Some(io::copy(content, sink)?);
             Ok(())
         })?;
         copied.ok_or_else(|| {
@@ -332,7 +340,7 @@ impl Distribution {
     }
 
     fn unchanged(&self) -> Result<(), GappsError> {
-        if Stamp::of(&self.file)? != self.stamp {
+        if Stamp::of(&self.file.metadata()?) != self.stamp {
             return Err(GappsError::new(
                 ErrorKind::Changed,
                 "o arquivo mudou durante a leitura",

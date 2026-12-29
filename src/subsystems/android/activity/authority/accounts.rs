@@ -663,9 +663,8 @@ impl<A: App> ActivityAuthority<'_, A> {
         const REGISTERED_ONLY: i32 = 0x4000_0000;
         // Before the boot is over only registered ones, and background too.
         const LOGIN_FLAGS: i32 = 0x0500_0000;
-        let package = self.start.bind.package_name.clone();
-        let news = (self.facades.as_mut()).and_then(|facades| facades.account_news(&package));
-        let Some(waits) = news else {
+        let package = &self.start.bind.package_name;
+        let Some(waits) = self.facades.as_mut().and_then(|f| f.account_news(package)) else {
             return;
         };
         let told = Intent {
@@ -677,7 +676,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         let seen = waits.then(|| Intent {
             action: Some("android.accounts.action.VISIBLE_ACCOUNTS_CHANGED".into()),
             flags: REGISTERED_ONLY,
-            package: Some(package),
+            package: Some(package.clone()),
             content_user_hint: -2,
             ..Default::default()
         });
@@ -912,15 +911,18 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     fn account_result(&mut self, id: u64, result: PrivateExtras) {
-        let Some(session) = self.accounts.live.iter().find(|session| session.id == id) else {
+        let Some(at) = self.accounts.live.iter().position(|session| session.id == id) else {
             return;
         };
+        let session = &self.accounts.live[at];
         if searches(session.ask.code) {
             self.searched(id, &result);
             return;
         }
-        let (ask, asker) = (session.ask.clone(), session.asker);
-        match self.account_outcome(&ask, result) {
+        // Borrow the request in place without copying features or opaque
+        // options. After processing, find any surviving session by ID again.
+        let (code, asker) = (session.ask.code, session.asker);
+        match self.account_outcome(at, result) {
             Ok((outcome, true)) => {
                 if let Some(session) = self.accounts.live.iter_mut().find(|s| s.id == id)
                     && let Outcome::Result(result) = &outcome
@@ -950,7 +952,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 self.end_account(id, Some(outcome));
             }
             Err(error) => {
-                eprintln!("accounts: result code={}: {error}", ask.code);
+                eprintln!("accounts: result code={code}: {error}");
                 let error = Outcome::Error(INVALID_RESPONSE, "invalid response".into());
                 self.end_account(id, Some(error));
             }
@@ -982,9 +984,10 @@ impl<A: App> ActivityAuthority<'_, A> {
     /// that the session goes on.
     fn account_outcome(
         &mut self,
-        ask: &Ask,
+        session_index: usize,
         result: PrivateExtras,
     ) -> io::Result<(Outcome, bool)> {
+        let ask = &self.accounts.live[session_index].ask;
         let entries = result.whole_entries()?;
         // Two values of one key could show one to this check and the other to
         // the app.
@@ -1051,9 +1054,10 @@ impl<A: App> ActivityAuthority<'_, A> {
             _ => &[AUTH_TOKEN],
         };
         let mut shown = result.with(removed, &added)?;
+        let continues = screen && ask.launch;
         // The screen answers through an object of this session.
         (self.keep_bundle(&mut shown)).map_err(|_| io::ErrorKind::NotConnected)?;
-        Ok((Outcome::Result(shown), screen && ask.launch))
+        Ok((Outcome::Result(shown), continues))
     }
 
     /// `checkKeyIntent`: an authenticator may only open its own screens, and
@@ -1119,17 +1123,25 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// `IAccountManagerResponse` of this app.
     pub(super) fn account_response(&mut self, response: u32, outcome: &Outcome) {
-        let (mut w, mut objects) = (Writer::default(), Vec::new());
-        w.interface(RESPONSE);
-        let code = match outcome {
+        // A choice retains the response for later. Only immediate replies
+        // need a parcel and the IAccountManagerResponse token.
+        let reply = || {
+            let mut w = Writer::default();
+            w.interface(RESPONSE);
+            w
+        };
+        let mut objects = Vec::new();
+        let (code, w) = match outcome {
             Outcome::Result(result) => {
+                let mut w = reply();
                 w.i32(1);
                 result.write_with_objects(&mut w, &mut objects, |node| self.accounts.passes(node));
-                ON_RESULT
+                (ON_RESULT, w)
             }
             Outcome::Error(code, message) => {
+                let mut w = reply();
                 w.i32(*code).string(message);
-                ON_ERROR
+                (ON_ERROR, w)
             }
             Outcome::Choose(account_type, names) => {
                 // It hears after the user, so it is held for that too.

@@ -13,14 +13,22 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 
 
-def run_one(source, name):
+def run_one(source, name, *, features=(), assets=()):
     with tempfile.TemporaryDirectory() as work:
         exe = Path(work) / "control"
         path = source if isinstance(source, Path) else "-"
+        flags = [part for f in features for part in ("--cfg", f'feature="{f}"')]
+        env = {**os.environ, "CARGO_MANIFEST_DIR": str(ROOT)}
+        if assets:
+            build = Path(work) / "build"
+            build.mkdir()
+            for asset in assets:
+                (build / asset).write_bytes(asset.encode("ascii"))
+            env["OUT_DIR"] = str(build)
         subprocess.run(
-            ["rustc", "--edition=2024", "--test", path, "-o", exe],
+            ["rustc", "--edition=2024", "--test", path, "-o", exe, *flags],
             input=source if path == "-" else None, text=True, check=True,
-            cwd=ROOT, env={**os.environ, "CARGO_MANIFEST_DIR": str(ROOT)},
+            cwd=ROOT, env=env,
         )
         result = subprocess.run(
             [exe, "--exact", name, "--nocapture"], capture_output=True,

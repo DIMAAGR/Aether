@@ -84,8 +84,13 @@ impl<R: Read> TarReader<R> {
             let size = number(&header[124..136])?;
             match header[156] {
                 b'L' => {
-                    let bytes = self.metadata(size, MAX_NAME as u64 + 1)?;
-                    if long_name.replace(text(cut(&bytes))?).is_some() {
+                    let mut bytes = self.metadata(size, MAX_NAME as u64 + 1)?;
+                    // Only the bytes before the terminator are the name. Reuse
+                    // this bounded GNU payload, not a larger pax record buffer.
+                    bytes.truncate(cut(&bytes).len());
+                    let name =
+                        String::from_utf8(bytes).map_err(|_| malformed("nome não é UTF-8"))?;
+                    if long_name.replace(name).is_some() {
                         return Err(malformed("dois nomes para um arquivo"));
                     }
                 }
@@ -116,7 +121,7 @@ impl<R: Read> TarReader<R> {
         }
     }
 
-    fn entry(&mut self, kind: u8, name: String, size: u64) -> io::Result<Entry> {
+    fn entry(&mut self, kind: u8, mut name: String, size: u64) -> io::Result<Entry> {
         let shown = name.escape_debug();
         let directory = match kind {
             // Before ustar a directory was a file whose name ended with `/`.
@@ -141,8 +146,13 @@ impl<R: Read> TarReader<R> {
             return Err(malformed(format_args!("diretório `{shown}` com conteúdo")));
         }
         self.content(size);
+        // Validate the original path first. Removing a slash before
+        // unsafe_reason would turn an empty last component into a valid path.
+        if name.ends_with('/') {
+            name.pop();
+        }
         Ok(Entry {
-            path: name.strip_suffix('/').unwrap_or(&name).to_owned(),
+            path: name,
             size,
             directory,
         })
@@ -164,6 +174,10 @@ impl<R: Read> TarReader<R> {
     }
 
     fn skip(&mut self) -> io::Result<()> {
+        // Empty directories and fully consumed aligned files need no scratch.
+        if self.left == 0 && self.padding == 0 {
+            return Ok(());
+        }
         let mut buffer = [0; 8 * 1024];
         while self.read(&mut buffer)? > 0 {}
         if self.padding > 0 {
@@ -233,8 +247,8 @@ fn cut(field: &[u8]) -> &[u8] {
     field.split(|&b| b == 0).next().unwrap_or_default()
 }
 
-fn text(bytes: &[u8]) -> io::Result<String> {
-    String::from_utf8(bytes.to_vec()).map_err(|_| malformed("nome não é UTF-8"))
+fn text(bytes: &[u8]) -> io::Result<&str> {
+    std::str::from_utf8(bytes).map_err(|_| malformed("nome não é UTF-8"))
 }
 
 fn check_sum(header: &[u8; BLOCK]) -> io::Result<()> {
@@ -255,12 +269,16 @@ fn header_name(header: &[u8; BLOCK]) -> io::Result<String> {
     let prefix = if &header[257..263] == b"ustar\0" {
         text(cut(&header[345..500]))?
     } else {
-        String::new()
+        ""
     };
     Ok(if prefix.is_empty() {
-        name
+        name.to_owned()
     } else {
-        format!("{prefix}/{name}")
+        let mut path = String::with_capacity(prefix.len() + 1 + name.len());
+        path.push_str(prefix);
+        path.push('/');
+        path.push_str(name);
+        path
     })
 }
 
@@ -314,7 +332,7 @@ impl Pax {
             let (key, value) = (&record[..equals], &record[equals + 1..]);
             match key {
                 b"path" => {
-                    if out.path.replace(text(value)?).is_some() {
+                    if out.path.replace(text(value)?.to_owned()).is_some() {
                         return Err(bad());
                     }
                 }

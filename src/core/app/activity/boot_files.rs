@@ -119,27 +119,22 @@ fn compose(base: &str, fragments: &[&str]) -> io::Result<String> {
 }
 
 fn mounts(text: &str) -> io::Result<String> {
-    let mut set = BTreeSet::new();
+    // The inventory names files, but /proc/mounts names filesystems.
+    // Validate every geometry before merging paths into a single mount.
+    let mut modules = BTreeSet::new();
+    let (mut has_data, mut has_system) = (false, false);
     for row in text.lines().filter(|s| s.starts_with("fs ")) {
-        let fields: Vec<_> = row.split_ascii_whitespace().collect();
-        let ["fs", path, geometry] = fields[..] else {
+        let mut fields = row.split_ascii_whitespace();
+        let (Some("fs"), Some(path), Some(geometry), None) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        else {
             return Err(BAD.into());
         };
         let data = path == "/data/system";
-        let mount = if data {
-            "/data".to_string()
-        } else if path.starts_with("/system/") {
-            "/system".to_string()
-        } else if let Some(path) = path.strip_prefix("/apex/") {
-            let module = path
-                .split('/')
-                .next()
-                .filter(|s| !s.is_empty() && !matches!(*s, "." | ".."))
-                .ok_or(BAD)?;
-            format!("/apex/{module}")
-        } else {
+        let apex = path.strip_prefix("/apex/");
+        if !data && !path.starts_with("/system/") && apex.is_none() {
             continue;
-        };
+        }
         if geometry.len() != 240
             || !geometry.bytes().all(|b| b.is_ascii_hexdigit())
             || !geometry.starts_with("53ef000000000000")
@@ -147,14 +142,32 @@ fn mounts(text: &str) -> io::Result<String> {
         {
             return Err(BAD.into());
         }
-        let name = mount.rsplit('/').next().ok_or(BAD)?;
-        let access = if data { "rw" } else { "ro" };
-        set.insert(format!("{name} {mount} ext4 {access} 0 0\n"));
+        if let Some(path) = apex {
+            let module = path
+                .split('/')
+                .next()
+                .filter(|s| !s.is_empty() && !matches!(*s, "." | ".."))
+                .ok_or(BAD)?;
+            modules.insert(module);
+        } else if data {
+            has_data = true;
+        } else {
+            has_system = true;
+        }
     }
-    if !set.contains("data /data ext4 rw 0 0\n") || !set.contains("system /system ext4 ro 0 0\n") {
+    if !has_data || !has_system {
         return Err(BAD.into());
     }
-    Ok(set.into_iter().collect())
+    // The manifest pins the exact bytes, including order when a module is
+    // named "data" or "system". Sort complete rows before hashing.
+    let mut rows = Vec::with_capacity(modules.len() + 2);
+    rows.push(String::from("data /data ext4 rw 0 0\n"));
+    rows.push(String::from("system /system ext4 ro 0 0\n"));
+    for module in modules {
+        rows.push(format!("{module} /apex/{module} ext4 ro 0 0\n"));
+    }
+    rows.sort_unstable();
+    Ok(rows.concat())
 }
 
 const GRAPHICS: &str = include_str!("../../../../tests/fixtures/graphics-buffer/manifest.xml");

@@ -181,21 +181,24 @@ impl WindowActions {
         texts: [&'a String; 2],
         buttons: impl Iterator<Item = &'a String>,
     ) -> io::Result<bool> {
-        self.tell(notice_line(id, alert, sticky, texts, buttons))
+        self.tell(|| notice_line(id, alert, sticky, texts, buttons))
     }
 
     pub(crate) fn withdraw(&mut self, id: u64) -> io::Result<bool> {
-        self.tell(format!("AETHER_NOTICE_END {id}\n"))
+        self.tell(|| format!("AETHER_NOTICE_END {id}\n"))
     }
 
-    fn tell(&self, line: String) -> io::Result<bool> {
+    fn tell(&self, make_line: impl FnOnce() -> String) -> io::Result<bool> {
         use io::Write;
-        if self.launcher.is_some() {
-            let mut pipe = io::stdout().lock();
-            pipe.write_all(line.as_bytes())?;
-            pipe.flush()?;
+        if self.launcher.is_none() {
+            return Ok(false);
         }
-        Ok(self.launcher.is_some())
+        // Encode only for a live destination, before taking the stdout lock.
+        let line = make_line();
+        let mut pipe = io::stdout().lock();
+        pipe.write_all(line.as_bytes())?;
+        pipe.flush()?;
+        Ok(true)
     }
 
     pub(crate) fn open_web(&mut self, url: &str) -> io::Result<bool> {
@@ -232,9 +235,8 @@ impl WindowActions {
         {
             return Ok(false);
         }
-        let shown = self.request(5, &format!("{selected}\n{}", languages.join("\n")))?;
-        self.sheet = shown.then_some(Sheet::Language);
-        Ok(shown)
+        let text = format!("{selected}\n{}", languages.join("\n"));
+        self.request_sheet(Sheet::Language, 5, &text)
     }
 
     /// Offer `text` to the applications of the Mac. The user picks one, or none.
@@ -312,9 +314,7 @@ impl WindowActions {
             Panel::Open(types) => (8, types.join("\n")),
             Panel::Save(kind, name) => (9, format!("{kind}\n{}", name.replace(['\n', '/'], " "))),
         };
-        let shown = self.request(kind, &text)?;
-        self.sheet = shown.then_some(Sheet::Document);
-        Ok(shown)
+        self.request_sheet(Sheet::Document, kind, &text)
     }
 
     /// Ask whether the app may do what `purpose` says.
@@ -332,9 +332,7 @@ impl WindowActions {
             kept as u8,
             u8::from(delivered)
         );
-        let shown = self.request(11, &text)?;
-        self.sheet = shown.then_some(Sheet::Permission);
-        Ok(shown)
+        self.request_sheet(Sheet::Permission, 11, &text)
     }
 
     /// Ask which of the accounts `app` gets. Each label is one line.
@@ -343,9 +341,8 @@ impl WindowActions {
             return Ok(false);
         }
         let app: String = (app.chars().filter(|c| !c.is_control()).take(80)).collect();
-        let shown = self.request(17, &format!("{app}\n{}", labels.join("\n")))?;
-        self.sheet = shown.then_some(Sheet::Account);
-        Ok(shown)
+        let text = format!("{app}\n{}", labels.join("\n"));
+        self.request_sheet(Sheet::Account, 17, &text)
     }
 
     /// Open the page of this installed app in Aether Settings.
@@ -364,8 +361,16 @@ impl WindowActions {
             Some(tag) if !tag.is_empty() => format!("{package}\n{tag}"),
             _ => package.to_owned(),
         };
-        let shown = self.request(12, &payload)?;
-        self.sheet = shown.then_some(Sheet::Settings);
+        self.request_sheet(Sheet::Settings, 12, &payload)
+    }
+
+    // A refused request may be competing with a sheet whose answer is
+    // already queued. Only an accepted request owns the next selection.
+    fn request_sheet(&mut self, sheet: Sheet, kind: u8, text: &str) -> io::Result<bool> {
+        let shown = self.request(kind, text)?;
+        if shown {
+            self.sheet = Some(sheet);
+        }
         Ok(shown)
     }
 

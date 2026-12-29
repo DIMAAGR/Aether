@@ -166,7 +166,7 @@ impl<A:App> ActivityAuthority<'_,A>{
     fn keep_extras(&mut self,_:&mut Intent)->Result<(),Refusal>{Ok(())}
     fn own_screen_launch(&mut self,intent:Intent)->Result<Box<Intent>,Refusal>{self.opened+=1;Ok(Box::new(intent))}
     fn searched(&mut self,_:u64,_:&PrivateExtras){panic!()}
-    fn account_outcome(&mut self,_:&Ask,result:PrivateExtras)->io::Result<(Outcome,bool)>{
+    fn account_outcome(&mut self,_:usize,result:PrivateExtras)->io::Result<(Outcome,bool)>{
         Ok((Outcome::Result(result),true))
     }
     fn end_account(&mut self,_:u64,_:Option<Outcome>){panic!()}

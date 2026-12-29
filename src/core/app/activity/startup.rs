@@ -69,11 +69,40 @@ impl Record {
     }
     pub(super) fn collect(&self, logs: &Path, broker: &str) -> io::Result<()> {
         let pid = self.process.get().ok_or_else(invalid)?.2;
-        let marks = parse(
-            pid,
-            &fs::read_to_string(logs.join(broker))?,
-            &fs::read_to_string(logs.join("preview.stdout"))?,
-        )?;
+        // Both writers have retired. The managed preview inherits the host
+        // umask, so requiring the direct broker's exact 0600 would reject it.
+        const PREVIEW: &str = "preview.stdout";
+        let dir = package_cache::directory(logs)?;
+        let owner = dir.metadata()?;
+        let read = |name: &str| -> io::Result<(String, fs::Metadata)> {
+            // openat with O_NOFOLLOW and O_NONBLOCK also makes a substituted
+            // FIFO rejectable before a read can wait for a writer.
+            let file = private_files::open(&dir, name.as_bytes(), true, false, false)?;
+            let meta = file.metadata()?;
+            if !meta.is_file()
+                || meta.nlink() != 1
+                || meta.uid() != owner.uid()
+                || meta.dev() != owner.dev()
+            {
+                return Err(invalid());
+            }
+            let mut text = String::new();
+            file.take(meta.len().saturating_add(1))
+                .read_to_string(&mut text)?;
+            if text.len() as u64 != meta.len() {
+                return Err(invalid());
+            }
+            Ok((text, meta))
+        };
+        let (transactions, broker_version) = read(broker)?;
+        let (preview, preview_version) = read(PREVIEW)?;
+        let marks = parse(pid, &transactions, &preview)?;
+        // Publish only if the named pair still belongs to this session.
+        private_files::same_version(&broker_version, &logs.join(broker).symlink_metadata()?)?;
+        private_files::same_version(&preview_version, &logs.join(PREVIEW).symlink_metadata()?)?;
+        if !private_files::same_directory(&owner, &logs.symlink_metadata()?) {
+            return Err(invalid());
+        }
         self.frames.set(marks).map_err(|_| invalid())
     }
     fn finish(
@@ -146,11 +175,30 @@ fn parse(pid: u32, broker: &str, preview: &str) -> io::Result<[i64; 6]> {
             return Err(invalid());
         }
     }
-    let mut lines = preview
-        .lines()
-        .filter_map(|s| s.strip_prefix("startup pid="));
-    let mut fields = lines.next().ok_or_else(invalid)?.split_ascii_whitespace();
-    if fields.next() != Some(&pid) || lines.next().is_some() {
+    let mut startup = None;
+    // Keep only the first receipt, the three withdrawal events and one
+    // overflow slot. An app can animate through idle and withdrawal.
+    let mut first = None;
+    let mut lifecycle = [None; 4];
+    let mut slots = lifecycle.iter_mut();
+    for line in preview.lines() {
+        if let Some(mark) = line.strip_prefix("startup pid=") {
+            if startup.replace(mark).is_some() {
+                return Err(invalid());
+            }
+        } else if let Some(receipt) = line.strip_prefix("presented=") {
+            first.get_or_insert(receipt);
+        } else if line.starts_with("bench idle ") || matches!(line, "close sent" | "revoked") {
+            if first.is_none() {
+                return Err(invalid());
+            }
+            if let Some(slot) = slots.next() {
+                *slot = Some(line);
+            }
+        }
+    }
+    let mut fields = startup.ok_or_else(invalid)?.split_ascii_whitespace();
+    if fields.next() != Some(&pid) {
         return Err(invalid());
     }
     let mut value = |key: &str| {
@@ -163,26 +211,16 @@ fn parse(pid: u32, broker: &str, preview: &str) -> io::Result<[i64; 6]> {
     let frame = value("frame=")?;
     times[4] = value("received=")?;
     times[5] = value("presented=")?;
-    let mut events = preview.lines().filter(|line| {
-        line.starts_with("presented=")
-            || line.starts_with("bench idle ")
-            || matches!(*line, "close sent" | "revoked")
-    });
-    let receipt = events
-        .next()
-        .and_then(|l| l.strip_prefix("presented="))
-        .and_then(|s| s.split_once(" time="))
-        .ok_or_else(invalid)?;
-    // An app can keep animating while idle and during withdrawal.
-    let mut lifecycle = events.filter(|line| !line.starts_with("presented="));
-    match lifecycle.next() {
+    let receipt = first.and_then(|s| s.split_once(" time=")).ok_or_else(invalid)?;
+    let [idle, close, revoked, extra] = lifecycle;
+    match idle {
         Some("bench idle completed") => (),
         Some("bench idle interrupted") => {
             return Err(io::Error::other("bench · interação durante o repouso"));
         }
         _ => return Err(invalid()),
     }
-    if !lifecycle.eq(["close sent", "revoked"]) {
+    if close != Some("close sent") || revoked != Some("revoked") || extra.is_some() {
         return Err(invalid());
     }
     let time = receipt.1.parse::<f64>().map_err(|_| invalid())?;

@@ -163,17 +163,27 @@ impl Shell {
     /// An action may lead to another event at once, which goes before those
     /// that wait in the queue.
     fn turn(&mut self, event: Event) {
-        let mut events = VecDeque::from([event]);
-        let mut now = self.now();
-        while let Some(event) = events.pop_front() {
+        // Keep the FIFO head inline. Most actions return no event, or just
+        // one Drawn, so only simultaneous pending events need storage.
+        let mut pending = Some(event);
+        let mut events = VecDeque::new();
+        while let Some(event) = pending {
+            pending = events.pop_front();
+            let now = self.now();
             for action in self.state.step(event, now) {
-                events.extend(self.act(action));
+                let Some(next) = self.act(action) else {
+                    continue;
+                };
+                if pending.is_none() {
+                    pending = Some(next);
+                } else {
+                    events.push_back(next);
+                }
             }
-            now = self.now();
         }
         let next = self.state.deadline();
         if let Some(next) = next.filter(|_| next != self.tick) {
-            self.wake_at(next, now.at);
+            self.wake_at(next, uptime());
         }
         self.tick = next;
         self.follow(self.state.refreshes());

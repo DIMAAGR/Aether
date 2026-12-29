@@ -72,7 +72,9 @@ mod declaration {
                         for (name, value) in fields {
                             match (name.as_str(), value) {
                                 ("disposable", Json::Bool(value)) => found.disposable = value,
-                                ("environments", value) => found.environments = texts(value)?,
+                                ("environments", value) => {
+                                    found.environments = texts(value, |_| true)?
+                                }
                                 ("signers", value) => found.signers = digests(value)?,
                                 _ => return None,
                             }
@@ -106,23 +108,24 @@ mod declaration {
         }
     }
 
-    fn texts(value: Json) -> Option<Vec<String>> {
+    // Consume and validate in the same pass. Signers and tool keys can
+    // stop at the first malformed digest. Environment names stay literal.
+    fn texts(value: Json, valid: impl Fn(&str) -> bool) -> Option<Vec<String>> {
         let Json::Array(items) = value else {
             return None;
         };
         items
             .into_iter()
             .map(|item| match item {
-                Json::String(text) => Some(text),
+                Json::String(text) if valid(&text) => Some(text),
                 _ => None,
             })
             .collect()
     }
 
     fn digests(value: Json) -> Option<Vec<String>> {
-        let digest = |text: &String| {
+        texts(value, |text| {
             text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-        };
-        texts(value).filter(|found| found.iter().all(digest))
+        })
     }
 }

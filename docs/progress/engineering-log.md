@@ -95,6 +95,16 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Startup logs, sheet ownership and archive costs](../research/reconstrucao/tdd_startup_reader.md).** SR1–3 passed on a single preview pass. [WA1–2](../research/reconstrucao/tdd_window_actions.md) preserved pending replies in all 36 pairs. [TAR1–4](../research/reconstrucao/tdd_tar.md) passed. Both CLI checks passed with warnings. Legacy hashes matched. 1,961 of 7,488 active methods reviewed.
+
+**2026-12-28 · [AET-250](../../tasks/250-apresentacao-controle.md) · [Window event costs](../research/reconstrucao/tdd_window_packet.md).** Twelve state samples replaced 22 for twelve events. [Receipt ordering](../research/reconstrucao/tdd_window_state.md) survived revocation. No live AppKit measurement.
+
+**2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Service lifetime and account replies](../research/reconstrucao/tdd_authority_services.md).** Five service controls passed, including a refused watch and final passive disconnect. [Account replies](../research/reconstrucao/tdd_account_authority.md) stopped copying request options. ACC5 passed again.
+
+**2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Split ownership and boot records](../research/reconstrucao/tdd_visual_request.md).** Temporary checks now hold one split at a time. Launch retains all verified splits. [Boot projections](../research/reconstrucao/tdd_boot_files.md) took nine allocations instead of 18,004 on the repeated fixture.
+
+**2026-12-28 · [AET-246](../../tasks/246-bases-core.md) · [Bounded policy and JSON decoding](../research/reconstrucao/tdd_json_reader.md).** On 512 keys, comparisons fell from 130,816 to 5,224. At 17 keys they rose from 136 to 197. A bad first digest stops after one item. Eleven exact standalone selections also passed.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [IOSurface relay work](../research/reconstrucao/tdd_iosurface_hub.md).** IOS1–2 passed in a controlled relay. Four messages without pending retirement required no retirement mutex acquisitions or clock samples, down from eight and four. Mach transport remains unmeasured.
 
 **2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Borrowed projection parents](../research/reconstrucao/tdd_app_snapshot.md).** AS1–3 passed. Temporary root duplications dropped from one, one and three to zero. Replacing the directory still caused rejection.

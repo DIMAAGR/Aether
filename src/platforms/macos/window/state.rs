@@ -609,10 +609,11 @@ impl State {
         let Some(first) = self.flights.pop_front() else {
             return;
         };
-        let mut answered = std::mem::take(&mut self.overtaken);
-        answered.push(first.number);
+        // Release the backlog even after revocation. The current number
+        // follows it without allocating a list for a lone receipt.
+        let overtaken = std::mem::take(&mut self.overtaken);
         if !self.revoked {
-            out.extend(answered.into_iter().map(Action::Send));
+            out.extend(overtaken.into_iter().chain([first.number]).map(Action::Send));
         }
         out.push(Action::Shown {
             number: first.number,

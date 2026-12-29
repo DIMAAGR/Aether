@@ -1,0 +1,26 @@
+# AET-246 · Leitura de declarações e manifestos
+
+Base 40648878. Complementa [configuração](tdd_configuracao.md). Plano anterior ao Red. Mac de 8 GiB, um rustc de cada vez, artefatos próprios em diretório temporário. Sem opção nova em Settings, sem alteração Android. Não fazer cache de uma autorização ou de bytes de uma abertura anterior.
+
+## Decisões por operação
+
+- `core/app/policy.rs`. `read` faz uma única chamada ao leitor privado, distingue NotFound, conserva os demais erros e só chama parse em sucesso. `fmt` omite o caminho, `source` conserva a causa e `from` limita Denial a PermissionDenied. Manter. A CLI e a interface administrativa usam as decisões do Core.
+- `core/services/configuration.rs`. `preference` valida limite antes de UTF-8, depois chama a gramática uma vez. `Declaration::parse` limita a 16 KiB inclusive sem transporte, confere schema, rejeita propriedades desconhecidas, delega listas a `texts` e `digests`. `automation` confere lugar antes de signatário e `tool` só consulta chaves do ambiente exato. Reconsultar estas listas curtas por pedido não justifica índice durável. Já `digests` transforma todos os itens com `texts` e depois os revisita. Validar no consumo para recusar a primeira chave inválida. Isso não evita o parse JSON nem o descarte do restante do vetor.
+- `shared/codecs/json.rs`. `Json::parse` valida UTF-8 e fim do documento. `text` apenas empresta. `peek`, `space`, `take` e `list` mantêm o cursor e delimitadores estritos. `digits` e `number` conservam o literal, incluindo fração e expoente. `value` limita profundidade e percorre todos os nomes anteriores por membro. Até 16 manter busca direta sem vetor auxiliar, acima conferir referências ordenadas sem mover os campos. Custo temporário de uma referência de string por nome grande e detecção tardia de duplicatas além do limiar, sempre dentro dos 16 KiB dos chamadores, inclusive `subsystems/environment/manifest.rs`. `string` pode copiar trechos UTF-8 de uma vez entre controles, aspas e escapes. `unicode` valida o par de substitutos. `unit` verifica dígitos e repete a conversão, fundir sem aceitar o sinal de inteiro. `quoted` já tem revisão própria e não muda.
+- Provas R246-JSON1 a 4 em `tests/reconstrucao/json_reader.py`. Contadores somente no piloto, mesma fonte do produto. 512 chaves, ordem e duplicatas equivalentes, documentos pequenos sem alocação auxiliar, texto longo sem crescimento, um passo por dígito e uma visita até a primeira chave inválida. Controles negativos de escopo, unicode e concessões. Reversão por operação, restaurando a implementação anterior se a gramática, a ordem ou uma recusa mudar. Nenhuma inferência de tempo de execução a partir dessas contagens.
+## Resultados
+
+28/12/2026, macOS 27 arm64, rustc 1.100.1. A seção 4 da [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259.html#section-4) recomenda nomes únicos. Aether continua recusando nomes repetidos após interpretar escapes. O índice transitório usa [sort_unstable](https://doc.rust-lang.org/std/primitive.slice.html#method.sort_unstable) somente sobre referências. Um índice persistente misturaria versões de política. O limite 16 é uma escolha local para objetos pequenos, sem alegação de ótimo. Com 2 e 16 nomes houve 1 e 120 comparações em ambas as versões. Para 17 houve piora de 136 para 197 e para 512 a queda foi de 130816 para 5224. Uma alocação adicional em cada caso acima do limiar. O piloto inclui a construção do documento no total de alocações de objetos grandes. A medição do objeto de dois membros isola apenas a leitura, com três alocações. Na string de 8192 bytes houve uma alocação e as realocações caíram de 10 para zero. Três escapes, 12 dígitos e três conversões integrais adicionais antes, 12 passos após. Primeiro digest inválido em 128 passou a uma visita. Três formas recusadas, escopos exatos e UTF-8 preservados.
+
+Seleção individual com `python3 -B -m unittest tests.reconstrucao.json_reader.JsonReader.test_NOME`, registrada com evidence-run e prefixo `run-20261228-`. Red saiu com 1, Green e Refactor com 0.
+
+| Caso | Red | Green | Refactor |
+|---|---|---|---|
+| keys | 230229.HkWsTdV6 | 230255.oIw0vbXT | 230333.nqMJTUBN |
+| strings | 230230.4A1EeuVw | 230259.Lhcs3nIx | 230334.Ft7KkXBK |
+| unicode | 230231.XE8D0bAf | 230300.JGfywDZm | 230335.fOPJc0mb |
+| policy | 230232.VP2Yt7JB | 230301.IsilCMSW | 230335.Go5B8TG6 |
+
+A primeira compilação dos adaptadores CFG1–5 detectou uma substituição textual acidental no bloco legado, excluído pelo piloto isolado. Recibos 230321.wh7P3v1V, 230321.LPKgAYqK, 230321.LxC3NEO2, 230321.48y9KFid e 230321.nuzwCYvq. Restaurado o bloco inteiro de HEAD antes de repetir, sem executar testes antigos. Formatação corrigida após 230323.vAWiG1aE, conferida em 230333.aaJa3BcA.
+
+`standalone.py` seleciona dez funções novas já existentes nas notas [configuração](tdd_configuracao.md), [ELF](tdd_elf.md) e [recursos](tdd_recursos.md), uma delas em dois perfis. Os arquivos Rust originais permanecem intactos. Conferência por nome com libtest em diretório temporário, sem boot ou recursos da pessoa. CFG1–5 passaram em 230336.45NlS1mU, 230337.JM1zBPtS, 230337.q3xLObmZ, 230338.CZENtWV6 e 230339.Miu4BnjJ. ELF1–2 em 230322.sQ14KxZ2 e 230322.OBTqSKsu. RES1–4 em 230323.DRevmFdZ, 230324.4mI4MKGj, 230324.MezxU98T e 230325.cyCnKiwV. O último usa o desenvolvimento sem bundle.
