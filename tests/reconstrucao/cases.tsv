@@ -305,3 +305,17 @@ R247-AR3	python	tests.reconstrucao.admitted_read.AdmittedRead.test_split_swap	-
 R247-AR4	python	tests.reconstrucao.admitted_read.AdmittedRead.test_parent	-
 R247-AR5	python	tests.reconstrucao.admitted_read.AdmittedRead.test_private_contract	-
 R247-AR6	python	tests.reconstrucao.admitted_read.AdmittedRead.test_foreign_parent	-
+R247-SET1	python	tests.reconstrucao.apk_set.ApkSet.test_members	-
+R247-SET2	python	tests.reconstrucao.apk_set.ApkSet.test_abis	-
+R247-SET3	python	tests.reconstrucao.apk_set.ApkSet.test_post_write	-
+R247-SET4	python	tests.reconstrucao.apk_set.ApkSet.test_open_order	-
+R165-PROJ1	python	tests.reconstrucao.gate_projection.GateProjection.test_endpoint_storage	-
+R165-PROJ2	python	tests.reconstrucao.gate_projection.GateProjection.test_valid_denominator	-
+R241-SC1	python	tests.reconstrucao.session_cache.SessionCache.test_same_length	-
+R241-SC2	python	tests.reconstrucao.session_cache.SessionCache.test_reuse	-
+R241-SC3	python	tests.reconstrucao.session_cache.SessionCache.test_live_privacy	-
+R241-SC4	python	tests.reconstrucao.session_cache.SessionCache.test_invalid_candidates	-
+R241-SEL1	python	tests.reconstrucao.session_selection.SessionSelection.test_prefix	-
+R241-SEL2	python	tests.reconstrucao.session_selection.SessionSelection.test_removed	-
+R241-SEL3	python	tests.reconstrucao.session_selection.SessionSelection.test_navigation	-
+R241-SEL4	python	tests.reconstrucao.session_selection.SessionSelection.test_render_route	-

@@ -43,3 +43,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_admission_cost.md). ADM1 a ADM3 verdes. Uma consulta ao catálogo por busca, mantendo o handle externo fora dos índices compilados.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_admitted_read.md). Uma leitura de manifesto por operação, rechecagem por identidade após a leitura e validação comum de proprietário. Os seis focais e os quatro controles afetados passaram.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_apk_set.md). Quatro pilotos de conjunto e dez controles passaram. A abertura mantém os mapas necessários, a verificação solta cada parte imediatamente.

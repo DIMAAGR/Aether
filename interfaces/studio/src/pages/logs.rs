@@ -1,6 +1,6 @@
 use super::{choice, when};
 use crate::{
-    collect::{Page, Scope},
+    collect::{Page, Scope, SessionChoice},
     overlay::severity,
     studio::{LogsCache, Studio},
     theme::{MONO, t},
@@ -121,7 +121,9 @@ impl Studio {
         self.tail = list.len();
         let scope = match &self.view.scope {
             Scope::Any => "any".to_string(),
-            Scope::Session(id) => format!("session {}", &id[..id.len().min(8)]),
+            Scope::Session(id) | Scope::Exact { id, .. } => {
+                format!("session {}", id.chars().take(8).collect::<String>())
+            }
             Scope::Batch(b) => format!("batch {}", history::short(b)),
         };
         let set = |s: Scope| {
@@ -138,7 +140,7 @@ impl Studio {
             set(Scope::Any),
         )];
         scopes.extend(self.data.sessions.iter().take(14).map(|s| {
-            let x = Scope::Session(s.id.clone());
+            let x = Scope::Session(s.id.clone()).at(&s.path);
             choice(
                 format!("{} · {} · {}", s.app(), s.short(), when(s.started)),
                 self.view.scope == x,
@@ -406,7 +408,7 @@ impl Studio {
             }
         }
         if let Some(s) = &r.session {
-            facts.push(("session", s[..s.len().min(12)].into()));
+            facts.push(("session", s.chars().take(12).collect()));
         }
         if let Some(b) = &r.batch {
             facts.push(("batch", history::short(b).into()));
@@ -448,7 +450,12 @@ impl Studio {
             r.line(),
             r.scope.clone(),
             r.batch.clone(),
-            r.session.clone(),
+            r.session.as_ref().and_then(|id| {
+                r.file.parent().map(|path| SessionChoice::Exact {
+                    id: id.clone(),
+                    path: path.to_owned(),
+                })
+            }),
         );
         col()
             .child(
@@ -515,11 +522,11 @@ impl Studio {
                             )),
                         )
                     })
-                    .when_some(session.clone(), |d, id| {
+                    .when_some(session, |d, target| {
                         d.child(
                             button("to-timeline", "Open Inspector", Look::Plain).on_click(
                                 cx.listener(move |this, _, _, cx| {
-                                    this.view.gate_session = Some(id.clone());
+                                    this.view.gate_session = Some(target.clone());
                                     // A log line must not inherit another session's
                                     // selection or hide its owner behind a stale filter.
                                     this.view.gate = gate.map(Into::into);

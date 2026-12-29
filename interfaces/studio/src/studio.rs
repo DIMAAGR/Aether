@@ -2,7 +2,7 @@
 use crate::{
     Launch,
     assets::MARK,
-    collect::{Collector, Data, Page, Scope, Want},
+    collect::{Collector, Data, Feed, Page, Scope, SessionChoice, Want},
     input::{Changed, TextInput},
     overlay::{Menu, Overlay},
     prefs::{Appearance, Prefs},
@@ -75,7 +75,7 @@ pub struct View {
     pub series: Option<String>,
     pub gates: usize,
     pub gate: Option<String>,
-    pub gate_session: Option<String>,
+    pub gate_session: Option<SessionChoice>,
     pub source: Option<Source>,
     pub severity: u8,
     pub scope: Scope,
@@ -312,7 +312,7 @@ impl Studio {
                 "session" => self.view.session = text(),
                 "gate" => self.view.gate = text(),
                 "gates" => self.view.gates = n,
-                "gate-session" => self.view.gate_session = text(),
+                "gate-session" => self.view.gate_session = Some(SessionChoice::Query(value.into())),
                 "case" => self.view.case = text(),
                 "batch" => self.view.batch = text(),
                 "perf" => self.view.perf = n,
@@ -382,7 +382,7 @@ impl Studio {
             scope: self.view.scope.clone(),
             session: match self.page {
                 Page::Qgk => self.view.gate_session.clone(),
-                _ => self.view.session.clone(),
+                _ => self.view.session.clone().map(SessionChoice::Query),
             },
             github: self.prefs.github,
             epoch: self.epoch,
@@ -1209,7 +1209,7 @@ async fn pump(
     this: WeakEntity<Studio>,
     cx: &mut AsyncApp,
     collector: Arc<Mutex<Collector>>,
-    want: Want,
+    mut want: Want,
 ) -> gpui::Result<()> {
     let (wake, woken) = async_channel::bounded::<()>(1);
     let mut watch: Option<aether_admin::watch::Watch> = None;
@@ -1231,6 +1231,14 @@ async fn pump(
                 this.updated = now();
                 if let Some(change) = change {
                     change(&mut this.data);
+                    // Sessions precede Focus in this acquisition. Resolve a CLI
+                    // prefix against the published list before either reader.
+                    if feed == Feed::Sessions && want.page == Page::Qgk
+                        && let Some(target @ SessionChoice::Query(_)) = &mut this.view.gate_session
+                    {
+                        target.pin(&this.data.sessions);
+                        want.session = Some(target.clone());
+                    }
                     cx.notify();
                 }
             })?;

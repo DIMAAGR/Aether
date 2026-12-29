@@ -18,7 +18,7 @@ def run_case(case, *, foreign_parent=False):
         "located", "receipt", "versioned_receipt", "stored_checked",
         "checked_receipt", "checked_directory", "stored_file_and_digest", "verify_admitted",
     ]
-    for helper in ("validate_admitted", "stream_base", "apk_parent", "with_receipt", "read_admitted"):
+    for helper in ("matches_set", "validate_admitted", "stream_base", "apk_parent", "with_receipt", "read_admitted"):
         if f"fn {helper}" in container:
             names.append(helper)
     pilot(r"""
@@ -51,7 +51,7 @@ impl AdmittedApp<'_> {
     fn digest(self) -> &'static str { "checked" }
     fn splits(&self) -> &[Split] { self.0 }
 }
-fn others(_: &File, manifest: &Manifest) -> io::Result<()> {
+fn verify_splits(_: &File, manifest: &Manifest) -> io::Result<()> {
     SPLITS.fetch_add(1, SeqCst);
     if fs::read_to_string("split")? != manifest.parts[0].1 { return Err(ErrorKind::InvalidData.into()); }
     Ok(())

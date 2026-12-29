@@ -1,6 +1,6 @@
 use super::{age, applications::NO_STOP, gate, running, when};
 use crate::{
-    collect::{Page, Scope},
+    collect::{Page, Scope, SessionChoice},
     presenter,
     studio::{Studio, now},
     theme::{MONO, t},
@@ -534,7 +534,9 @@ impl Studio {
             .into_iter()
             .filter(|g| !matches!(g.state, gates::State::NotObserved))
             .collect();
-        let (logs, inspect, window) = (s.id.clone(), s.id.clone(), s.id.clone());
+        let logs = Scope::Session(s.id.clone()).at(&s.path);
+        let inspect = SessionChoice::from_session(s);
+        let window = s.id.clone();
         let graphics = s.id.clone();
         col()
             .child(
@@ -571,7 +573,7 @@ impl Studio {
                         this.view.session = Some(graphics.clone());
                         this.go(Page::Graphics, cx);
                     })))
-                    .child(button("logs", "Logs", Look::Plain).on_click(cx.listener(move |this, _, _, cx| this.logs_of(Scope::Session(logs.clone()), cx)))),
+                    .child(button("logs", "Logs", Look::Plain).on_click(cx.listener(move |this, _, _, cx| this.logs_of(logs.clone(), cx)))),
             )
             .child(small("Actions use authorized runtime contracts. Studio never signals host processes directly.").pt(px(20.)))
     }

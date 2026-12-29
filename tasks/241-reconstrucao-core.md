@@ -68,3 +68,5 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_native_poll.md). 957 de 7364 métodos com decisão. 269 seletores novos cadastrados. Compilação offline da CLI e biblioteca mínima e integridade do legado aprovadas. [Abertura](../docs/research/reconstrucao/revisao_reserva_abertura.md) segue para a revisão de identidade.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_broker_wire.md). 1.110 decisões em 7.398 métodos e 306 seletores. Integração de emissão, leitura e duas gerações em processo privado. Nenhuma bateria de marco, legado ou M00.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_session_selection.md). Identidade por caminho e ID na navegação, com prefixo inequívoco. Quatro provas de seleção e quatro de validade do cache passaram. Ver também tdd_session_cache.md. Pendentes a notificação de arquivos tardios e a atualização de metadados auxiliares.

@@ -50,3 +50,5 @@ Todos cabem no caminho já ativado por `-l`, sem custo quando ninguém pede evid
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_trace_decision.md). A sessão decide trace uma vez. A concessão Health exige confirmação no comando final. [Contagem](../docs/research/reconstrucao/tdd_health_cost.md) de amostras e [asserções IOKit](../docs/research/reconstrucao/tdd_suspend_owner.md) validadas separadamente. Pendente a identidade de cada conexão no broker e sua integração nas interfaces.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_broker_wire.md). O [segundo dono](../docs/research/reconstrucao/gates.md) chegou a Traces e ao Inspector por endpoint. WIRE5 cruzou o produtor IOKit e o consumidor Admin em processos isolados. A prova da sessão completa, a GUI, o Trim e R165-09 seguem pendentes.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_gate_projection.md). Projeções de suspensão preservam o detalhe por endpoint e distinguem totais indisponíveis de zero confirmado. Integração gráfica continua pendente.

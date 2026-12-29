@@ -52,7 +52,7 @@ impl Studio {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let focus = self.data.focus.clone();
-        if focus.id != s.id {
+        if focus.id != s.id || focus.path != s.path {
             return empty("Reading the session", "The broker log is read once.").into_any_element();
         }
         let all = &focus.services;

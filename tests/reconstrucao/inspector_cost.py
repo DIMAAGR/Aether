@@ -11,13 +11,14 @@ def run(case):
     # Keep the production ordering of the query, the mode guard and the
     # service call. Replace only the GPUI construction and return values.
     prefix = body.split("let top = row()", 1)[0]
-    empty = next(line for line in prefix.splitlines() if "return empty(" in line)
-    prefix = prefix.replace(empty, "return Output::Empty;")
+    # Replace both unavailable and absent GPUI states, retaining the exact query.
+    begin = prefix.index(" else {", prefix.index("let Some(s) = collect::inspector("))
+    prefix = prefix[:begin] + " else { return Output::Empty; };" + prefix[prefix.index("let needle ="):]
     guard = body[body.index("if mode == 0 {"):body.index("return col()")]
     rest = body.split("return col()", 1)[1].split("\n        }", 1)[1]
     query = rest.split("let main = match mode", 1)[0]
     collect = (studio / "collect.rs").read_text()
-    default = collect.split("pub fn default<'a>", 1)[1].split("\n}", 1)[0]
+    default = collect.split("pub fn default<'a>", 1)[1].split("/// What one session recorded", 1)[0]
     pilot(r"""
 use std::sync::{Arc, atomic::{AtomicUsize, Ordering::Relaxed}};
 static SESSIONS: AtomicUsize = AtomicUsize::new(0);
@@ -29,11 +30,14 @@ impl Clone for Count {
     fn clone(&self)->Self { self.0.fetch_add(1, Relaxed); Count(self.0) }
 }
 #[derive(Clone)]
-struct Session { id:String, package:String, live:bool, count:Count, events:Vec<Count> }
+struct Session { id:String, path:std::path::PathBuf, package:String, live:bool, count:Count, events:Vec<Count> }
 impl Session { fn is_live(&self)->bool { self.live } }
 mod collect {
     use super::*;
+    use std::path::PathBuf;
     pub(super) fn default<'a>""" + default + r"""
+    impl From<&str> for SessionChoice {
+        fn from(id:&str)->Self { Self::Exact {id:id.into(),path:id.into()} }
     }
 }
 struct Definition { id:&'static str, provider:&'static str }
@@ -62,7 +66,7 @@ mod gates {
         ROWS.iter().map(|definition| Gate { definition, count:Count(&GATES) }).collect()
     }
 }
-#[derive(Default)] struct View { gates:usize, gate:Option<String>, gate_session:Option<String> }
+#[derive(Default)] struct View { gates:usize, gate:Option<String>, gate_session:Option<collect::SessionChoice> }
 #[derive(Default)] struct Input(String);
 impl Input { fn read(&self,_:&())->&Self { self } fn text(&self)->&str { &self.0 } }
 #[derive(Default)] struct Inputs { gates:Input }
@@ -88,7 +92,7 @@ fn fixture()->Studio {
     let mut st = Studio::default();
     assert_eq!(st.render(false,&mut ()), Output::Empty);
     st.data.sessions = Arc::new(["older","active"].map(|id| Session {
-        id:id.into(), package:"pkg".into(), live:id=="active", count:Count(&SESSIONS),
+        id:id.into(), path:id.into(), package:"pkg".into(), live:id=="active", count:Count(&SESSIONS),
         events:(0..4096).map(|_| Count(&EVENTS)).collect(),
     }).into());
     st

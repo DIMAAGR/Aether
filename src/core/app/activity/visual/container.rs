@@ -191,12 +191,25 @@ fn base_mapped_with_digest(
     manifest: &Manifest,
 ) -> io::Result<(crate::platforms::memory::file::ReadOnlyMap, String)> {
     let (place, file) = apk_parent(dir, manifest)?;
-    let (map, before) =
-        files::map_versioned_object(&place, file.as_bytes(), SOURCE_LIMIT as usize)?;
+    map_apk(&place, file, &manifest.sha256, None)
+}
+
+/// Base and splits use the same private-object and version checks. Pin the
+/// directory in the caller so every member comes from the same generation.
+fn map_apk(
+    place: &File,
+    file: &str,
+    expected: &str,
+    split: Option<&str>,
+) -> io::Result<(ReadOnlyMap, String)> {
+    let (map, before) = files::map_versioned_object(place, file.as_bytes(), SOURCE_LIMIT as usize)?;
     let digest = sha256_hex(&map);
     files::same_version(&before, &map.metadata()?)?;
-    if digest != manifest.sha256 {
-        return Err(invalid("o hash do APK não confere"));
+    if digest != expected {
+        return Err(match split {
+            Some(name) => invalid(format!("o hash do split {name} não confere")),
+            None => invalid("o hash do APK não confere"),
+        });
     }
     Ok((map, digest))
 }
@@ -371,10 +384,24 @@ struct Apks<'a> {
     splits: &'a [SplitApk<Vec<u8>>],
 }
 
+/// Both installation and launch compare the exact sequence. Only publication
+/// needs an owned copy of the names and digests in the receipt.
+fn matches_set<'a>(
+    saved: &'a Manifest,
+    digest: &str,
+    parts: impl ExactSizeIterator<Item = (&'a String, &'a String)>,
+) -> bool {
+    let expected = saved.splits();
+    saved.sha256 == digest
+        && expected.len() == parts.len()
+        && expected.iter().map(|(name, hash)| (name, hash)).eq(parts)
+}
+
 impl Apks<'_> {
     /// Whether these are the APKs that the record lists.
     fn are(&self, saved: &Manifest) -> bool {
-        saved.sha256 == self.inventory.sha256 && saved.splits() == self.listed()
+        let parts = self.splits.iter().map(|p| (&p.split.name, &p.split.digest));
+        matches_set(saved, &self.inventory.sha256, parts)
     }
 
     fn listed(&self) -> Vec<(String, String)> {
@@ -384,12 +411,17 @@ impl Apks<'_> {
     }
 
     fn abis(&self) -> Vec<String> {
-        let mut abis: Vec<_> = (self.inventory.abis().into_iter().map(str::to_owned))
-            .chain(self.splits.iter().flat_map(|part| part.abis.clone()))
-            .collect();
-        abis.sort_unstable();
-        abis.dedup();
-        abis
+        // Inventory already returns sorted, distinct names. A configuration
+        // ABI can recur in many splits, so borrow it until the union is known.
+        let mut abis = self.inventory.abis();
+        if !self.splits.is_empty() {
+            for part in self.splits {
+                abis.extend(part.abis.iter().map(String::as_str));
+            }
+            abis.sort_unstable();
+            abis.dedup();
+        }
+        abis.into_iter().map(str::to_owned).collect()
     }
 
     fn publish(&self, folder: &File, replace: bool) -> io::Result<()> {
@@ -401,38 +433,41 @@ impl Apks<'_> {
     }
 }
 
-/// Reads what is stored again, against its record.
+/// Installation checks the base first. Drop its descriptor before checking
+/// splits so the number of live files stays bounded even for large sets.
 fn check_stored(dir: &File, manifest: &Manifest) -> io::Result<()> {
-    base(dir, manifest)?;
-    others(dir, manifest).map(drop)
+    let (place, file) = apk_parent(dir, manifest)?;
+    drop(stream_base(&place, file, manifest)?);
+    verify_splits(&place, manifest)
 }
 
-/// The other APKs of the app, mapped read-only, and the digest of each, by
-/// name. An app of one APK opens nothing here.
-fn others(dir: &File, manifest: &Manifest) -> io::Result<Vec<(ReadOnlyMap, String)>> {
-    if manifest.splits().is_empty() {
-        return Ok(Vec::new());
-    }
-    let (place, _) = apk_parent(dir, manifest)?;
-    (manifest.splits().iter())
-        .map(|(name, sha256)| {
-            let file = crate::android::admission::split_file(name);
-            let (map, before) =
-                files::map_versioned_object(&place, file.as_bytes(), SOURCE_LIMIT as usize)?;
-            let digest = sha256_hex(&map);
-            files::same_version(&before, &map.metadata()?)?;
-            if digest != *sha256 {
-                return Err(invalid(format!("o hash do split {name} não confere")));
-            }
-            Ok((map, digest))
-        })
-        .collect()
+/// Opening retains the verified maps in receipt order. Verification alone
+/// consumes them individually and stops on the first error.
+fn others<'a>(
+    place: &'a File,
+    manifest: &'a Manifest,
+) -> impl Iterator<Item = io::Result<(ReadOnlyMap, String)>> + 'a {
+    manifest.splits().iter().map(move |(name, sha256)| {
+        let file = crate::android::admission::split_file(name);
+        map_apk(place, &file, sha256, Some(name))
+    })
+}
+
+fn verify_splits(place: &File, manifest: &Manifest) -> io::Result<()> {
+    others(place, manifest).try_for_each(|result| result.map(drop))
 }
 
 /// The splits of an admitted app, in the order of `AdmittedApp::splits`.
 pub(super) fn admitted_splits(app: AdmittedApp) -> io::Result<Vec<ReadOnlyMap>> {
-    let parts = read_admitted(app, others)?;
-    Ok(parts.into_iter().map(|(map, _)| map).collect())
+    read_admitted(app, |dir, saved| {
+        if saved.splits().is_empty() {
+            return Ok(Vec::new());
+        }
+        let (place, _) = apk_parent(dir, saved)?;
+        others(&place, saved)
+            .map(|result| result.map(|(map, _)| map))
+            .collect()
+    })
 }
 
 /// Makes the next preparation build `runtime` again, around the data. Where
@@ -1252,7 +1287,10 @@ fn external_app_with_data(
 )> {
     let ((map, digest), others) = crate::platforms::stages::timed("select.hash", || {
         let saved = receipt(dir, name)?;
-        io::Result::Ok((base_mapped_with_digest(dir, &saved)?, others(dir, &saved)?))
+        let (place, file) = apk_parent(dir, &saved)?;
+        let base = map_apk(&place, file, &saved.sha256, None)?;
+        let parts = others(&place, &saved).collect::<io::Result<Vec<_>>>()?;
+        io::Result::Ok((base, parts))
     })?;
     let (app, outline) = external::authenticate_opening(&map, &digest, others)?;
     if app.package() != name {
@@ -1308,9 +1346,8 @@ pub(super) fn checked_receipt(dir: &File, app: AdmittedApp) -> io::Result<Manife
 }
 
 fn validate_admitted(saved: &Manifest, app: AdmittedApp) -> io::Result<()> {
-    let same = (saved.splits().iter().map(|(name, digest)| (name, digest)))
-        .eq(app.splits().iter().map(|s| (&s.name, &s.digest)));
-    if saved.sha256 != app.digest() || !same {
+    let parts = app.splits().iter().map(|s| (&s.name, &s.digest));
+    if !matches_set(saved, app.digest(), parts) {
         return Err(io::Error::new(
             ErrorKind::PermissionDenied,
             "manifesto .aet não corresponde ao APK admitido",
@@ -1322,14 +1359,16 @@ fn validate_admitted(saved: &Manifest, app: AdmittedApp) -> io::Result<()> {
 /// Opens the active base APK and verifies its SHA-256 via a single 64 KiB
 /// streaming buffer without materializing the archive in memory.
 pub(super) fn stored_file_and_digest(name: &str) -> io::Result<(File, File, String)> {
-    stored_checked(name, stream_base)
+    stored_checked(name, |dir, saved| {
+        let (parent, filename) = apk_parent(dir, saved)?;
+        stream_base(&parent, filename, saved)
+    })
 }
 
-fn stream_base(dir: &File, manifest: &Manifest) -> io::Result<(File, String)> {
-    let (parent, filename) = apk_parent(dir, manifest)?;
+fn stream_base(parent: &File, filename: &str, manifest: &Manifest) -> io::Result<(File, String)> {
     // Streaming must enforce the same owner and mode as mapping or
     // copying. Verify the file version again after the full hash.
-    let (file, before) = files::open_private_object(&parent, filename.as_bytes(), SOURCE_LIMIT)?;
+    let (file, before) = files::open_private_object(parent, filename.as_bytes(), SOURCE_LIMIT)?;
     let digest = crate::shared::algorithms::digest::sha256_stream_hex(&file, SOURCE_LIMIT)?;
     files::same_version(&before, &file.metadata()?)?;
     if digest != manifest.sha256 {
@@ -1342,8 +1381,11 @@ fn stream_base(dir: &File, manifest: &Manifest) -> io::Result<(File, String)> {
 /// SHA-256 without allocating a `Vec<u8>`.
 pub(super) fn verify_admitted(app: AdmittedApp) -> io::Result<()> {
     read_admitted(app, |dir, manifest| {
-        others(dir, manifest)?;
-        stream_base(dir, manifest).map(drop)
+        // Preserve the launch diagnostic order when both a split and the
+        // base are invalid. Installation checks in the opposite order.
+        let (place, file) = apk_parent(dir, manifest)?;
+        verify_splits(&place, manifest)?;
+        stream_base(&place, file, manifest).map(drop)
     })
 }
 

@@ -121,8 +121,13 @@ impl Studio {
         // Keep the published list alive across service_map's mutable borrow
         // without copying the selected session's journal.
         let sessions = std::sync::Arc::clone(&self.data.sessions);
-        let Some(s) = collect::default(&sessions, self.view.gate_session.as_deref()) else {
-            return empty("No session recorded", "Gates are derived from the journal a session publishes. Open an app to create one.").into_any_element();
+        let Some(s) = collect::inspector(&sessions, self.view.gate_session.as_ref()) else {
+            if self.view.gate_session.is_none() {
+                return empty("No session recorded", "Gates are derived from the journal a session publishes. Open an app to create one.").into_any_element();
+            }
+            return empty("Session unavailable", "The selected session is missing or ambiguous. Choose a session to inspect.")
+                .child(self.inspector_picker(None, cx))
+                .into_any_element();
         };
         let needle = self.inputs.gates.read(cx).text().to_lowercase();
         let mode = self.view.gates;
@@ -136,14 +141,7 @@ impl Studio {
                     .text_color(t().muted)
                     .child("Session"),
             )
-            .child(self.dropdown(
-                picker("gate-session", format!("{} · {}", s.app(), s.short())),
-                self.session_choices(Some(&s.id), |this, id, cx| {
-                    this.view.gate_session = Some(id);
-                    this.acquire(cx);
-                }),
-                cx,
-            ))
+            .child(self.inspector_picker(Some(s), cx))
             .child(super::regime_tag(s.regime))
             .child({
                 let (c, text) = running(s);
@@ -249,6 +247,46 @@ impl Studio {
             .child(warning.pt(px(14.)))
             .child(div().pt(px(20.)).child(page))
             .into_any_element()
+    }
+
+    fn inspector_picker(
+        &self,
+        selected: Option<&Session>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let label = selected.map_or_else(
+            || "Choose session".to_owned(),
+            |s| format!("{} · {}", s.app(), s.short()),
+        );
+        let mut items = vec![super::choice(
+            "Automatic",
+            self.view.gate_session.is_none(),
+            |this, cx| {
+                this.view.gate_session = None;
+                this.acquire(cx);
+            },
+        )];
+        items.extend(self.data.sessions.iter().take(24).map(|s| {
+            let target = collect::SessionChoice::from_session(s);
+            let mut name = format!("{} · {} · {}", s.app(), s.short(), super::when(s.started));
+            if let Some(regime) = s.regime {
+                name.push_str(" · ");
+                name.push_str(regime.title());
+            }
+            if !s.origin.is_empty() {
+                name.push_str(" · ");
+                name.push_str(&s.origin);
+            }
+            super::choice(
+                name,
+                self.view.gate_session.as_ref() == Some(&target),
+                move |this, cx| {
+                    this.view.gate_session = Some(target.clone());
+                    this.acquire(cx);
+                },
+            )
+        }));
+        self.dropdown(picker("gate-session", label), items, cx)
     }
 
     fn gate_row(&self, id: &'static str, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
@@ -749,7 +787,7 @@ impl Studio {
             .filter(|c| c.definition.parent == Some(g.definition.id))
             .collect();
         let base = s.started as f64;
-        let scope = Scope::Session(s.id.clone());
+        let scope = Scope::Session(s.id.clone()).at(&s.path);
         // Search by the owner ID attached by Admin, even when the
         // provider has no dedicated worker.
         let word = if g.snapshot.is_some() || g.definition.id == gates::SUSPEND_ID {

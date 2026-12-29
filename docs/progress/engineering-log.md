@@ -95,6 +95,12 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Session identity and reuse](../research/reconstrucao/tdd_session_selection.md).** Four selection and four cache pilots passed. Cached sessions now detect equal-length journal replacement. Reusing a finished session avoided four event-vector allocations in four updates. The CLI, headless library and Studio checks passed.
+
+**2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [Inspector endpoint totals](../research/reconstrucao/tdd_gate_projection.md).** Only detailed views materialize endpoint lists. Partial series no longer present an unknown total as zero. Two projection tests and both tree controls passed.
+
+**2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Split APK verification](../research/reconstrucao/tdd_apk_set.md).** Ordered comparisons dropped from 129 to zero fresh allocations for 64 splits. Gathering three ABI names went from 259 to five. Verification held one split mapping at a time and kept error order. These are fixture counts.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Broker integration and cross-project inventory](../research/reconstrucao/tdd_broker_wire.md).** CLI, minimal library and Studio checks succeeded offline with one Cargo job. Frozen test hashes matched. 1,110 of 7,398 methods reviewed and 306 selectors registered. Full suites remain deferred.
 
 **2026-12-28 · [AET-251](../../tasks/251-recursos-host.md) · [Packet and file boundaries](../research/reconstrucao/tdd_packet_cost.md).** Small frame sends no longer allocate a frame on the heap. A zero-length suffix or interrupted wait after partial delivery shuts down the stream. Name lookup used two fresh allocations instead of four. Oversized notes were rejected.

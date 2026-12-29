@@ -232,7 +232,18 @@ pub enum Scope {
     #[default]
     Any,
     Session(String),
+    Exact { id: String, path: PathBuf },
     Batch(String),
+}
+
+impl Scope {
+    /// A link from a particular journal must not merge batches sharing its ID.
+    pub fn at(self, directory: &Path) -> Self {
+        match self {
+            Self::Session(id) => Self::Exact { id, path: directory.to_owned() },
+            other => other,
+        }
+    }
 }
 
 /// What the interface needs right now.
@@ -243,7 +254,7 @@ pub struct Want {
     pub threads: Vec<i32>,
     pub scope: Scope,
     /// Session the person chose. Without one the collector takes the default.
-    pub session: Option<String>,
+    pub session: Option<SessionChoice>,
     pub github: bool,
     /// Incremented by the refresh command.
     pub epoch: u64,
@@ -284,10 +295,61 @@ pub fn default<'a>(all: &'a [Session], chosen: Option<&str>) -> Option<&'a Sessi
         .or_else(|| all.first())
 }
 
+/// A capture may name an abbreviated session. Views opened from a record
+/// already know its source, even when the person has paused the log stream.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SessionChoice {
+    Query(String),
+    Exact { id: String, path: PathBuf },
+    Unavailable,
+}
+
+impl SessionChoice {
+    pub fn from_session(s: &Session) -> Self {
+        Self::Exact { id: s.id.clone(), path: s.path.clone() }
+    }
+
+    /// Resolve a capture once, after the collector has published sessions.
+    /// A full ID wins over any longer spelling. Reject ambiguous origins.
+    pub fn pin(&mut self, all: &[Session]) {
+        let Self::Query(id) = self else { return };
+        if all.is_empty() {
+            return;
+        }
+        let mut full = all.iter().filter(|s| s.id == *id);
+        let found = if id.is_empty() {
+            None
+        } else if let Some(s) = full.next() {
+            full.next().is_none().then_some(s)
+        } else {
+            let mut prefix = all.iter().filter(|s| s.id.starts_with(id.as_str()));
+            prefix.next().filter(|_| prefix.next().is_none())
+        };
+        *self = found.map(Self::from_session).unwrap_or(Self::Unavailable);
+    }
+
+    fn id(&self) -> Option<&str> {
+        match self {
+            Self::Exact { id, .. } | Self::Query(id) => Some(id),
+            Self::Unavailable => None,
+        }
+    }
+}
+
+pub fn inspector<'a>(all: &'a [Session], chosen: Option<&SessionChoice>) -> Option<&'a Session> {
+    match chosen {
+        None => default(all, None),
+        Some(SessionChoice::Exact { id, path }) =>
+            all.iter().find(|s| s.id == *id && s.path == *path),
+        Some(SessionChoice::Query(_) | SessionChoice::Unavailable) => None,
+    }
+}
+
 /// What one session recorded beyond its journal.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Focus {
     pub id: String,
+    pub path: PathBuf,
     pub services: Services,
     pub ownership: Option<Ownership>,
     /// Absent when no compositor narrated the session.
@@ -618,7 +680,8 @@ impl Collector {
 
     fn art(&mut self, want: &Want) -> Option<Change> {
         let first = self.first(Feed::Art, want);
-        let Some(s) = default(&self.sessions.items, want.session.as_deref()) else {
+        let requested = want.session.as_ref().and_then(SessionChoice::id);
+        let Some(s) = default(&self.sessions.items, requested) else {
             return first.then(|| Box::new(|d: &mut Data| d.art = Arc::default()) as Change);
         };
         // The logs only grow, so their size tells whether to read them again.
@@ -633,12 +696,19 @@ impl Collector {
 
     fn focus(&mut self, want: &Want) -> Option<Change> {
         let first = self.first(Feed::Focus, want);
-        let methods = self
-            .methods
-            .get_or_insert_with(|| Arc::new(Methods::load()))
-            .clone();
-        let Some(s) = default(&self.sessions.items, want.session.as_deref()) else {
-            return first.then(|| Box::new(|d: &mut Data| d.focus = Arc::default()) as Change);
+        let requested = want.session.as_ref();
+        let selected = if want.page == Page::Qgk {
+            inspector(&self.sessions.items, requested)
+        } else {
+            default(&self.sessions.items, requested.and_then(SessionChoice::id))
+        };
+        let Some(s) = selected else {
+            // Forget stale services when an explicit target leaves the list.
+            if !first && self.focus.1.id.is_empty() {
+                return None;
+            }
+            self.focus = Default::default();
+            return Some(Box::new(|d: &mut Data| d.focus = Arc::default()));
         };
         // The logs only grow, so their size tells whether to read them again.
         let size = [
@@ -650,7 +720,7 @@ impl Collector {
         .iter()
         .filter_map(|f| Some(s.path.join(f).metadata().ok()?.len()))
         .sum();
-        let same = self.focus.0 == size && self.focus.1.id == s.id;
+        let same = self.focus.0 == size && self.focus.1.id == s.id && self.focus.1.path == s.path;
         if same && !first {
             return None;
         }
@@ -659,6 +729,7 @@ impl Collector {
                 size,
                 Arc::new(Focus {
                     id: s.id.clone(),
+                    path: s.path.clone(),
                     services: Services::read(s),
                     ownership: Ownership::read(s),
                     scene: Scene::read(s),
@@ -667,6 +738,10 @@ impl Collector {
                 }),
             );
         }
+        let methods = self
+            .methods
+            .get_or_insert_with(|| Arc::new(Methods::load()))
+            .clone();
         let focus = self.focus.1.clone();
         Some(Box::new(move |d| {
             d.focus = focus;
@@ -786,6 +861,11 @@ impl Collector {
             Scope::Session(id) => {
                 let picked: Vec<_> = self.sessions.items.iter().filter(|s| &s.id == id).collect();
                 records::collect(&picked, &[], &[])
+            }
+            Scope::Exact { id, path } => {
+                let picked = self.sessions.items.iter()
+                    .find(|s| s.id == *id && s.path == *path);
+                records::collect(picked.as_slice(), &[], &[])
             }
             Scope::Batch(name) => records::collect(&[], &[name], &[]),
         };

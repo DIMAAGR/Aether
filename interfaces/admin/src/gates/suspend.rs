@@ -137,6 +137,35 @@ pub struct SuspendSummary {
     pub partial: bool,
 }
 
+/// Count complete series during validation, before the optional detail
+/// consumes each endpoint. Unknown totals must not look like zero usage.
+pub(super) struct Totals {
+    pub(super) state: State,
+    pub(super) activations: usize,
+    consumers: u64,
+    resources: u64,
+    observed: usize,
+    complete: usize,
+    closed: usize,
+}
+
+impl Totals {
+    fn partial(&self) -> bool {
+        self.complete != self.observed
+    }
+
+    pub(super) fn summary(self, endpoints: Vec<SuspendEndpoint>) -> SuspendSummary {
+        SuspendSummary {
+            state: self.state,
+            activations: self.activations,
+            consumers: self.consumers,
+            resources: self.resources,
+            partial: self.partial(),
+            endpoints,
+        }
+    }
+}
+
 /// Inspector also feeds this accumulator from the ordinary gate traversal.
 /// It allocates only when a typed broker event appears in this session.
 #[derive(Default)]
@@ -146,6 +175,14 @@ pub(super) struct Series {
 }
 
 impl Series {
+    fn read(session: &Session) -> Self {
+        let mut series = Self::default();
+        for report in session.events.iter().filter_map(|e| e.suspend.as_deref()) {
+            series.observe(report);
+        }
+        series
+    }
+
     pub(super) fn observe(&mut self, report: &SuspendEndpoint) {
         // PID zero cannot occur on the wire. A collision poisons all
         // endpoints of this launch, including ones seen before the conflict.
@@ -168,26 +205,36 @@ impl Series {
             });
     }
 
-    pub(super) fn finish(self, session: &Session) -> SuspendSummary {
+    pub(super) fn finish(
+        self,
+        session: &Session,
+        mut detail: Option<&mut Vec<SuspendEndpoint>>,
+    ) -> Totals {
         let Self {
             endpoints,
             launches,
         } = self;
         let live = session.is_live();
         let cut = session.events.last().is_some_and(|e| e.journal_cut);
-        let mut result = SuspendSummary {
+        if let Some(rows) = &mut detail {
+            rows.reserve(endpoints.len());
+        }
+        let mut result = Totals {
             state: State::NotObserved,
-            endpoints: Vec::with_capacity(endpoints.len()),
+            observed: endpoints.len(),
+            complete: 0,
+            closed: 0,
             activations: 0,
             consumers: 0,
             resources: 0,
-            partial: false,
         };
         let mut dormant = false;
         let mut released = false;
         for mut last in endpoints.into_values() {
             last.complete &= !cut && launches[&last.launch] == last.pid && (live || last.closed);
             if last.complete {
+                result.complete += 1;
+                result.closed += usize::from(last.closed);
                 // A complete prefix starts at generation zero and advances
                 // once per activation, bounded by the session's event limit.
                 result.activations += last.generation as usize;
@@ -197,14 +244,14 @@ impl Series {
                     dormant |= last.state == State::Dormant;
                     released |= last.state == State::Released;
                 }
-            } else {
-                result.partial = true;
             }
-            result.endpoints.push(last);
+            if let Some(rows) = &mut detail {
+                rows.push(last);
+            }
         }
-        result.state = if result.partial {
+        result.state = if result.partial() {
             State::Unknown
-        } else if result.endpoints.is_empty() {
+        } else if result.observed == 0 {
             State::NotObserved
         } else if result.resources > 0 {
             State::Acquired
@@ -218,9 +265,36 @@ impl Series {
 }
 
 pub fn suspend(session: &Session) -> SuspendSummary {
-    let mut series = Series::default();
-    for report in session.events.iter().filter_map(|e| e.suspend.as_deref()) {
-        series.observe(report);
+    let mut endpoints = Vec::new();
+    let totals = Series::read(session).finish(session, Some(&mut endpoints));
+    totals.summary(endpoints)
+}
+
+pub(super) fn explain(session: &Session) -> String {
+    let totals = Series::read(session).finish(session, None);
+    if totals.observed == 0 {
+        return "No valid blocker report from the Binder broker.".into();
     }
-    series.finish(session)
+    if totals.complete == 0 {
+        return format!(
+            "Partial journal. No complete series ({} observed). Totals unavailable.",
+            totals.observed
+        );
+    }
+    let scope = if totals.partial() {
+        "Partial journal. Totals for complete series only"
+    } else {
+        "Last reports"
+    };
+    let plural = |count| if count == 1 { "" } else { "s" };
+    format!(
+        "{scope} · Endpoint series {} of {} complete, {} closed, {} consumer{}, {} resource{}.",
+        totals.complete,
+        totals.observed,
+        totals.closed,
+        totals.consumers,
+        plural(totals.consumers),
+        totals.resources,
+        plural(totals.resources)
+    )
 }

@@ -14,7 +14,7 @@ use std::{
     collections::HashMap,
     fs::{self, File},
     io::{self, Read},
-    os::unix::fs::MetadataExt,
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
 
@@ -282,14 +282,77 @@ pub fn parse(text: &str) -> (Vec<Event>, Vec<Worker>) {
     (events, workers)
 }
 
-impl Session {
-    pub fn load(dir: &Path) -> Option<Self> {
-        let journal = dir.join(JOURNAL);
-        let meta = journal.symlink_metadata().ok()?;
-        if !meta.is_file() || meta.len() > 8 << 20 {
+// A rename can preserve both length and modification time. Device and
+// inode detect replacement, while change time also covers in-place edits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct JournalVersion {
+    device: u64,
+    inode: u64,
+    length: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+
+impl JournalVersion {
+    fn eligible(meta: &fs::Metadata) -> bool {
+        meta.is_file() && meta.len() <= 8 << 20
+    }
+
+    fn of(meta: &fs::Metadata) -> Option<Self> {
+        Self::eligible(meta).then(|| Self {
+            device: meta.dev(),
+            inode: meta.ino(),
+            length: meta.len(),
+            modified: (meta.mtime(), meta.mtime_nsec()),
+            changed: (meta.ctime(), meta.ctime_nsec()),
+        })
+    }
+}
+
+struct Journal {
+    path: PathBuf,
+    version: JournalVersion,
+}
+
+impl Journal {
+    fn probe(dir: &Path) -> Option<Self> {
+        let path = dir.join(JOURNAL);
+        let version = JournalVersion::of(&path.symlink_metadata().ok()?)?;
+        Some(Self { path, version })
+    }
+
+    fn read(self) -> Option<(String, fs::Metadata)> {
+        // A link or FIFO can replace the candidate after discovery. Check
+        // the opened file before reading, then the name while still pinned.
+        // A concurrent append or rename will be picked up on the next beat.
+        let file = File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&self.path)
+            .ok()?;
+        let meta = file.metadata().ok()?;
+        if JournalVersion::of(&meta)? != self.version {
             return None;
         }
-        let text = fs::read_to_string(&journal).ok()?;
+        let limit = self.version.length + 1;
+        let mut text = String::with_capacity(limit as usize);
+        (&file).take(limit).read_to_string(&mut text).ok()?;
+        if text.len() as u64 != self.version.length
+            || JournalVersion::of(&self.path.symlink_metadata().ok()?)? != self.version
+        {
+            return None;
+        }
+        Some((text, meta))
+    }
+}
+
+impl Session {
+    pub fn load(dir: &Path) -> Option<Self> {
+        Self::from_journal(dir, Journal::probe(dir)?)
+    }
+
+    fn from_journal(dir: &Path, journal: Journal) -> Option<Self> {
+        let (text, meta) = journal.read()?;
         let (events, mut workers) = parse(&text);
         // Only an accepted event can establish the clock used by parse.
         let origin_ns = events.first()?.monotonic_ns;
@@ -581,7 +644,11 @@ pub fn discover(with_batches: bool) -> Vec<PathBuf> {
     }
     let mut dated: Vec<_> = found
         .into_iter()
-        .filter_map(|p| Some((p.join(JOURNAL).metadata().ok()?.created().ok()?, p)))
+        .filter_map(|p| {
+            let meta = p.join(JOURNAL).symlink_metadata().ok()?;
+            JournalVersion::eligible(&meta).then_some(())?;
+            Some((meta.created().ok()?, p))
+        })
         .collect();
     dated.sort_by(|a, b| b.cmp(a));
     dated.into_iter().map(|(_, p)| p).collect()
@@ -610,7 +677,9 @@ impl Default for Scan {
 /// Parsed sessions, reused while the journal has not changed.
 #[derive(Default)]
 pub struct Sessions {
-    cache: HashMap<PathBuf, (u64, Session)>,
+    // The visible items own the event vectors. Only a finished, retained
+    // journal can be reused without another liveness and ownership check.
+    cache: HashMap<PathBuf, (JournalVersion, usize)>,
     dirs: Vec<PathBuf>,
     /// Lists the runs of the host. Tests replace it, because another checkout
     /// may be running an app at the same time.
@@ -625,36 +694,61 @@ impl Sessions {
     pub fn refresh(&mut self, limit: usize) -> bool {
         self.dirs = discover(true);
         self.dirs.truncate(limit);
-        self.read()
+        self.read(None)
     }
     /// The same without looking for new directories, for a timer. A file
     /// event announces those, and walking every batch costs more than the rest.
     pub fn beat(&mut self, limit: usize) -> bool {
-        let moved = self.dirs.iter().any(|d| !d.join(JOURNAL).exists());
-        if self.dirs.is_empty() || moved || self.unread().any(|r| !r.private) {
+        if self.dirs.is_empty() || self.unread().any(|r| !r.private) {
             return self.refresh(limit);
         }
-        self.read()
+        self.read(Some(limit))
     }
-    fn read(&mut self) -> bool {
-        let mut items = Vec::new();
-        let mut seen = HashMap::new();
+    fn read(&mut self, rediscover: Option<usize>) -> bool {
+        // Probe before moving any rows. The same observation detects a
+        // missing journal on a timer and supplies its cache key on a hit.
+        let journals: Vec<_> = self.dirs.iter().map(|dir| Journal::probe(dir)).collect();
+        if let Some(limit) = rediscover
+            && journals.iter().any(Option::is_none)
+        {
+            return self.refresh(limit);
+        }
+        let mut items = Vec::with_capacity(self.dirs.len());
+        let mut seen = HashMap::with_capacity(self.cache.len());
         let runs = (self.scan.0)();
-        for dir in self.dirs.clone() {
-            let len = dir.join(JOURNAL).metadata().map_or(0, |m| m.len());
-            let cached = self
-                .cache
-                .remove(&dir)
-                .filter(|(l, s)| *l == len && !s.is_live())
-                .map(|(_, s)| s);
-            let Some(s) = cached.or_else(|| Session::load(&dir)) else {
+        let mut changed = runs != self.runs;
+        for (dir, journal) in self.dirs.iter().zip(journals) {
+            let Some(journal) = journal else {
                 continue;
             };
-            seen.insert(dir, (len, s.clone()));
-            items.extend(owned(s, &runs));
+            let version = journal.version;
+            if let Some((path, (prior, index))) = self.cache.remove_entry(dir)
+                && prior == version
+                && let Some(s) = self.items.get_mut(index)
+                && s.path == path
+                && s.state == State::Ended
+            {
+                // Insertion or removal can move an otherwise unchanged row.
+                // A cache entry is consumed once. Keep old indexes stable
+                // until all remaining rows have been compared.
+                changed |= index != items.len();
+                seen.insert(path, (version, items.len()));
+                items.push(std::mem::take(s));
+                continue;
+            }
+            let Some(s) = Session::from_journal(dir, journal).and_then(|s| owned(s, &runs)) else {
+                continue;
+            };
+            if !changed {
+                changed = self.items.get(items.len()) != Some(&s);
+            }
+            if s.state == State::Ended && !open(dir) {
+                seen.insert(dir.clone(), (version, items.len()));
+            }
+            items.push(s);
         }
         self.cache = seen;
-        let changed = items != self.items || runs != self.runs;
+        changed |= items.len() != self.items.len();
         self.items = items;
         self.runs = runs;
         changed

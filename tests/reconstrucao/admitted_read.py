@@ -9,8 +9,8 @@ def exercise(case):
     private = (ROOT / "src/platforms/macos/private_files.rs").read_text()
     names = """located receipt versioned_receipt stored_checked checked_directory
                checked_receipt validate_admitted admitted_bytes admitted_splits
-               base base_with_digest base_mapped_with_digest others""".split()
-    for name in ("with_receipt", "read_admitted", "apk_parent"):
+               base base_with_digest base_mapped_with_digest others check_stored verify_admitted stream_base""".split()
+    for name in ("with_receipt", "read_admitted", "apk_parent", "matches_set", "map_apk", "verify_splits"):
         if "fn " + name in source:
             names.append(name)
     pilot(r'''
@@ -20,6 +20,13 @@ static LOOKUP:AtomicUsize=AtomicUsize::new(0);
 static PARSE:AtomicUsize=AtomicUsize::new(0);
 static HASH:AtomicUsize=AtomicUsize::new(0);
 static DUP:AtomicUsize=AtomicUsize::new(0);
+static DIRS:AtomicUsize=AtomicUsize::new(0);
+static COPIES:AtomicUsize=AtomicUsize::new(0);
+static LIVE:AtomicUsize=AtomicUsize::new(0);
+static PEAK:AtomicUsize=AtomicUsize::new(0);
+fn work()->(usize,usize,usize,usize,usize) {
+    (DIRS.swap(0,SeqCst),COPIES.swap(0,SeqCst),PEAK.swap(0,SeqCst),LIVE.load(SeqCst),HASH.swap(0,SeqCst))
+}
 static ROOT:AtomicUsize=AtomicUsize::new(0);
 const MANIFEST_NAME:&str="receipt";
 const MANIFEST_LIMIT:usize=128;
@@ -28,6 +35,9 @@ mod platforms { pub mod memory { pub mod file {
     use super::super::super::*;
     #[derive(Debug)]
     pub struct ReadOnlyMap(pub File,pub Vec<u8>);
+    impl Drop for ReadOnlyMap {
+        fn drop(&mut self){LIVE.fetch_sub(1,SeqCst);}
+    }
     impl ReadOnlyMap {pub fn metadata(&self)->io::Result<fs::Metadata>{self.0.metadata()}}
     impl std::ops::Deref for ReadOnlyMap {
         type Target=[u8];
@@ -75,10 +85,21 @@ fn sha256_hex(bytes:&[u8])->String {
     if fs::exists("swap").unwrap(){fs::rename("swap",MANIFEST_NAME).unwrap();}
     String::from_utf8(bytes.to_vec()).unwrap()
 }
+mod shared { pub mod algorithms { pub mod digest {
+    use super::super::super::*;
+    pub fn sha256_stream_hex(mut f:&File,limit:u64)->io::Result<String>{
+        use std::io::Read;
+        assert_eq!(limit,SOURCE_LIMIT);
+        let mut bytes=vec![];
+        f.read_to_end(&mut bytes)?;
+        Ok(sha256_hex(&bytes))
+    }
+}}}
 mod files {
     use super::*;
     use std::io::Read;
     pub fn open_directory(dir:&File,name:&[u8])->io::Result<File>{
+        DIRS.fetch_add(1,SeqCst);
         if name==b"package" && dir.as_raw_fd() as usize!=ROOT.load(SeqCst){DUP.fetch_add(1,SeqCst);}
         let path=match name { b"package"=>"package", b"2"=>"package/2", _=>panic!() };
         File::open(path)
@@ -90,6 +111,14 @@ mod files {
         assert_eq!((name,limit),(b"receipt".as_slice(),MANIFEST_LIMIT));
         Ok((fs::read(MANIFEST_NAME)?,fs::metadata(MANIFEST_NAME)?))
     }
+    pub fn open_private_object(dir:&File,name:&[u8],limit:u64)->io::Result<(File,fs::Metadata)>{
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(limit,SOURCE_LIMIT);
+        assert_eq!(dir.metadata()?.ino(),fs::metadata("package/2")?.ino());
+        let f=File::open(format!("package/2/{}",std::str::from_utf8(name).unwrap()))?;
+        let before=f.metadata()?;
+        Ok((f,before))
+    }
     pub fn map_versioned_object(dir:&File,name:&[u8],limit:usize)->io::Result<(ReadOnlyMap,fs::Metadata)>{
         use std::os::unix::fs::MetadataExt;
         assert_eq!(limit,SOURCE_LIMIT as usize);
@@ -98,16 +127,22 @@ mod files {
         let before=f.metadata()?;
         let mut bytes=vec![];
         f.read_to_end(&mut bytes)?;
+        PEAK.fetch_max(LIVE.fetch_add(1,SeqCst)+1,SeqCst);
         Ok((ReadOnlyMap(f,bytes),before))
     }
     pub fn read_object(dir:&File,name:&[u8],limit:usize)->io::Result<(Vec<u8>,u64)>{
-        map_versioned_object(dir,name,limit).map(|(map,_)|(map.1,0))
+        COPIES.fetch_add(1,SeqCst);
+        let (mut file,_)=open_private_object(dir,name,limit as u64)?;
+        let mut bytes=Vec::new();
+        file.read_to_end(&mut bytes)?;
+        Ok((bytes,0))
     }
 ''' + function(private, "same_version") + r'''
 }
 mod container {
     use super::*;
 ''' + "\n".join(function(source, n) for n in names) + r'''
+    pub(super) fn verify_for_test(dir:&File,m:&Manifest)->io::Result<()>{check_stored(dir,m)}
     pub(super) fn mapped()->io::Result<()>{
         let dir=located("com.a")?;
         let saved=receipt(&dir,"com.a")?;
@@ -115,6 +150,8 @@ mod container {
         Ok(())
     }
 }
+use container::{receipt as receipt_for_test_inner, verify_for_test};
+fn receipt_for_test(dir:&File)->io::Result<Manifest>{receipt_for_test_inner(dir,"com.a")}
 fn counts()->(usize,usize,usize){
     (LOOKUP.swap(0,SeqCst),PARSE.swap(0,SeqCst),HASH.swap(0,SeqCst))
 }
