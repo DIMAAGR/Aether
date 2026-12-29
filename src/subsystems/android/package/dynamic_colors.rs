@@ -56,16 +56,22 @@ pub(crate) fn idmap() -> Vec<u8> {
     for value in [TARGET, OVERLAY, "dynamic", ""] {
         text(&mut out, value);
     }
-    let count = colors().count() as u32;
+    let count = COLORS.lines().count() as u32;
     for value in [0, count, count, 1, 0, 0] {
         word(&mut out, value);
     }
-    for (index, (id, _)) in (0..).zip(colors()) {
-        for value in [id, index, 1] {
-            word(&mut out, value);
-        }
-    }
-    for (_, color) in colors() {
+    // The idmap stores all keys before the values. Reserve those slots
+    // so each row can supply both fields without a second hex conversion.
+    const ENTRY_BYTES: usize = 12;
+    let keys = out.len();
+    let section = ENTRY_BYTES * count as usize;
+    out.reserve(2 * section);
+    out.resize(keys + section, 0);
+    for (index, (id, color)) in colors().enumerate() {
+        let at = keys + ENTRY_BYTES * index;
+        out[at..at + 4].copy_from_slice(&id.to_le_bytes());
+        out[at + 4..at + 8].copy_from_slice(&(index as u32).to_le_bytes());
+        out[at + 8..at + 12].copy_from_slice(&1u32.to_le_bytes());
         word(&mut out, 0);
         out.extend([8, 0, 0, INT_COLOR_ARGB8]);
         word(&mut out, color);

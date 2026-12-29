@@ -144,3 +144,7 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_mapping_calls.md). MC1–4 aprovados com janelas, nomes, proteção e msync simulados. Em 4096 mapas, consulta final de 4096 visitas para 14 comparações e visitas. Preservados offsets e referências.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_installed_lists.md). Revisões 020807.NSgG7gED e 020808.VnXtZGEj. Em src, 6090 decisões sobre 6780 métodos locais e 6769 no índice. Com Admin e Studio, 6334 decisões e 1236 ou 1225 pendentes. Verificação estática nos dois perfis da CLI e alvos de teste com avisos. Nenhuma bateria iniciada.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_linux_calls.md). LCX1–6 e [CEX1–5](../docs/research/reconstrucao/tdd_core_edges.md) aprovados. Revisados 307 auxiliares congelados em 31 arquivos, sem execução nem alteração de expectativas. Permanecem lacunas de entregas truncadas, cleanup e verificação de objetos.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_delivery_frame.md). Revisão ativa 022258.1fQ9XlB1 e índice 022258.FrfbB392. Ambos com 6575 decisões em src. Com os últimos recibos de Admin e Studio, 6819 decisões e 751 pendências na árvore ativa, 740 no índice. Verificação offline da CLI e alvos de teste com avisos.

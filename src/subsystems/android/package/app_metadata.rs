@@ -15,17 +15,19 @@ pub(super) fn bundle(declared: &[Vec<Attribute>]) -> io::Result<MetaData> {
             attributes,
         };
         let key = item.string(NAME)?.ok_or_else(|| invalid("metadata name"))?;
-        let value = match (item.value(RESOURCE), item.value(VALUE)) {
-            (Some(Value::Reference(id)), _) if *id != 0 => MetaValue::Integer(*id as i32),
-            (_, Some(Value::Str(text))) => MetaValue::String(text.clone()),
-            (_, Some(Value::Bool(value))) => MetaValue::Boolean(*value),
-            // TypedValue keeps 32 bits: hexadecimal data can use the sign.
-            (_, Some(Value::Int(value))) => MetaValue::Integer(*value as i32),
-            (_, Some(Value::Color(value))) => MetaValue::Integer(*value as i32),
-            (_, Some(Value::FloatBits(bits))) => MetaValue::Float(*bits),
-            // r1 resolves a reference through the resource table, which is
-            // not consulted here.
-            _ => return Err(unsupported(format!("metadata value of {key}"))),
+        let value = match item.value(RESOURCE) {
+            Some(Value::Reference(id)) if *id != 0 => MetaValue::Integer(*id as i32),
+            _ => match item.value(VALUE) {
+                Some(Value::Str(text)) => MetaValue::String(text.clone()),
+                Some(Value::Bool(value)) => MetaValue::Boolean(*value),
+                // TypedValue keeps 32 bits: hexadecimal data can use the sign.
+                Some(Value::Int(value)) => MetaValue::Integer(*value as i32),
+                Some(Value::Color(value)) => MetaValue::Integer(*value as i32),
+                Some(Value::FloatBits(bits)) => MetaValue::Float(*bits),
+                // r1 resolves a reference through the resource table, which is
+                // not consulted here.
+                _ => return Err(unsupported(format!("metadata value of {key}"))),
+            },
         };
         entries.retain(|(other, _)| *other != key);
         entries.push((key, value));

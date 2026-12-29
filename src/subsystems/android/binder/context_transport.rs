@@ -536,16 +536,25 @@ impl RemoteContext {
             return Err(error);
         }
         let response = read_response(&mut channel, result[0]);
-        if response.as_ref().is_err_and(|error| {
-            !matches!(
+        if let Err(error) = &response {
+            // After success, a timeout reading the body is not a complete
+            // WouldBlock reply. Receive operations encode no work as Ok(None),
+            // so every error there also leaves the stream untrustworthy.
+            let receiving = matches!(
+                request.first().copied(),
+                Some(RECEIVE | RECEIVE_OR_WAIT | NODE_WORK)
+            );
+            let refusal = matches!(
                 error.kind(),
                 io::ErrorKind::InvalidInput
                     | io::ErrorKind::PermissionDenied
                     | io::ErrorKind::NotConnected
                     | io::ErrorKind::WouldBlock
                     | io::ErrorKind::Other
-            )
-        }) {
+            );
+            if result[0] != 0 && !receiving && refusal {
+                return response;
+            }
             let _ = channel.shutdown(Shutdown::Both);
         }
         response
@@ -1909,10 +1918,34 @@ fn send_received(channel: &mut UnixStream, parcel: &ReceivedParcel) -> io::Resul
     header[21..25].copy_from_slice(&parcel.pid.to_le_bytes());
     header[25..29].copy_from_slice(&parcel.uid.to_le_bytes());
     header[29..33].copy_from_slice(&parcel.flags.to_le_bytes());
-    channel.write_all(&header)?;
-    parcel::write_parcel(&mut *channel, &parcel.parcel)?;
-    send_parcel_files(channel.as_fd(), &parcel.parcel)?;
-    parcel::write_payload(channel, &parcel.security_context)
+    use std::io::IoSlice;
+    let p = &parcel.parcel;
+    let context = parcel.security_context.as_slice();
+    parcel::with_layout(p, |prefix, len, suffix| {
+        let size = len.to_le_bytes();
+        let context_size = parcel::payload_len(context)?.to_le_bytes();
+        let mut parts = [
+            IoSlice::new(&header),
+            IoSlice::new(prefix),
+            IoSlice::new(&size),
+            IoSlice::new(&p.bytes),
+            IoSlice::new(suffix[0]),
+            IoSlice::new(suffix[1]),
+            IoSlice::new(&context_size),
+            IoSlice::new(context),
+        ];
+        // Valid graphics readers and credits always accompany a file.
+        // Without rights the context can travel in the same write. Otherwise
+        // SCM_RIGHTS must separate the last parcel byte from the context size.
+        if p.file.is_none() && p.tube.is_none() {
+            return parcel::write_parts(channel, &mut parts);
+        }
+        let context_at = parts.len() - 2;
+        let (message, security) = parts.split_at_mut(context_at);
+        parcel::write_parts(&mut *channel, message)?;
+        send_parcel_files(channel.as_fd(), p)?;
+        parcel::write_parts(channel, security)
+    })
 }
 
 // Reentrant work and replies follow the synchronous caller back to its own thread.

@@ -78,18 +78,23 @@ fn hex(value: &str, length: usize) -> bool {
 /// Relative, below `package/`, without a component another system could
 /// read differently. The grammar leaves nothing to normalize.
 pub(super) fn base_path(path: &str) -> bool {
-    let parts: Vec<_> = path.split('/').collect();
-    (2..=3).contains(&parts.len())
-        && parts[0] == "package"
-        && parts[parts.len() - 1].ends_with(".apk")
-        && parts.iter().all(|part| {
-            (1..=64).contains(&part.len())
-                && !part.starts_with('.')
-                && !part.ends_with('.')
-                && part
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
-        })
+    let Some(relative) = path.strip_prefix("package/") else {
+        return false;
+    };
+    // One optional directory. Any further slash fails the component alphabet.
+    let valid = |part: &str| {
+        (1..=64).contains(&part.len())
+            && !part.starts_with('.')
+            && !part.ends_with('.')
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
+    };
+    relative.ends_with(".apk")
+        && match relative.split_once('/') {
+            Some((folder, apk)) => valid(folder) && valid(apk),
+            None => valid(relative),
+        }
 }
 
 fn schema(text: &str) -> Option<(u32, u32)> {

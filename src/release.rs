@@ -3,9 +3,14 @@ pub(crate) fn valid(value: &str) -> bool {
     let Some((version, build)) = value.split_once('+') else {
         return false;
     };
-    let number = |part: &str| part.parse::<u64>().is_ok_and(|n| n.to_string() == part);
-    version.split('.').count() == 3
-        && version.split('.').all(number)
+    // Both clients require canonical decimal fields. Parsing alone allows
+    // a leading plus and redundant zeroes, which change the displayed ID.
+    let number = |part: &str| {
+        part == "0" || (!part.starts_with(['+', '0']) && part.parse::<u64>().is_ok())
+    };
+    let mut fields = version.split('.');
+    (0..3).all(|_| fields.next().is_some_and(number))
+        && fields.next().is_none()
         && build != "0"
         && number(build)
 }

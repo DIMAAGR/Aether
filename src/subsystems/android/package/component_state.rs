@@ -31,9 +31,25 @@ impl ComponentStates {
         Ok(Self(states))
     }
 
-    fn record(&self) -> String {
-        let line = |(class, state): (&String, &i32)| format!("{class} {state}\n");
-        self.0.iter().map(line).collect()
+    // Serialize the candidate in map order without mutating the live state
+    // or cloning every key before the persistence callback accepts it.
+    fn record(&self, class: &str, state: i32) -> String {
+        use std::fmt::Write;
+        let mut out = String::new();
+        let mut pending = state != DEFAULT;
+        for (key, current) in &self.0 {
+            if pending && class <= key.as_str() {
+                let _ = writeln!(out, "{class} {state}");
+                pending = false;
+            }
+            if key != class {
+                let _ = writeln!(out, "{key} {current}");
+            }
+        }
+        if pending {
+            let _ = writeln!(out, "{class} {state}");
+        }
+        out
     }
 }
 
@@ -87,18 +103,16 @@ impl Manifest {
         if !(DEFAULT..=LAST_STATE).contains(&state) || !self.declares_component(class) {
             return Err(invalid("component state"));
         }
-        let mut next = self.declared.states.clone();
-        if state == DEFAULT {
-            next.0.remove(class);
-        } else {
-            next.0.insert(class.to_owned(), state);
-        }
-        let record = next.record();
+        let record = self.declared.states.record(class, state);
         if record.len() > MAX_RECORD {
             return Err(io::ErrorKind::QuotaExceeded.into());
         }
         save(&record)?;
-        self.declared.states = next;
+        if state == DEFAULT {
+            self.declared.states.0.remove(class);
+        } else {
+            self.declared.states.0.insert(class.to_owned(), state);
+        }
         Ok(())
     }
 }

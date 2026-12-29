@@ -31,7 +31,7 @@ def check(body, adapt=lambda source: source):
     region = codec[codec.index("pub(crate) enum SharedRegion"):codec.index("impl SharedRegion")]
     wipe = function(codec, "wipe").replace("fn wipe(", "fn scrub(")
     writer = "\n".join(function(codec, name) for name in (
-        "payload_len", "write_body", "write_payload", "parcel_kind", "write_parcel", "encode_parcel"
+        "payload_len", "write_body", "write_payload", "parcel_kind", "write_parcel", "with_layout", "write_parts", "encode_parcel"
     ) if f"fn {name}" in codec)
     pilot(adapt(counter + r'''
 use std::{cell::RefCell,io::{self,Read,Write},os::{fd::AsFd,unix::net::UnixStream}};

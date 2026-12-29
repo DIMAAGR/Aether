@@ -1038,15 +1038,16 @@ impl Others for Neighbors {
         candidates.remove(&own.package);
         let mut visible = Vec::new();
         for name in candidates {
-            let already = {
+            // A light manifest cannot settle provider visibility. Skip only
+            // this negative hint, never the authoritative lookup below.
+            let skip_hint = provider.contains(&name.as_str()) || {
                 let state = self.shared.state();
                 state.known.contains_key(&name) || state.callers.contains(&name)
             };
-            if !already {
+            if !skip_hint {
                 let light = container::base_file(&name)
                     .and_then(|file| package::unverified_manifest_light(&file));
-                if !provider.contains(&name.as_str())
-                    && let Ok(manifest) = light
+                if let Ok(manifest) = light
                     && let Ok(false) = package::sees(&own.manifest, &manifest)
                 {
                     continue;

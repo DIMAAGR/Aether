@@ -176,6 +176,11 @@ impl SearchDeclarations {
         };
         // Searchables only consults the map of search activities for a
         // referred component, without following another default reference.
+        // The first lookup already proved this class unique and enabled
+        // and ruled out searchable metadata. Defaults are followed once.
+        if target == class {
+            return SearchLookup::NoSearchable;
+        }
         match activity_index(activities, target) {
             Ok(Some(index)) => match self.activities[index].searchable {
                 Metadata::Absent => SearchLookup::NoSearchable,

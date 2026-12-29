@@ -29,23 +29,16 @@ impl DexStream {
     }
 
     pub(super) fn push(&mut self, chunk: &[u8]) {
-        let mut rest = chunk;
         if self.header_len < HEADER_SIZE {
-            let take = (HEADER_SIZE - self.header_len).min(rest.len());
-            self.header[self.header_len..self.header_len + take].copy_from_slice(&rest[..take]);
-            let start_cs = if self.header_len < 12 {
-                12usize.saturating_sub(self.header_len)
-            } else {
-                0
-            };
-            if start_cs < take {
-                self.checksum.update(&rest[start_cs..take]);
-            }
+            let take = (HEADER_SIZE - self.header_len).min(chunk.len());
+            self.header[self.header_len..self.header_len + take].copy_from_slice(&chunk[..take]);
             self.header_len += take;
-            rest = &rest[take..];
         }
-        if !rest.is_empty() {
-            self.checksum.update(rest);
+        // Adler-32 covers the stream after byte 12, including the remainder
+        // of the header. Crossing its end does not split the checksum input.
+        let start = 12usize.saturating_sub(self.total_len);
+        if start < chunk.len() {
+            self.checksum.update(&chunk[start..]);
         }
         self.total_len += chunk.len();
     }

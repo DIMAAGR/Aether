@@ -13,17 +13,18 @@ const RESOURCE: u32 = 0x0101_0025;
 const TYPE_APPLICATION: i32 = 5;
 
 #[derive(Clone, Debug, PartialEq)]
-enum Held {
+enum Held<'a> {
     Boolean(bool),
     Float(u32),
     Integer(i32),
     Resource(i32),
-    Text(String),
+    Text(&'a str),
 }
 
-/// The properties of the application by name. The last of a name stays.
-fn declared(manifest: &Manifest) -> io::Result<Vec<(String, Held)>> {
-    let mut all: Vec<(String, Held)> = Vec::new();
+/// Validate all properties, even after a match. The last declaration wins,
+/// but an invalid later entry must still reject the entire reply.
+fn declared<'a>(manifest: &'a Manifest, wanted: Option<&str>) -> io::Result<Option<Held<'a>>> {
+    let mut found = None;
     for attributes in &manifest.declared.application_properties {
         let value = |id: u32| {
             (attributes.iter())
@@ -38,7 +39,7 @@ fn declared(manifest: &Manifest) -> io::Result<Vec<(String, Held)>> {
         };
         let held = match (value(RESOURCE), value(VALUE)) {
             (Some(Value::Reference(id)), _) if *id != 0 => Held::Resource(*id as i32),
-            (_, Some(Value::Str(text))) => Held::Text(text.clone()),
+            (_, Some(Value::Str(text))) => Held::Text(text),
             (_, Some(Value::Bool(value))) => Held::Boolean(*value),
             (_, Some(Value::Int(value))) => Held::Integer(*value as i32),
             (_, Some(Value::Color(value))) => Held::Integer(*value as i32),
@@ -50,18 +51,19 @@ fn declared(manifest: &Manifest) -> io::Result<Vec<(String, Held)>> {
                 ));
             }
         };
-        all.retain(|(other, _)| other != name);
-        all.push((name.clone(), held));
+        if wanted == Some(name.as_str()) {
+            found = Some(held);
+        }
     }
-    Ok(all)
+    Ok(found)
 }
 
 /// Whether every property can be answered.
 pub(crate) fn check(manifest: &Manifest) -> io::Result<()> {
-    declared(manifest).map(drop)
+    declared(manifest, None).map(drop)
 }
 
-fn write(reply: &mut Writer, package: &str, name: &str, held: &Held) {
+fn write(reply: &mut Writer, package: &str, name: &str, held: &Held<'_>) {
     let kind = match held {
         Held::Boolean(_) => 1,
         Held::Float(_) => 2,
@@ -112,16 +114,14 @@ impl PackageAuthority {
                 }
                 None
             } else {
-                (declared(&installed.manifest).map_err(|e| unanswered(e.to_string()))?)
-                    .into_iter()
-                    .find(|(other, _)| *other == name)
+                declared(&installed.manifest, Some(&name)).map_err(|e| unanswered(e.to_string()))?
             }
         };
         match found {
             None => {
                 reply.i32(0);
             }
-            Some((name, held)) => write(reply.i32(1), &package, &name, &held),
+            Some(held) => write(reply.i32(1), &package, &name, &held),
         }
         Ok(())
     }
@@ -147,12 +147,11 @@ impl PackageAuthority {
         let mut found = Vec::new();
         if component == TYPE_APPLICATION {
             for package in (self.packages.iter()).filter(|p| p.state.app_id as u32 == call.uid) {
-                let all = declared(&package.manifest).map_err(|e| unanswered(e.to_string()))?;
-                found.extend(
-                    (all.into_iter())
-                        .filter(|(other, _)| *other == name)
-                        .map(|(_, held)| (package.manifest.package.as_str(), held)),
-                );
+                if let Some(held) = declared(&package.manifest, Some(&name))
+                    .map_err(|e| unanswered(e.to_string()))?
+                {
+                    found.push((package.manifest.package.as_str(), held));
+                }
             }
         }
         // A non-null ParceledListSlice<Property>.

@@ -51,15 +51,21 @@ fn format(datagram: &[u8], pid: i32, offset: i64) -> Option<Vec<u8>> {
     let (month, day) = month_and_day(local.div_euclid(86_400));
     let clock = local.rem_euclid(86_400);
     let priority = char::from(*PRIORITIES.get(usize::from(*priority)).unwrap_or(&b'F'));
-    let mut line = format!(
+    let tag = String::from_utf8_lossy(tag);
+    // Include the widest signed PID, four millisecond digits for a raw u32,
+    // eight columns of tag padding, separators and the final newline.
+    const FIXED_ROOM: usize = 52;
+    let mut line = Vec::with_capacity(FIXED_ROOM + tag.len() + message.len());
+    write!(
+        &mut line,
         "{month:02}-{day:02} {:02}:{:02}:{:02}.{:03} {pid:5} {thread:5} {priority} {:<8}: ",
         clock / 3600,
         clock / 60 % 60,
         clock % 60,
         nanos / 1_000_000,
-        String::from_utf8_lossy(tag),
+        tag,
     )
-    .into_bytes();
+    .ok()?;
     line.extend_from_slice(message);
     line.push(b'\n');
     Some(line)

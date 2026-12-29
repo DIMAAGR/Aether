@@ -17,9 +17,15 @@ pub(in crate::subsystems::linux) fn get_option(args: [u64; 6]) -> Result<i64, Pe
         && endpoint(fd as i32).is_ok()
     {
         // The services of the system aside, both ends are of this process.
-        let uid = FILES.lock().unwrap_or_else(|e| e.into_inner()).guest_uid();
-        let ids = [process::pid() as u32, uid, uid];
-        let bytes: Vec<u8> = ids.iter().flat_map(|id| id.to_le_bytes()).collect();
+        let uid = FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .guest_uid()
+            .to_le_bytes();
+        let mut bytes = [0; 12];
+        bytes[..4].copy_from_slice(&(process::pid() as u32).to_le_bytes());
+        bytes[4..8].copy_from_slice(&uid);
+        bytes[8..].copy_from_slice(&uid);
         return inet::write_sized(output, length, &bytes);
     }
     if level != SOL_SOCKET

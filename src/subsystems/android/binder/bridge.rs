@@ -14,7 +14,7 @@ use super::{
     host_service::HostEvent,
     parcel::{
         ACCEPT_FDS, FAILED_TRANSACTION, MAX_OFFSETS, MAX_PARCEL, ONE_WAY, ReceivedParcel,
-        STATUS_CODE, TYPE_FD,
+        STATUS_CODE, TYPE_FD, write_parts,
     },
 };
 use crate::platforms::unix_rights;
@@ -108,7 +108,7 @@ impl Frame {
     /// Each pair has one writer per direction. The control stream instead
     /// relies on the lock in tell. Keep that ownership across short writes
     /// so a rights marker can never overtake the last byte of its frame.
-    fn write(&self, mut stream: &UnixStream) -> io::Result<()> {
+    fn write(&self, stream: &UnixStream) -> io::Result<()> {
         if self.bytes.len() > MAX_PARCEL || self.offsets.len() > MAX_OFFSETS {
             return Err(ErrorKind::InvalidInput.into());
         }
@@ -135,15 +135,7 @@ impl Frame {
             IoSlice::new(&self.bytes),
             IoSlice::new(table.as_flattened()),
         ];
-        let mut remaining = &mut parts[..];
-        while !remaining.is_empty() {
-            match stream.write_vectored(remaining) {
-                Ok(0) => return Err(ErrorKind::WriteZero.into()),
-                Ok(n) => IoSlice::advance_slices(&mut remaining, n),
-                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
-                Err(error) => return Err(error),
-            }
-        }
+        write_parts(stream, &mut parts)?;
         match &self.file {
             Some(file) => unix_rights::send_marked_file(stream.as_fd(), file),
             None => Ok(()),

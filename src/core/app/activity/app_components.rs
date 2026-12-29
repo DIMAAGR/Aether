@@ -21,8 +21,14 @@ pub(super) fn prepare(
         Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
         Err(error) => return Err(error),
     };
-    let kept = String::from_utf8(bytes).map_err(|_| io::ErrorKind::InvalidData)?;
-    let kept = kept.strip_prefix(&header).unwrap_or_default().to_owned();
+    // Validate the whole record even on a package mismatch. Restore can
+    // consume the matching record's buffer without copying it to a new one.
+    let mut kept = String::from_utf8(bytes).map_err(|_| io::ErrorKind::InvalidData)?;
+    if kept.starts_with(&header) {
+        kept.drain(..header.len());
+    } else {
+        kept = String::new();
+    }
     let binding = lease.binding;
     let path = store.to_owned();
     let save = move |states: &str| {

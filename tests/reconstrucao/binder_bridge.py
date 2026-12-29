@@ -2,7 +2,7 @@
 import unittest
 
 from .allocations import FRESH_COUNTER
-from .selecao import ROOT, pilot
+from .selecao import ROOT, function, pilot
 
 
 def fixture(*, transport=True):
@@ -11,6 +11,9 @@ def fixture(*, transport=True):
     if not transport:
         end = part.rindex("\n    }", 0, part.index("    fn write("))
         part = part[:end] + "\n    }\n}\n" + part[part.index("#[derive(Default)]"):]
+    elif "write_parts(stream" in part:
+        codec = (ROOT / "src/subsystems/android/binder/parcel.rs").read_text()
+        part += function(codec, "write_parts").replace("pub(super) ", "")
     return source, FRESH_COUNTER + part
 
 

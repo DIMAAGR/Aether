@@ -64,14 +64,19 @@ impl ActivityFilter {
     pub(super) fn add_data(&mut self, attributes: &[Attribute]) {
         for attribute in attributes {
             let one = std::slice::from_ref(attribute);
-            match (find(one, MIME_TYPE), find(one, SCHEME)) {
-                (Some(Value::Str(text)), _) => self.types.push(text.clone()),
-                (_, Some(Value::Str(text))) => self.schemes.push(text.clone()),
+            if let Some(Value::Str(text)) = find(one, MIME_TYPE) {
+                self.types.push(text.clone());
+                continue;
+            }
+            match find(one, SCHEME) {
+                Some(Value::Str(text)) => self.schemes.push(text.clone()),
                 _ => {
                     self.narrowed = true;
                     self.unread |= ![HOST, PORT, PATH, PATH_PREFIX, PATH_PATTERN]
                         .into_iter()
-                        .any(|place| matches!(find(one, place), Some(Value::Str(_) | Value::Int(_))));
+                        .any(|place| {
+                            matches!(find(one, place), Some(Value::Str(_) | Value::Int(_)))
+                        });
                 }
             }
         }

@@ -95,6 +95,14 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Review ledger and CLI compilation](../research/reconstrucao/tdd_delivery_frame.md).** Offline CLI checks with and without default features and the library and test targets passed with warnings. Final receipts 022332.nGqc1HOT, 022337.QAIjadtE and 022339.bIuH9JVJ. Both inventories matched 6575 decisions and 72806 call sites under src. No legacy tests ran.
+
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Linux I/O and Core boundaries](../research/reconstrucao/tdd_linux_calls.md).** LCX1–6 and CEX1–5 passed in isolated fixtures. The scalar stream case required one fresh allocation instead of three. Tests included empty futex phases, persistence errors and four entry-point configurations.
+
+**2026-12-29 · [AET-247](../../tasks/247-admissao-identidade.md) · [Admission and package projections](../research/reconstrucao/tdd_admission_neighbors.md).** ANX1–5 retained authorization order and removed twelve unused light-manifest operations. PCX1–8 kept state publication after persistence, reducing allocations in that fixture from 279 to two.
+
+**2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [Binder delivery preflight](../research/reconstrucao/tdd_delivery_frame.md).** DF1–5 checked local rejection before transmission, byte ordering, partial writes and channel closure. The 64-offset fixture needed one or two writes instead of 70 or 72. Six failed response continuations now close the socket. No claim of kernel call counts or supervisor cleanup.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Dual snapshot review](../research/reconstrucao/tdd_installed_lists.md).** Both CLI configurations and the library and test targets passed offline single-job cargo check with warnings. Receipts 020824.aO2nomKb, 020836.tZq5HD8O and 020840.nrFNazGY. Both inventories agree on 6090 decisions under src. Frozen test hash check 020726.n6DLK42j passed without running the suite.
 
 **2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [Package and session lists](../research/reconstrucao/tdd_installed_lists.md).** PV8–9 reduced unrequested projections from 12 to zero and simultaneous projected records from four to one in the fixture. The same Binder framing now serves installer sessions. INS1–5, ACX1–4 and VOLX1–3 passed in isolated probes.

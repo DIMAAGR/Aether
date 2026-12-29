@@ -51,7 +51,7 @@ pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
     drop(files);
 
     let space = SPACE.lock().unwrap_or_else(|p| p.into_inner());
-    let ranges = if vectored {
+    let decoded = if vectored {
         let mut vectors = vec![0; count as usize * IOVEC_SIZE];
         if !vectors.is_empty()
             && (!space.accessible(address as usize, vectors.len(), false)?
@@ -59,17 +59,20 @@ pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
         {
             return Ok(-EFAULT);
         }
-        vectors
+        let ranges = vectors
             .chunks_exact(IOVEC_SIZE)
             .map(|row| {
                 let address = usize::from_le_bytes(row[..8].try_into().expect("iov_base"));
                 let length = usize::from_le_bytes(row[8..].try_into().expect("iov_len"));
                 (address, length)
             })
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>();
+        Some(ranges)
     } else {
-        vec![(address as usize, count as usize)]
+        None
     };
+    let scalar = [(address as usize, count as usize)];
+    let ranges = decoded.as_deref().unwrap_or(&scalar);
 
     let Some(total) = ranges
         .iter()
@@ -86,15 +89,13 @@ pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
 
     let mut bytes = vec![0; total];
     let mut start = 0;
-    let mut slices = Vec::with_capacity(ranges.len());
-    for (address, length) in ranges {
+    for &(address, length) in ranges {
         if length != 0
             && (!space.accessible(address, length, false)?
                 || !copy::read(address, &mut bytes[start..start + length]))
         {
             return Ok(-EFAULT);
         }
-        slices.push(start..start + length);
         start += length;
     }
     drop(space);
@@ -111,10 +112,17 @@ pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
 
     let written = if let Some(property) = property {
         property.send_property(&bytes)
-    } else if vectored {
-        let slices: Vec<_> = slices
+    } else if let Some(ranges) = decoded {
+        // Preserve every segment, including empty ones. Only lengths are
+        // needed now, and consuming the vector lets collect reuse its storage.
+        let mut start = 0;
+        let slices: Vec<_> = ranges
             .into_iter()
-            .map(|r| IoSlice::new(&bytes[r]))
+            .map(|(_, length)| {
+                let part = IoSlice::new(&bytes[start..start + length]);
+                start += length;
+                part
+            })
             .collect();
         (&*stream.expect("stream herdada")).write_vectored(&slices)
     } else {

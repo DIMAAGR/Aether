@@ -51,7 +51,15 @@ fn requeue(from: usize, to: usize, count: i32, moves: i32) -> Result<i64, Pendin
         }
     }
     let mut queue = WAITERS.lock().unwrap_or_else(|e| e.into_inner());
-    let woken = wake_in(&mut queue, from, count as usize);
+    // Empty phases still participate in the validation and lock order above.
+    let woken = if count == 0 {
+        0
+    } else {
+        wake_in(&mut queue, from, count as usize)
+    };
+    if moves == 0 {
+        return Ok(woken);
+    }
     // Os waiters já na fila de destino conservam a precedência.
     let mut moved = VecDeque::new();
     queue.retain(|(at, waiter)| {

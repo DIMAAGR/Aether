@@ -81,19 +81,23 @@ impl Descriptors {
         if !f.private_regular() || !is_list(&d.name) {
             return Err(Pending("fchown fora da lista de pacotes"));
         }
-        let current = self.exports.get(&d.name).map(|file| file.observed_inode);
+        // A path may have been replaced since open. Mutate only the entry
+        // whose inode we verify, then propagate to its open aliases.
+        let Some(current) = self.exports.get_mut(&d.name) else {
+            return Ok(-1);
+        };
         if ![SYSTEM_UID, UNCHANGED].contains(&uid)
             || ![SYSTEM_UID, PACKAGE_INFO_GID, UNCHANGED].contains(&gid)
-            || current != Some(f.observed_inode)
+            || current.observed_inode != f.observed_inode
         {
             return Ok(-1);
         }
         if gid == UNCHANGED {
             return Ok(0);
         }
-        let (path, key) = (d.name.clone(), f.observed_inode);
+        let key = f.observed_inode;
         let owner = Some((SYSTEM_UID, gid));
-        self.exports.get_mut(&path).expect("checked entry").owner = owner;
+        current.owner = owner;
         for desc in self.opened.values_mut() {
             if let Content::File(file) = &mut desc.content
                 && file.observed_inode == key

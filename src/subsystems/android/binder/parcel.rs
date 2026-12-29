@@ -1084,7 +1084,7 @@ pub(super) fn read_payload(mut stream: impl Read) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn payload_len(bytes: &[u8]) -> io::Result<u32> {
+pub(super) fn payload_len(bytes: &[u8]) -> io::Result<u32> {
     if bytes.len() > MAX_PARCEL {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -1096,6 +1096,7 @@ fn write_body(mut stream: impl Write, bytes: &[u8], len: u32) -> io::Result<()> 
     stream.write_all(bytes)
 }
 
+#[cfg(test)]
 pub(super) fn write_payload(stream: impl Write, bytes: &[u8]) -> io::Result<()> {
     write_body(stream, bytes, payload_len(bytes)?)
 }
@@ -1268,6 +1269,7 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
     Ok(parcel)
 }
 
+#[cfg(test)]
 pub(super) fn write_parcel(stream: impl Write, parcel: &Parcel) -> io::Result<()> {
     encode_parcel(parcel, |_| stream)
 }
@@ -1339,11 +1341,11 @@ fn parcel_kind(parcel: &Parcel) -> io::Result<u8> {
     Ok(kind)
 }
 
-/// Validate before asking for a writer. The broker writes to its stream
-/// directly. The client can reserve a single frame before copying any bytes.
-pub(super) fn encode_parcel<W: Write>(
+/// Finish local validation before the consumer can emit even the outer
+/// transaction header. Metadata stays on the stack for this one call.
+pub(super) fn with_layout(
     parcel: &Parcel,
-    output: impl FnOnce(usize) -> W,
+    emit: impl FnOnce(&[u8], u32, [&[u8]; 2]) -> io::Result<()>,
 ) -> io::Result<()> {
     let len = payload_len(&parcel.bytes)?;
     if parcel.offsets.len() > MAX_OFFSETS {
@@ -1370,24 +1372,56 @@ pub(super) fn encode_parcel<W: Write>(
         Some(SharedRegion::Settings(name)) => [name, &[]],
         None => [&[], &[]],
     };
-    let size = header.len()
-        + parcel.offsets.len() * size_of::<u64>()
-        + size_of::<u32>()
-        + parcel.bytes.len()
-        + suffix[0].len()
-        + suffix[1].len();
-    let mut stream = output(size);
-    stream.write_all(&header)?;
-    for offset in &parcel.offsets {
-        stream.write_all(&offset.to_le_bytes())?;
+    if parcel.offsets.is_empty() {
+        return emit(&header, len, suffix);
     }
-    write_body(&mut stream, &parcel.bytes, len)?;
-    for part in suffix {
-        if !part.is_empty() {
-            stream.write_all(part)?;
+    let mut table = [0; 2 + MAX_OFFSETS * size_of::<u64>()];
+    let table = &mut table[..2 + parcel.offsets.len() * size_of::<u64>()];
+    table[..2].copy_from_slice(&header);
+    for (slot, offset) in table[2..].chunks_exact_mut(8).zip(&parcel.offsets) {
+        slot.copy_from_slice(&offset.to_le_bytes());
+    }
+    emit(table, len, suffix)
+}
+
+/// Complete a frame fragment while its caller holds the stream direction.
+/// Advancing by bytes, even across slice boundaries, prevents a short write
+/// from duplicating data or letting a rights marker overtake the frame.
+pub(super) fn write_parts(mut stream: impl Write, parts: &mut [io::IoSlice<'_>]) -> io::Result<()> {
+    let mut remaining = parts;
+    while !remaining.is_empty() {
+        match stream.write_vectored(remaining) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(n) => io::IoSlice::advance_slices(&mut remaining, n),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
         }
     }
     Ok(())
+}
+
+/// The client reserves its exact frame before copying any bytes. The broker
+/// uses the same layout but submits borrowed slices instead of building a Vec.
+pub(super) fn encode_parcel<W: Write>(
+    parcel: &Parcel,
+    output: impl FnOnce(usize) -> W,
+) -> io::Result<()> {
+    with_layout(parcel, |header, len, suffix| {
+        let size = header.len()
+            + size_of::<u32>()
+            + parcel.bytes.len()
+            + suffix[0].len()
+            + suffix[1].len();
+        let mut stream = output(size);
+        stream.write_all(header)?;
+        write_body(&mut stream, &parcel.bytes, len)?;
+        for part in suffix {
+            if !part.is_empty() {
+                stream.write_all(part)?;
+            }
+        }
+        Ok(())
+    })
 }
 
 #[cfg(test)]

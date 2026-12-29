@@ -44,23 +44,22 @@ pub(super) fn clock_gettime(args: [u64; 6]) -> Result<i64, Pending> {
 
 pub(super) fn gettimeofday(args: [u64; 6]) -> Result<i64, Pending> {
     let [address, timezone, ..] = args;
-    // Two integers. Nothing sets the zone of the kernel, so it is UTC.
-    let mut parts = vec![(timezone as usize, vec![0; 8])];
+    let mut data = [0; 16];
     if address != 0 {
         let (seconds, nanos) = process::clock_time(process::Clock::Realtime)
             .map_err(|_| Pending("relógio de tempo real Darwin indisponível"))?;
-        let mut data = vec![0; 16];
         data[..8].copy_from_slice(&seconds.to_le_bytes());
         data[8..].copy_from_slice(&(nanos / 1000).to_le_bytes());
-        // Linux writes the time first.
-        parts.insert(0, (address as usize, data));
     }
+    // Linux writes the time first. The two timezone integers stay zero (UTC).
+    let parts = [(address as usize, &data[..]), (timezone as usize, &[0; 8])];
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    for (address, data) in parts.iter().filter(|(address, _)| *address != 0) {
+    for (address, data) in parts {
+        if address == 0 {
+            continue;
+        }
         // SAFETY: a faixa de saída permanece gravável no espaço convidado sob o lock.
-        if !space.accessible(*address, data.len(), true)?
-            || !unsafe { copy::write(*address, data) }
-        {
+        if !space.accessible(address, data.len(), true)? || !unsafe { copy::write(address, data) } {
             return Ok(-EFAULT);
         }
     }

@@ -35,23 +35,37 @@ pub(super) fn recognize(zip: &ZipFile) -> io::Result<Option<Properties>> {
 
 fn parse(bytes: &[u8]) -> Option<Properties> {
     let text = std::str::from_utf8(bytes).ok()?;
-    let value = |key: &str| {
-        let mut found =
-            (text.lines()).filter_map(|line| line.trim_end().strip_prefix(key)?.strip_prefix('='));
-        let value = found.next()?;
+    // Borrow the six known fields until uniqueness and syntax are checked.
+    let (mut kind, mut arch, mut sdk, mut platform, mut variant, mut version) =
+        (None, None, None, None, None, None);
+    for line in text.lines() {
+        let Some((key, value)) = line.trim_end().split_once('=') else {
+            continue;
+        };
+        let slot = match key {
+            "ro.addon.type" => &mut kind,
+            "ro.addon.arch" => &mut arch,
+            "ro.addon.sdk" => &mut sdk,
+            "ro.addon.platform" => &mut platform,
+            "ro.addon.open_type" => &mut variant,
+            "ro.addon.open_version" => &mut version,
+            _ => continue,
+        };
         let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-');
-        let usable = !value.is_empty() && value.len() <= 32 && value.bytes().all(plain);
-        (usable && found.next().is_none()).then(|| value.to_owned())
-    };
-    if value("ro.addon.type")? != "gapps" {
+        if slot.is_some() || value.is_empty() || value.len() > 32 || !value.bytes().all(plain) {
+            return None;
+        }
+        *slot = Some(value);
+    }
+    if kind? != "gapps" {
         return None;
     }
     Some(Properties {
-        arch: value("ro.addon.arch")?,
-        sdk: value("ro.addon.sdk")?.parse().ok()?,
-        platform: value("ro.addon.platform")?,
-        variant: value("ro.addon.open_type")?,
-        version: value("ro.addon.open_version")?,
+        sdk: sdk?.parse().ok()?,
+        arch: arch?.to_owned(),
+        platform: platform?.to_owned(),
+        variant: variant?.to_owned(),
+        version: version?.to_owned(),
     })
 }
 

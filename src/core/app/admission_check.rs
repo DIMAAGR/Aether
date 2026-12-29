@@ -101,11 +101,16 @@ pub(super) fn opening_profile(
     .map_err(io::Error::other)?;
     let outline = timed("select.outline", || package::outline(bytes, digest))
         .map_err(io::Error::other)?;
-    if !timed("select.contents", || package::contents::examined(digest)) {
-        let report = verified_profile_with_digest(bytes, signature.clone(), Some(digest))
+    // On a miss the report owns this signature until the full install
+    // profile passes. The opening rules below still run on every request.
+    let signature = if timed("select.contents", || package::contents::examined(digest)) {
+        signature
+    } else {
+        let report = verified_profile_with_digest(bytes, signature, Some(digest))
             .map_err(|(_, message)| io::Error::other(message))?;
         install_profile(&report)?;
-    }
+        report.signature
+    };
     static_profile(&outline, &signature).map_err(|reason| {
         io::Error::new(io::ErrorKind::InvalidInput, reason)
     })?;
@@ -153,8 +158,8 @@ fn verified_profile_with_digest(
             "digests do inventário e da assinatura divergentes".into(),
         ));
     }
-    if signature.sha256 == inventory.sha256 && blocking(&checks).next().is_none() {
-        #[cfg(feature = "keystore")]
+    #[cfg(feature = "keystore")]
+    if blocking(&checks).next().is_none() {
         package::contents::remember(&inventory.sha256);
     }
     Ok(report(inventory, checks, signature))
@@ -207,14 +212,16 @@ pub(super) fn reserved_install_package_for(package: &str, single_signer_sha256: 
     {
         return false;
     }
-    let name = package.to_ascii_lowercase();
-    matches!(name.as_str(), "dev.aether" | "android" | "com.android")
-        || name.starts_with("dev.aether.")
-        || name.starts_with("android.")
-        || name.starts_with("com.android.")
-        || AdmittedApp::all().any(|app| {
-            package.eq_ignore_ascii_case(app.package()) || package.eq_ignore_ascii_case(app.stem())
+    // Compare whole namespaces, including the boundary before a descendant.
+    // A similar prefix such as "androidx" is not a platform namespace.
+    let reserved = ["dev.aether", "android", "com.android"].iter().any(|prefix| {
+        package.as_bytes().split_at_checked(prefix.len()).is_some_and(|(head, tail)| {
+            head.eq_ignore_ascii_case(prefix.as_bytes()) && (tail.is_empty() || tail[0] == b'.')
         })
+    });
+    reserved || AdmittedApp::all().any(|app| {
+        package.eq_ignore_ascii_case(app.package()) || package.eq_ignore_ascii_case(app.stem())
+    })
 }
 
 /// ADR 109 / AET-061: separate APK admission from per-library 4 KiB native
@@ -264,8 +271,12 @@ fn report(
 }
 
 fn sdk_level(value: &str) -> Option<u16> {
-    let level = value.parse::<u16>().ok()?;
-    (level > 0 && level.to_string() == value).then_some(level)
+    // A positive canonical decimal has no sign or leading zero. The u16
+    // parser checks all remaining digits and the upper bound.
+    if !matches!(value.as_bytes().first(), Some(b'1'..=b'9')) {
+        return None;
+    }
+    value.parse::<u16>().ok()
 }
 
 fn static_profile(

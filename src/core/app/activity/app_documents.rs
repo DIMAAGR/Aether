@@ -29,10 +29,12 @@ pub(super) fn prepare(
         Box::new(move |records| {
             let root = binding.checked(&path)?;
             verify_owner(&path, &root, &owner)?;
-            let bytes = [header.as_slice(), records].concat();
-            if bytes.len() > MAX_RECORD {
+            // The next read limits the entire record, including its owner.
+            // Reject excess before copying the caller's serialized grants.
+            if header.len().saturating_add(records.len()) > MAX_RECORD {
                 return Err(io::ErrorKind::QuotaExceeded.into());
             }
+            let bytes = [header.as_slice(), records].concat();
             private_files::publish(&root, RECORD, &bytes, true).map(drop)
         }),
     ))
