@@ -42,6 +42,165 @@ pub const FOCUS_FILES: [&str; 5] = [
     "regime.json",
 ];
 
+/// One authority offer. The confirmation bounds when strong references
+/// were gone. It cannot date ServiceManager withdrawal or client death.
+#[derive(Debug)]
+pub struct OfferEvidence {
+    service: usize,
+    pub ordinal: usize,
+    pub pid: i32,
+    pub offered_us: u64,
+    pub confirmed_us: Option<u64>,
+}
+
+/// Published only with its companion Focus. The index refers to the
+/// original Services::items order, before filtering or sorting by the UI.
+#[derive(Default)]
+pub struct OfferReport {
+    entries: Vec<OfferEvidence>,
+    verified: bool,
+    partial: bool,
+}
+
+impl OfferReport {
+    /// A broker file can settle before the journal. Include the admission
+    /// decision in the Inspector cache even when no file size changed.
+    pub fn eligible(session: &Session) -> bool {
+        session.state == crate::sessions::State::Ended
+            && session.regime == Some(crate::sessions::Regime::QuickCore)
+            && session.failure.is_none()
+            && session.events.last().is_some_and(|e| !e.journal_cut)
+    }
+
+    /// The terminal counts match the observed lines. An acknowledged
+    /// coverage gap can still leave individual offers unconfirmed.
+    pub fn verified(&self) -> bool {
+        self.verified
+    }
+
+    pub fn partial(&self) -> bool {
+        self.partial
+    }
+
+    pub fn offers(&self, service: usize) -> impl Iterator<Item = &OfferEvidence> {
+        self.entries.iter().filter(move |e| e.service == service)
+    }
+}
+
+// Only authority.stderr starts the offer sequence. Keep the first 1024
+// service indexes, yet count every reoffer to validate the final marker.
+#[derive(Default)]
+struct ReleaseLog {
+    report: OfferReport,
+    offered: u64,
+    confirmed: usize,
+    previous: usize,
+    last_us: u64,
+    invalid: bool,
+    quickcore: bool,
+}
+
+impl ReleaseLog {
+    fn accept(&mut self, line: &[u8], offer: Option<(usize, i32, u64)>, services: &Services) {
+        if self.invalid {
+            return;
+        }
+        if !line.ends_with(b"\n") {
+            self.invalid = true;
+        } else if line.starts_with(b"binder-release") {
+            // authority.stderr is the first input. No other source's
+            // timestamps have entered Services::until at this point.
+            self.last_us = self.last_us.max(services.until);
+            self.invalid = std::str::from_utf8(&line[..line.len() - 1])
+                .ok()
+                .and_then(|record| self.release(record, services))
+                .is_none();
+        } else if line.starts_with(b"binder-offer") || offer.is_some() {
+            let Some((service, pid, offered_us)) = offer else {
+                self.invalid = true;
+                return;
+            };
+            if self.previous != 0 || self.report.partial || self.report.verified
+                || offered_us < self.last_us.max(services.until)
+            {
+                self.invalid = true;
+                return;
+            }
+            self.last_us = offered_us;
+            self.offered += 1;
+            if self.offered <= 1024 {
+                self.report.entries.push(OfferEvidence {
+                    service,
+                    ordinal: self.offered as usize,
+                    pid,
+                    offered_us,
+                    confirmed_us: None,
+                });
+            }
+        } else if (line.starts_with(b"binder-first ") || line.starts_with(b"binder-interest "))
+            && (self.previous != 0 || self.report.partial || self.report.verified)
+        {
+            self.invalid = true;
+        }
+    }
+
+    fn release(&mut self, line: &str, services: &Services) -> Option<()> {
+        if self.report.verified {
+            return None;
+        }
+        let mut fields = line.split(' ');
+        let kind = fields.next()?;
+        let mut take = |key: &str| {
+            let value = fields.next()?.strip_prefix(key)?;
+            if matches!(key, "offers=" | "confirmed=" | "us=" | "pid=" | "offer=")
+                && !canonical_prefix(value)
+            {
+                return None;
+            }
+            Some(value)
+        };
+        if kind == "binder-release-end" {
+            if take("offers=")?.parse::<u64>().ok()? != self.offered
+                || take("confirmed=")?.parse::<usize>().ok()? != self.confirmed
+                || (!self.report.partial && self.offered != self.confirmed as u64)
+                || fields.next().is_some()
+            {
+                return None;
+            }
+            self.report.verified = true;
+            return Some(());
+        }
+        let us = take("us=")?.parse::<u64>().ok()?;
+        if self.report.partial || us < self.last_us {
+            return None;
+        }
+        self.last_us = us;
+        if kind == "binder-release-incomplete" {
+            if take("reason=")? != "unconfirmed" || fields.next().is_some() {
+                return None;
+            }
+            self.report.partial = true;
+            return Some(());
+        }
+        let pid = take("pid=")?.parse::<i32>().ok()?;
+        let name = take("name=")?;
+        let ordinal = take("offer=")?.parse::<usize>().ok()?;
+        if kind != "binder-release" || ordinal <= self.previous
+            || take("proof=")? != "unreferenced" || fields.next().is_some()
+        {
+            return None;
+        }
+        let event = self.report.entries.get_mut(ordinal - 1)?;
+        if pid != event.pid || name != services.items.get(event.service)?.name {
+            return None;
+        }
+        event.confirmed_us = Some(us);
+        self.confirmed += 1;
+        self.previous = ordinal;
+        Some(())
+    }
+}
+
 impl FocusVersion {
     pub fn probe(session: &Session) -> io::Result<Self> {
         let dir = session_dir(session)?;
@@ -55,18 +214,39 @@ impl FocusVersion {
     /// Never publish a replacement discovered between probing and opening.
     /// A final sweep also catches appends and renames during another read.
     pub fn read(self, session: &Session) -> io::Result<Focus> {
-        self.read_inputs(session, None)
+        self.read_inputs(session, None, None)
     }
 
     /// Graphics draws the window facts and intervals together. Read the
     /// same bytes for both while keeping the Inspector free of frame work.
     pub fn read_with_frames(self, session: &Session) -> io::Result<(Focus, Frames)> {
         let mut frames = Frames::default();
-        let focus = self.read_inputs(session, Some(&mut frames))?;
+        let focus = self.read_inputs(session, Some(&mut frames), None)?;
         Ok((focus, frames))
     }
 
-    fn read_inputs(self, session: &Session, mut frames: Option<&mut Frames>) -> io::Result<Focus> {
+    /// Only an intact, final authority stream associates the indexed
+    /// offers with this Focus. Usage remains available on older captures.
+    pub fn read_with_releases(self, session: &Session) -> io::Result<(Focus, OfferReport)> {
+        if !OfferReport::eligible(session) {
+            return Ok((self.read(session)?, OfferReport::default()));
+        }
+        let mut log = ReleaseLog::default();
+        let focus = self.read_inputs(session, None, Some(&mut log))?;
+        let report = if log.quickcore && log.report.verified && !log.invalid {
+            log.report
+        } else {
+            OfferReport::default()
+        };
+        Ok((focus, report))
+    }
+
+    fn read_inputs(
+        self,
+        session: &Session,
+        mut frames: Option<&mut Frames>,
+        mut releases: Option<&mut ReleaseLog>,
+    ) -> io::Result<Focus> {
         let mut result = Focus {
             id: session.id.clone(),
             path: session.path.clone(),
@@ -97,15 +277,28 @@ impl FocusVersion {
                 "regime.json" => {
                     let mut bytes = Vec::new();
                     file.take(2_000_000).read_to_end(&mut bytes)?;
-                    result.ownership = serde_json::from_slice(&bytes)
-                        .ok()
-                        .as_ref()
-                        .and_then(Ownership::from_json);
+                    let document = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
+                    if let Some(log) = releases.as_deref_mut() {
+                        log.quickcore = bytes.len() as u64 == meta.len()
+                            && document.as_ref().is_some_and(|v| v["regime"] == "quickcore");
+                    }
+                    result.ownership = document.as_ref().and_then(Ownership::from_json);
                 }
-                _ => broker_lines(file, |line| {
-                    result.services.record(&mut index, line);
-                    scene.record(line);
-                })?,
+                _ => {
+                    let mut source = releases.as_deref_mut().filter(|_| name == "authority.stderr");
+                    let mut bytes = 0;
+                    broker_lines(file, |line| {
+                        let offered = result.services.record(&mut index, line);
+                        if let Some(log) = source.as_deref_mut() {
+                            bytes += line.len() as u64;
+                            log.accept(line, offered, &result.services);
+                        }
+                        scene.record(line);
+                    })?;
+                    if let Some(log) = source {
+                        log.invalid |= bytes != meta.len();
+                    }
+                }
             }
         }
         if Self::probe(session)? != self {
@@ -203,23 +396,26 @@ impl Services {
             return;
         }
         let Ok(file) = File::open(path) else { return };
-        let _ = broker_lines(file, |line| self.record(index, line));
+        let _ = broker_lines(file, |line| {
+            self.record(index, line);
+        });
     }
-    fn record(&mut self, index: &mut Vec<usize>, line: &[u8]) {
-        if line.starts_with(b"binder-") {
-            self.line(index, &String::from_utf8_lossy(line));
+    fn record(&mut self, index: &mut Vec<usize>, line: &[u8]) -> Option<(usize, i32, u64)> {
+        if !line.starts_with(b"binder-") || line.starts_with(b"binder-release") {
+            return None;
         }
+        self.line(index, &String::from_utf8_lossy(line))
     }
     pub fn parse(text: &str) -> Self {
         let mut all = Self::default();
         let mut index = Vec::new();
-        text.lines().for_each(|l| all.line(&mut index, l));
+        for l in text.lines() {
+            all.line(&mut index, l);
+        }
         all
     }
-    fn line(&mut self, index: &mut Vec<usize>, line: &str) {
-        let Some((name, us, pid, event)) = observation(line) else {
-            return;
-        };
+    fn line(&mut self, index: &mut Vec<usize>, line: &str) -> Option<(usize, i32, u64)> {
+        let (name, us, pid, event) = observation(line)?;
         self.until = self.until.max(us);
         // Only positions are sorted. The public vector retains arrival order
         // and owns each name once, across both broker logs.
@@ -236,12 +432,13 @@ impl Services {
                 index.insert(position, at);
                 at
             }
-            Err(_) => return,
+            Err(_) => return None,
         };
         let s = &mut self.items[at];
         match event {
-            Observation::Offer => {
+            Observation::Offer(canonical) => {
                 s.offer.get_or_insert((pid, us));
+                return canonical.then_some((at, pid, us));
             }
             Observation::Interest(role) => {
                 if !s.lookups.iter().any(|(r, _)| r == role) {
@@ -261,11 +458,18 @@ impl Services {
                 }
             }
         }
+        None
     }
 }
 
+// Each caller parses the unsigned field immediately afterwards. Check
+// only the prefix that parse() would normalize, without scanning twice.
+fn canonical_prefix(value: &str) -> bool {
+    value == "0" || matches!(value.as_bytes().first(), Some(b'1'..=b'9'))
+}
+
 enum Observation<'a> {
-    Offer,
+    Offer(bool),
     Interest(&'a str),
     First(&'a str, u32),
 }
@@ -287,7 +491,23 @@ fn observation(line: &str) -> Option<(&str, u64, i32, Observation<'_>)> {
         return None;
     }
     let (mut us, mut pid, mut role, mut name, mut code) = (None, None, None, None, None);
-    for word in words {
+    // Historical usage records can have extensions. Only exact producer
+    // fields can establish the ordinal of a release witness.
+    let mut canonical = kind == "binder-offer" && line.ends_with('\n');
+    let mut consumed = kind.len();
+    for (position, word) in words.enumerate() {
+        if canonical {
+            // split_ascii_whitespace also accepts tabs and repeated spaces.
+            // Verify each separator and the final byte count in this pass.
+            canonical = line.as_bytes().get(consumed) == Some(&b' ')
+                && match position {
+                    0 => word.strip_prefix("us=").is_some_and(canonical_prefix),
+                    1 => word.strip_prefix("pid=").is_some_and(canonical_prefix),
+                    2 => word.starts_with("name="),
+                    _ => false,
+                };
+            consumed += 1 + word.len();
+        }
         let (slot, value) = match word.split_once('=') {
             Some(("us", v)) => (&mut us, v),
             Some(("pid", v)) => (&mut pid, v),
@@ -313,7 +533,7 @@ fn observation(line: &str) -> Option<(&str, u64, i32, Observation<'_>)> {
         return None;
     }
     let event = if kind == "binder-offer" {
-        Observation::Offer
+        Observation::Offer(canonical && consumed + 1 == line.len())
     } else {
         let role = role?;
         if !valid_role(role) {

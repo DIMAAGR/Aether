@@ -78,18 +78,19 @@ impl Studio {
                     cx.notify();
                 }))
         }));
-        let mut list: Vec<&Service> = all
+        let mut list: Vec<(usize, &Service)> = all
             .items
             .iter()
-            .filter(|x| only.is_none_or(|u| x.usage() == u))
-            .filter(|x| x.name.to_lowercase().contains(needle))
+            .enumerate()
+            .filter(|(_, x)| only.is_none_or(|u| x.usage() == u))
+            .filter(|(_, x)| x.name.to_lowercase().contains(needle))
             .collect();
-        list.sort_by_key(|x| (x.usage(), x.offer.map_or(u64::MAX, |o| o.1)));
+        list.sort_by_key(|(_, x)| (x.usage(), x.offer.map_or(u64::MAX, |o| o.1)));
         let current = self
             .view
             .service
             .as_ref()
-            .and_then(|n| list.iter().find(|x| &x.name == n))
+            .and_then(|n| list.iter().find(|(_, x)| &x.name == n))
             .or(list.first())
             .copied();
         let head = |text: &'static str, w: f32| label(text).flex_none().w(px(w)).text_right();
@@ -108,7 +109,7 @@ impl Studio {
             .when(list.is_empty(), |d| {
                 d.child(body("No service matches.").px(px(8.)))
             })
-            .children(list.iter().map(|x| {
+            .children(list.iter().map(|(_, x)| {
                 let u = x.usage();
                 let key = x.name.clone();
                 let cell = |text: String, w: f32| {
@@ -123,7 +124,7 @@ impl Studio {
                     .h(tall(28.))
                     .px(px(8.))
                     .rounded(px(4.))
-                    .when(current.is_some_and(|c| c.name == x.name), |d| {
+                    .when(current.is_some_and(|(_, c)| c.name == x.name), |d| {
                         d.bg(t().raised)
                     })
                     .cursor_pointer()
@@ -157,7 +158,7 @@ impl Studio {
                         cx.notify();
                     }))
             }));
-        let detail = current.map(|x| self.service_detail(x, all, s));
+        let detail = current.map(|(index, x)| self.service_detail(index, x, all, s));
         let owners = focus.ownership.as_ref().map(|o| {
             let part = |title: &'static str, note: &'static str, names: &[String]| {
                 (!names.is_empty()).then(|| {
@@ -218,7 +219,32 @@ impl Studio {
             .into_any_element()
     }
 
-    fn service_detail(&self, x: &Service, all: &Services, s: &Session) -> impl IntoElement {
+    fn service_detail(&self, index: usize, x: &Service, all: &Services, s: &Session) -> impl IntoElement {
+        // Use original service positions before filtering. A PID can refer
+        // to several providers, so only an offer ordinal anchors a receipt.
+        let report = &self.data.offer_report;
+        let mut offers = report.offers(index);
+        let entries = offers.by_ref().take(24).map(|e| {
+            let status = e.confirmed_us.map_or_else(
+                || "unconfirmed".to_string(),
+                |us| format!("no strong references by {us} µs"),
+            );
+            small(format!(
+                "#{} · PID {} · offered at {} µs · {status}",
+                e.ordinal, e.pid, e.offered_us
+            )).pt(px(4.))
+        }).collect::<Vec<_>>();
+        let further = offers.next().is_some();
+        let evidence = col()
+            .child(label("Authority offers").pt(px(12.)))
+            .child(small(if entries.is_empty() {
+                "No verified release evidence for this service."
+            } else {
+                "Times start at the broker. Each check bounds when references were gone. Revocation time is unknown."
+            }))
+            .children(entries)
+            .when(further, |d| d.child(small("Showing the first 24 recorded offers.")))
+            .when(report.partial(), |d| d.child(small("The authority report is partial.")));
         let methods = self.data.methods.clone();
         let u = x.usage();
         col()
@@ -250,7 +276,7 @@ impl Studio {
                         x.idle().map_or("—".into(), time),
                         110.,
                     ))
-                    .child(pair("Revocation", "not recorded (AET-165)", 110.)),
+                    .child(evidence),
             )
             .children((!x.clients.is_empty()).then(|| label("Clients").pt(px(16.)).pb(px(4.))))
             .children(x.clients.iter().map(|c| {

@@ -409,3 +409,16 @@ R241-SCRATCH3	python	tests.reconstrucao.scratch_privacy.ScratchPrivacy.test_dire
 R249-WIRE1	python	tests.reconstrucao.wire_text.WireText.test_writer	-
 R249-WIRE2	python	tests.reconstrucao.wire_text.WireText.test_reader	-
 R249-WIRE3	python	tests.reconstrucao.wire_text.WireText.test_interface	-
+R165-END5	python	tests.reconstrucao.binder_release.BinderRelease.test_terminal	-
+R165-OR1	python	tests.reconstrucao.offer_report.OfferReport.test_sources	-
+R165-OR2	python	tests.reconstrucao.offer_report.OfferReport.test_ordinals	-
+R165-OR3	python	tests.reconstrucao.offer_report.OfferReport.test_partial	-
+R165-OR4	python	tests.reconstrucao.offer_report.OfferReport.test_window	-
+R165-OR5	python	tests.reconstrucao.offer_report.OfferReport.test_publication	-
+R165-OR6	python	tests.reconstrucao.offer_report.OfferReport.test_cost	-
+R249-WIRE4	python	tests.reconstrucao.wire_objects.WireObjects.test_scan	-
+R249-WIRE5	python	tests.reconstrucao.wire_objects.WireObjects.test_keep	-
+R244-GATE1	python	tests.reconstrucao.profile_gate.ProfileGate.test_separate_channels	-
+R244-GATE2	python	tests.reconstrucao.profile_gate.ProfileGate.test_attribution	-
+R165-END6	python	tests.reconstrucao.binder_release.BinderRelease.test_reader	-
+R165-OR7	python	tests.reconstrucao.offer_report.OfferReport.test_delimiters	-

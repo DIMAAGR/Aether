@@ -39,3 +39,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_telemetry_aggregate.md). R244-INDEX1 e INDEX2 verdes. Índice transitório ordenado por pai e início. Ordem de entrega mantida no relatório.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_stages_limit.md). CAP1 a CAP3 verdes. O gravador v1 só formata após admitir a linha. Sem mudança no número de leituras dos relógios ou no limite.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_profile_gate.md). Perfil direto e concessão do diário independentes. Com relógio controlado, o escopo filho separou sete unidades e o ponto isolado não as mediu.

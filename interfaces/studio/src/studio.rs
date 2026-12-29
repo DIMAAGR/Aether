@@ -426,6 +426,7 @@ impl Studio {
         self.feeding = false;
         // A new turn can point to a different origin even with the same ID.
         self.data.frames = None;
+        self.data.offer_report = Default::default();
         if self.root.is_none() || !self.visible {
             return;
         }

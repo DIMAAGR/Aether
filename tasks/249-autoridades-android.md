@@ -43,3 +43,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_binder_observation.md). OBS1–3 e DOM1–3 verdes. Consulta aos dois observadores com duas leituras de texto em vez de cinco. Revogação por instância ainda aberta.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_wire_text.md). WIRE1–3 verdes. Sem Vec intermediário de u16, equivalência dos erros e controles OBS, END e DOM preservados.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_wire_objects.md). WIRE4–5 verdes, uma classificação por posição. Entradas nulas não pedem autorização de nó.

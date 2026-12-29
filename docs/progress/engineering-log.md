@@ -95,6 +95,12 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-244](../../tasks/244-perfil-hierarquico.md) · [Gate profiling boundaries](../research/reconstrucao/tdd_profile_gate.md).** GATE1–2 passed with controlled clocks and grants. Points alone could not attribute child time. No native latency measurement.
+
+**2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Binder object traversal](../research/reconstrucao/tdd_wire_objects.md).** WIRE4–5 passed. One traversal visited 13 positions instead of 26. The 64-FD fixture used one allocation and no reallocations.
+
+**2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [Verified Binder offer reports](../research/reconstrucao/tdd_offer_report.md).** END5–6 and OR1–7 passed. Admin read the actual controlled broker output, rejected a missing terminal record and preserved legacy usage. CLI and Studio checks passed. No graphical run.
+
 **2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Borrowed UTF-16 interface tokens](../research/reconstrucao/tdd_wire_text.md).** Three new pilots passed. No transient allocation in the reserved writer or interface comparison. Ten observation, lifetime and mediation controls passed.
 
 **2026-12-28 · [AET-245](../../tasks/245-perfil-controles.md) · [Timing chart in Node](../research/reconstrucao/tdd_lab_timeline.md).** Three Node pilots passed for nine phases, missing observations and microsecond precision. No browser test.

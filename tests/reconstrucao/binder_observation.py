@@ -169,5 +169,10 @@ assert_eq!(out.matches("binder-offer ").count(),3);
 assert_eq!(out.matches("name=window code=4").count(),2);
 assert_eq!(out.matches("name=audio code=4").count(),1);
 assert_eq!((probes,visits),(1,0));
-assert_eq!(CLOCK.load(Relaxed),out.lines().count());
+// Three offers, three uses and one incomplete observation are timed.
+// The terminal count is a boundary and must not touch the clock.
+assert_eq!(CLOCK.load(Relaxed),7);
+assert_eq!(out.lines().filter(|line|line.contains(" us=")).count(),7);
+assert_eq!(out.lines().count(),8);
+assert_eq!(out.lines().last(),Some("binder-release-end offers=3 confirmed=0"));
 """)

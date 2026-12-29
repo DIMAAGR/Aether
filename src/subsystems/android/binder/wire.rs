@@ -77,46 +77,35 @@ impl<'a> Reader<'a> {
         self.read
     }
 
-    /// Relative offsets and node IDs of broker-listed local `TYPE_BINDER`
-    /// objects (`binder == 0 && cookie == 0`, or `binder == cookie` for a
-    /// local authority node such as a session `PendingIntent`) inside
-    /// `[start..end)` of a slice that just ended at `self.read`. Callers must
-    /// still check each non-zero node against their own issued-token registry
-    /// before re-emitting it.
-    pub(crate) fn local_binders_in(&self, data: &[u8], end: u64) -> Vec<(u64, u64)> {
+    /// Listed references inside the field just consumed, relative to its start.
+    /// A local node still needs the owner's approval before it can be sent on.
+    pub(super) fn objects_in<'b>(
+        &'b self,
+        data: &'b [u8],
+    ) -> impl Iterator<Item = (u64, Binder)> + 'b {
         const TYPE_BINDER: u32 = 0x7362_2a85;
-        (self.objects_in(data, end).into_iter())
-            .filter(|(_, kind, binder, cookie)| *kind == TYPE_BINDER && binder == cookie)
-            .map(|(rel, _, binder, _)| (rel, binder))
-            .collect()
-    }
-
-    /// The same for references to objects of others, which last as long as the
-    /// call that brought them.
-    pub(crate) fn handles_in(&self, data: &[u8], end: u64) -> Vec<(u64, u32)> {
-        (self.objects_in(data, end).into_iter())
-            .filter(|(_, kind, ..)| *kind == TYPE_HANDLE)
-            .filter_map(|(rel, _, handle, _)| Some((rel, u32::try_from(handle).ok()?)))
-            .collect()
-    }
-
-    fn objects_in(&self, data: &[u8], end: u64) -> Vec<(u64, u32, u64, u64)> {
-        let padded = data.len().next_multiple_of(4) as u64;
-        let Some(start) = end.checked_sub(padded) else {
-            return Vec::new();
-        };
         const OBJECT_SIZE: usize = 24;
-        (self.objects.iter())
-            .filter_map(|offset| {
-                let rel = offset.checked_sub(start)?;
-                let idx = usize::try_from(rel).ok()?;
-                let obj = data.get(idx..idx.checked_add(OBJECT_SIZE)?)?;
-                let kind = u32::from_le_bytes(obj[0..4].try_into().ok()?);
-                let binder = u64::from_le_bytes(obj[8..16].try_into().ok()?);
-                let cookie = u64::from_le_bytes(obj[16..24].try_into().ok()?);
-                Some((rel, kind, binder, cookie))
-            })
-            .collect()
+        let start = self.read.checked_sub(data.len().next_multiple_of(4) as u64);
+        self.objects.iter().filter_map(move |offset| {
+            let rel = offset.checked_sub(start?)?;
+            let idx = usize::try_from(rel).ok()?;
+            let obj = data.get(idx..idx.checked_add(OBJECT_SIZE)?)?;
+            let kind = u32::from_le_bytes(obj[0..4].try_into().ok()?);
+            let binder = u64::from_le_bytes(obj[8..16].try_into().ok()?);
+            let object = match kind {
+                TYPE_BINDER => {
+                    let cookie = u64::from_le_bytes(obj[16..24].try_into().ok()?);
+                    match binder {
+                        0 if cookie == 0 => Binder::Null,
+                        node if node == cookie => Binder::Local(node),
+                        _ => return None,
+                    }
+                }
+                TYPE_HANDLE => Binder::Handle(u32::try_from(binder).ok()?),
+                _ => return None,
+            };
+            Some((rel, object))
+        })
     }
 
     /// Consume only the broker-listed FD object. No guest fd number is

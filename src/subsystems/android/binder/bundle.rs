@@ -273,17 +273,29 @@ impl PrivateExtras {
     }
 
     pub(crate) fn read(request: &mut Reader<'_>) -> io::Result<Option<Self>> {
+        use super::wire::Binder;
+
         let Some(data) = envelope(request)? else {
             return Ok(None);
         };
         if data.len() > super::MAX_PARCEL {
             return Err(invalid());
         }
-        let local_binders = request.local_binders_in(data, request.position());
+        // Keep one entry per occurrence for hold/release. A listed null has
+        // a place on the wire but never needs a node owner's permission.
+        let mut local_binders = Vec::new();
+        let mut handles = Vec::new();
+        for (at, object) in request.objects_in(data) {
+            match object {
+                Binder::Null => local_binders.push((at, 0)),
+                Binder::Local(node) => local_binders.push((at, node)),
+                Binder::Handle(handle) => handles.push((at, handle)),
+            }
+        }
         Ok(Some(Self {
             body: data.into(),
             local_binders: local_binders.into(),
-            handles: request.handles_in(data, request.position()).into(),
+            handles: handles.into(),
             kept: None,
         }))
     }

@@ -424,6 +424,7 @@ pub struct Data {
     /// The command of the checkout did not list the applications.
     pub unlisted: bool,
     pub focus: Arc<Focus>,
+    pub offer_report: Arc<aether_admin::services::OfferReport>,
     pub frames: Option<(String, PathBuf, Arc<sessions::Frames>)>,
     pub methods: Arc<Methods>,
     /// Session and the runtimes its logs describe.
@@ -517,6 +518,8 @@ pub struct Collector {
     /// Explicit refresh and any changed input invalidate the published sample.
     focus: (Option<(u64, FocusVersion)>, Arc<Focus>),
     focus_frames: Option<Arc<sessions::Frames>>,
+    // A terminal journal can arrive after the final broker write.
+    focus_report: Option<(bool, Arc<aether_admin::services::OfferReport>)>,
     preview: Option<Preview>,
     art: (u64, Arc<(String, Vec<art::Runtime>)>),
     /// Epoch in which each slow feed was read last, and when.
@@ -829,7 +832,9 @@ impl Collector {
     fn clear_focus(&mut self) -> Change {
         self.focus = Default::default();
         self.focus_frames = None;
+        self.focus_report = None;
         Box::new(|d| {
+            d.offer_report = Arc::default();
             d.focus = Arc::default();
             d.frames = None;
         })
@@ -845,29 +850,39 @@ impl Collector {
             return Some(self.clear_focus());
         };
         let chart = want.page == Page::Graphics;
+        let eligible = !chart && aether_admin::services::OfferReport::eligible(s);
         let version = FocusVersion::probe(s).ok();
         let same = version.is_some()
             && self.focus.0 == version.map(|v| (want.epoch, v))
             && self.focus.1.id == s.id
             && self.focus.1.path == s.path
-            && (!chart || self.focus_frames.is_some());
+            && if chart {
+                self.focus_frames.is_some()
+            } else {
+                self.focus_report.as_ref().is_some_and(|(old, _)| *old == eligible)
+            };
         if same && !first {
             return None;
         }
         if !same {
             let loaded = version.and_then(|v| {
                 if chart {
-                    v.read_with_frames(s).ok().map(|(focus, frames)| (v, focus, Some(Arc::new(frames))))
+                    v.read_with_frames(s)
+                        .ok()
+                        .map(|(focus, frames)| (v, focus, Some(Arc::new(frames)), None))
                 } else {
-                    v.read(s).ok().map(|focus| (v, focus, None))
+                    v.read_with_releases(s)
+                        .ok()
+                        .map(|(focus, report)| (v, focus, None, Some((eligible, Arc::new(report)))))
                 }
             });
-            let Some((stamp, value, frames)) = loaded else {
+            let Some((stamp, value, frames, report)) = loaded else {
                 // A refused or unstable sample cannot authorize stale data.
                 // watched() requests a bounded retry even for an ended session.
                 return Some(self.clear_focus());
             };
             self.focus_frames = frames;
+            self.focus_report = report;
             self.focus = (Some((want.epoch, stamp)), Arc::new(value));
         }
         let methods = self
@@ -875,8 +890,10 @@ impl Collector {
             .get_or_insert_with(|| Arc::new(Methods::load()))
             .clone();
         let focus = self.focus.1.clone();
-        let frames = self.focus_frames.clone().filter(|_| chart);
+        let frames = self.focus_frames.clone();
+        let report = self.focus_report.as_ref().map(|(_, r)| r.clone());
         Some(Box::new(move |d| {
+            d.offer_report = report.unwrap_or_default();
             d.frames = frames.map(|f| (focus.id.clone(), focus.path.clone(), f));
             d.focus = focus;
             d.methods = methods;

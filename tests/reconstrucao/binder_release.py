@@ -14,6 +14,8 @@ def exercise(case):
     begin = domain.index("        let packages =", domain.index("    pub(super) fn send_call("))
     body = domain[begin:domain.index("    pub(super) fn send_reply(", begin)]
     body = body[:body.index("        if let Some(capture)")] + body[body.index("        let sender ="):]
+    begin = domain.index("    pub(super) fn finish_observation(")
+    finish = domain[begin:domain.index("\n    }", begin)+6]
     parcel = source("parcel").split("pub(crate) const STATUS_CODE:")[0]
     pilot(r"""
 use std::{io,fs::{self,File},sync::{Arc,Weak,Mutex}};
@@ -56,8 +58,9 @@ struct Broker{
 }
 mod domain {
 use super::*;
-use io::ErrorKind;
+use io::{ErrorKind,Write};
 impl Broker{
+""" + finish + r"""
     pub fn send(&self,sender:&Arc<Endpoint>,target:&Arc<Endpoint>,mut parcel:Parcel,
                 allow:bool)->io::Result<Arc<Endpoint>>{
         let mut source=Caller{endpoint:sender.clone(),tid:7,transaction:Weak::new(),
@@ -121,7 +124,9 @@ for path in ["","trace"] {
         let log=finish(b,path);
         assert_eq!(log.matches("binder-offer ").count(),1);
         assert_eq!(log.matches("binder-release ").count(),1);
-        assert!(log.lines().last().unwrap().ends_with("pid=32 name=power offer=1 proof=unreferenced"));
+        let mut end=log.lines().rev();
+        assert_eq!(end.next(),Some("binder-release-end offers=1 confirmed=1"));
+        assert!(end.next().unwrap().ends_with("pid=32 name=power offer=1 proof=unreferenced"));
         assert!(!log.contains("camera"));
     }
 }
@@ -204,3 +209,85 @@ let mut sink=failed.first_use.unwrap();
 assert!(sink.finish().is_err());
 assert!(sink.finish().unwrap().is_none());
 """)
+
+    def test_terminal(self):
+        exercise(r"""
+output("").finish_observation().unwrap();
+for (n,held,count) in [(0,false,false),(1,false,true),(1,true,false),(1025,false,false)] {
+    let mut b=output("trace");
+    if count {b.transactions=Some(Box::default());}
+    let (o,m)=peers();
+    for _ in 0..n {
+        assert!(b.send(&o,&m,local("display",3),true).is_ok());
+        drop(m.drain(false));
+    }
+    close(&m);
+    if !held {close(&o);}
+    b.finish_observation().unwrap();
+    b.finish_observation().unwrap();
+    close(&o);
+    let log=fs::read_to_string("trace").unwrap();
+    let confirmed=if held {0} else {n.min(1024)};
+    let end=format!("binder-release-end offers={n} confirmed={confirmed}");
+    assert_eq!(log.matches("binder-release-end ").count(),1);
+    assert!(log.lines().any(|line|line==end));
+    if count {
+        assert!(log.contains(&(end+"\nbinder-count ")));
+        assert!(log.ends_with("binder-count-end keys=1 absent=0\n"));
+    } else {assert_eq!(log.lines().last(),Some(end.as_str()));}
+}
+let mut broken=output("");
+broken.first_use=Some(FirstUse::new(Some(File::open("trace").unwrap())));
+assert!(broken.finish_observation().is_err());
+broken.finish_observation().unwrap();
+""")
+
+    def test_reader(self):
+        """Feed the exact broker bytes into the Admin reader used by Studio."""
+        import json
+        import tempfile
+        from pathlib import Path
+        from .offer_report import CASES, STUDIO, BrokerReader
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = json.dumps(tmp, ensure_ascii=False)
+            exercise("let dir=std::path::Path::new(" + directory + ");" + r"""
+for held in [false,true] {
+    let mut b=output("trace");
+    b.transactions=Some(Box::default());
+    let (o,m)=peers();
+    for name in ["power","alias","power"] {
+        b.send(&o,&m,local(name,7),true).unwrap();
+        drop(m.drain(false));
+    }
+    close(&m);
+    if !held {close(&o);}
+    b.finish_observation().unwrap();
+    close(&o);
+    fs::copy("trace",dir.join(if held {"held"} else {"free"})).unwrap();
+}
+""")
+            collector = (STUDIO / "collect.rs").read_text().split("#[cfg(test)]\nmod tests {", 1)[0]
+            probe = r"""
+#[test]
+fn producer() {
+    let s=fixture();
+    for (held,text) in [(false,FREE_TRACE),(true,HELD_TRACE)] {
+        let r=put(&s,text);
+        assert!(r.verified(),"{text}");
+        assert_eq!(r.partial(),held);
+        assert_eq!(r.offers(0).map(|o|o.ordinal).collect::<Vec<_>>(),[1,3]);
+        assert_eq!(r.offers(1).map(|o|o.ordinal).collect::<Vec<_>>(),[2]);
+        assert!(r.offers(0).chain(r.offers(1)).all(|o|
+            o.pid==32 && if held {o.confirmed_us.is_none()}
+            else {o.confirmed_us.is_some_and(|us|us>=o.offered_us)}));
+        let cut=text.split_once("binder-release-end ").unwrap().0;
+        let incomplete=put(&s,cut);
+        assert!(!incomplete.verified() && incomplete.offers(0).next().is_none());
+    }
+}
+"""
+            for name in ("free", "held"):
+                path = json.dumps(str(Path(tmp) / name), ensure_ascii=False)
+                probe = probe.replace(name.upper()+"_TRACE", f"include_str!({path})")
+            BrokerReader.run_case(self, "producer", "#![allow(dead_code)]\n"+collector+CASES+probe)

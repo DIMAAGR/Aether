@@ -28,6 +28,8 @@ struct Observed {
     // Ordinal within this output, including aliases and repeated offers.
     receipts: Vec<(u32, String, Option<Weak<Object>>)>,
     omitted: bool,
+    // Counts actual lines, including re-offers beyond receipt capacity.
+    offers: u64,
 }
 
 impl FirstUse {
@@ -69,12 +71,15 @@ impl FirstUse {
     fn report_releases(&self) {
         let Ok(mut state) = self.observed.lock() else {
             self.emit(format_args!("binder-release-incomplete reason=interrupted"));
+            let _ = self.failure.set(io::Error::other("interrupted offer observation"));
             return;
         };
+        let mut confirmed = 0;
         let mut partial = state.omitted;
         for (index, (pid, name, witness)) in state.receipts.drain(..).enumerate() {
             if witness.is_some_and(|node| node.strong_count() == 0) {
                 let now = self.origin.elapsed().as_micros();
+                confirmed += 1;
                 let ordinal = index + 1;
                 self.emit(format_args!(
                     "binder-release us={now} pid={pid} name={name} offer={ordinal} proof=unreferenced"
@@ -89,14 +94,20 @@ impl FirstUse {
                 "binder-release-incomplete us={now} reason=unconfirmed"
             ));
         }
+        // Seal before handing the sink to transaction totals. This is a
+        // boundary, not a timed event. emit suppresses it after any I/O error.
+        self.emit(format_args!(
+            "binder-release-end offers={} confirmed={confirmed}",
+            state.offers
+        ));
     }
 
     pub(super) fn finish(&mut self) -> io::Result<Option<File>> {
         if self.output.is_some() {
             self.report_releases();
         }
-        // Never return a previously failed sink to the totals reporter
-        // on a second finish. Consume it on both exit paths.
+        // Consume the destination even on error. Retrying after a short
+        // write must never append a successful terminal record.
         let output = self.output.take();
         if let Some(error) = self.failure.take() {
             return Err(error);
@@ -236,6 +247,11 @@ impl FirstUse {
                 let now = self.origin.elapsed().as_micros();
                 self.emit(format_args!("binder-offer us={now} pid={pid} name={name}"));
                 if self.tracks_releases() {
+                    let Some(total) = state.offers.checked_add(1) else {
+                        let _ = self.failure.set(io::Error::other("offer counter overflow"));
+                        return;
+                    };
+                    state.offers = total;
                     if state.receipts.len() < 1024 {
                         state.receipts.push((pid, name.clone(), witness));
                     } else {

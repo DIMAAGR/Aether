@@ -43,3 +43,7 @@ O plano do Core agora atende também a power.suspend.blockers. Cada endpoint de 
 | 09 | [Seleção](tdd_trace_decision.md), [sonda de Health](tdd_health_cost.md), [revisão dos custos](revisao_suspensao_leitura.md). Não há medição integrada de latência, CPU ou memória residente. |
 
 O schema 1 permanece reservado a Health. O [schema 2](tdd_broker_wire.md) mantém identidade por lançamento e endpoint, sequência local, contagens, geração e razão de encerramento. O consumidor trabalha sobre o último relato válido. Não usar o histórico para autorizar uma operação. A perda final sem bytes, a troca do arquivo por outro do mesmo tamanho e a demora do append síncrono continuam como riscos de diagnóstico. Nenhuma nova opção administrativa ou mudança de autorização.
+
+## Encerramento das ofertas e atribuição · 28/12/2026
+
+[END5–6](tdd_binder_release.md) e [OR1–7](tdd_offer_report.md) ligam a saída da autoridade ao detalhe de serviços no QGK Inspector. A confirmação só estabelece a ausência de referências fortes até o instante observado para aquela oferta. Atestar uma revogação no ServiceManager exige outra fonte. A geração de um Gate continua no dono. O relatório não confere posse nem inicia o Gate. O [perfil direto](tdd_profile_gate.md) não concede os destinos de captura da sessão. Atribuição temporal por filho exige escopo de início e fim e orçamento de retenção disponível. A prova com relógio controlado não fornece o custo real de escrita de Traces.
