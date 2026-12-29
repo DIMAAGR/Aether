@@ -180,7 +180,7 @@ fn main(){
 """)
 
     def test_binder_empty(self):
-        code = function((LINUX / "binder.rs").read_text(), "read_bytes")
+        code = function((LINUX / "binder/mod.rs").read_text(), "read_bytes")
         pilot(GUARDS + code + r"""
 fn main(){
     setup(usize::MAX,&[],3);

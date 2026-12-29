@@ -221,6 +221,10 @@ mod tests {
     /// Restrict the check to these production modules so the focused test
     /// does not execute the full architecture scan in a TDD iteration.
     fn assert_guest_leaf(paths: &[&str]) {
+        assert_guest_edges(paths, true);
+    }
+
+    fn assert_guest_edges(paths: &[&str], uses_abi: bool) {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/subsystems/android");
         for path in paths {
             let mut graph = layers::Graph::default();
@@ -241,18 +245,32 @@ mod tests {
                 edges.contains(&("subsystems/android".into(), format!("subsystems/{name}")))
             };
             assert!(!references("linux"), "{path}: {problems:?}");
-            assert!(references("guest_abi"), "{path} no longer covered");
+            assert_eq!(references("guest_abi"), uses_abi, "{path}: {problems:?}");
         }
     }
 
     #[test]
     fn android_page_consumers_do_not_import_linux() {
-        assert_guest_leaf(&["binder/mod.rs", "lmkd/mod.rs"]);
+        assert_guest_leaf(&["binder/buffers.rs", "lmkd/pressure.rs"]);
+        assert_guest_edges(&[
+            "binder/mod.rs",
+            "binder/device.rs",
+            "lmkd/mod.rs",
+            "lmkd/supervision.rs",
+            "lmkd/clients.rs",
+        ], false);
     }
 
     #[test]
     fn netd_uses_guest_contracts_instead_of_linux_dispatch() {
-        assert_guest_leaf(&["netd/apps.rs", "netd/control.rs", "netd/mod.rs"]);
+        assert_guest_leaf(&[
+            "netd/apps/server.rs",
+            "netd/apps/resolver.rs",
+            "netd/control.rs",
+            "netd/mod.rs",
+        ]);
+        // The facade and private wire depend on neither guest ABI nor Linux dispatch.
+        assert_guest_edges(&["netd/apps/mod.rs", "netd/apps/wire.rs"], false);
     }
 
     /// Package inspection and Zygote protocol parsing are built even without

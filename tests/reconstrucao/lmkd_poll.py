@@ -6,8 +6,12 @@ from .selecao import ROOT, pilot
 
 
 def check(body):
-    source = (ROOT / "src/subsystems/android/lmkd/mod.rs").read_text()
-    loop = source[source.index("fn gone("):source.index("    /// Decide once at the level")]
+    owner = ROOT / "src/subsystems/android/lmkd"
+    source = (owner / "supervision.rs").read_text()
+    common = (owner / "mod.rs").read_text()
+    loop = (source[source.index("fn gone("):source.index("    fn run(")]
+            + common[common.index("    fn shared("):common.index("    fn property(")]
+            + source[source.index("    fn run("):source.index("    fn forget_the_dead(")])
     hook = "fn pending(ready: &Ready) -> bool {"
     assert loop.count(hook) == 1
     loop = loop.replace(hook, hook + """

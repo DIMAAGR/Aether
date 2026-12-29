@@ -1,0 +1,164 @@
+"""AET-248. Recheck installed identities and release uncommitted launch results."""
+from hashlib import sha256
+import unittest
+
+from .selecao import ROOT, function, pilot
+from .visual_request import FIXTURE
+
+OLD = ROOT / "src/core/app/activity/visual_request.rs"
+MODULE = OLD.with_suffix("")
+INLINE = "636ce309580af6eba8833e81fea979e3963a4b2f616254a257a4a0aa305384aa"
+
+
+def sources():
+    if OLD.exists():
+        text = OLD.read_text()
+        return text, text
+    return (MODULE / "mod.rs").read_text(), (MODULE / "code.rs").read_text()
+
+
+def block(text, start):
+    pos = text.index(start)
+    return text[pos:text.index("\n}", pos) + 2]
+
+
+def run(body):
+    parent, code = sources()
+    host = (ROOT / "src/platforms/macos/private_files.rs").read_text()
+    names = ["installed_directory", "installed_file", "verify_apk", "verified_splits",
+             "verified_package", "revalidate_setup", "revalidate_code", "checked_package_path"]
+    code = code.replace("pub(in super::super) ", "").replace("pub(super) ", "")
+    definitions = "\n".join(block(parent, "struct " + n + " {")
+                            for n in ("VerifiedPackage", "InstalledCode"))
+    definitions += "\n" + "\n".join(function(code, name) for name in names)
+    definitions += "\n" + block(code, "impl VerifiedPackage {")
+    installed = block(code, "impl InstalledCode {")
+    definitions += "\n" + installed
+    fixture = FIXTURE.replace("    Ok(bytes==digest.as_bytes())", """
+    if name=="base.apk" && SWAP.take() { replace("base.apk","base")?; }
+    Ok(bytes==digest.as_bytes())""")
+    pilot(fixture + "\nmod package_cache {use std::io;" + function(host, "same_version")
+          + "}\n" + DOUBLES + definitions + "\n" + body)
+
+
+DOUBLES = r"""
+use std::{cell::Cell,io::Seek,process::Command};
+thread_local!{
+    static SWAP:Cell<bool>=Cell::default();
+    static CHECKS:Cell<usize>=Cell::default();
+    static ROOTS:Cell<usize>=Cell::default();
+    static RELEASES:Cell<usize>=Cell::default();
+    static CALLS:Cell<usize>=Cell::default();
+}
+fn replace(name:&str,bytes:&str)->io::Result<()>{
+    write("fresh",bytes)?;
+    fs::rename(Path::new(DIR).join("fresh"),Path::new(DIR).join(name))
+}
+impl AdmittedApp {fn external(self)->bool{false}}
+impl File {fn try_clone(&self)->io::Result<Self>{panic!("unexpected external code")}}
+mod process {
+    pub fn inherit_private_fd(_:&mut std::process::Command,_:super::File)->i32{panic!()}
+}
+fn verify_owner(_:&Path,_:&File,_:&[u8;16])->io::Result<()>{
+    CHECKS.set(CHECKS.get()+1);Ok(())
+}
+mod app_snapshot {
+    use super::*;
+    pub fn source(_:&File,name:&str)->io::Result<File>{File::at(name,false)}
+}
+fn package_data_inodes(_:&File,_:&str,_:&fs::Metadata)->io::Result<(u64,u64)>{
+    ROOTS.set(ROOTS.get()+1);Ok((7,8))
+}
+mod install_receipt {
+    use super::*;
+    pub struct Registered(pub bool);
+    impl Registered {
+        pub fn open(self,_:&File,_:AdmittedApp,a:u64,b:u64)->io::Result<()>{
+            CALLS.set(CALLS.get()+1);assert_eq!((a,b),(7,8));
+            if self.0 {replace("split_b.apk","b")?}
+            Ok(())
+        }
+    }
+}
+mod platforms { pub mod stages {
+    pub fn timed<T>(_:&str,run:impl FnOnce()->T)->T{run()}
+}}
+struct Prepared;
+impl Drop for Prepared{fn drop(&mut self){RELEASES.set(RELEASES.get()+1);}}
+"""
+
+
+class VisualCode(unittest.TestCase):
+    def test_facade(self):
+        self.assertFalse(OLD.exists())
+        parent, code = sources()
+        frozen = parent.index("#[cfg(test)]\npub(super) use tests::with_installed_code;")
+        self.assertEqual(sha256(parent[frozen:].encode()).hexdigest(), INLINE)
+        self.assertIn("mod dispatch;", parent)
+        self.assertIn("mod code;", parent)
+        for name in ["InstalledCode", "VerifiedPackage"]:
+            self.assertNotIn("pub", block(parent, "struct " + name + " {"))
+            self.assertIn(f"impl {name} {{", code)
+            self.assertNotIn(f"impl {name} {{", parent)
+        self.assertIn("pub(super) fn revalidate_code(", code)
+        self.assertRegex(block(code, "impl InstalledCode {"),
+                         r"pub\(super\) fn data_inodes\(\s*&self,\s*volume: &File,\s*pinned:")
+        self.assertNotIn("pub(crate)", code)
+
+    def test_revalidation(self):
+        run(r"""
+fn main()->io::Result<()> {
+    let volume=setup()?;
+    let app=AdmittedApp(false);
+    let acquire=||VerifiedPackage::acquire(&volume,app.package(),app.digest());
+    let first=acquire()?;
+    let current=acquire()?;
+    first.check_current(&current)?;
+    first.check_path(&volume,DIR)?;
+    (&first.installed.0).seek(std::io::SeekFrom::Start(2))?;
+    let recheck=||revalidate_setup(&volume,app,&first.installed,&first.version);
+    recheck()?;
+    assert_eq!((&first.installed.0).stream_position()?,2);
+    let bad=revalidate_code(&volume,app,&first.installed,&first.version,"wrong");
+    assert_eq!(bad.unwrap_err().kind(),DENIED);
+    SWAP.set(true);
+    assert_eq!(recheck().unwrap_err().kind(),io::ErrorKind::InvalidData);
+    assert!(!SWAP.get());
+    assert!(first.check_path(&volume,DIR).is_err());
+    assert!(first.check_current(&current).is_err());
+    assert!(first.check_current(&acquire()?).is_err());
+    assert_eq!((&first.installed.0).stream_position()?,2);
+    Ok(())
+}
+""")
+        self.assertTrue((MODULE / "code.rs").is_file())
+
+    def test_direct_ownership(self):
+        run(r"""
+fn main()->io::Result<()>{
+    for step in 0..4 {
+        reset();
+        for c in [&CHECKS,&ROOTS,&RELEASES,&CALLS]{c.set(0)}
+        let volume=setup()?;
+        let code=InstalledCode::acquire(&volume,AdmittedApp(true))?;
+        let sealed=if step==0{[8,7]}else{[7,8]};
+        let result=code.admit_direct(Path::new("."),&volume,&[1;16],sealed,
+            install_receipt::Registered(step==1),|held|{
+                assert!(step>=2);
+                assert_eq!(held.splits().count(),3);
+                if step==2 {replace("base.apk","base")?}
+                Ok(Prepared)
+            });
+        assert_eq!(result.is_ok(),step==3);
+        assert_eq!(CALLS.get(),usize::from(step!=0));
+        assert_eq!(CHECKS.get(),[1,2,3,3][step]);
+        assert_eq!(ROOTS.get(),[1,1,2,3][step]);
+        assert_eq!(RELEASES.get(),usize::from(step==2));
+        TRACE.with_borrow(|t|assert_eq!(t.live,0));
+        drop(result);
+        assert_eq!(RELEASES.get(),usize::from(step>=2));
+    }
+    Ok(())
+}
+""")
+        self.assertTrue((MODULE / "code.rs").is_file())

@@ -2,6 +2,7 @@
 import unittest
 
 from .selecao import ROOT, function, pilot
+from .system_split import cache_source, profile_source
 
 APP = ROOT / "src/core/app/activity"
 
@@ -97,7 +98,7 @@ fn main(){
 """)
 
     def test_parallel_manifests_and_fresh_jar_presence(self):
-        source = (APP / "system_profile.rs").read_text()
+        source = profile_source("libraries")
         code = [function(source, name) for name in (
             "resolve_optional_libraries_cached", "resolve_optional_libraries_with_names",
             "shared_java_libraries",
@@ -105,8 +106,7 @@ fn main(){
         for name in ["library_rules", "resolve_staged"]:
             if f"fn {name}(" in source:
                 code.append(function(source, name))
-        if "struct ProfileCache" in source:
-            code.append(source[source.index("struct ProfileCache"):source.index("fn load_platform_rules(")])
+        code.append(cache_source(profile_source("mod")))
         pilot(r"""
 use std::{io, path::PathBuf, sync::{Barrier,atomic::{AtomicUsize, Ordering::SeqCst}}};
 static SCANS: AtomicUsize = AtomicUsize::new(0);
@@ -202,11 +202,11 @@ fn main(){
 """)
 
     def test_both_scans_preserve_order_and_reject_mutation(self):
-        source = (APP / "system_profile.rs").read_text()
+        source = "\n".join(profile_source(module) for module in ("libraries", "staging", "mod"))
         private = (ROOT / "src/platforms/macos/private_files.rs").read_text()
         names = ["visit_reviewed_manifests", "visit_reviewed_packages"]
         names.extend(["visit_pinned_files", "with_verified_apk"])
-        methods = "\n".join(function(source, name) for name in names)
+        methods = "\n".join(function(source, name).removeprefix("pub(super) ") for name in names)
         pilot(r"""
 use std::{fs::File, io::{self,Read,Write}, path::{Path,PathBuf}};
 const BAD:io::ErrorKind=io::ErrorKind::InvalidData;

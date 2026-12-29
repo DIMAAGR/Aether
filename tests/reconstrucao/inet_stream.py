@@ -7,11 +7,11 @@ from .selecao import ROOT, pilot
 class InetStream(unittest.TestCase):
     def test_own_stops_and_releases(self):
         adapter = (ROOT / "src/platforms/macos/inet.rs").read_text()
-        owner = (ROOT / "src/subsystems/android/netd/apps.rs").read_text()
+        owner = (ROOT / "src/subsystems/android/netd/apps/server.rs").read_text()
         own = adapter[adapter.index("pub(crate) fn is_own("):adapter.index("pub(crate) struct Query")]
         refusal = owner[owner.index("fn refusal("):owner.index("\nfn open(")]
-        codes = "\n".join(line for line in owner.splitlines()
-                          if line.startswith(("const ENETUNREACH:", "const ECONNREFUSED:")))
+        codes = "\n".join(line.removeprefix("pub(super) ") for line in owner.splitlines()
+                          if line.startswith(("pub(super) const ENETUNREACH:", "pub(super) const ECONNREFUSED:")))
         pilot(r"""
 use std::{io, net::{IpAddr, SocketAddr}, ptr, sync::atomic::{AtomicPtr, AtomicUsize, Ordering::SeqCst}};
 static HEAD: AtomicPtr<libc::ifaddrs> = AtomicPtr::new(ptr::null_mut());

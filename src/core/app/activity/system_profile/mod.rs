@@ -1,8 +1,34 @@
 //! Fixed system packages for the hosted product. Only the two worker grants
 //! come from the product without wallpaper. All other pins stay independent.
+//!
+//! The installation scan needs complete APKs, while library discovery needs
+//! manifests alone. Keep their pin traversal and file checks together without
+//! sharing an open session directory or mutable permission state.
 use super::*;
 use app_snapshot::{relative, source};
-use std::{collections::BTreeSet, os::unix::fs::PermissionsExt};
+use std::collections::BTreeSet;
+
+mod compatibility;
+mod image;
+mod libraries;
+mod staging;
+
+use compatibility::compat_config;
+pub(super) use compatibility::{
+    compat_changes, features, platform_rules, platform_splits, verified_xml, visual_properties,
+};
+pub(super) use image::{core_defaults, permission_source, platform_package, settings_provider};
+pub(super) use libraries::{
+    check_library_config, resolve_optional_libraries, resolve_optional_libraries_cached,
+    shared_java_libraries,
+};
+pub(super) use staging::{geometry, installation_image, stage};
+
+#[cfg(test)]
+use {
+    image::platform_manifest, libraries::base_without_library_config,
+    staging::visit_reviewed_packages,
+};
 
 const BAD: io::ErrorKind = io::ErrorKind::InvalidData;
 const GRANTS: [(&str, &str); 2] = [
@@ -92,71 +118,9 @@ fn reviewed_packages(pins: &[u8]) -> Option<crate::android::package::authority::
 // downscaling included, applies to every app. The rows come from the
 // reference image (tests/fixtures/aosp-profile/compat_config.sh). r1 also
 // reads etc/compatconfig of every active APEX; ART's comes from its payload.
-const COMPAT_CONFIG: &str = include_str!("compat_config.lock");
+const COMPAT_CONFIG: &str = include_str!("../compat_config.lock");
 const SYSTEM_COMPAT: &str = "system/etc/compatconfig/";
 const ART_COMPAT: &str = "apex/com.android.art/etc/compatconfig/";
-
-fn compat_config() -> io::Result<Vec<(String, &'static str)>> {
-    COMPAT_CONFIG
-        .lines()
-        .map(|row| {
-            let (path, digest) = row.split_once(' ').ok_or(BAD)?;
-            let name = path
-                .strip_prefix(SYSTEM_COMPAT)
-                .or_else(|| path.strip_prefix(ART_COMPAT))
-                .filter(|name| name.ends_with(".xml") && !name.contains('/'))
-                .ok_or(BAD)?;
-            if name.len() <= 4
-                || digest.len() != 64
-                || !digest
-                    .bytes()
-                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-            {
-                return Err(BAD.into());
-            }
-            Ok((format!("/{path}"), digest))
-        })
-        .collect()
-}
-
-pub(super) fn verified_xml(root: &File, path: &str, digest: &str) -> io::Result<String> {
-    const LIMIT: u64 = 1 << 20;
-    let mut xml = String::new();
-    source(root, path)?
-        .take(LIMIT + 1)
-        .read_to_string(&mut xml)?;
-    if xml.len() as u64 > LIMIT || sha256_hex(xml.as_bytes()) != digest {
-        return Err(BAD.into());
-    }
-    Ok(xml)
-}
-
-/// The app snapshot clones this product. Only the service-manager
-/// readiness and serial are replaced for the app (snapshot::create).
-pub(super) fn visual_properties() -> io::Result<crate::android::properties::PropertyReader> {
-    let root = crate::platforms::runtime::root()
-        .join("essentials/android/property-snapshot/dev/__properties__");
-    crate::android::properties::PropertyReader::open(root)
-}
-
-pub(super) fn compat_changes(
-    target_sdk: i32,
-) -> io::Result<crate::android::package::system_config::CompatChanges> {
-    let base = crate::platforms::runtime::root().join("target/store");
-    let store = package_cache::directory(&base.join("sha256"))?;
-    let mut docs = role_apex::documents(&base, "/etc/compatconfig/")?;
-    for (_, digest) in compat_config()? {
-        docs.push(verified_xml(
-            &store,
-            &format!("/{}/{digest}", &digest[..2]),
-            digest,
-        )?);
-    }
-    crate::android::package::system_config::CompatChanges::for_target(
-        target_sdk,
-        docs.iter().map(String::as_str),
-    )
-}
 
 fn system_image() -> io::Result<File> {
     package_cache::directory(
@@ -164,34 +128,6 @@ fn system_image() -> io::Result<File> {
             .join("target/m05-aosp-profile")
             .join(package_cache::SYSTEM),
     )
-}
-
-/// Only platform partitions may supply split permissions. This product
-/// publishes one system XML from the image and the rest from the Store.
-/// Feature discovery is a separate operation and needs the device state.
-pub(super) fn platform_rules(
-    low_ram: bool,
-) -> io::Result<crate::android::package::system_config::Collector> {
-    platform_profile(low_ram).cloned()
-}
-
-/// Permission-only queries need no mutable feature tables. Keep the
-/// immutable product in one place and copy just the splits when an
-/// installation callback actually requests them.
-pub(super) fn platform_splits(
-    low_ram: bool,
-) -> io::Result<&'static [crate::android::package::system_config::SplitPermission]> {
-    Ok(platform_profile(low_ram)?.splits())
-}
-
-fn platform_profile(
-    low_ram: bool,
-) -> io::Result<&'static crate::android::package::system_config::Collector> {
-    use crate::android::package::system_config::Collector;
-    static NORMAL: ProfileCache<Collector> = ProfileCache::new();
-    static LOW_RAM: ProfileCache<Collector> = ProfileCache::new();
-    let cache = if low_ram { &LOW_RAM } else { &NORMAL };
-    cache.get(|| load_platform_rules(low_ram))
 }
 
 /// Loading a pinned profile can hash every system APK. Publishing a value
@@ -227,155 +163,6 @@ impl<T> ProfileCache<T> {
         let value = load()?;
         Ok(self.ready.get_or_init(|| value))
     }
-}
-
-fn load_platform_rules(
-    low_ram: bool,
-) -> io::Result<crate::android::package::system_config::Collector> {
-    use crate::android::package::system_config::{Collector, Partition};
-    let base = crate::platforms::runtime::root().join("target");
-    let system = system_image()?;
-    let store = package_cache::directory(&base.join("store/sha256"))?;
-    let mut collector = Collector::new(low_ram);
-    collector.read(
-        &verified_xml(&system, PRIVAPP.0, PRIVAPP.1)?,
-        Partition::Platform,
-    )?;
-    for (guest, digest) in STORE {
-        if guest.starts_with("/system/etc/permissions/")
-            || guest.starts_with("/system/etc/sysconfig/")
-        {
-            let path = format!("/{}/{digest}", &digest[..2]);
-            collector.read(&verified_xml(&store, &path, digest)?, Partition::Platform)?;
-        }
-    }
-    if has_stored_blob(LEGACY_HTTP.1) {
-        collector.read(
-            r#"<permissions><library name="org.apache.http.legacy" file="/system/framework/org.apache.http.legacy.jar" /></permissions>"#,
-            Partition::Platform,
-        )?;
-    }
-    Ok(collector)
-}
-
-/// Every additional configuration document would need its own reviewed
-/// product inventory. The base snapshot contains no configuration trees.
-fn base_without_library_config(manifest: &str) -> io::Result<()> {
-    fn config_path(path: &str) -> bool {
-        let Some(relative) = path.strip_prefix('/') else {
-            return true;
-        };
-        let mut etc = false;
-        for segment in relative.split('/') {
-            if matches!(segment, "" | "." | "..")
-                || (etc && matches!(segment, "permissions" | "sysconfig"))
-            {
-                return true;
-            }
-            etc = segment == "etc";
-        }
-        false
-    }
-    if manifest.is_empty() {
-        return Err(BAD.into());
-    }
-    for row in manifest.lines() {
-        let mut fields = row.split_ascii_whitespace();
-        let kind = fields.next().ok_or(BAD)?;
-        let path = fields.next().ok_or(BAD)?;
-        // Check the row shape before rejecting an unsupported path. Four
-        // fields after the first path is the maximum (a file with mode).
-        let third = fields.next();
-        let remaining = usize::from(third.is_some()) + fields.take(4).count();
-        let alias = match (kind, remaining) {
-            ("dir", 0 | 2 | 3) | ("file", 1 | 3 | 4) | ("fs", 1) => None,
-            ("alias", 1) => third,
-            _ => return Err(BAD.into()),
-        };
-        if config_path(path) || alias.is_some_and(config_path) {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "configuração de bibliotecas fora do inventário fixado",
-            ));
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn check_library_config(snapshot: &File) -> io::Result<()> {
-    let file = source(snapshot, "/manifest.txt")?;
-    let before = file.metadata()?;
-    let mut text = String::new();
-    (&file).take(1024 * 1024 + 1).read_to_string(&mut text)?;
-    if text.len() > 1024 * 1024 {
-        return Err(BAD.into());
-    }
-    private_files::same_version(&before, &file.metadata()?)?;
-    base_without_library_config(&text)
-}
-
-/// Verified platform shared Java libraries projected into every app session
-/// snapshot for `LoadedApk` classloading.
-pub(super) fn shared_java_libraries() -> impl Iterator<Item = (&'static str, &'static str)> {
-    // The optional blob can appear or disappear between launches. Its
-    // availability belongs to this projection, outside the rules cache.
-    let optional = has_stored_blob(LEGACY_HTTP.1).then_some(LEGACY_HTTP);
-    STORE
-        .into_iter()
-        .filter(|(guest, _)| guest.starts_with("/system/framework/") && guest.ends_with(".jar"))
-        .chain(optional)
-}
-
-pub(super) fn resolve_optional_libraries(
-    manifest: &crate::android::package::Manifest,
-    image: &[crate::android::package::settings::ImageApk],
-) -> io::Result<Option<crate::android::package::system_config::AbsentOptionalLibraries>> {
-    if !manifest.has_requested_java_libraries() {
-        return Ok(None);
-    }
-    let mut provided = Vec::new();
-    for apk in image {
-        provided.extend(apk.provided_java_library_names()?);
-    }
-    resolve_optional_libraries_with_names(manifest, &provided).map(Some)
-}
-
-/// Resolves `<uses-library>` entries against the immutable pinned system image,
-/// verifying every image APK via streaming 64 KiB SHA-256 and peeking only
-/// `AndroidManifest.xml` (no ~120 MiB APK materialization), cached once per process.
-pub(super) fn resolve_optional_libraries_cached(
-    manifest: &crate::android::package::Manifest,
-) -> io::Result<Option<crate::android::package::system_config::AbsentOptionalLibraries>> {
-    use crate::android::package::system_config::Collector;
-    static CACHE: ProfileCache<(Vec<String>, Collector)> = ProfileCache::new();
-    if !manifest.has_requested_java_libraries() {
-        return Ok(None);
-    }
-    let (provided, rules) = CACHE.get(|| {
-        let mut names = Vec::new();
-        visit_reviewed_manifests(|path, file| {
-            let is_platform = path == "/system/framework/framework-res.apk";
-            names.extend(crate::android::package::provided_libraries_from_file(
-                file,
-                is_platform,
-            )?);
-            Ok(())
-        })?;
-        Ok((names, library_rules()?))
-    })?;
-    resolve_staged(rules, manifest, provided).map(Some)
-}
-
-fn visit_reviewed_manifests(
-    mut visit: impl FnMut(&str, &File) -> io::Result<()>,
-) -> io::Result<()> {
-    use std::io::{Seek, SeekFrom};
-    visit_pinned_files(|file, pin, guest| {
-        with_verified_apk(&file, pin, |mut handle| {
-            handle.seek(SeekFrom::Start(0))?;
-            visit(guest, handle)
-        })
-    })
 }
 
 /// The manifest reader operates on a live file after hashing it. Check
@@ -432,100 +219,6 @@ fn visit_pinned_files(
     Ok(())
 }
 
-fn resolve_optional_libraries_with_names(
-    manifest: &crate::android::package::Manifest,
-    provided: &[String],
-) -> io::Result<crate::android::package::system_config::AbsentOptionalLibraries> {
-    resolve_staged(&library_rules()?, manifest, provided)
-}
-
-fn library_rules() -> io::Result<crate::android::package::system_config::Collector> {
-    use crate::android::package::system_config::Partition;
-    let snapshot =
-        package_cache::directory(&super::essentials().join("android/property-snapshot"))?;
-    check_library_config(&snapshot)?;
-    packages().ok_or(BAD)?;
-    let mut rules = platform_rules(false)?;
-    let store = crate::platforms::runtime::root().join("target/store");
-    for xml in role_apex::library_documents(&store)? {
-        rules.read(&xml, Partition::Device)?;
-    }
-    Ok(rules)
-}
-
-fn resolve_staged(
-    rules: &crate::android::package::system_config::Collector,
-    manifest: &crate::android::package::Manifest,
-    provided: &[String],
-) -> io::Result<crate::android::package::system_config::AbsentOptionalLibraries> {
-    let staged: Vec<_> = shared_java_libraries().map(|(guest, _)| guest).collect();
-    rules.resolve_java_libraries(manifest, provided, &staged)
-}
-
-/// What a vendor partition would declare. The window delivers the pointer as
-/// `SOURCE_TOUCHSCREEN`, one finger at a time, so this is the content of
-/// `android.hardware.touchscreen.xml` of r1 and not of its multitouch ones.
-/// Toolbars read it to keep the keyboard focus out of them.
-/// `WifiManager` only exists on a device that declares the radio. The Mac has
-/// one, and the app sees it turned off, as in `facades/absent.rs`.
-const DEVICE_FEATURES: &str = r#"<permissions>
-    <feature name="android.hardware.touchscreen" />
-    <feature name="android.hardware.faketouch" />
-    <feature name="android.hardware.wifi" />
-</permissions>"#;
-
-// Only the first hasSystemFeature needs the device state and APEX XML.
-// Reuse the platform rules if permission installation already needed them.
-pub(super) fn features(
-    rules: Option<crate::android::package::system_config::Collector>,
-    low_ram: bool,
-) -> io::Result<crate::android::package::system_config::SystemFeatures> {
-    use crate::android::package::system_config::{DeviceState, Partition};
-    let mut collector = match rules {
-        Some(rules) => rules,
-        None => platform_rules(low_ram)?,
-    };
-    let base = crate::platforms::runtime::root().join("target/store");
-    for doc in role_apex::documents(&base, "/etc/permissions/")? {
-        collector.read(&doc, Partition::Device)?;
-    }
-    collector.read(DEVICE_FEATURES, Partition::Device)?;
-    let props = visual_properties()?;
-    let adoptable = match props.checked_value("persist.sys.adoptable")?.as_deref() {
-        Some("force_on") => true,
-        Some("force_off") => false,
-        _ => props
-            .checked_value("vold.has_adoptable")?
-            .as_deref()
-            .and_then(crate::android::properties::parse_bool)
-            .unwrap_or(false),
-    };
-    Ok(collector
-        .finish(&DeviceState {
-            low_ram,
-            adoptable,
-            initial_sdk: props.get_int("ro.product.first_api_level")?.unwrap_or(0),
-            vendor_api_level: props.get_int("ro.vendor.api_level")?,
-            file_encrypted: props.checked_value("ro.crypto.type")?.as_deref() == Some("file"),
-            // The directory profile exposes neither IncFS nor /sys/fs/erofs.
-            incremental_version: 0,
-            erofs_kernel: None,
-        })
-        .features)
-}
-
-pub(super) fn geometry<'a>(text: &'a str, anchor: &str) -> io::Result<&'a str> {
-    let prefix = format!("fs {anchor} ");
-    let mut rows = text
-        .lines()
-        .filter_map(|row| row.strip_prefix(prefix.as_str()));
-    let value = rows.next().ok_or(BAD)?;
-    if rows.next().is_some() || value.len() != 240 || !value.bytes().all(|b| b.is_ascii_hexdigit())
-    {
-        return Err(BAD.into());
-    }
-    Ok(value)
-}
 const MAX: u64 = 64 * 1024 * 1024;
 
 pub(super) fn verify(file: &File, digest: &str) -> io::Result<()> {
@@ -533,296 +226,6 @@ pub(super) fn verify(file: &File, digest: &str) -> io::Result<()> {
         return Err(BAD.into());
     }
     Ok(())
-}
-
-/// Only the platform definitions are process-wide. Each caller receives
-/// its own empty app table before installing an APK or applying user choices.
-/// Keeping the two stages separate preserves QuickCore's manifest timing
-/// and distinguishes a bad image from a rejected permission declaration.
-pub(super) struct PermissionSource {
-    manifest: crate::android::package::Manifest,
-    base: ProfileCache<crate::android::permissions::Permissions>,
-}
-
-impl PermissionSource {
-    pub(super) fn registry(&self) -> io::Result<crate::android::permissions::Permissions> {
-        self.base
-            .get(|| crate::android::permissions::Permissions::new(&self.manifest))
-            .cloned()
-    }
-}
-
-pub(super) fn permission_source() -> io::Result<&'static PermissionSource> {
-    static SOURCE: ProfileCache<PermissionSource> = ProfileCache::new();
-    SOURCE.get(|| {
-        Ok(PermissionSource {
-            manifest: platform_manifest()?,
-            base: ProfileCache::new(),
-        })
-    })
-}
-
-/// QuickCore has no staged SystemServer tree. Authenticate the exact
-/// framework manifest once per process via streaming 64 KiB SHA-256 and
-/// peeking only `AndroidManifest.xml` (no 34 MiB APK heap allocation).
-pub(super) fn platform_manifest() -> io::Result<crate::android::package::Manifest> {
-    let root = crate::platforms::runtime::root()
-        .join("target/m05-aosp-profile")
-        .join(package_cache::PRODUCT);
-    let (guest, digest) = GRANTS[0];
-    let file = source(&package_cache::directory(&root)?, guest)?;
-    with_verified_apk(&file, digest, crate::android::package::platform_manifest_from_file)
-}
-
-/// The package `android`, which an app asks about to know who signed the
-/// system. It is in no catalog of installed apps.
-pub(super) fn platform_package() -> io::Result<crate::android::package::authority::Other> {
-    use crate::android::package::{app_info::PackageState, authority, settings};
-    let apk = platform_apk()?;
-    let manifest = crate::android::package::platform_manifest(&apk)
-        .map_err(|error| io::Error::new(BAD, error.message))?;
-    Ok(authority::Other {
-        installed: authority::Installed {
-            manifest,
-            state: PackageState {
-                code_path: GRANTS[0].0.into(),
-                app_id: 1000,
-                se_info: "platform:privapp:targetSdkVersion=35".into(),
-                primary_cpu_abi: None,
-                first_install_time: IMAGE_TIME,
-                last_update_time: IMAGE_TIME,
-                stopped: false,
-                splits: Vec::new(),
-            },
-            libraries: None,
-            signing: Some(settings::platform_signing_info(&apk)?),
-            install_source: Default::default(),
-        },
-        requested: Vec::new(),
-    })
-}
-
-/// 2009-01-01, the time the build gives every file of the image.
-const IMAGE_TIME: i64 = 1_230_768_000_000;
-
-fn platform_apk() -> io::Result<Vec<u8>> {
-    let root = crate::platforms::runtime::root()
-        .join("target/m05-aosp-profile")
-        .join(package_cache::PRODUCT);
-    let (guest, digest) = GRANTS[0];
-    let file = source(&package_cache::directory(&root)?, guest)?;
-    let len = file.metadata()?.len();
-    if len > MAX {
-        return Err(BAD.into());
-    }
-    let mut apk = Vec::with_capacity(len as usize);
-    file.take(MAX + 1).read_to_end(&mut apk)?;
-    if apk.len() as u64 > MAX || sha256_hex(&apk) != digest {
-        return Err(BAD.into());
-    }
-    Ok(apk)
-}
-
-/// The resource integer belongs to GRANTS[0], authenticated with the
-/// platform manifest. The eight generated flags belong to this framework.jar.
-/// Their extraction is recorded in AET-169 G12.4b and G10.3f.
-pub(super) fn core_defaults() -> io::Result<crate::android::settings::core_settings::Defaults> {
-    const FRAMEWORK: &str = "f3a7bca4fadf18b9454d004f7aec9dea9a44cb197e61df80ed545a97e87b107c";
-    let root = crate::platforms::runtime::root().join("target/store/sha256");
-    let store = package_cache::directory(&root)?;
-    let jar = source(&store, &format!("/{}/{FRAMEWORK}", &FRAMEWORK[..2]))?;
-    verify(&jar, FRAMEWORK)?;
-    Ok(crate::android::settings::core_settings::image_defaults())
-}
-
-/// Read only when composing the settings authority, from the owned image.
-pub(super) fn settings_provider(
-    timestamp: i64,
-) -> io::Result<crate::android::package::parcel_info::ProviderInfo> {
-    use crate::android::package::app_info::{self, SETTINGS_APK};
-    let mut pins = package_cache::PINS.lines().filter_map(|row| {
-        let mut fields = row.split_ascii_whitespace();
-        (fields.next()? == SETTINGS_APK.trim_start_matches('/')).then(|| fields.next())
-    });
-    let (Some(Some(pin)), None) = (pins.next(), pins.next()) else {
-        return Err(BAD.into());
-    };
-    let file = source(&system_image()?, SETTINGS_APK)?;
-    let meta = file.metadata()?;
-    let len = meta.len();
-    if !meta.is_file() || len == 0 || len > MAX {
-        return Err(BAD.into());
-    }
-    let len_usize = usize::try_from(len).map_err(|_| io::Error::from(BAD))?;
-    let map = crate::platforms::memory::file::ReadOnlyMap::new(file, len_usize)?;
-    let info = app_info::settings_provider(&map, pin, timestamp)?;
-    if map.metadata()?.len() != len {
-        return Err(BAD.into());
-    }
-    Ok(info)
-}
-
-pub(super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<Vec<u8>> {
-    let base = crate::platforms::runtime::root().join("target");
-    let profiles = base.join("m05-aosp-profile");
-    let system = package_cache::directory(&profiles.join(package_cache::SYSTEM))?;
-    let product = package_cache::directory(&profiles.join(package_cache::PRODUCT))?;
-    let store = package_cache::directory(&base.join("store/sha256"))?;
-    let out = private_files::open_directory(&package_cache::directory(logs)?, b"session")?;
-    let mut text = String::new();
-    source(&out, "/manifest.txt")?.read_to_string(&mut text)?;
-    let stat = geometry(&text, "/system/lib64/libbase.so")?;
-    // The ART payload's own file system, as for the files already projected.
-    let art = geometry(&text, "/apex/com.android.art/lib64/libart.so")?;
-    let art_etc = format!("/{}", ART_COMPAT.trim_end_matches("/compatconfig/"));
-    if text
-        .lines()
-        .filter_map(|row| row.split_ascii_whitespace().nth(1))
-        .any(|path| path.starts_with(&art_etc))
-    {
-        return Err(BAD.into());
-    }
-    for (path, digest) in GRANTS {
-        verify(&source(&product, path)?, digest)?;
-    }
-    let mut deferred = Vec::new();
-    let mut dirs = BTreeSet::new();
-    let mut manifest = private_files::open_for_append(&out, b"manifest.txt", false)?;
-    writeln!(manifest, "dir /apex 0 0 0755")?;
-    let mut publish = |guest: &str, digest: &str, stored: bool, defer: bool| -> io::Result<()> {
-        let (parent, name) = relative(&out, guest, true)?;
-        if !defer {
-            let file = if stored {
-                source(&store, &format!("/{}/{digest}", &digest[..2]))?
-            } else {
-                source(&system, guest)?
-            };
-            private_files::clone_file(&file, &parent, name.as_bytes())?;
-            let copy = source(&out, guest)?;
-            verify(&copy, digest)?;
-            if stored {
-                copy.set_permissions(fs::Permissions::from_mode(0o644))?;
-            }
-        }
-        for (end, _) in guest.match_indices('/').skip(1) {
-            let dir = &guest[..end];
-            if !matches!(dir, "/system" | "/system/framework") && dirs.insert(dir.to_owned()) {
-                writeln!(manifest, "dir {dir} 0 0 0755\nfs {dir} {stat}")?;
-            }
-        }
-        // Early Binder workers open every advertised file. Keep both rows
-        // private until all four verified copies are ready for SystemServer.
-        let output: &mut dyn Write = if defer { &mut deferred } else { &mut manifest };
-        writeln!(output, "file {guest} {digest} 0 0 0644\nfs {guest} {stat}")
-    };
-    for row in package_cache::PINS.lines() {
-        let mut fields = row.split_ascii_whitespace();
-        publish(
-            &format!("/{}", fields.next().ok_or(BAD)?),
-            fields.next().ok_or(BAD)?,
-            false,
-            defer_packages,
-        )?;
-    }
-    publish(PRIVAPP.0, PRIVAPP.1, false, false)?;
-    for (guest, digest) in STORE {
-        publish(guest, digest, true, false)?;
-    }
-    let (system_rows, art_rows): (Vec<_>, Vec<_>) = compat_config()?
-        .into_iter()
-        .partition(|(guest, _)| guest[1..].starts_with(SYSTEM_COMPAT));
-    for (guest, digest) in system_rows {
-        publish(&guest, digest, true, false)?;
-    }
-    // Owners and modes of the r1 payload: etc and compatconfig 0:2000 0755,
-    // each XML 1000:1000 0644, labelled system_file by the APEX contexts.
-    for (index, (guest, digest)) in art_rows.into_iter().enumerate() {
-        let (parent, name) = relative(&out, &guest, true)?;
-        let file = source(&store, &format!("/{}/{digest}", &digest[..2]))?;
-        private_files::clone_file(&file, &parent, name.as_bytes())?;
-        let copy = source(&out, &guest)?;
-        verify(&copy, digest)?;
-        copy.set_permissions(fs::Permissions::from_mode(0o644))?;
-        if index == 0 {
-            for dir in [art_etc.clone(), format!("{art_etc}/compatconfig")] {
-                writeln!(manifest, "dir {dir} 0 2000 0755\nfs {dir} {art}")?;
-            }
-        }
-        writeln!(
-            manifest,
-            "file {guest} {digest} 1000 1000 0644\nfs {guest} {art}"
-        )?;
-    }
-    for guest in [
-        "/data/misc/apexdata/com.android.permission",
-        "/data/misc_de/0/apexdata/com.android.permission",
-        "/data/misc/critical-events",
-        "/data/rollback",
-        "/data/rollback-history",
-        "/data/rollback-observer",
-    ] {
-        let (parent, name) = relative(&out, guest, true)?;
-        private_files::make_directory(&parent, name.as_bytes())?;
-    }
-    Ok(deferred)
-}
-
-// Only the installer needs APK bodies. Installed applications retain
-// the inexpensive pinned profile for queries and permission checks.
-fn visit_reviewed_packages(
-    mut visit: impl FnMut(&str, Vec<u8>, i64) -> io::Result<()>,
-) -> io::Result<()> {
-    use std::os::unix::fs::MetadataExt;
-    visit_pinned_files(|file, pin, guest| {
-        let before = file.metadata()?;
-        if !before.is_file() || before.len() > MAX {
-            return Err(BAD.into());
-        }
-        let mut bytes = Vec::with_capacity(before.len() as usize);
-        (&file).take(MAX + 1).read_to_end(&mut bytes)?;
-        private_files::same_version(&before, &file.metadata()?)?;
-        if bytes.len() as u64 != before.len() || sha256_hex(&bytes) != pin {
-            return Err(BAD.into());
-        }
-        let modified = regime::clock_millis(before.mtime(), before.mtime_nsec())?;
-        visit(guest, bytes, modified)
-    })
-}
-
-// InitAppsHelper.scanSystemDirs on the reviewed immutable product. Parallel
-// parsing must not change the order of app IDs or the first permission owner.
-pub(super) fn installation_image() -> io::Result<Vec<crate::android::package::settings::ImageApk>> {
-    use crate::android::package::settings::ImageApk;
-    const PACKAGES: [&str; 13] = [
-        "android",
-        "com.android.providers.settings",
-        "com.android.location.fused",
-        "com.android.packageinstaller",
-        "com.android.shell",
-        "android.ext.shared",
-        "com.android.modulemetadata",
-        "com.android.adservices.api",
-        "com.android.sdksandbox",
-        "com.android.safetycenter.resources",
-        "com.android.permissioncontroller",
-        "com.android.connectivity.resources",
-        "android.ext.services",
-    ];
-    let mut system = std::collections::BTreeMap::new();
-    visit_reviewed_packages(|path, bytes, modified| {
-        let apk = ImageApk::parse(path, bytes, modified)?;
-        if system.insert(apk.name().to_owned(), apk).is_some() {
-            return Err(BAD.into());
-        }
-        Ok(())
-    })?;
-    if system.len() != PACKAGES.len() {
-        return Err(BAD.into());
-    }
-    PACKAGES
-        .into_iter()
-        .map(|name| system.remove(name).ok_or(BAD.into()))
-        .collect()
 }
 
 #[cfg(test)]

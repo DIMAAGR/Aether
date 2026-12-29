@@ -3,8 +3,8 @@ import unittest
 
 from .selecao import ROOT, pilot
 
-SOURCE = ROOT / "src/core/app/activity/visual_request.rs"
-DISPATCH = SOURCE.with_suffix("") / "dispatch.rs"
+SOURCE = ROOT / "src/core/app/activity/visual_request/mod.rs"
+DISPATCH = SOURCE.with_name("dispatch.rs")
 
 FIXTURE = r"""
 use std::{cell::Cell, io, path::Path, time::Duration, sync::mpsc};

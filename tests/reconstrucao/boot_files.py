@@ -3,6 +3,7 @@ import unittest
 
 from .private_objects import ENTRY
 from .selecao import ROOT, function, pilot
+from .system_split import profile_source
 
 APP = ROOT / "src/core/app/activity"
 ALLOCATOR = ENTRY.split("fn main()", 1)[0]
@@ -64,7 +65,7 @@ fn main() {
 """)
 
     def test_configuration_paths(self):
-        code = function((APP / "system_profile.rs").read_text(), "base_without_library_config")
+        code = function(profile_source("libraries"), "base_without_library_config").removeprefix("pub(super) ")
         pilot(ALLOCATOR + COMMON + code + r"""
 fn main() {
     let rows = concat!(

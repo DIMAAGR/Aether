@@ -43,3 +43,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_lab_timeline.md). LAB12–14 verdes no Node. Nove fases, referência ausente e precisão de microssegundo.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_profile_next.md). Reserva por instalação, consumo e invalidação em andamento. Consultar CLI, Settings, eventos de filhos e limites do launcher no relatório da AET-241.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_6ffb8fe2.md). LVIEW1–3 e LAB15–17 passaram. Studio compilou. Medição nativa pendente.

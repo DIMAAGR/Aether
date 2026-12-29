@@ -24,6 +24,13 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
+if __package__:
+    from . import readers
+else:
+    import readers
+
+BUCKET_LABELS = readers.BUCKET_LABELS
+
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE_BIN = ROOT / "target/release/aether"
 PROFILE_BIN = ROOT / "target/profile-build/release/aether"
@@ -46,22 +53,6 @@ APP_MAP = {
     "uptodown": ("com.uptodown", "personal", 32768),
     "microg": ("com.google.android.gms", "lab", 65536),
 }
-
-BUCKET_LABELS = [
-    "<=64B",
-    "65..256B",
-    "257B..1K",
-    "1K..4K",
-    "4K..16K",
-    "16K..64K",
-    "64K..256K",
-    "256K..1M",
-    "1M..4M",
-    "4M..16M",
-    "16M..64M",
-    ">64M",
-]
-
 
 def classify_subsystem(symbol_or_file: str) -> str:
     s = symbol_or_file.lower()
@@ -436,149 +427,10 @@ def resolve_atos(exe: str, load_addr: str, addrs: list[str]) -> dict:
 
 
 def parse_alloc_jsonl(path: Path, t0_bench_phase_ns: int = 0) -> dict:
-    if not path.is_file():
-        return {}
-    meta = {}
-    stacks = {}
-    events_alloc = {}
-    stack_stats = defaultdict(
-        lambda: {"alloc_bytes": 0, "alloc_count": 0, "free_bytes": 0, "free_count": 0, "live_bytes": 0, "live_count": 0, "peak_bytes": 0}
+    """Keep the lab API. The journal describes survivors at exit, not T8."""
+    return readers.read_allocations(
+        path, resolve=resolve_atos, demangle=demangle_batch, classify=classify_subsystem
     )
-    samples = []
-    survivors_raw = []
-    exit_info = {}
-    all_addrs = set()
-    with path.open() as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                ev = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            kind = ev.get("ev")
-            if kind == "meta":
-                meta = ev
-            elif kind == "stack":
-                frames = ev.get("frames", [])
-                stacks[ev["id"]] = frames
-                all_addrs.update(frames)
-            elif kind == "alloc":
-                sid = ev["sid"]
-                sz = ev["sz"]
-                events_alloc[ev["id"]] = (sid, sz, ev["t_ns"])
-                st = stack_stats[sid]
-                st["alloc_bytes"] += sz
-                st["alloc_count"] += 1
-                st["live_bytes"] += sz
-                st["live_count"] += 1
-                if st["live_bytes"] > st["peak_bytes"]:
-                    st["peak_bytes"] = st["live_bytes"]
-            elif kind == "free":
-                sid = ev["sid"]
-                sz = ev["sz"]
-                st = stack_stats[sid]
-                st["free_bytes"] += sz
-                st["free_count"] += 1
-                st["live_bytes"] = max(0, st["live_bytes"] - sz)
-                st["live_count"] = max(0, st["live_count"] - 1)
-            elif kind == "sample":
-                samples.append(
-                    {
-                        "t_ms": (ev["t_ns"] - meta.get("t0_ns", ev["t_ns"])) / 1e6,
-                        "live": ev["live"],
-                        "peak": ev["peak"],
-                        "alloc": ev["alloc"],
-                        "free": ev["free"],
-                        "count": ev["count"],
-                    }
-                )
-            elif kind == "survivor":
-                survivors_raw.append(ev)
-            elif kind == "exit":
-                exit_info = ev
-
-    resolved = resolve_atos(meta.get("exe", ""), meta.get("load_addr", "0x0"), sorted(all_addrs))
-    raw_fns = [v.split(" (in ", 1)[0].strip() for v in resolved.values()]
-    demangled = demangle_batch(raw_fns)
-    resolved_stacks = {}
-    for sid, frames in stacks.items():
-        syms = []
-        for a in frames:
-            raw = resolved.get(a, a)
-            lm = re.search(r"\(([^():]+):(\d+)\)", raw)
-            loc = f"{lm.group(1)}:{lm.group(2)}" if lm else ""
-            raw_fn = raw.split(" (in ", 1)[0].strip()
-            fn = demangled.get(raw_fn, raw_fn)
-            syms.append({"addr": a, "fn": fn, "loc": loc, "raw": f"{fn} {loc}"})
-        resolved_stacks[sid] = syms
-
-    # Compute survivors at T8 (if startup_ms known via caller) and at exit.
-    survivors_by_stack = defaultdict(lambda: {"bytes": 0, "count": 0, "min_t_ms": 1e9, "max_t_ms": 0.0})
-    t0 = meta.get("t0_ns", 0)
-    for sv in survivors_raw:
-        sid = sv["sid"]
-        item = survivors_by_stack[sid]
-        item["bytes"] += sv["sz"]
-        item["count"] += 1
-        t_ms = (sv["t_ns"] - t0) / 1e6
-        item["min_t_ms"] = min(item["min_t_ms"], t_ms)
-        item["max_t_ms"] = max(item["max_t_ms"], t_ms)
-
-    top_alloc_stacks = []
-    for sid, st in sorted(stack_stats.items(), key=lambda kv: kv[1]["alloc_bytes"], reverse=True)[:120]:
-        frames = resolved_stacks.get(sid, [])
-        # Pick deepest aether frame (excluding allocator/panic/std plumbing) for subsystem classification
-        aether_frames = [
-            fr for fr in frames
-            if "aether::" in fr["fn"] and "alloc_profile" not in fr["fn"]
-        ]
-        first_aether = aether_frames[0] if aether_frames else (frames[0] if frames else {"fn": "?", "loc": "", "raw": ""})
-        top_alloc_stacks.append(
-            {
-                "sid": sid,
-                "subsystem": classify_subsystem(" ".join(fr["raw"] for fr in aether_frames[:4])),
-                "top_fn": first_aether["fn"],
-                "top_loc": first_aether["loc"],
-                "frames": frames[:16],
-                "alloc_bytes": st["alloc_bytes"],
-                "alloc_count": st["alloc_count"],
-                "free_bytes": st["free_bytes"],
-                "free_count": st["free_count"],
-                "live_bytes_end": st["live_bytes"],
-                "live_count_end": st["live_count"],
-                "peak_bytes": st["peak_bytes"],
-                "survivor_bytes": survivors_by_stack[sid]["bytes"],
-                "survivor_count": survivors_by_stack[sid]["count"],
-            }
-        )
-
-    buckets = []
-    for i, b in enumerate(exit_info.get("buckets", [])):
-        buckets.append({"label": BUCKET_LABELS[i] if i < len(BUCKET_LABELS) else f"b{i}", **b})
-
-    # Downsample time series cleanly to <=250 points keeping local peaks.
-    if len(samples) > 250:
-        step = max(1, len(samples) // 250)
-        compact = []
-        for i in range(0, len(samples), step):
-            chunk = samples[i : i + step]
-            peak_pt = max(chunk, key=lambda x: x["live"])
-            compact.append(peak_pt)
-        if compact[-1] != samples[-1]:
-            compact.append(samples[-1])
-        samples = compact
-
-    return {
-        "meta": meta,
-        "exit": exit_info,
-        "buckets": buckets,
-        "samples": samples,
-        "top_alloc_stacks": top_alloc_stacks,
-        "survivor_total_bytes": sum(sv["sz"] for sv in survivors_raw),
-        "survivor_total_count": len(survivors_raw),
-    }
 
 
 # Lab excerpts, not a replay of the Admin gate reader. Each journal gets its

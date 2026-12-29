@@ -2,6 +2,7 @@
 import unittest
 
 from .selecao import ROOT, function, pilot
+from .system_split import cache_source, profile_source
 
 
 ACTIVITY = ROOT / "src/core/app/activity"
@@ -61,9 +62,10 @@ fn main(){
 """)
 
     def test_split_consumers_do_not_clone_whole_collector(self):
-        profile = (ACTIVITY / "system_profile.rs").read_text()
+        profile = profile_source("compatibility")
         selection = profile[profile.index("pub(super) fn platform_rules("):
                             profile.index("fn load_platform_rules(")]
+        selection += cache_source(profile_source("mod")) + "\n"
         if "fn platform_splits(" not in selection:
             selection += """
 pub(super) fn platform_splits(low_ram:bool) -> io::Result<Vec<u32>> {
@@ -115,7 +117,7 @@ fn main(){
             self.assertNotIn("?.take_splits()", text)
 
     def test_modified_manifest_never_populates_cache(self):
-        profile = (ACTIVITY / "system_profile.rs").read_text()
+        profile = profile_source("image") + profile_source("mod")
         methods = function(profile, "platform_manifest")
         if "fn with_verified_apk" in profile:
             methods += "\n" + function(profile, "with_verified_apk")
@@ -167,8 +169,8 @@ fn main(){
 """)
 
     def test_platform_permissions_are_private_to_each_user(self):
-        profile = (ACTIVITY / "system_profile.rs").read_text()
-        helpers = profile[profile.index("struct ProfileCache"):profile.index("fn load_platform_rules(")]
+        profile = profile_source("image")
+        helpers = cache_source(profile_source("mod")) + "\n"
         if "struct PermissionSource" in profile:
             helpers += profile[profile.index("pub(super) struct PermissionSource"):
                                profile.index("/// QuickCore has no staged SystemServer")]

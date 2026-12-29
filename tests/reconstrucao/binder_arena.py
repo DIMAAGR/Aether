@@ -8,8 +8,12 @@ BINDER = ROOT / "src/subsystems/android/binder"
 
 
 def arena(run):
-    source = (BINDER / "mod.rs").read_text().split("#[cfg(test)]")[0]
-    source = source[source.index("use std::{"):]
+    buffers = (BINDER / "buffers.rs").read_text().replace("use super::parcel;", "use super::{parcel,Meter};")
+    device = (BINDER / "device.rs").read_text().replace("use super::{", "use super::{Meter, ", 1)
+    source = ("mod domain { pub(crate) struct Lease; }\nmod buffers {\n" + buffers +
+              "}\nuse buffers::Receiver;\nmod device {\n" + device +
+              "impl OpenFile {pub(super) fn take_receiver(&mut self)->Receiver{self.receiver.take().unwrap()}}\n" +
+              "}\nuse device::{OpenFile,LooperCommand};\nuse std::{fs::File, io, sync::Arc,os::unix::fs::FileExt};\n")
     wipe = function((BINDER / "parcel.rs").read_text(), "wipe")
     pilot(FRESH_COUNTER + r"""
 mod subsystems { pub mod guest_abi {pub const PAGE_SIZE:usize=16384;} }
@@ -17,7 +21,7 @@ mod parcel {
 """ + wipe + r"""
 }
 use subsystems::guest_abi::PAGE_SIZE as P;
-struct Lease;
+static LOOKUPS:AtomicUsize=AtomicUsize::new(0);
 static VISITS:AtomicUsize=AtomicUsize::new(0);
 #[derive(Default)]
 struct Meter<K:Ord,V>(std::collections::BTreeMap<K,V>);
@@ -29,6 +33,10 @@ impl<K:Ord,V> std::ops::DerefMut for Meter<K,V> {
     fn deref_mut(&mut self)->&mut Self::Target {&mut self.0}
 }
 impl<K:Ord,V> Meter<K,V> {
+    fn contains_key(&self,key:&K)->bool{
+        LOOKUPS.fetch_add(1,Relaxed);
+        self.0.contains_key(key)
+    }
     fn values(&self)->impl Iterator<Item=&V>{
         self.0.values().inspect(|_|{VISITS.fetch_add(1,Relaxed);})
     }
@@ -48,7 +56,7 @@ fn open(n:usize)->Receiver {
     let file=File::options().create_new(true).read(true).write(true).open("arena").unwrap();
     let mut opened=OpenFile::default();
     opened.register_receiver_mapping(4*P,n*P,Arc::new(file));
-    opened.receiver.take().unwrap()
+    opened.take_receiver()
 }
 fn main() {
 """ + run + "\n}")

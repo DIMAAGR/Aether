@@ -191,7 +191,7 @@ fn main(){watchdog::run()}
 """)
 
     def test_subscriptions(self):
-        module = source("mod")
+        module = source("pressure")
         packet_src = counter(source("protocol"), "fn encode(&self) -> Vec<u8> {", "ENCODE")
         pilot(METER + USAGE + r"""
 mod registry {pub const MAX_ADJ:i32=1000;pub const MIN_ADJ:i32=-1000;}
@@ -242,8 +242,9 @@ fn main(){
         parse = part(reader, "pub(crate) fn parse_bool(", "// libbase ParseInt")
         settings = counter(source("settings"), "fn load(property: impl Fn(&str) -> Option<String>) -> Self {", "LOADS")
         service = (part(module, "pub struct Config", "/// A process of the session")
-                   + part(module, "struct Service {", "/// Where the pressure")
-                   + "impl Service{\n" + part(module, "    fn property(", "    /// End a process") + "}\n")
+                   + part(module, "struct Service {", "impl Service {")
+                   + part(source("supervision"), "pub fn serve(", "/// Where the pressure")
+                   + "impl Service{\n" + module[module.index("    fn property("):])
         pilot(METER + "mod android{pub mod properties{" + parse + "}}\nmod settings{\n" + settings + "}\n"
               + service + r"""
 use std::{io,time::Instant,sync::{Arc,Mutex}};

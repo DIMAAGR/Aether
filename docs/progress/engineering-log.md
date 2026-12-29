@@ -95,6 +95,18 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Review and integration over 6ffb8fe2](../research/reconstrucao/metodos_6ffb8fe2.md).** The ledger now covers 7,744 bodies. Frozen fingerprints passed. An initial test compilation caught a private method in the netd split. The corrected check passed. Migration still reports missing destinations.
+
+**2026-12-29 · [AET-245](../../tasks/245-perfil-controles.md) · [Studio and allocation reports](../research/reconstrucao/metodos_6ffb8fe2.md).** The Studio check passed with Admin and GPUI. Three groups needed 30 summaries instead of 60. The legacy reader requested 120 symbol addresses instead of 125.
+
+**2026-12-29 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Installed visual code](../research/reconstrucao/tdd_visual_code.md).** VC1–3, VR1–2 and VD1–3 passed. The parent still owns the private installation proofs.
+
+**2026-12-29 · [AET-246](../../tasks/246-bases-core.md) · [System profile staging](../research/reconstrucao/tdd_system_split.md).** The five system profile modules compile together. SP1–4 and six focused controls passed.
+
+**2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [Binder ioctl scope](../research/reconstrucao/tdd_ioctl_scope.md).** Four ioctl probes and four related controls passed. Thread exit and write_read no longer take an extra guest memory lock.
+
+**2026-12-29 · [AET-243](../../tasks/243-abi-convidada.md) · [Guest ABI and Binder receiver](../research/reconstrucao/tdd_binder_buffers.md).** A successful reservation in the fixture visited 24 entries instead of 40 and used no per-slot key searches. LMKD and netd focused checks passed.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Review and integration over 6c97e75c](../research/reconstrucao/metodos_6c97e75c.md).** Four Rust scopes account for 7,740 reviewed methods and 945 new selectors are registered. Four serial checks and frozen test fingerprints passed. The migration check still reports missing destinations.
 
 **2026-12-29 · [AET-245](../../tasks/245-perfil-controles.md) · [One-shot opening capture](../research/reconstrucao/tdd_profile_next.md).** Nine new probes and seven focused service and opening tests passed. The CLI and Settings compile. Native clicks, launcher acknowledgement and integrated costs remain open.

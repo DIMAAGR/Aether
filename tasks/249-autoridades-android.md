@@ -85,3 +85,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_delivery_frame.md). DF1–5 verificados. Recusa antes do cabeçalho e das referências, mesmas posições no fluxo e fechamento do canal após falha de continuação. Repetidos PLAN1–3, BUF2, BB1–2 e BB5. Supervisor integrado pendente.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_binder_submission.md). SUB1–3 passaram. Separação parcial, com publicação e entrega ainda em revisão.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_ioctl_scope.md). IOC1–4, SUB1–3 e FE4 passaram. Preservada a validação nas cópias.

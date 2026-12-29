@@ -29,3 +29,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_configuracao.md). Display compartilha a decodificação de três preferências. A política separa a leitura privada da decisão. Permanecem as verificações por interface e os testes de regressão autorizados apenas no fechamento.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_json_reader.md). JSON1–4, CFG1–5, ELF1–2 e RES1–4 passaram. Preservados escopos e duplicatas recusadas. Onze seleções avulsas vinculadas ao inventário, incluindo os dois perfis de recursos.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_system_split.md). Separados os cinco destinos previstos, sem modificar o bloco legado.

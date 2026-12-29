@@ -152,3 +152,5 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_50dad60e.md). Inventário do índice com 7562 decisões. Onze métodos exclusivos do checkout em complemento separado. As provas de instrumentação e a revisão das migrações seguem abertas.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_6c97e75c.md). Quatro raízes Rust com 7.740 decisões e 945 seletores cadastrados. CLI, Settings, ciclos e medições focais. Migração tem 94 origens sem destino presente e 23 parciais.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_6ffb8fe2.md). 7.744 decisões, 972 seletores, 21 redistribuições com destinos presentes, 18 parciais, 91 ausentes. Continuidade da fase 3.

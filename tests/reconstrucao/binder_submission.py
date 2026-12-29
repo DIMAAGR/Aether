@@ -6,8 +6,8 @@ from .selecao import ROOT, function, pilot
 
 
 SUBSYSTEMS = ROOT / "src/subsystems"
-PARENT = SUBSYSTEMS / "linux/binder.rs"
-SUBMISSION = PARENT.with_suffix("") / "submission.rs"
+PARENT = SUBSYSTEMS / "linux/binder/mod.rs"
+SUBMISSION = PARENT.parent / "submission.rs"
 
 
 def fixture():
