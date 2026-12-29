@@ -152,7 +152,8 @@ assert!(max_calls<=46,"{max_calls}");
         end = source.index("\n}", start)
         constants = source[source.index("const INSTALL"):source.index("pub(super) struct RemoteContext")]
         from .selecao import pilot
-        pilot(constants + r'''
+        from .unix_retire import host
+        pilot(host() + constants + r'''
 use std::{sync::Mutex,io::{self,Read,Write,ErrorKind::*},os::{fd::AsFd,unix::net::UnixStream},net::Shutdown};
 struct RemoteContext{channel:Mutex<UnixStream>}
 struct Parcel;

@@ -47,3 +47,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_signal_restore.md). Posse conservada até entrega forçada. Falha irrecuperável de restauração impede nova aquisição.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_host_reads.md). Validador reaproveita a leitura dentro da chamada. Preservadas as falhas por digest, caminho e símbolos.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_unix_retire.md). RTR1–3 verdes. Um só mecanismo de retirada definitiva de canal Unix privado, com cinco consumidores. Demais cancelamentos seguem na triagem.

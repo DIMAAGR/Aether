@@ -42,7 +42,7 @@ impl RemoteContext {
     /// Leave the domain. Whoever holds something of this participant sees it die.
     pub(in super::super) fn disconnect(&self) {
         let channel = self.channel.lock().unwrap_or_else(|e| e.into_inner());
-        Self::retire_channel(&channel);
+        crate::platforms::unix_stream::retire(&channel);
     }
 
     pub(in super::super) fn install(&self, node: ContextNode) -> Result<(), ContextError> {
@@ -462,7 +462,7 @@ impl RemoteContext {
             .and_then(|()| channel.read_exact(&mut result))
         {
             // Revokes any lease on the broker side if delivery is ambiguous.
-            Self::retire_channel(&channel);
+            crate::platforms::unix_stream::retire(&channel);
             // The real driver outlives its clients, so r1 servicemanager
             // retries a failed read forever. Without a supervisor nobody
             // would ever stop it.
@@ -491,15 +491,8 @@ impl RemoteContext {
             if result[0] != 0 && !receiving && refusal {
                 return response;
             }
-            Self::retire_channel(&channel);
+            crate::platforms::unix_stream::retire(&channel);
         }
         response
-    }
-
-    fn retire_channel(channel: &UnixStream) {
-        // After peer EOF, Darwin may reject Both and still allow a write.
-        // Shut down that direction first, before the next caller gets the lock.
-        let _ = channel.shutdown(Shutdown::Write);
-        let _ = channel.shutdown(Shutdown::Read);
     }
 }

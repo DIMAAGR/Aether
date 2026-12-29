@@ -123,21 +123,25 @@ fn policy_error(error: io::Error) -> u8 {
 
 // The supervisor serializes starts and owns the child. Each generation gets
 // a fresh Binder connection. A live child retains its original endpoint.
-fn request_artd(mut control: &UnixStream) -> io::Result<Option<UnixStream>> {
+fn request_artd(slot: &mut Option<UnixStream>) -> io::Result<Option<UnixStream>> {
+    let mut control = slot.as_ref().ok_or(io::ErrorKind::NotConnected)?;
     control.set_read_timeout(Some(Duration::from_secs(2)))?;
     control.set_write_timeout(Some(Duration::from_secs(2)))?;
     let (server, client) = UnixStream::pair()?;
     unix_rights::send_marked_file(control.as_fd(), &File::from(OwnedFd::from(client)))?;
+    // The supervisor exits on refusal. Once the endpoint has been sent, a
+    // missing or unknown reply also leaves no way to match a later request.
+    // Revoke duplicates and consume the property worker's slot before reuse.
     let mut reply = [0];
-    if let Err(error) = control.read_exact(&mut reply) {
-        let _ = control.shutdown(Shutdown::Both);
-        return Err(error);
-    }
-    match reply {
-        [1] => Ok(Some(server)),
-        [2] => Ok(None),
-        _ => Err(io::Error::other("artd launch refused")),
-    }
+    let error = match control.read_exact(&mut reply) {
+        Ok(()) if reply == [1] => return Ok(Some(server)),
+        Ok(()) if reply == [2] => return Ok(None),
+        Ok(()) => io::Error::other("artd launch refused"),
+        Err(error) => error,
+    };
+    crate::platforms::unix_stream::retire(control);
+    *slot = None;
+    Err(error)
 }
 
 #[test]
@@ -550,7 +554,7 @@ pub(crate) fn supervise_observed(
             .into_iter()
             .map(|(channel, identity)| {
                 let authority = &authority;
-                let supervisor = if matches!(identity, FixturePrincipal::ServiceManager) {
+                let mut supervisor = if matches!(identity, FixturePrincipal::ServiceManager) {
                     artd.take()
                 } else {
                     None
@@ -559,17 +563,15 @@ pub(crate) fn supervise_observed(
                     serve_participant(channel, |name, value, durable| {
                         if matches!(identity, FixturePrincipal::ServiceManager) {
                             // Only the dedicated manager channel can request this interface.
-                            let Some(control) = supervisor.as_ref() else {
-                                return 0x20;
-                            };
-                            if name != b"ctl.interface_start"
+                            if supervisor.is_none()
+                                || name != b"ctl.interface_start"
                                 || value != b"aidl/artd"
                                 || !durable
                                 || !matches!(authority.authorize_artd_start(), Ok(true))
                             {
                                 return 0x20;
                             }
-                            return match request_artd(control) {
+                            return match request_artd(&mut supervisor) {
                                 Ok(Some(endpoint)) => {
                                     scope.spawn(move || {
                                         if let Err(error) = serve(

@@ -190,3 +190,5 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_edb8dc45.md). O inventário também registra as consultas indiretas e as lacunas de macro. Provas de autorização, sessão e observação permanecem focais.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_d914a80a.md). 20 novos focais verdes, 1.427 seletores e 7.801 corpos no índice. Dois checks com avisos. Limites de aceitação por subsistema e instrumentação registrados. Fase 3 em curso.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_4dd06fba.md). 13 seletores novos, 1.440 no cadastro e 7.800 corpos no índice. Quatro checks nas duas árvores. Segunda passada por método iniciada em oito frentes. Fase 3 em curso.

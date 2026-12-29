@@ -1,24 +1,16 @@
 //! One connection owns the worker and retires a partially exchanged control frame.
+use crate::platforms::unix_stream::retire;
 use super::{
     Connection,
     profile::{command, probe, system_ui, without_disabled_changes},
 };
 use std::{
     io::{self, BufReader, Read, Write},
-    net::Shutdown,
     os::unix::net::UnixStream,
     thread,
 };
 
 const ABI: &[u8] = b"arm64-v8a"; // The only ABI admitted by the ARM64 worker.
-
-/// Darwin may reject SHUT_RDWR when a client has already sent EOF.
-/// Close the write direction first so the peer can drain the reply even
-/// while the worker slot or supervisor retains a duplicate descriptor.
-fn retire(socket: &UnixStream) {
-    let _ = socket.shutdown(Shutdown::Write);
-    let _ = socket.shutdown(Shutdown::Read);
-}
 
 fn exchange(control: &mut UnixStream, request: [u64; 4]) -> io::Result<i32> {
     let mut result = [0; 4];
@@ -121,7 +113,7 @@ impl Connection {
 
 impl Drop for Connection {
     fn drop(&mut self) {
-        let _ = self.cancel.shutdown(Shutdown::Both);
+        retire(&self.cancel);
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }

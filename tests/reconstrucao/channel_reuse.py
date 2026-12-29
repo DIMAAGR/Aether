@@ -2,6 +2,7 @@
 import unittest
 
 from .common_adapters import item
+from .unix_retire import host
 from .selecao import ROOT, pilot
 
 
@@ -19,7 +20,7 @@ def exchange(case):
     if "fn display_value<" in client:
         start = client.index("fn display_value<")
         fixed = client[start:client.index("\n}",start)+2]
-    pilot(r"""
+    pilot(host() + r"""
 use std::{io::{self,ErrorKind::*,Read,Write},net::Shutdown,
     os::{fd::{AsFd,BorrowedFd},unix::net::UnixStream},sync::Mutex,time::Duration};
 struct Parcel;

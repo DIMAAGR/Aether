@@ -4,12 +4,13 @@ use super::{
     Area, Publisher, VALUE_CAPACITY, find_property, info::PropertyInfo, persistent::Persistent,
 };
 use crate::platforms::unix_rights;
+#[cfg(test)]
+use std::net::Shutdown;
 use std::{
     borrow::Cow,
     collections::BTreeMap,
     fs::{File, OpenOptions},
     io::{self, Read, Write},
-    net::Shutdown,
     os::{
         fd::AsFd,
         unix::{fs::OpenOptionsExt, net::UnixStream},
@@ -424,8 +425,23 @@ fn read(socket: &mut UnixStream, mut bytes: &mut [u8], deadline: Instant) -> io:
         if remaining.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        socket.set_read_timeout(Some(remaining))?;
-        match socket.read(bytes) {
+        let received = match socket.set_read_timeout(Some(remaining)) {
+            Ok(()) => socket.read(bytes),
+            // Darwin may reject SO_RCVTIMEO after peer close even with a
+            // complete status queued. Both callers exclusively own this
+            // blocking data endpoint. Drain only immediately available bytes.
+            Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
+                socket.set_nonblocking(true)?;
+                let result = socket.read(bytes);
+                socket.set_nonblocking(false)?;
+                if matches!(&result, Err(e) if e.kind() == io::ErrorKind::WouldBlock) {
+                    return Err(error);
+                }
+                result
+            }
+            Err(error) => return Err(error),
+        };
+        match received {
             Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
             Ok(count) => bytes = &mut bytes[count..],
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
@@ -459,7 +475,7 @@ fn text<'a>(
     Ok(Cow::Owned(value))
 }
 
-fn serve(socket: &mut UnixStream, set: &impl Fn(&[u8], &[u8], bool) -> u32) -> io::Result<()> {
+fn serve(socket: &mut UnixStream, mut set: impl FnMut(&[u8], &[u8], bool) -> u32) -> io::Result<()> {
     let deadline = Instant::now() + TIMEOUT;
     socket.set_write_timeout(Some(TIMEOUT))?;
     let status = match number(socket, deadline) {
@@ -497,7 +513,7 @@ fn serve(socket: &mut UnixStream, set: &impl Fn(&[u8], &[u8], bool) -> u32) -> i
 /// participant. Only the newly connected Bionic endpoint is passed to the guest.
 pub(crate) fn serve_participant(
     mut control: UnixStream,
-    set: impl Fn(&[u8], &[u8], bool) -> u32,
+    mut set: impl FnMut(&[u8], &[u8], bool) -> u32,
 ) -> io::Result<()> {
     let mut request = [0];
     loop {
@@ -514,10 +530,11 @@ pub(crate) fn serve_participant(
         // close after SCM_RIGHTS can race the receiver on Darwin (short EOF).
         // This is one bounded exchange per participant. A silent client with
         // no explicit shutdown is subject to the original read deadline.
-        if let Err(error) = serve(&mut owner, &set) {
+        if let Err(error) = serve(&mut owner, &mut set) {
             // No key, value or caller data. A failed reply may follow a committed
             // write. Never replay it or tear down unrelated participants.
-            eprintln!(
+            let _ = writeln!(
+                io::stderr(),
                 "property service: connection failed kind={:?}",
                 error.kind()
             );
@@ -542,7 +559,8 @@ impl PropertyClient {
                 .map(|file| UnixStream::from(std::os::fd::OwnedFd::from(file)))
         });
         if result.is_err() {
-            let _ = self.0.shutdown(Shutdown::Both);
+            // Only a failed grant desynchronizes the reusable channel.
+            crate::platforms::unix_stream::retire(&self.0);
         }
         result
     }

@@ -7,6 +7,19 @@ use std::{
     },
 };
 
+/// Retire a private protocol stream even when another owner holds a duplicate.
+/// After peer EOF, Darwin can reject SHUT_RDWR before disabling writes. End
+/// each direction independently so a discarded frame cannot be followed by
+/// another request. Preserve the caller's original protocol or I/O error.
+///
+/// This is terminal cancellation. Guest shutdown must instead keep queued
+/// input readable and report errors through `Connected::shutdown`.
+pub(crate) fn retire(socket: &UnixStream) {
+    use std::net::Shutdown;
+    let _ = socket.shutdown(Shutdown::Write);
+    let _ = socket.shutdown(Shutdown::Read);
+}
+
 /// The reader of a blocking stream that another thread ends by `shutdown`.
 /// macOS 27.0 may leave a thread asleep in `recv` when that happens, about once
 /// in some thousand times. It always wakes one in `poll` (AET-240).

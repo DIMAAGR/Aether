@@ -323,10 +323,11 @@ fn main(){zygote::run()}
 """)
 
     def test_exchange(self):
+        from .unix_retire import implementation
         channel = production("zygote/channel")
         pilot(METER + r"""
 use std::{io::{self,Read,Write},net::Shutdown,os::unix::net::UnixStream};
-""" + function(channel,"retire") + function(channel,"exchange") + r"""
+""" + implementation() + function(channel,"exchange") + r"""
 fn main(){
     let (mut own,mut peer)=UnixStream::pair().unwrap();
     let frame=[0x12345678_abcdef01,2,3,u64::MAX];

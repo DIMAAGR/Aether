@@ -1426,3 +1426,16 @@ R249-CHN5	python	tests.reconstrucao.channel_reuse.ChannelReuse.test_disconnect	-
 R165-VSB1	python	tests.reconstrucao.vsync_balance.VsyncBalance.test_residue	-
 R165-VSB2	python	tests.reconstrucao.vsync_balance.VsyncBalance.test_lifetime	-
 R165-VSB3	python	tests.reconstrucao.vsync_balance.VsyncBalance.test_rollback	-
+R251-RTR1	python	tests.reconstrucao.unix_retire.UnixRetire.test_eof	-
+R251-RTR2	python	tests.reconstrucao.unix_retire.UnixRetire.test_write_closed	-
+R251-RTR3	python	tests.reconstrucao.unix_retire.UnixRetire.test_owners	-
+R248-ACH1	python	tests.reconstrucao.artd_channel.ArtdChannel.test_terminal_read	-
+R248-ACH2	python	tests.reconstrucao.artd_channel.ArtdChannel.test_refusal	-
+R248-ACH3	python	tests.reconstrucao.artd_channel.ArtdChannel.test_reuse	-
+R249-PCH1	python	tests.reconstrucao.property_channel.PropertyChannel.test_control_eof	-
+R249-PCH2	python	tests.reconstrucao.property_channel.PropertyChannel.test_bad_marker	-
+R249-PCH3	python	tests.reconstrucao.property_channel.PropertyChannel.test_data_reply	-
+R249-PCH4	python	tests.reconstrucao.property_channel.PropertyChannel.test_broken_log	-
+R249-PCH5	python	tests.reconstrucao.property_channel.PropertyChannel.test_deadline	-
+R249-PCH6	python	tests.reconstrucao.property_channel.PropertyChannel.test_mutable	-
+R249-PCH7	python	tests.reconstrucao.property_channel.PropertyChannel.test_unavailable_timeout	-

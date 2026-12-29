@@ -1,6 +1,8 @@
 """Owned Zygote input, registration cardinality and refusal without payload."""
 import unittest
 
+from .unix_retire import zygote_host
+
 from .admission_cost import check
 from .intent_owners import source
 from .properties_area import METER
@@ -15,12 +17,7 @@ class ZygoteDispatch(unittest.TestCase):
     def test_closed(self):
         code = f'#[path="{source("zygote")}"] mod zygote;\n' + r"""
 use std::{io::{Read,Write},net::Shutdown,os::unix::net::UnixStream,time::Duration};
-mod platforms { pub mod unix_stream {
-    pub struct Interruptible<'a>(pub &'a std::os::unix::net::UnixStream);
-    impl std::io::Read for Interruptible<'_>{
-        fn read(&mut self,b:&mut[u8])->std::io::Result<usize>{std::io::Read::read(&mut self.0,b)}
-    }
-}}
+""" + zygote_host() + r"""
 mod admission {
     #[derive(Clone,Copy)]pub struct AdmittedApp;
     impl AdmittedApp{

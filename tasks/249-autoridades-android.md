@@ -105,3 +105,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_lmkd_context.md). As decisões são renovadas a cada chave. LCX1–4, LMK4, LMK10 e PRP2 passaram.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_channel_reuse.md). CHN1–5, DF4 e BUF1 verdes. Resposta truncada e status impossível retiram o canal antes de novo envio. Recusa legítima preserva o canal.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_property_channel.md). PCH1–7 verdes. Concessão perdida retira o controle, falha de um endpoint de dados o preserva e um status já entregue é lido após o fechamento do par.

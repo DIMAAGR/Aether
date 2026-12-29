@@ -1,6 +1,8 @@
 """AET-249. Inert round trips and service lifetimes across the ownership split."""
 import unittest
 
+from .unix_retire import zygote_host
+
 from .bundle import bundle_source
 from .linux_memory import method
 from .properties_area import METER
@@ -30,14 +32,7 @@ class IntentOwners(unittest.TestCase):
     def test_zygote(self):
         pilot(f'#[path="{source("zygote")}"] mod zygote;\n' + r"""
 use std::{io::{Read,Write,ErrorKind},os::unix::net::UnixStream,time::Duration};
-mod platforms { pub mod unix_stream {
-    pub struct Interruptible<'a>(pub &'a std::os::unix::net::UnixStream);
-    impl std::io::Read for Interruptible<'_> {
-        fn read(&mut self, bytes:&mut [u8])->std::io::Result<usize>{
-            std::io::Read::read(&mut self.0,bytes)
-        }
-    }
-}}
+""" + zygote_host() + r"""
 mod admission {
     #[derive(Clone,Copy)] pub struct AdmittedApp;
     impl AdmittedApp {

@@ -12,7 +12,7 @@ IMPORTS = part(SERVICE, "use std::{", "pub(crate) struct SessionAreas") + "const
 
 
 def transport(main):
-    pilot(METER + IMPORTS + part(SERVICE, "fn read(socket:", "/// A private control stream")
+    pilot(METER + IMPORTS + "use std::net::Shutdown;\n" + part(SERVICE, "fn read(socket:", "/// A private control stream")
           + part(SERVICE, "pub(crate) struct PropertyClient", "    pub(crate) fn connect(")
           + "fn connect(&mut self)->io::Result<UnixStream>{self.0.try_clone()}\n"
           + part(SERVICE, "    /// Set a property as Bionic does.", "\n#[cfg(test)]") + main)
