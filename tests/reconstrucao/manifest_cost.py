@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from .allocations import FRESH_COUNTER
+from .allocations import FRESH_COUNTER, LIVE_COUNTER
 from .selecao import ROOT, function, pilot
 
 
@@ -71,6 +71,34 @@ def compare(samples, negatives):
 
 
 class Cost(unittest.TestCase):
+    def test_peak_during_readback(self):
+        splits = [dict(name=f"config.f{i:02}", sha256="9"*64) for i in range(64)]
+        wire = receipt(4, splits=splits)
+        pilot(LIVE_COUNTER + manifest_support() + 'const WIRE: &str = r####"' + wire + r'''"####;
+fn main() {
+    let original = Manifest::parse(WIRE.as_bytes()).unwrap();
+    let before = LIVE.load(Relaxed);
+    PEAK.store(before, Relaxed);
+    let reference = Manifest::parse(WIRE.as_bytes()).unwrap();
+    let reader_peak = PEAK.load(Relaxed) - before;
+    drop(reference);
+    assert_eq!(LIVE.load(Relaxed), before);
+
+    let details = original.details.clone().unwrap();
+    let retained = LIVE.load(Relaxed) - before;
+    PEAK.store(LIVE.load(Relaxed), Relaxed);
+    let (parsed, written) = Manifest::installed(
+        &original.package, &original.base, &original.sha256, details).unwrap();
+    let peak = PEAK.load(Relaxed) - before;
+    let overlap = retained + written.capacity() + reader_peak;
+    assert_eq!(written, WIRE);
+    assert_eq!(parsed, original);
+    println!("requested bytes: retained={retained} reader={reader_peak} overlap={overlap} peak={peak}");
+    // The writer can release at least the 64 digest strings before parsing.
+    assert!(peak + 64 * 64 <= overlap);
+}
+''')
+
     def test_optional_source(self):
         source = dict(initiating="org.start", originating=None, installing="org.store",
                       update_owner=None, package_source=5)

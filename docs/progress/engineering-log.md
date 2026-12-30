@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+2026-12-30 · [AET-247 / R247-MAN3](../research/reconstrucao/core_onda2.md#pico-na-releitura). Releasing writer inputs before mandatory readback reduced peak live requested bytes from 38,570 to 30,730 in the isolated 64-split fixture. All 17 focused tests passed. The two locked offline checks passed with 24 and 14 warnings respectively. No RSS or startup measurement.
+
 2026-12-30 · [AET-247 / R247-PUB1](../research/reconstrucao/core_onda2.md#publicação-do-recibo). First installs and updates now share receipt construction. The real reader rejected the unordered split fixture, retained as a negative control. All 16 focused tests passed with the added ordered case. Both locked offline checks passed with 24 warnings for keystore with telemetry and 14 for keystore alone. Existing formatting differences remain.
 
 2026-12-30 · [AET-247 / R247-PID1](../research/reconstrucao/core_onda2.md#identidade-da-prévia). The preview pilot counted five signature copies before and zero after across five signed scenarios. All 16 focused tests passed, including a precomputed digest mismatch. Locked offline checks passed with 24 warnings for keystore with telemetry and 14 for keystore alone. Existing formatting deltas remain unchanged. Synthetic inspections only.

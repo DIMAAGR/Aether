@@ -1,5 +1,18 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Pico na releitura
+
+30/12 · Fase 3 sobre ff9d3868. GitNexus confirmou Apks::record em write_update e publish_with_options. A fonte confirmou a chamada a Manifest::installed, que o grafo só associou a testes. Uma serialização por nova geração. O escritor possuía Details até o fim da releitura. Após fechar o objeto JSON, apenas a String de saída é necessária. Descartar Details nesse ponto libera vetores, nomes e digests antes de reconstruir o manifesto, inclusive quando o leitor recusa o resultado. Sem cache, mudança de schema, paralelismo ou remoção da releitura.
+
+- Revisão individual de Pacotes 620. 58 endereços distintos no recorte. Manter Core 260 e 261 como referências anteriores.
+- Otimização computacional com 7.840 bytes a menos no pico observado de 38.570 para 30.730. Uma execução isolada de cada versão. O leitor sozinho alcançou 23.434 bytes adicionais. O contador acompanha Layout de blocos vivos, ajusta realocações bem-sucedidas e desconta a fixture inicial. Não mede RSS, custo do alocador ou latência.
+- Duplicação de memória reduzida durante a releitura. Nenhuma segunda implementação removida.
+- Reconstrução sem transferência nova. O codec continua em environment.
+- QGK sem alteração de política ou autoridade.
+- Consumidores sem nova migração. A redução atende às duas rotas pelo escritor comum.
+- Observabilidade restrita ao contador de testes, sem alteração de Aether Traces.
+- Validação R247-MAN3 vermelha dk0koxoe e verde 0K85Pwr7 com os mesmos módulos do recorte anterior, 17 testes. Comparação de bytes, objeto e limite de pico relativo ao leitor. 1.655 IDs distintos. Checks keystore com e sem telemetry mGbgf0Ry e nJbIZNPL. Mesmas diferenças de rustfmt US3sUZGo. Reversão local retirando o descarte antecipado.
+
 ## Publicação do recibo
 
 30/12 · Fase 3 sobre e4b6aed4. Posições originais da segunda onda. GitNexus ligou silent_update_from_store a silent_update, publish_silent a install_received, write_update às duas rotas e publish_with_options ao caminho explícito. Conferidos na fonte os usos de Manifest::installed pelo Core ausentes do grafo. AET-247, sem mudança de esquema ou de autoridade.

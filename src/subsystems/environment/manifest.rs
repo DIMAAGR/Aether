@@ -288,6 +288,9 @@ impl Manifest {
             });
         }
         record.push_str("}\n");
+        // The reader rebuilds all owned fields, including every split digest.
+        // Release the writer's copy before allocating the parsed representation.
+        drop(details);
         // What is written must satisfy the reader of the next session.
         Ok((Self::parse(record.as_bytes())?, record))
     }
