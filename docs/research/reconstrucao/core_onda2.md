@@ -1,5 +1,33 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Medição e projeção APEX
+
+### Revisão individual
+
+- 166 Scope::drop limpa ACTIVE na thread local, inclusive ao sair com erro. A medição explícita termina antes da segunda consulta de uso. Uma medição aninhada continua inválida.
+- 167 pinned abre a origem e delega a conferência ao perfil de sistema por objeto.
+- 168 verified_inventory lê entries.tsv com sentinela de tamanho e compara o digest antes de interpretar linhas. Compartilhado entre visita e montagem.
+- 169 documents seleciona um diretório para compatibilidade ou permissões.
+- 170 library_documents entrega permissões antes de sysconfig numa única visita, sem intercalar os grupos.
+- 171 document_groups agrupa XML por prefixo e valida apenas os documentos selecionados. A ordem interna é a do inventário.
+- 172 Payload::tree abre a árvore sob demanda uma vez por módulo e visita. O descritor não atravessa requisições.
+- 173 row_fields verifica aridade sem vetor. O separador continua definido pelo chamador.
+- 174 module_record compara o nome com a posição esperada e entrega cinco campos emprestados.
+- 175 visit_files percorre os quatro módulos e recusa linhas de módulo excedentes. A seleção por callback evita manter todas as árvores abertas.
+- 176 visit_apks abre só arquivos APK e preserva o caminho do módulo para o consumidor.
+- 177 entries passou a append_entries na produção. Verifica tipo, rótulo, digest e igualdade dos filhos esperados e presentes. O adaptador entries de teste mantém a suíte original. A saída parcial permanece local e é descartada se a validação falhar.
+- 178 write_new cria os recibos sem sobrescrever arquivos existentes.
+- 179 replace verifica arquivo regular e vínculo único antes de truncar. A abertura difere de write_new.
+- 180 active_names produz ART seguido dos módulos fixados. Compartilhado com a projeção de pacotes.
+- 181 inventory escreve TSV e XML na mesma passagem e formata o caminho sem uma String por módulo.
+- 182 stage é chamado pelo domínio direto dentro de reuse::measure. Reconfere entradas e registros antes da publicação. A ordenação das escritas e o congelamento final ficam na montagem. Paralelizar essas operações exigiria separar resultados e preservar a ordem da publicação.
+
+### Indicadores independentes
+
+- Custo e duplicações. O texto da base é liberado após a separação. A projeção escreve em kept com capacidade inicial da base e deixa de copiar quatro textos temporários. R247-AP-BUFFERS mediu sete alocações novas antes e duas depois, sem contar realocações. R247-AP-APPEND exige duas alocações de controle numa fixture com destino reservado e verifica os bytes anteriores.
+- Arquitetura e consumidores. stage migrou para a escrita direta. Nenhuma responsabilidade nova transferida de outro subsistema, nenhuma política QGK ou configuração nova. A instrumentação existente conserva a fronteira da etapa apex.
+- Validação. Vermelhos inDr61Ny e lWOHxQ5o. aV0HmP1A passou dez pilotos. jqrgYX9U passou sete testes nativos, incluindo limpeza após erro e recusa de arquivo extra, alterado ou link. Sete provas com insumos específicos ficaram ignoradas. Formatação GhaCbD6w, mapa 9ymmdxaA e consumidores DHDp4tcc passaram. zvn59q4I mantém as 16 divergências do inventário anterior. Revisão independente e integração pendentes.
+
 ## Manifesto do regime
 
 - 162, manifest. A coleta de sessão sem lançamento visual emite o manifesto sem ofertas.

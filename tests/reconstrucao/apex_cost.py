@@ -12,7 +12,7 @@ class Apex(unittest.TestCase):
     def test_one_inventory_per_module(self):
         source = (APP / "role_apex.rs").read_text()
         start = source.index("/// Read the active role payloads")
-        functions = source[start:source.index("\nfn entries(", start)]
+        functions = source[start:source.index("\n#[cfg(test)]\nfn entries(", start)]
         if "fn library_documents(" not in functions:
             # Replay the original pair of scans before the batch adapter exists.
             functions += """
@@ -278,6 +278,31 @@ fn main(){
 
 
 class RowCost(unittest.TestCase):
+    def test_inventory_buffers(self):
+        from .allocations import FRESH_COUNTER
+        source = (APP / "role_apex.rs").read_text()
+        names = function(source, "active_names").replace("pub(super) ", "")
+        pilot(FRESH_COUNTER + r'''
+use std::fmt::Write;
+const MODULES: [&str; 4] = ["one", "two", "three", "four"];
+''' + names + function(source, "inventory") + r'''
+fn main() {
+    FRESH.store(0, Relaxed);
+    let (tsv, xml) = inventory();
+    let fresh = FRESH.load(Relaxed);
+    let mut expected = String::new();
+    let mut document = String::from("<?xml version='1.0' encoding='utf-8'?>\n<apex-info-list>");
+    for name in ["com.android.art", "one", "two", "three", "four"] {
+        let path = format!("/system/apex/{name}.apex");
+        writeln!(expected, "{name}\t352090000\t{path}").unwrap();
+        write!(document, r#"<apex-info moduleName="{name}" modulePath="{path}" preinstalledModulePath="{path}" versionCode="352090000" versionName="" isFactory="true" isActive="true" provideSharedApexLibs="false" />"#).unwrap();
+    }
+    document.push_str("</apex-info-list>");
+    assert_eq!((tsv, xml), (expected, document));
+    assert_eq!(fresh, 2, "only the two output buffers");
+}
+''')
+
     def test_fixed_module_fields(self):
         from .allocations import FRESH_COUNTER
         source = (APP / "role_apex.rs").read_text()
@@ -355,10 +380,23 @@ fn pinned(_: &File, path: &str, digest: &str) -> io::Result<()> {
 }
 const ROOT: &str = "dir\t/\t0755\t0\t0\tu:object_r:system_file:s0\t-\n";
 const FILE: &str = "file\t/f\t0644\t1\t2\tu:object_r:system_file:s0\tok";
-''' + helpers + "\n" + function(source, "entries") + r'''
+''' + helpers + "\n" + function(source, "entries") + function(source, "append_entries") + r'''
 fn main() {
     let read = |text:&str| entries(&File(true), "one", "stat", text);
 ''' + case + "\n}")
+
+    def test_append_entries(self):
+        self.entries_case(r'''
+    let text = format!("{ROOT}{FILE}");
+    let mut manifest = String::with_capacity(256);
+    manifest.push_str("base\n");
+    NAMES.set(vec![(b"f".to_vec(),false)]);
+    FRESH.store(0, Relaxed);
+    append_entries(&File(true), "one", "stat", &text, &mut manifest).unwrap();
+    let fresh = FRESH.load(Relaxed);
+    assert_eq!(manifest, "base\ndir /apex/one 0 0 0755\nfs /apex/one stat\nfile /apex/one/f ok 1 2 0644\nfs /apex/one/f stat\n");
+    assert_eq!(fresh, 2, "directory map and child list only");
+''')
 
     def test_borrowed_entries(self):
         self.entries_case(r'''

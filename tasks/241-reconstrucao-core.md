@@ -1,5 +1,9 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Medição e projeção APEX](../docs/research/reconstrucao/core_onda2.md#medição-e-projeção-apex) · 166–182. Dez pilotos e sete nativos passaram, sete casos ignorados. Sem alegação de ganho de tempo de inicialização.
+
+Plano 166–182 · Medir a geração de TSV/XML e a projeção de linhas APEX num manifesto já alocado. Remover caminhos temporários e cópias por módulo sem mover a publicação para antes da conferência completa. Preservar ordem ART e módulos, digest, rejeição de entradas adicionais e links, prioridade das permissões e duração da medição local. Reversão pelo escritor original.
+
 [Resultado 162–165](../docs/research/reconstrucao/core_onda2.md#manifesto-do-regime) · Uma alocação e zero realocações na fixture QuickCore sem ofertas. Sem medição de latência ou RAM do boot.
 
 Plano 162–165 · Medir alocações do manifesto QuickCore, escrever listas no destino com o codec JSON compartilhado, eliminar a coleta intermediária das ofertas e testar ordem de campos, perfis com e sem classificador e escape dos nomes. Preservar matriz B2 e a distinção entre serviços ausentes e transferidos. Reversão pelo formatador anterior.

@@ -121,6 +121,8 @@ R247-VOL7	lib	core::app::activity::visual::environment::reconstrucao_hold::room_
 R247-AP4	python	tests.reconstrucao.apex_cost.RowCost.test_fixed_module_fields	-
 R247-AP5	python	tests.reconstrucao.apex_cost.RowCost.test_borrowed_entries	-
 R247-AP6	python	tests.reconstrucao.apex_cost.RowCost.test_root_descriptor	-
+R247-AP-APPEND	python	tests.reconstrucao.apex_cost.RowCost.test_append_entries	-
+R247-AP-BUFFERS	python	tests.reconstrucao.apex_cost.RowCost.test_inventory_buffers	-
 R247-ICO1	python	tests.reconstrucao.icon_cost.IconCost.test_adaptive_layer	-
 R247-ICO2	python	tests.reconstrucao.icon_cost.IconCost.test_path_paints	-
 R251-FD1	python	tests.reconstrucao.rights_cost.RightsCost.test_no_inspection_slot	-

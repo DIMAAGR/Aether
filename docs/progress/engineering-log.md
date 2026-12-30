@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- [AET-241 · APEX projection](../research/reconstrucao/core_onda2.md#medição-e-projeção-apex) · The TSV/XML pilot counted two fresh allocations, down from seven. Ten pilots and seven native tests passed, seven native cases ignored.
+
 - [AET-241 · Regime manifest](../research/reconstrucao/core_onda2.md#manifesto-do-regime) · QuickCore without offers went from 10 allocations and 15 reallocations to one allocation and no reallocations. 20 native tests and 21 pilots passed, one native case ignored.
 
 - [AET-241 · User settings](../research/reconstrucao/core_onda2.md#diretório-de-configurações) · 45 native tests passed, two ignored, nine pilots passed. The original stability test is unchanged.

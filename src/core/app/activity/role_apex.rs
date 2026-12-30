@@ -156,11 +156,25 @@ pub(super) fn visit_apks(
     })
 }
 
+#[cfg(test)]
 fn entries(tree: &File, module: &str, stat: &str, text: &str) -> io::Result<String> {
+    let mut rows = String::new();
+    append_entries(tree, module, stat, text, &mut rows)?;
+    Ok(rows)
+}
+
+/// Append only to the unpublished manifest. A failed check discards the
+/// whole staging operation, including any rows already written here.
+fn append_entries(
+    tree: &File,
+    module: &str,
+    stat: &str,
+    text: &str,
+    rows: &mut String,
+) -> io::Result<()> {
     // Open only named directories from the pinned inventory. Compare complete
     // child lists as well, so additional unlisted files and links are rejected.
     let mut children: BTreeMap<&str, Vec<(&[u8], bool)>> = BTreeMap::new();
-    let mut rows = String::new();
     for line in text.lines() {
         let [kind, path, mode, uid, gid, label, digest] = row_fields(line.split('\t'))?;
         if !path.starts_with('/') || !matches!(kind, "file" | "dir") {
@@ -220,7 +234,7 @@ fn entries(tree: &File, module: &str, stat: &str, text: &str) -> io::Result<Stri
             return Err(BAD.into());
         }
     }
-    Ok(rows)
+    Ok(())
 }
 
 fn write_new(root: &File, name: &[u8], data: &str) -> io::Result<()> {
@@ -244,7 +258,7 @@ fn inventory() -> (String, String) {
     let mut tsv = String::new();
     let mut xml = String::from("<?xml version='1.0' encoding='utf-8'?>\n<apex-info-list>");
     for module in active_names() {
-        let path = format!("/system/apex/{module}.apex");
+        let path = format_args!("/system/apex/{module}.apex");
         writeln!(tsv, "{module}\t352090000\t{path}").unwrap();
         write!(xml,r#"<apex-info moduleName="{module}" modulePath="{path}" preinstalledModulePath="{path}" versionCode="352090000" versionName="" isFactory="true" isActive="true" provideSharedApexLibs="false" />"#).unwrap();
     }
@@ -282,7 +296,7 @@ pub(super) fn stage(logs: &Path) -> io::Result<app_snapshot::Projection> {
     let (tsv, xml) = inventory();
     let mut text = String::new();
     source(&session, session_files::MANIFEST_PATH)?.read_to_string(&mut text)?;
-    let mut kept = String::new();
+    let mut kept = String::with_capacity(text.len());
     let mut old = String::new();
     let mut listed = false;
     for line in text.lines() {
@@ -303,6 +317,7 @@ pub(super) fn stage(logs: &Path) -> io::Result<app_snapshot::Projection> {
             writeln!(kept, "{line}").unwrap();
         }
     }
+    drop(text);
     if !listed {
         return Err(BAD.into());
     }
@@ -322,12 +337,13 @@ pub(super) fn stage(logs: &Path) -> io::Result<app_snapshot::Projection> {
         }
         files::clone_directory(&dir, b"tree", &apex, module.as_bytes())?;
         let tree = files::open_directory(&apex, module.as_bytes())?;
-        kept.push_str(&entries(
+        append_entries(
             &tree,
             module,
             stat,
             std::str::from_utf8(&list).map_err(|_| BAD)?,
-        )?);
+            &mut kept,
+        )?;
         writeln!(
             roles,
             "{module}\t{}",
