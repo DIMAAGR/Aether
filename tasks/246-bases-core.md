@@ -24,6 +24,16 @@ Um cache geral confundiria versões. Desligar o novo leitor, recompor adaptadore
 
 ### Constantes compartilhadas · 30/12/2026
 
+#### Décima rodada
+
+O inventário soma 563 constantes em `src/core/constants`. A rodada reuniu os rótulos de APK, as raízes de confiança, as máscaras de gravidade e os valores de Binder. Linux e os serviços convertem limites pelo contrato de bytes. As representações de identidade, arquivos e telemetria respeitam as fronteiras entre módulos. Valores exclusivos de ABI, fixtures e implementações do host permanecem com seus donos.
+
+- Compilação com testes, counter-audit e telemetria aprovada em `124828.fwIGdMze`. A análise estrutural `125028.4CsT5udQ` passou de 57 dependências proibidas de constantes para zero, sem alterar a política. Ainda há 1.820 diagnósticos globais, incluindo 15 dependências proibidas em outras camadas.
+- Em `125016.oKluRpVs`, 494 testes Rust passaram, seis foram ignorados e um falhou. O teste de transações espera nomes curtos e recebe nomes completos. A mesma divergência ocorre em `125049.7Ort5FyI`, na revisão anterior a b6c45dad.
+- Em `125312.AC7JxUeQ`, 162 de 163 provas de reconstrução passaram. A divergência de hash de descriptor_owners é idêntica à da revisão de controle em `124825.Q3IfzTPU`. O teste reconstrói o literal original da chave de ativação e mantém o hash esperado.
+- A M00 autorizada parou na formatação em `124827.Ru2TW60t`. Após formatar os 100 caminhos adicionais, `125013.yOkQfpvp` parou na mesma etapa. Todos os caminhos de src restantes já constavam em `124924.pu6aHSal`, antes da refatoração. As fases seguintes não executaram. A regressão permanece aberta.
+- Context Mode processou o inventário e a comparação de formatação. Após demora prolongada do MCP, a conferência final usou recortes exatos dos recibos e RTK para os pontos de edição. O índice local passou na verificação e o GitNexus identificou 22 fluxos afetados.
+
 #### Nona rodada
 
 As 556 constantes incluem o teto de 64 MiB do arquivo de telemetria, compartilhado pelo exportador e pelo leitor do Traces. A capacidade de filas e a retenção continuam calculadas pelo tamanho de Event no contrato. O relatório padrão e a fila têm orçamentos independentes. O executável acessa quatro chaves de lançamento pela fachada da biblioteca. O Linux consome a chave de observação pelo contrato, preservando as verificações de presença e de valor em cada ponto.

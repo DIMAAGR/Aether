@@ -4,7 +4,6 @@
 //! Based on Android 15 r1 (system/memory/lmkd).
 //! Copyright (C) The Android Open Source Project, Apache License 2.0.
 
-use crate::core::constants::units::KIB;
 use super::{
     Admitted, Dying, Service, Shared, deadline,
     policy::{self, Pressure},
@@ -12,6 +11,7 @@ use super::{
     registry::{self, Kill, Process},
 };
 use crate::android::binder::refusal::note;
+use crate::core::constants::units::KIB;
 use crate::platforms::memory_pressure::{HostMemory, PressureLevel};
 use std::{
     io,

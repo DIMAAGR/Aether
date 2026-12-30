@@ -1,8 +1,8 @@
 //! Creation, removal and inspection share the descriptor-based authority.
 //! Installed probes must never call the creation or repair paths.
-use crate::core::constants::android::storage as storage_paths;
-use crate::core::constants::android::apk::BASE_APK;
 use super::*;
+use crate::core::constants::android::apk::BASE_APK;
+use crate::core::constants::android::storage as storage_paths;
 
 impl AppData<'_> {
     pub(in super::super) fn remove_stage(&self, name: &str, path: &str) -> Result<(), Failure> {
@@ -21,8 +21,7 @@ impl AppData<'_> {
     }
 
     fn remove_stage_locked(&self, name: &str) -> io::Result<()> {
-        const DATA: &str = "u:object_r:apk_data_file:s0";
-        const TEMP: &str = "u:object_r:apk_tmp_file:s0";
+        use crate::core::constants::android::storage::{APK_DATA as DATA, APK_TEMP as TEMP};
         const LIST: u32 = (1 << 1) | (1 << 4) | (1 << 18) | (1 << 28);
         const FILE: u16 = 6;
         const GETATTR_UNLINK: u32 = (1 << 4) | (1 << 11);

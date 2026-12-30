@@ -1,9 +1,9 @@
 //! Check producer authority and keep submitted buffers attached until completion.
-use crate::core::constants::android::probe as probe_ids;
+use super::*;
 use crate::core::constants::android::identity::{
     SYSTEM_APP_CONTEXT, SYSTEM_SERVER_CONTEXT, SYSTEM_UID,
 };
-use super::*;
+use crate::core::constants::android::probe as probe_ids;
 
 impl SurfaceFlinger<'_> {
     /// The last frame of the base stays on screen until the next one.

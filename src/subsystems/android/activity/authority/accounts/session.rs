@@ -1,5 +1,5 @@
-use crate::core::constants::android::parcel::INTENT_CLASS;
 use super::*;
+use crate::core::constants::android::parcel::INTENT_CLASS;
 
 impl Sessions {
     pub(in super::super) fn tell(&self, id: u64, binder: Option<u32>) {
@@ -432,9 +432,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                     return false;
                 };
                 let mut body = Reader::new(bytes);
-                let named = body
-                    .string()
-                    .is_ok_and(|class| class == INTENT_CLASS);
+                let named = body.string().is_ok_and(|class| class == INTENT_CLASS);
                 named
                     && Intent::read_activity(&mut body).is_ok_and(|intent| {
                         intent.flags & GRANTS == 0

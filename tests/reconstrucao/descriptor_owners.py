@@ -94,6 +94,10 @@ class DescriptorOwners(unittest.TestCase):
         for name in ("io", "opening", "status"):
             header, body = text(name).split("\nimpl Descriptors {\n")
             self.assertEqual(header.splitlines()[1:], ["use super::*;"])
+            if name == "io":
+                key = "crate::core::contracts::activation_trace_key()"
+                self.assertEqual(body.count(key), 1)
+                body = body.replace(key, '"AETHER_TEST_ACTIVATION_TRACE"')
             self.assertTrue(body.endswith("\n}\n"))
             sources[name] = body[:-2].replace("pub(in super::super)", "pub(super)").replace(
                 "super::super::", "super::")

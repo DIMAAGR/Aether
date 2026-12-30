@@ -1,7 +1,7 @@
+use super::*;
 use crate::core::constants::android::intent as intent_keys;
 use crate::core::constants::android::parcel as parcel_types;
 use crate::core::constants::android::parcel::INTENT_CLASS;
-use super::*;
 
 /// Builds an Android `Bundle` carrying `PackageInstaller` status extras for
 /// `IntentSender` delivery (`Intent.fillIn`).

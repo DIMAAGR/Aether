@@ -12,7 +12,7 @@ use std::{
 
 const USERS: &[u8] = b"/data/system/users";
 pub(super) const USER_STATE: &[u8] = b"/data/system/users/0";
-const MAX_BYTES: u64 = 1024 * 1024;
+const MAX_BYTES: u64 = crate::core::contracts::bytes::mebibytes(1);
 
 /// A file system_server rewrites through ResilientAtomicFile: the primary, the
 /// name the previous contents keep meanwhile, the verified copy and the mode
@@ -417,7 +417,7 @@ impl Descriptors {
                 .stream_position()
                 .map_err(|_| crate::linux::Pending("posição da fonte de sendfile"))?,
         };
-        let mut bytes = vec![0; count.min(64 * 1024) as usize];
+        let mut bytes = vec![0; count.min(crate::core::contracts::bytes::kibibytes(64)) as usize];
         let read = self.read(input, &mut bytes, Some(at), |_| true)?;
         if read <= 0 {
             return Ok(read);

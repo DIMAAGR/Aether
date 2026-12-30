@@ -1,6 +1,6 @@
 //! Read pixels only when required by the selected composition path.
-use crate::core::constants::android::memory::SHM_ALIGNMENT;
 use super::*;
+use crate::core::constants::android::memory::SHM_ALIGNMENT;
 
 impl Image {
     pub(in super::super) fn new(frame: &Frame, file: &Arc<File>) -> Self {

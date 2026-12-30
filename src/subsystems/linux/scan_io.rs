@@ -17,7 +17,9 @@ struct Counts {
 static COUNTERS: std::sync::LazyLock<[Counts; 5]> = std::sync::LazyLock::new(Default::default);
 
 pub(super) fn enable() {
-    if std::env::var_os(crate::core::contracts::TEST_ACTIVATION_TRACE).as_deref() == Some("1".as_ref()) {
+    if std::env::var_os(crate::core::contracts::activation_trace_key()).as_deref()
+        == Some("1".as_ref())
+    {
         ACTIVE.store(true, Relaxed);
     }
 }

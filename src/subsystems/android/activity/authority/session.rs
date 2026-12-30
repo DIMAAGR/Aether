@@ -1,5 +1,5 @@
-use crate::core::constants::android::permission as permission_names;
 use super::*;
+use crate::core::constants::android::permission as permission_names;
 
 impl App for HostService {
     fn change_activity(

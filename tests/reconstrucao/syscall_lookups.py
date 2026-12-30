@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import unittest
 
+from .constant_modules import UNIT_CONTRACT
 from .selecao import ROOT, pilot
 
 # A copy of an earlier revision reproduces the Red without touching the tree.
@@ -91,7 +92,7 @@ SOURCES = r"""
 def reader(case):
     body = production("file_syscalls/io.rs", "/// What one read moves", "pub(in super::super) fn private_unlink(")
     classified = "enum ReadSource" in body
-    return TABLE + r"""
+    return "mod core {" + UNIT_CONTRACT + "}" + TABLE + r"""
 impl Descriptors{
     pub fn is_file(&self,fd:i32)->bool{matches!(kind(fd),Some(File|Path))}
     pub fn readable(&self,fd:i32)->bool{kind(fd).is_some_and(|k|k!=Path)}

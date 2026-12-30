@@ -14,7 +14,7 @@ use crate::subsystems::guest_abi::iovec;
 
 const MSG_MORE: u64 = 0x8000;
 /// What one call moves through the host at a time.
-const PART: usize = 256 * 1024;
+const PART: usize = crate::core::contracts::bytes::kibibytes(256) as usize;
 
 /// `read` and `write` of a number that may be something else.
 pub(in crate::subsystems::linux) fn buffer(

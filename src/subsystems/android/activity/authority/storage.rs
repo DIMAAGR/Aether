@@ -1,7 +1,7 @@
 //! r1 StorageManagerService for the visual session: the one primary volume.
 //! The entry describes the volume and never authorizes a filesystem path.
-use crate::core::constants::android::storage as storage_paths;
 use super::*;
+use crate::core::constants::android::storage as storage_paths;
 use crate::platforms::private_files;
 
 pub(super) const DESCRIPTOR: &str = "android.os.storage.IStorageManager";

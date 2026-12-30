@@ -6,4 +6,9 @@ pub(super) mod supervision;
 pub(crate) mod telemetry;
 
 // Chave do canal de observação de ativação, inclusive sem a coleta de telemetria.
-pub(crate) use crate::core::constants::environment::TEST_ACTIVATION_TRACE;
+pub(crate) fn activation_trace_key() -> &'static std::ffi::OsStr {
+    std::ffi::OsStr::new(crate::core::constants::environment::TEST_ACTIVATION_TRACE)
+}
+
+pub(crate) mod bytes;
+pub(crate) mod guest_files;

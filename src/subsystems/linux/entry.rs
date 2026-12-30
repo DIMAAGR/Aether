@@ -30,7 +30,10 @@ fn report_abort(frame: usize) {
                 map.offset + (pc - map.range.start) as u64
             );
         }
-        if next <= at || next % 16 != 0 || next - at > 1024 * 1024 {
+        if next <= at
+            || next % 16 != 0
+            || next - at > crate::core::contracts::bytes::mebibytes(1) as usize
+        {
             break;
         }
         at = next;

@@ -1,15 +1,15 @@
 //! Android 15 r1 system/core/storaged, IStoraged.onUserStarted only.
 //! The directory is the supervisor-pinned misc_ce/0/storaged of this
 //! environment. An existing history needs a real proto reader. Never discard it.
-use crate::core::constants::android::service_log;
-use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
-use crate::core::constants::android::binder::{INTERFACE, PING};
 use super::binder::{
     Domain, FixturePrincipal, Parcel,
     host_service::{Call, HostService, NODE, Service, Stability},
     refusal,
     wire::{Reader, Writer},
 };
+use crate::core::constants::android::binder::{INTERFACE, PING};
+use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
+use crate::core::constants::android::service_log;
 use crate::platforms::private_files;
 use std::{
     fs::File,

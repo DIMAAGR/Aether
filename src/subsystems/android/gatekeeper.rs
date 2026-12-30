@@ -1,7 +1,7 @@
 //! Read-only Android 15 r1 GateKeeperProxy for a session without enrollment.
 
-use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
 use crate::core::constants::android::binder::{INTERFACE, PING};
+use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
 use crate::core::constants::android::parcel::{
     EX_SECURITY as SECURITY, EX_UNSUPPORTED_OPERATION as UNSUPPORTED,
 };

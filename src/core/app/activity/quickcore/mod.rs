@@ -1,11 +1,11 @@
 //! Own an installed session from admission through confirmed withdrawal.
 //! The caller retains the volume lease while the direct broker runs.
-use crate::core::constants::logs as log_files;
-use crate::core::constants::session as session_files;
 use super::{
     AdmittedApp, LaunchLogs, package_cache, system_profile, visual_request, volume, workspace,
 };
 use crate::android::{package, permissions::decisions::Decisions};
+use crate::core::constants::logs as log_files;
+use crate::core::constants::session as session_files;
 use crate::platforms::{session_control::SessionControl, stages};
 use std::{
     io::{self, Write},

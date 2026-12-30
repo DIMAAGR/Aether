@@ -6,6 +6,19 @@ CONSTANTS = ROOT / "src/core/constants/mod.rs"
 CORE = f'mod core {{ #[path="{CONSTANTS}"] pub mod constants; }}\n'
 
 
+# Keep the real byte units and guest paths in standalone descriptor probes.
+UNIT_CONTRACT = f'pub mod constants {{ #[path="{CONSTANTS.parent}/units/bytes.rs"] pub mod units; }} pub mod contracts {{ #[path="{ROOT}/src/core/contracts/bytes.rs"] pub mod bytes; }}'
+GUEST_CORE = f"""
+mod core {{
+    #[path="{CONSTANTS}"] pub mod constants;
+    pub mod contracts {{
+        #[path="{ROOT}/src/core/contracts/bytes.rs"] pub mod bytes;
+        #[path="{ROOT}/src/core/contracts/guest_files.rs"] pub mod guest_files;
+    }}
+}}
+"""
+
+
 def pilot(body, setup=lambda directory: None, *, features=()):
     imports = CORE
     for alias, module in (
@@ -21,4 +34,4 @@ def pilot(body, setup=lambda directory: None, *, features=()):
     ):
         if alias + "::" in body and f" as {alias};" not in body:
             imports += f"use crate::core::constants::{module} as {alias};\n"
-    compile_pilot(imports + body, setup, features=("keystore", *features))
+    compile_pilot(body + "\n" + imports, setup, features=("keystore", *features))

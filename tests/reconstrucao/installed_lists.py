@@ -2,7 +2,7 @@
 import unittest
 
 from .package_visibility import PACKAGE, PARTS, projection, region
-from .selecao import pilot
+from .constant_modules import pilot
 
 
 def source():

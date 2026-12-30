@@ -1,6 +1,6 @@
 //! Decode bounded requests and encode display replies without granting resources.
-use crate::core::constants::android::interfaces::COMPOSER_LISTENER;
 use super::*;
+use crate::core::constants::android::interfaces::COMPOSER_LISTENER;
 
 pub(super) fn display_query(node: u64, code: u32, pid: u32) -> bool {
     pid != 0

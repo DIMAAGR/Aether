@@ -6,6 +6,8 @@ import subprocess
 import tempfile
 import unittest
 
+from .constant_modules import GUEST_CORE, UNIT_CONTRACT
+
 SRC = Path(__file__).resolve().parents[2] / 'src'
 LINUX = SRC / 'subsystems/linux'
 DS = LINUX / 'descriptors'
@@ -56,7 +58,7 @@ def listing():
     kind = src[src.index('pub(super) type Listing'):src.index('pub(super) enum Backing')]
     kind = kind.rsplit('#[derive',1)[0]
     directory = (DS/'directory.rs').read_text()
-    return ALLOC + r'''
+    return GUEST_CORE + ALLOC + r'''
 use std::{sync::{Arc,LazyLock,Mutex},collections::BTreeMap,fs::File};
 const EBADF:i64=9; const EINVAL:i64=22; const EFAULT:i64=14;
 const O_PATH:u32=4;
@@ -311,7 +313,7 @@ assert_eq!(&LOG.lock().unwrap().last().unwrap()[..3],&[6,READ_PART,1]);
 
     def test_write_lookups(self):
         code=method(read(LINUX/'file_syscalls','io'),'private_write')
-        run(r'''
+        run("mod core {" + UNIT_CONTRACT + "}" + r'''
 use std::sync::{Mutex,atomic::{AtomicUsize,Ordering::Relaxed}};
 #[derive(Debug,PartialEq)] struct Pending(&'static str);
 const EBADF:i64=9;const EFAULT:i64=14;

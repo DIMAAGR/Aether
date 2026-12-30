@@ -1,8 +1,8 @@
 //! Configure adapter observation and publish session evidence after collection.
 //! Drop the command before admission so the parent keeps no remote endpoints.
+use super::*;
 use crate::core::constants::logs as log_files;
 use crate::core::constants::session as session_files;
-use super::*;
 use crate::core::services::concurrency::ObservedChild;
 
 pub(super) fn spawn(

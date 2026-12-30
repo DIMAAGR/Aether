@@ -193,7 +193,7 @@ impl Descriptors {
             return -9;
         }
         // Bound session storage before growing a file through this interface.
-        const MAX_FILE_SIZE: u64 = 1024 * 1024;
+        const MAX_FILE_SIZE: u64 = crate::core::contracts::bytes::mebibytes(1);
         let Ok(at) = (&*f.file).stream_position() else {
             return -5;
         };

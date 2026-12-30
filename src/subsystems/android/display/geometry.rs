@@ -1,6 +1,6 @@
 //! Display settings and the receipt returned to the opening owner.
-use crate::core::constants::android::window::MAX_BUFFER_EDGE;
 use super::*;
+use crate::core::constants::android::window::MAX_BUFFER_EDGE;
 
 #[cfg(any(feature = "keystore", test))]
 impl VsyncReceipt {

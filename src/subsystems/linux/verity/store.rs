@@ -9,7 +9,7 @@ use std::{
     os::{fd::AsFd, unix::fs::MetadataExt},
 };
 
-const MAX_BYTES: usize = 1024 * 1024;
+const MAX_BYTES: usize = crate::core::contracts::bytes::mebibytes(1) as usize;
 const MAX_ENTRIES: usize = 128;
 const MAX_NAME: usize = 1024;
 const MAGIC: &[u8; 8] = b"AETVRT01";

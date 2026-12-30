@@ -3,12 +3,12 @@
 //! Based on system/netd/server/{NetdNativeService,EventReporter}.cpp.
 //! Copyright (C) The Android Open Source Project, Apache License 2.0.
 
-use crate::core::constants::android::service_log;
-use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
 use crate::core::constants::android::binder::{INTERFACE, PING};
+use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
 use crate::core::constants::android::parcel::{
     EX_BAD_PARCELABLE, EX_ILLEGAL_STATE, EX_SECURITY, EX_SERVICE_SPECIFIC, EX_UNSUPPORTED_OPERATION,
 };
+use crate::core::constants::android::service_log;
 
 mod apps;
 #[cfg(feature = "keystore")]

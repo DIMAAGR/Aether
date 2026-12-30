@@ -1,7 +1,7 @@
 //! AET-135: what the client would ask if the world had changed while it waited.
 //! The real PackageManager and ActivityManager must then refuse it.
-use crate::core::constants::environment as env_keys;
 use super::*;
+use crate::core::constants::environment as env_keys;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {

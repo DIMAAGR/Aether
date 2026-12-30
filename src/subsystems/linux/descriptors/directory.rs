@@ -8,7 +8,7 @@ use crate::subsystems::linux::{
 pub(super) const SYSTEM_FRAMEWORK: &[u8] = b"/system/framework";
 const ICU_ZONES: &[u8] = b"/apex/com.android.tzdata/etc/tz/versioned/8/icu";
 /// Trust stores read every name in it.
-const TRUSTED_ROOTS: &[u8] = b"/apex/com.android.conscrypt/cacerts";
+use crate::core::contracts::guest_files::TRUSTED_ROOTS;
 const PERMISSION_NAMES: &[&[u8]] = &[b"add", b"find", b"list"];
 const ZONE_NAMES: &[&[u8]] = &[
     b"metaZones.res",

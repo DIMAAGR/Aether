@@ -1,10 +1,10 @@
 //! A separate process image for an admitted visual application. Paths come
 //! exclusively from the compiled classpath or fixed Android profile.
-use crate::core::constants::profile as profile_paths;
-use crate::core::constants::session as session_files;
 use super::*;
 use crate::android::package::dynamic_colors;
 use crate::core::app::installed_app::{INSTALLED_LIBRARIES, INSTALLED_SPLITS, PUBLIC_LIBRARIES};
+use crate::core::constants::profile as profile_paths;
+use crate::core::constants::session as session_files;
 use std::{collections::BTreeSet, os::unix::fs::PermissionsExt};
 
 const CLASSPATH: &str =

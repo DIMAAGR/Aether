@@ -128,7 +128,7 @@ impl Descriptors {
         volume: [u8; 120],
     ) -> std::io::Result<()> {
         use std::io::ErrorKind;
-        const APK: &[u8] = b"/system/framework/framework-res.apk";
+        use crate::core::contracts::guest_files::FRAMEWORK_RES_APK as APK;
         const DIGESTS: [&str; 3] = [
             // Exact APK from the locked image, independently verified with apksigner.
             "301aa36a99e84c1c9e18f3c4bb460a4d45a275472796d3746a8f2778db9dd746",
@@ -370,7 +370,7 @@ fn framework_snapshot(
     use crate::platforms::{private_files, process, unix_rights};
     use std::io::{ErrorKind, Read, Seek};
     use std::os::unix::fs::MetadataExt;
-    const LIMIT: u64 = 64 * 1024 * 1024;
+    const LIMIT: u64 = crate::core::contracts::bytes::mebibytes(64);
     let info = source.metadata()?;
     // SAFETY: geteuid reads the current effective uid without arguments.
     if directory.metadata()?.uid() != unsafe { libc::geteuid() }
@@ -391,7 +391,7 @@ fn framework_snapshot(
                 if file.metadata()?.len() != info.len() || !unix_rights::read_only_regular(&file)? {
                     return Err(ErrorKind::InvalidData.into());
                 }
-                let mut chunk = vec![0; 256 * 1024];
+                let mut chunk = vec![0; crate::core::contracts::bytes::kibibytes(256) as usize];
                 let mut remaining = info.len() as usize;
                 while remaining > 0 {
                     let length = remaining.min(chunk.len());

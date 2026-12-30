@@ -7,9 +7,8 @@ mod opening;
 use super::{Descriptors, FileResource};
 use std::{collections::BTreeSet, fs::File, io, os::unix::fs::MetadataExt, sync::Arc};
 
-pub(super) const SYSTEM: &[u8] = b"/data/system";
+pub(super) use crate::core::contracts::guest_files::{SYSTEM, SYSTEM_UID};
 pub(super) const DEVICE_ROOT: &[u8] = b"/dev";
-pub(super) const SYSTEM_UID: u32 = 1000;
 const DIRECTORY_CLASS: u16 = 8;
 pub(super) const FILE_CLASS: u16 = 6;
 // Bit positions are the reference selinuxfs permission numbers minus one.

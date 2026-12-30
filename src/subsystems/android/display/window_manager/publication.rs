@@ -1,6 +1,6 @@
 //! Publish the service and acquire session authority from the admitted process.
-use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
 use super::*;
+use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
 
 /// Called once by the authorized activity endpoint before attachment.
 /// Neither endpoint assumes the other endpoint's handle numbers.

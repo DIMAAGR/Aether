@@ -22,7 +22,7 @@ pub(in super::super) fn available(fd: i32, address: usize) -> Result<i64, Pendin
 }
 
 /// What one read moves through the host at a time.
-const READ_PART: u64 = 1024 * 1024;
+const READ_PART: u64 = crate::core::contracts::bytes::mebibytes(1);
 
 /// A longer read goes in parts. Only a file is sure to have the next one: a
 /// pipe or a socket answers with what it has, as Linux allows.
@@ -240,7 +240,7 @@ pub(in super::super) fn private_write(
     offset: Option<u64>,
 ) -> Result<i64, Pending> {
     // The kernel may write less than it was asked to.
-    const MAX_WRITE: u64 = 1024 * 1024;
+    const MAX_WRITE: u64 = crate::core::contracts::bytes::mebibytes(1);
     let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
     let document = files.writable_document(fd);

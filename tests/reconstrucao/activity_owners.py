@@ -3,7 +3,8 @@ from hashlib import sha256
 import re
 import unittest
 
-from .selecao import ROOT, pilot
+from .selecao import ROOT
+from .constant_modules import pilot
 
 ACT = ROOT / "src/subsystems/android/activity"
 
@@ -404,7 +405,7 @@ fn main(){transaction::run()}
         owner = unit(folder)
         code = unit(folder, "staging")
         acquisition = unit(folder, "acquisition")
-        decl = owner[owner.index("use std::{"):owner.index("struct Folder {")]
+        decl = "use crate::core::constants::units::GIB;\n" + owner[owner.index("use std::{"):owner.index("struct Folder {")]
         decl = decl[:decl.rfind("pub(super)")]
         methods = "\n".join(method(code, name) for name in ("create", "add_buffered", "path"))
         pilot(r'''

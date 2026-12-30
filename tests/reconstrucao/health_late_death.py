@@ -2,7 +2,7 @@
 import unittest
 
 from .health_cleanup import BASE, remote
-from .selecao import pilot
+from .constant_modules import pilot
 
 
 def program():
@@ -49,6 +49,7 @@ mod parcel {
     fn read_marker(_:BorrowedFd)->io::Result<()> { unreachable!() }
     fn write_marker(_:BorrowedFd)->io::Result<()> { unreachable!() }
     fn pipe(_:bool)->io::Result<[OwnedFd;2]> { unreachable!() }
+    use crate::core::constants::android::binder::{OBJECT_SIZE, TYPE_HANDLE};
 """ + constants + defs + core.replace("pub(in super::super)", "pub(super)") + (
         inbox[inbox.index("impl Message {"):].replace("pub(in super::super)", "pub(super)")
         .replace("crate::platforms::fd_events::pipe(false)", "pipe(false)")) + SCHEDULE

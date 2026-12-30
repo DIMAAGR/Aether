@@ -2,7 +2,8 @@
 import unittest
 
 from .allocations import FRESH_COUNTER
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 ANDROID = ROOT / "src/subsystems/android"
 PRESENTATION = ANDROID / "display/surface_flinger/presentation"
@@ -152,6 +153,7 @@ struct Refresh;
 impl Refresh{const DEFAULT:Self=Self; fn period(&self)->i64{16_666_667}}
 mod sf{pub mod presentation{
  use super::super::*;
+ use crate::core::constants::android::interfaces::COMPOSER_LISTENER;
  const INTERFACE_HEADER:u32=0x5359_5354;
  const TYPE_HANDLE:u32=0x7368_2a85;
  const TYPE_BINDER:u32=0x7362_2a85;

@@ -1,12 +1,12 @@
 //! The WebView of the app: which package it is, and the way to its pages
 //! (AET-226). `WebViewUpdateServiceImpl` and the messages of `android::web`.
-use crate::core::constants::android::permission as permission_names;
 use super::*;
 use crate::android::{
     facades::WEB_UPDATE_NODE,
     package::authority::GET_PACKAGE_INFO,
     web::{self, Piece, provider},
 };
+use crate::core::constants::android::permission as permission_names;
 
 pub(crate) const UPDATE_DESCRIPTOR: &str = "android.webkit.IWebViewUpdateService";
 const NOTIFY_RELRO_CREATION_COMPLETED: u32 = 1;

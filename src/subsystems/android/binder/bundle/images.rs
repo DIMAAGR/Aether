@@ -1,6 +1,6 @@
 //! Remove only bitmap spans. Other metadata remains byte-for-byte opaque.
-use crate::core::constants::android::parcel as parcel_types;
 use super::*;
+use crate::core::constants::android::parcel as parcel_types;
 
 /// `MediaMetadata` as a typed object without its pictures. Their pixels are in
 /// memory of the app, which does not go along, and a reader would fail on them.

@@ -1,9 +1,9 @@
 //! Aether Traces for the IHealth notification gate. The session owner
 //! grants one append-only output at worker startup. The reader has no route
 //! back into IHealth and no way to register a callback through this journal.
-use crate::core::constants::logs as log_files;
 use super::*;
 use crate::android::health::{self, Observation};
+use crate::core::constants::logs as log_files;
 
 /// Bind the trace to the existing session file before spawn. In particular
 /// the worker never resolves a path supplied by a caller or by an APK.

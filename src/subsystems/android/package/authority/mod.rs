@@ -1180,7 +1180,7 @@ mod tests {
             // Bundle length, magic and an opaque body with the reference.
             w.i32(32).i32(0x4c44_4e42).i32(1);
             for _ in 0..7 {
-                w.i32(0x7368_2a85);
+                w.i32(crate::core::constants::android::binder::TYPE_HANDLE as i32);
             }
             w.i32(0).i32(-1).i64(0x1_0000).i32(0);
             w.bytes

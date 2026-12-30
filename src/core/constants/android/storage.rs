@@ -35,3 +35,7 @@ pub(crate) const CONFIG_SETTINGS: &str = "settings_config.xml";
 /// Limite por arquivo XML de configurações do usuário.
 #[cfg(feature = "keystore")]
 pub(crate) const MAX_SETTINGS_XML: usize = crate::core::constants::units::MIB as usize;
+
+pub(crate) const APK_DATA: &str = "u:object_r:apk_data_file:s0";
+pub(crate) const APK_TEMP: &str = "u:object_r:apk_tmp_file:s0";
+pub(crate) const TRUSTED_ROOTS: &str = "/apex/com.android.conscrypt/cacerts";

@@ -1,5 +1,5 @@
-use crate::core::constants::android::identity::SHELL_PACKAGE;
 use super::*;
+use crate::core::constants::android::identity::SHELL_PACKAGE;
 
 impl<A: App> ActivityAuthority<'_, A> {
     /// The process has its thread: bind it.

@@ -1,6 +1,6 @@
 //! Observe routes only for jobs and subscriptions, retaining one watch per messenger.
-use crate::core::constants::android::permission as permission_names;
 use super::*;
+use crate::core::constants::android::permission as permission_names;
 
 impl Networks {
     /// Look at the Mac again. A new way out is a new network.

@@ -6,7 +6,13 @@
 use crate::platforms::private_files::{self, Entry};
 use std::{fs::File, io};
 
-pub(crate) use crate::core::constants::android::storage::INODE_ATTRIBUTE as ATTRIBUTE;
+use crate::core::constants::android::storage::INODE_ATTRIBUTE as ATTRIBUTE;
+
+/// Even malformed guest metadata disqualifies a host-only file.
+pub(crate) fn has_guest_metadata(file: &File) -> io::Result<bool> {
+    Ok(private_files::attribute(file, ATTRIBUTE)?.is_some())
+}
+
 const DELETED: &str = "==deleted==";
 /// The names deleted_name makes, as a regex of one component. The sandbox
 /// matcher has no interval operator, so the 32 digits are spelled out.

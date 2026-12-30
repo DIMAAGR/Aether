@@ -1,6 +1,6 @@
 //! Read and commit the verified settings replicas while the lease is held.
-use crate::core::constants::android::storage as storage_paths;
 use super::*;
+use crate::core::constants::android::storage as storage_paths;
 
 /// The bytes that `packages.xml` and its reserve copy agree on.
 pub(in super::super) fn package_records(volume: &File, owner: [u8; 16]) -> io::Result<Vec<u8>> {

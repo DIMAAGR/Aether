@@ -1,10 +1,10 @@
 //! Per-boot files for the signed hosted profile. Installation never exposes
 //! the graphics HAL and provisioning has no preview surface.
-use crate::core::constants::units::KIB;
+use super::*;
 use crate::core::constants::android::storage as storage_paths;
 use crate::core::constants::profile as profile_paths;
 use crate::core::constants::session as session_files;
-use super::*;
+use crate::core::constants::units::KIB;
 use app_snapshot::{relative, source};
 use private_files as files;
 use std::collections::BTreeSet;

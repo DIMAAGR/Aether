@@ -2,20 +2,20 @@
 //! PermissionController decides it: `PermissionMapping` for the groups,
 //! `GrantPermissionsViewModel` and the `GrantBehavior` of each group for what
 //! needs a prompt. One prompt covers one group.
-use crate::core::constants::android::permission as permission_names;
 use super::{AppState, Permissions, decisions::Decision, decisions::Decisions, package_name};
+use crate::core::constants::android::permission as permission_names;
 
 pub(super) const S: i32 = 31;
 pub(super) const T: i32 = 33;
 const U: i32 = 34;
-pub(super) use crate::core::constants::android::permission::SCHEDULE_EXACT_ALARM as EXACT_ALARM;
-pub(crate) use crate::core::constants::android::permission::MANAGE_EXTERNAL_STORAGE as ALL_FILES;
-pub(crate) use crate::core::constants::android::permission::REQUEST_INSTALL_PACKAGES as INSTALL_PACKAGES;
-/// What an app declares to be eligible for the store role (ADR 117).
-pub(crate) use crate::core::constants::android::permission::INSTALL_PACKAGES as STORE;
-pub(crate) use crate::core::constants::android::permission::REQUEST_IGNORE_BATTERY_OPTIMIZATIONS as BATTERY_OPTIMIZATIONS;
 use crate::core::constants::android::permission::ACCESS_COARSE_LOCATION as COARSE;
 use crate::core::constants::android::permission::ACCESS_FINE_LOCATION as FINE;
+/// What an app declares to be eligible for the store role (ADR 117).
+pub(crate) use crate::core::constants::android::permission::INSTALL_PACKAGES as STORE;
+pub(crate) use crate::core::constants::android::permission::MANAGE_EXTERNAL_STORAGE as ALL_FILES;
+pub(crate) use crate::core::constants::android::permission::REQUEST_IGNORE_BATTERY_OPTIMIZATIONS as BATTERY_OPTIMIZATIONS;
+pub(crate) use crate::core::constants::android::permission::REQUEST_INSTALL_PACKAGES as INSTALL_PACKAGES;
+pub(super) use crate::core::constants::android::permission::SCHEDULE_EXACT_ALARM as EXACT_ALARM;
 
 /// One question to the user and the permissions its answer covers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -96,8 +96,7 @@ fn background(permission: &str) -> bool {
 fn partial(permission: &str) -> bool {
     matches!(
         permission,
-        permission_names::READ_MEDIA_VISUAL_USER_SELECTED
-            | permission_names::ACCESS_MEDIA_LOCATION
+        permission_names::READ_MEDIA_VISUAL_USER_SELECTED | permission_names::ACCESS_MEDIA_LOCATION
     )
 }
 

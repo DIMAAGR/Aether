@@ -1,5 +1,5 @@
-use crate::core::constants::android::apk as apk_entries;
 use super::*;
+use crate::core::constants::android::apk as apk_entries;
 
 impl Folder {
     pub(super) fn create(parent: &Path) -> io::Result<Self> {

@@ -1,8 +1,8 @@
 //! Keep extraction and executable ranges separate from eligibility decisions.
-use crate::core::constants::android::apk::ARM64_ABI;
 use super::super::inventory::native_abi;
 use super::super::{ApkError, ErrorKind, LIBRARY_ALIGNMENT, MAX_ENTRY_SIZE, MAX_TOTAL_EXTRACTED};
 use super::Budget;
+use crate::core::constants::android::apk::ARM64_ABI;
 use crate::shared::algorithms::digest::sha256_hex;
 use crate::shared::codecs::zip::{Method, ZipArchive};
 use crate::subsystems::execution::elf::CodeRange;

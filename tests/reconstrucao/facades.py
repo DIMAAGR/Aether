@@ -2,7 +2,8 @@
 import unittest
 
 from .account_choice import counter, part
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 from .wire_text import HARNESS
 
 
@@ -36,7 +37,9 @@ def example(module, case, dispatch=False):
         account = part(facade, "            (ACCOUNT_NODE, _) =>", "            (node, _) if node >= FIRST_ABSENT_NODE")
         notify = part(facade, "            (CONTENT_NODE, content::NOTIFY)", "            (INPUT_NODE, REGISTER_INPUT_DEVICES_CHANGED_LISTENER)")
         body += DISPATCH + prefix + account + notify + "_=>unreachable!()}Ok(reply.bytes)}}\n"
-    pilot(body + "mod " + module + "{\n" + source + "\n" + case + "\n}fn main(){" + module + "::run()}")
+    diagnostic = "fn note(args: std::fmt::Arguments<'_>) { eprintln!(\"{args}\"); }"
+    pilot(body + "mod " + module + "{\n" + source + "\n" + diagnostic + "\n"
+          + case + "\n}fn main(){" + module + "::run()}")
 
 
 FIXTURE = r"""

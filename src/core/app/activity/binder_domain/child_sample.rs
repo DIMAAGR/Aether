@@ -1,6 +1,6 @@
 //! Transition-only observations for children owned by the hosted supervisor.
-use crate::core::constants::logs as log_files;
 use super::*;
+use crate::core::constants::logs as log_files;
 use crate::core::contracts::diagnostic_event::ChildEvent;
 use std::fmt::Write as _;
 

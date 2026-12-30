@@ -1,7 +1,7 @@
 //! Binder request and reply format. The shared creation path in the parent
 //! owns the private receipt, independent of the Binder reply status.
-use crate::core::constants::android::storage as storage_paths;
 use super::*;
+use crate::core::constants::android::storage as storage_paths;
 
 impl Failure {
     fn exception(exception: i32, message: impl Into<String>) -> Self {

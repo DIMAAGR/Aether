@@ -1,6 +1,6 @@
 //! Serve the admitted display and drain pending events without extending the grant.
-use crate::core::constants::units::NANOS_PER_SECOND;
 use super::*;
+use crate::core::constants::units::NANOS_PER_SECOND;
 
 pub(crate) fn serve(
     channel: UnixStream,

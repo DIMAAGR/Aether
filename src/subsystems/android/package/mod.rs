@@ -239,8 +239,10 @@ pub use manifest::{ActivityDeclaration, Manifest};
 #[cfg(feature = "keystore")]
 use crate::core::constants::android::apk::{self as apk_limits, MANIFEST_ENTRY, RESOURCES_ENTRY};
 pub use crate::core::constants::android::apk::{
-    LIBRARY_ALIGNMENT, MAX_APK_SIZE, MAX_ENTRY_SIZE, MAX_MANIFEST_SIZE, MAX_TOTAL_EXTRACTED,
+    LIBRARY_ALIGNMENT, MAX_ENTRY_SIZE, MAX_MANIFEST_SIZE, MAX_TOTAL_EXTRACTED,
 };
+/// Maximum size accepted by the package reader, including container imports.
+pub const MAX_APK_SIZE: u64 = apk_limits::MAX_APK_SIZE;
 use crate::core::constants::android::manifest::{ICON, LABEL};
 
 #[cfg(test)]

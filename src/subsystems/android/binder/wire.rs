@@ -224,8 +224,12 @@ impl<'a> Reader<'a> {
         let cookie = self.i64()? as u64;
         let _stability = self.i32()?;
         match (kind, node, cookie, listed) {
-            (0x7362_2a85, 0, 0, _) => Ok(None),
-            (0x7362_2a85, _, _, true) if node != 0 && node == cookie => Ok(Some(node)),
+            (crate::core::constants::android::binder::TYPE_BINDER, 0, 0, _) => Ok(None),
+            (crate::core::constants::android::binder::TYPE_BINDER, _, _, true)
+                if node != 0 && node == cookie =>
+            {
+                Ok(Some(node))
+            }
             _ => Err(invalid()),
         }
     }
@@ -300,7 +304,11 @@ pub(crate) struct Writer {
 impl Writer {
     /// writeStrongBinder(null) has no object offset and undeclared stability.
     pub(crate) fn null_binder(&mut self) {
-        self.i32(0x7362_2a85).i32(0).i64(0).i64(0).i32(0);
+        self.i32(crate::core::constants::android::binder::TYPE_BINDER as i32)
+            .i32(0)
+            .i64(0)
+            .i64(0)
+            .i32(0);
     }
 
     pub(crate) fn handle(&mut self, offsets: &mut Vec<u64>, handle: u32) {

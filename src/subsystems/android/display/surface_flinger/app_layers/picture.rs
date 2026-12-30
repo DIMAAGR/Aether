@@ -1,6 +1,6 @@
 //! Choose direct, remote, GPU or memory composition for the latched tree.
-use crate::core::constants::android::memory::SHM_ALIGNMENT;
 use super::*;
+use crate::core::constants::android::memory::SHM_ALIGNMENT;
 
 impl AppLayers {
     /// What the uppermost image of the app shows in the middle of its window,

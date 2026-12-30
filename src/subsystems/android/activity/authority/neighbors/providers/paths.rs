@@ -1,5 +1,5 @@
-use crate::core::constants::android::content as content_types;
 use super::*;
+use crate::core::constants::android::content as content_types;
 
 pub(in super::super) fn authority_of(uri: &str) -> Option<&str> {
     // A user before the name belongs to another profile.

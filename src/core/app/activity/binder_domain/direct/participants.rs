@@ -1,8 +1,8 @@
 //! Prepare the in-process topology and join its policy and broker owners.
 //! The parent keeps the client endpoints until it can launch the session.
-use crate::core::constants::logs as log_files;
-use crate::core::constants::environment as env_keys;
 use super::*;
+use crate::core::constants::environment as env_keys;
+use crate::core::constants::logs as log_files;
 
 impl Direct {
     pub(super) fn prepare(
@@ -92,7 +92,9 @@ impl Direct {
         })?;
         let control = if trace || measure {
             Some(binder::SessionControl::Observe {
-                output: trace.then(|| log(logs, log_files::AUTHORITY_STDERR)).transpose()?,
+                output: trace
+                    .then(|| log(logs, log_files::AUTHORITY_STDERR))
+                    .transpose()?,
                 startup: measure.then(|| log(logs, log_files::STARTUP)).transpose()?,
                 count: std::env::var_os(env_keys::BINDER_COUNT).as_deref() == Some("1".as_ref()),
             })

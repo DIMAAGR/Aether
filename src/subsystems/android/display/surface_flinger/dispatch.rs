@@ -1,9 +1,9 @@
 //! Route Binder objects and events to the corresponding session resource.
-use crate::core::constants::android::probe as probe_ids;
+use super::*;
 use crate::core::constants::android::identity::{
     SYSTEM_APP_CONTEXT, SYSTEM_SERVER_CONTEXT, SYSTEM_UID,
 };
-use super::*;
+use crate::core::constants::android::probe as probe_ids;
 
 impl SurfaceFlinger<'_> {
     pub(super) fn event_call(&mut self, call: &Call<'_>) -> Result<Parcel, i32> {
@@ -100,8 +100,7 @@ impl SurfaceFlinger<'_> {
         let server = call.uid == SYSTEM_UID && call.security_context == SYSTEM_SERVER_CONTEXT;
         let probe = call.uid == probe_ids::HOME_UID
             && call.security_context == probe_ids::HOME_CONTEXT
-            || call.uid == probe_ids::APP_UID
-                && call.security_context == probe_ids::APP_CONTEXT;
+            || call.uid == probe_ids::APP_UID && call.security_context == probe_ids::APP_CONTEXT;
         if !server && !home && !probe {
             return Err(EX_SECURITY);
         }
@@ -259,7 +258,12 @@ impl SurfaceFlinger<'_> {
                     push_binder(&mut reply, &mut offsets, DISPLAY_TOKEN);
                 } else {
                     // Nullable IBinder, no object offset for a null reference.
-                    reply.i32(0x7362_2a85).i32(0).i64(0).i64(0).i32(0);
+                    reply
+                        .i32(crate::core::constants::android::binder::TYPE_BINDER as i32)
+                        .i32(0)
+                        .i64(0)
+                        .i64(0)
+                        .i32(0);
                 }
             }
             (ROOT, CREATE_CONNECTION) => {

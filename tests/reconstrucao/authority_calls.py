@@ -1,10 +1,15 @@
 """Operation-local counters. No Binder, filesystem or live Android process."""
 import unittest
 
+from .private_directory import creation_helpers
 from .allocations import FRESH_COUNTER
 from .linux_memory import method
-from .selecao import ROOT, pilot
-from .private_directory import creation_helpers
+from .selecao import ROOT
+from .constant_modules import pilot as compile_case
+
+
+def pilot(body):
+    compile_case(body + "\nuse crate::core::constants::{units::KIB,android::version::UPSIDE_DOWN_CAKE};")
 
 ANDROID = ROOT / "src/subsystems/android"
 

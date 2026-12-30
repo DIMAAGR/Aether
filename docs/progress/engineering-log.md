@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 30 Dec 2026 · [AET-246 guest files, units and Binder](../../tasks/246-bases-core.md#décima-rodada) · Cargo check passed. No forbidden dependencies on Core constants remain. 494 Rust tests and 162 reconstruction checks passed, six Rust tests were ignored and two failures reproduced on the original revision. M00 stopped at the existing formatting check.
+
 [QuickCore binding](../research/reconstrucao/paralelismo_quickcore.md). Ten focused tests passed. The private-volume candidate presented four frames with 170.22 ms of actual overlap. The serial control stalled after one frame. No end-to-end speedup established.
 
 - 30 Dec 2026 · [AET-246 telemetry and launch keys](../../tasks/246-bases-core.md#nona-rodada) · The exporter and Traces reader share the 64 MiB ceiling. All 43 focused runtime tests, 81 admin tests and 72 reconstruction cases passed.

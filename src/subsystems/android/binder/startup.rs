@@ -1,7 +1,7 @@
 //! First successful dispatch of each visual launch transaction. Observations
 //! carry no parcel fields and grant no authority to the worker.
-use crate::core::constants::units::NANOS_PER_SECOND;
 use super::{FixturePrincipal, parcel::Endpoint, wire::Reader};
+use crate::core::constants::units::NANOS_PER_SECOND;
 use crate::{
     android::activity::{
         authority::{ATTACH_APPLICATION, FINISH_ATTACH_APPLICATION},

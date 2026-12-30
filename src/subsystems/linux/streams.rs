@@ -12,7 +12,7 @@ use crate::platforms::memory::copy;
 use crate::subsystems::guest_abi::iovec;
 
 const MAX_IOVECS: u64 = iovec::MAX_IOVECS as u64;
-const MAX_WRITE_SIZE: usize = 1024 * 1024;
+const MAX_WRITE_SIZE: usize = crate::core::contracts::bytes::mebibytes(1) as usize;
 
 pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
     let [fd, address, count, ..] = args;

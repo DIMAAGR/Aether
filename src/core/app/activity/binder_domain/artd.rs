@@ -1,8 +1,8 @@
 //! Only Binder's authorized activation channel can start a generation.
+use super::*;
+use crate::core::constants::environment as env_keys;
 use crate::core::constants::profile as profile_paths;
 use crate::core::constants::session as session_files;
-use crate::core::constants::environment as env_keys;
-use super::*;
 use crate::core::contracts::diagnostic_event::{ArtdPhase, ChildEvent};
 use std::{ffi::OsString, path::PathBuf, time::Instant};
 
@@ -133,7 +133,10 @@ impl Supervisor {
             .env(env_keys::TEST_SESSION_PROPERTIES, self.logs.join("session"))
             .env("AETHER_TEST_ARTD_DATA", self.store.join("data"))
             .env(env_keys::TEST_TETHERING_APEX, "1")
-            .env(env_keys::TEST_ROLE_APEX, self.logs.join(session_files::ROLE_APEX));
+            .env(
+                env_keys::TEST_ROLE_APEX,
+                self.logs.join(session_files::ROLE_APEX),
+            );
         app_worker::confine(&mut command, &profile)?;
         command
             .stdin(Stdio::piped())

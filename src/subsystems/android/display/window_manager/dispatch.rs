@@ -1,6 +1,6 @@
 //! Route control and session calls, then release grants on withdrawal or death.
-use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
 use super::*;
+use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
 
 impl<'a, A: App> WindowManager<'a, A> {
     fn dispatch(

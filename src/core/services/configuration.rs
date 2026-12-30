@@ -51,7 +51,8 @@ mod declaration {
     }
 
     impl Declaration {
-        pub(in crate::core) const LIMIT: usize = 16 * 1024;
+        pub(in crate::core) const LIMIT: usize =
+            crate::core::contracts::bytes::kibibytes(16) as usize;
 
         /// `{"schema":"1.0","automation":{"disposable":true,"environments":["ci"],
         /// "signers":["<sha256>"]},"tools":{"dev":["<sha256>"]}}`. Every other

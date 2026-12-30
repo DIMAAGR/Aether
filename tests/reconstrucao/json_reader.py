@@ -2,6 +2,7 @@
 import re
 import unittest
 
+from .constant_modules import UNIT_CONTRACT
 from .selecao import ROOT, pilot
 from .wire_text import HARNESS
 
@@ -33,6 +34,7 @@ mod shared { pub mod codecs { pub mod json {
 """ + json + """
 }}}
 mod core {
+""" + UNIT_CONTRACT + """
 pub mod foundation { pub mod identity {
 """ + identity + """
 } }

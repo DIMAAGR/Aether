@@ -1,11 +1,11 @@
 //! Product entry point for the fixed hosted topology. The fixture harness has
 //! a broader role vocabulary and cannot authorize observation of this session.
-use crate::core::constants::environment as env_keys;
 use super::gate_trace::append;
 use super::{
     layout::{Layout, Mode, PROPERTIES},
     *,
 };
+use crate::core::constants::environment as env_keys;
 use crate::{android::suspend_blocker::Observation, linux::ActivityLaunch};
 
 #[path = "broker_trace.rs"]

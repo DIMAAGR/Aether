@@ -2,6 +2,7 @@
 import re
 import unittest
 
+from .constant_modules import CORE
 from .selecao import ROOT, function, pilot
 
 
@@ -28,12 +29,14 @@ def fixture():
         re.search(r"^    pub\(crate\) fn " + name + r"\b.*?^    }", android, re.M | re.S).group()
         for name in ("file_offset", "withhold")
     )
-    return (STUBS + constants + "\n" + function(android, "valid_transaction_flags")
+    return (CORE + STUBS + constants + "\n" + function(android, "valid_transaction_flags")
             + "\nimpl Parcel {\n" + methods + "\n}\n" + function(parent, "u64_field")
             + "\nmod submission {\n" + child + "\n}\nuse submission::{submit_parcel, refused_reply};\n")
 
 
 STUBS = r"""
+use crate::core::constants::units::KIB;
+use crate::core::constants::android::binder::{OBJECT_SIZE, TYPE_BINDER, TYPE_HANDLE, TYPE_FD};
 use std::{io::{self,ErrorKind},sync::{Arc,Mutex},cell::RefCell};
 const EFAULT:i64=14;
 const EACCES:i64=13;

@@ -1,7 +1,7 @@
 //! Live detection and redacted summaries of failures in the guest.
-use crate::core::constants::logs as log_files;
-use crate::core::constants::environment as env_keys;
 use super::*;
+use crate::core::constants::environment as env_keys;
+use crate::core::constants::logs as log_files;
 
 pub(super) fn fatal_kind(line: &str) -> Option<&'static str> {
     let mut fields = line.split_ascii_whitespace();

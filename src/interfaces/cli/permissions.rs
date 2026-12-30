@@ -7,7 +7,7 @@ use std::io;
 
 const DECIDE: &str = "aether permission <allow|deny|reset> <pacote> <permissão...>";
 
-const NOTICES: &str = "android.permission.POST_NOTIFICATIONS";
+use aether::activity::POST_NOTIFICATIONS as NOTICES;
 
 fn optional(text: Option<&str>) -> String {
     text.map_or_else(|| "null".into(), quoted)

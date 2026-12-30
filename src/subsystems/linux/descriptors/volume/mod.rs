@@ -37,7 +37,7 @@ const ROOT: &[u8] = b"/data/";
 // The reference binds the credential storage of the first user here.
 const USER_BIND: (&[u8], &[u8]) = (b"user/0", b"data");
 
-const UID: u32 = 1000;
+use crate::core::contracts::guest_files::SYSTEM_UID as UID;
 // What ZygoteInit gives system_server.
 const GROUPS: [u32; 26] = [
     1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1018, 1021, 1023, 1024, 1032, 1065,
@@ -377,8 +377,7 @@ impl Volume {
 }
 
 /// The mount point itself.
-const APK_DATA: &str = "u:object_r:apk_data_file:s0";
-const APK_TEMP: &str = "u:object_r:apk_tmp_file:s0";
+use crate::core::contracts::guest_files::{APK_DATA, APK_TEMP};
 
 fn split_last(path: &[u8]) -> Option<(&[u8], &[u8])> {
     let slash = path.iter().rposition(|b| *b == b'/')?;

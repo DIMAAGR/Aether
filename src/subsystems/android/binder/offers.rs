@@ -1,11 +1,11 @@
 //! One session-local wakeup for the package consumer. A queued registration
 //! is only a scheduling hint. The consumer must acquire both actual proxies.
-#[cfg(feature = "keystore")]
-use crate::core::constants::units::NANOS_PER_SECOND;
-use crate::core::constants::environment as env_keys;
+use super::{FixturePrincipal, Parcel, parcel::Endpoint, wire::Reader};
 use crate::core::constants::android::binder::TYPE_BINDER;
 use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
-use super::{FixturePrincipal, Parcel, parcel::Endpoint, wire::Reader};
+use crate::core::constants::environment as env_keys;
+#[cfg(feature = "keystore")]
+use crate::core::constants::units::NANOS_PER_SECOND;
 use std::{io::Write, os::unix::net::UnixStream, sync::Mutex};
 
 pub(super) struct Offer {

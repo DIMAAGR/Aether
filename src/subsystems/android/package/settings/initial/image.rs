@@ -1,13 +1,12 @@
 //! Read and allocate the reviewed system image for a fresh scan. The
 //! caller owns publication and decides when to supply split permissions.
-use crate::core::constants::profile as profile_paths;
-use crate::core::constants::android::apk::{ARM64_ABI, FRAMEWORK_RES_APK};
-use crate::core::constants::android::identity::{SHELL_UID, SYSTEM_UID};
-use crate::core::constants::android::identity::{
-    FUSED_LOCATION_PACKAGE, SETTINGS_PACKAGE, SHELL_PACKAGE,
-    SHELL_SHARED_USER, SYSTEM_SHARED_USER,
-};
 use super::*;
+use crate::core::constants::android::apk::{ARM64_ABI, FRAMEWORK_RES_APK};
+use crate::core::constants::android::identity::{
+    FUSED_LOCATION_PACKAGE, SETTINGS_PACKAGE, SHELL_PACKAGE, SHELL_SHARED_USER, SYSTEM_SHARED_USER,
+};
+use crate::core::constants::android::identity::{SHELL_UID, SYSTEM_UID};
+use crate::core::constants::profile as profile_paths;
 
 impl ImageApk {
     pub(crate) fn parse(path: &str, bytes: Vec<u8>, modified_ms: i64) -> io::Result<Self> {
@@ -75,7 +74,11 @@ fn image_entry<'a>(apk: &'a ImageApk, platform: Option<&[u8]>) -> io::Result<Sca
         let partition = dir
             .strip_prefix(profile_paths::SYSTEM_PREFIX)
             .or_else(|| dir.strip_prefix("/product/"))
-            .or_else(|| dir.strip_prefix(profile_paths::APEX_PREFIX)?.split_once('/').map(|(_, p)| p))
+            .or_else(|| {
+                dir.strip_prefix(profile_paths::APEX_PREFIX)?
+                    .split_once('/')
+                    .map(|(_, p)| p)
+            })
             .ok_or(bad)?;
         let (kind, leaf) = partition.split_once('/').ok_or(bad)?;
         if !matches!(kind, "app" | "priv-app") || leaf.contains('/') {
@@ -130,18 +133,13 @@ pub(super) fn allocate<'a>(
             return Err(bad.into());
         }
         let id = match (m.package.as_str(), m.shared_user_id.as_deref()) {
-            (
-                "android" | SETTINGS_PACKAGE | FUSED_LOCATION_PACKAGE,
-                Some(SYSTEM_SHARED_USER),
-            ) => SYSTEM_UID,
+            ("android" | SETTINGS_PACKAGE | FUSED_LOCATION_PACKAGE, Some(SYSTEM_SHARED_USER)) => {
+                SYSTEM_UID
+            }
             (SHELL_PACKAGE, Some(SHELL_SHARED_USER)) => SHELL_UID,
-            (
-                "android"
-                | SETTINGS_PACKAGE
-                | FUSED_LOCATION_PACKAGE
-                | SHELL_PACKAGE,
-                _,
-            ) => return Err(bad.into()),
+            ("android" | SETTINGS_PACKAGE | FUSED_LOCATION_PACKAGE | SHELL_PACKAGE, _) => {
+                return Err(bad.into());
+            }
             (name, None) if manifest::is_package_name(name) => ordinary.next().ok_or(bad)?,
             _ => return Err(bad.into()),
         };

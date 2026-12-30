@@ -1,13 +1,13 @@
 //! Android 15 r1 packages/modules/DnsResolver/{DnsResolverService.cpp,
 //! binder/android/net/IDnsResolver.aidl}. Apache-2.0.
 //! Binder availability has no bearing on reachability or DNS configuration.
-use crate::core::constants::android::service_log;
-use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
-use crate::core::constants::android::binder::PING;
 use super::{
     Call, EX_BAD_PARCELABLE, EX_SECURITY, EX_UNSUPPORTED_OPERATION, HostClient, HostService,
     Parcel, Reader, Stability, Writer, io, refusal,
 };
+use crate::core::constants::android::binder::PING;
+use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
+use crate::core::constants::android::service_log;
 
 const NAME: &str = "dnsresolver";
 const DESCRIPTOR: &str = "android.net.IDnsResolver";

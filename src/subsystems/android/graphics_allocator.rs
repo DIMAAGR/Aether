@@ -1,15 +1,15 @@
 //! Android 15 IAllocator v2, single-buffer shared CPU producer profile.
 //! The supervisor grants one private Binder channel after a graphical producer is admitted.
 
-use crate::core::constants::android::probe as probe_ids;
-use crate::core::constants::android::memory::SHM_ALIGNMENT;
-use crate::core::constants::android::window::MAX_BUFFER_EDGE;
-use crate::core::constants::android::identity::{SYSTEM_APP_CONTEXT, SYSTEM_UID};
 use crate::core::constants::android::binder::{INTERFACE, INTERFACE_HASH, INTERFACE_VERSION, PING};
+use crate::core::constants::android::identity::{SYSTEM_APP_CONTEXT, SYSTEM_UID};
+use crate::core::constants::android::memory::SHM_ALIGNMENT;
 use crate::core::constants::android::parcel::{
     EX_BAD_PARCELABLE as BAD_PARCEL, EX_SECURITY as SECURITY,
     EX_UNSUPPORTED_OPERATION as UNSUPPORTED,
 };
+use crate::core::constants::android::probe as probe_ids;
+use crate::core::constants::android::window::MAX_BUFFER_EDGE;
 use crate::core::constants::units::MIB;
 
 use super::binder::{

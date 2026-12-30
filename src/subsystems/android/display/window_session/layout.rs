@@ -1,6 +1,6 @@
 //! Reconcile the requested surface and produce the synchronous reply when required.
-use crate::core::constants::android::window::MAX_BUFFER_EDGE;
 use super::*;
+use crate::core::constants::android::window::MAX_BUFFER_EDGE;
 
 impl<'a, A: App> WindowSessions<'a, A> {
     pub(super) fn relayout(

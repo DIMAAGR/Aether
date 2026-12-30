@@ -61,7 +61,7 @@ pub(in crate::subsystems::linux) fn pair(args: [u64; 6]) -> Result<i64, Pending>
 }
 
 // The first app uid, Process.FIRST_APPLICATION_UID.
-const FIRST_APPLICATION_UID: u32 = 10000;
+use crate::core::contracts::guest_files::at_or_above_app_uid;
 
 /// Whether the process is of an app, and whether it holds INTERNET.
 fn app_network() -> Option<bool> {
@@ -73,7 +73,7 @@ pub(super) fn app_network_of(files: &Descriptors) -> Option<bool> {
 }
 
 pub(super) fn app_grant(uid: u32, granted: bool) -> Option<bool> {
-    (uid % 100_000 >= FIRST_APPLICATION_UID).then_some(granted)
+    at_or_above_app_uid(uid).then_some(granted)
 }
 
 /// What `__sys_socket` and the policy of `untrusted_app` answer before the

@@ -5,9 +5,9 @@
 //! manifests alone. Keep their pin traversal and file checks together without
 //! sharing an open session directory or mutable permission state.
 
+use crate::core::constants::android::apk::FRAMEWORK_RES_APK;
 use crate::core::constants::android::identity as package_names;
 use crate::core::constants::profile as profile_paths;
-use crate::core::constants::android::apk::FRAMEWORK_RES_APK;
 use crate::core::constants::units::MIB;
 
 use super::*;

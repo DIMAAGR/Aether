@@ -1,7 +1,7 @@
 //! Parcels, referências e filas de entrega do domínio Binder experimental.
 
-use crate::core::constants::android::memory::SHM_ALIGNMENT;
 use crate::core::constants::android::binder::{OBJECT_SIZE, TYPE_BINDER, TYPE_HANDLE};
+use crate::core::constants::android::memory::SHM_ALIGNMENT;
 use crate::core::constants::units::KIB;
 
 mod codec;

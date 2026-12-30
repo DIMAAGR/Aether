@@ -1,7 +1,7 @@
 //! Installation and first-unlock stabilization share the same volume lease.
 //! Only Prepare can be retried. Each snapshot rechecks the owner and user.
-use crate::core::constants::android::storage as storage_paths;
 use super::{LaunchLogs, Phase, identity, private_files, session, verify_owner, volume};
+use crate::core::constants::android::storage as storage_paths;
 use std::{fs::File, io, os::unix::fs::MetadataExt, path::Path};
 
 pub(super) fn user_directory(volume: &File) -> io::Result<File> {

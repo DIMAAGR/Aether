@@ -55,19 +55,20 @@ const DOCUMENT_LOG: &[u8] = b"/data/system_ce/0/appsearch/icing/document_dir/doc
 const DOCUMENT_LOG_HEADER: u64 = 256;
 // DocumentStore uses a 384 KiB budget per DynamicTrieKeyMapper.
 // Nodes, nexts and suffixes each reserve one third before growing.
-const ARRAY_BYTES: u64 = 128 * 1024;
+const ARRAY_BYTES: u64 = crate::core::contracts::bytes::kibibytes(128);
 const PAGE: u64 = crate::subsystems::linux::PAGE_SIZE as u64;
 
 // LiteIndexOptions of Icing r1 and the reference's default
 // IcingOptionsConfig.DEFAULT_INDEX_MERGE_SIZE. TermIdHitPair is nine bytes.
-const LITE_MERGE_BYTES: u64 = 1024 * 1024;
+const LITE_MERGE_BYTES: u64 = crate::core::contracts::bytes::mebibytes(1);
 const LITE_HIT_CAPACITY: u64 = 2 * (LITE_MERGE_BYTES / 9 + (u16::MAX as u64 / 5) * 10);
 const HIT_BUFFER: &[u8] = b"/data/system_ce/0/appsearch/icing/index_dir/idx/lite.hb";
 const HIT_HEADER_BYTES: u64 = 24;
 const HIT_BYTES: u64 = 9 * LITE_HIT_CAPACITY;
 const HIT_MAX_FILE: u64 = (PAGE + HIT_BYTES).next_multiple_of(GROW_ELEMENTS * 9);
 const LITE_NODE_BYTES: u64 = 2 * LITE_HIT_CAPACITY * 4;
-const LITE_SUFFIX_BYTES: u64 = (1024 * 1024 * LITE_HIT_CAPACITY) / (100 * 1024);
+const LITE_SUFFIX_BYTES: u64 = (crate::core::contracts::bytes::mebibytes(1) * LITE_HIT_CAPACITY)
+    / (crate::core::contracts::bytes::kibibytes(100));
 const GROW_ELEMENTS: u64 = 1 << 14; // IcingArrayStorage::kGrowElts
 // MainIndex::Init uses the default r1 IcingDynamicTrie::Options with
 // kExplicitFlush. The arrays are private, while the header is shared.
@@ -188,7 +189,7 @@ fn trie_file(path: &[u8]) -> Option<TrieFile> {
     }
 }
 
-const LABEL: &str = "u:object_r:system_data_file:s0";
+use crate::core::contracts::guest_files::SYSTEM_DATA as LABEL;
 const EBUSY: i64 = -16;
 // An app index may grow to 64 regions (about 260 thousand WAL frames).
 const APP_INDEX_BYTES: u64 = 64 * RECOVERY_INDEX_BYTES;
@@ -301,7 +302,7 @@ impl Volume {
         let metadata = file.metadata().map_err(host)?;
         let key = (metadata.dev(), metadata.ino());
         let id = Identity::of(file).map_err(host)?;
-        if std::env::var_os(crate::core::contracts::TEST_ACTIVATION_TRACE).is_some() {
+        if std::env::var_os(crate::core::contracts::activation_trace_key()).is_some() {
             eprintln!(
                 "recovery-index: bytes={} links={} mode={:o} owner={} label={} binding={}",
                 metadata.len(),
@@ -450,9 +451,7 @@ impl Volume {
             || meta.nlink() != 1
             || meta.mode() & 0o077 != 0
             || meta.uid() != root.metadata().map_err(host)?.uid()
-            || private_files::attribute(&file, crate::android::inode::ATTRIBUTE)
-                .map_err(host)?
-                .is_some()
+            || crate::android::inode::has_guest_metadata(&file).map_err(host)?
         {
             return Err(EACCES);
         }
@@ -587,7 +586,9 @@ impl Descriptors {
         number: i32,
     ) -> Option<MappingSource> {
         let descriptor = self.opened.get(&number)?;
-        if descriptor.name == PATH && std::env::var_os(crate::core::contracts::TEST_ACTIVATION_TRACE).is_some() {
+        if descriptor.name == PATH
+            && std::env::var_os(crate::core::contracts::activation_trace_key()).is_some()
+        {
             eprintln!(
                 "recovery-index: descriptor flags={:x} granted={}",
                 descriptor.status_flags,
@@ -621,7 +622,7 @@ impl Descriptors {
             volume.index_lease(&descriptor.name, resource)
         }
         .inspect_err(|errno| {
-            if std::env::var_os(crate::core::contracts::TEST_ACTIVATION_TRACE).is_some() {
+            if std::env::var_os(crate::core::contracts::activation_trace_key()).is_some() {
                 eprintln!("recovery-index: rejected errno={errno}");
             }
         })

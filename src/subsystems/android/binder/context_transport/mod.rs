@@ -1,7 +1,5 @@
 //! Transporte privado da posse do contexto Binder entre workers supervisionados.
 
-#[cfg(feature = "keystore")]
-use crate::core::constants::environment as env_keys;
 use super::{
     ContextError, ContextNode, FixturePrincipal, STRONG, WEAK,
     domain::{AdmittedProcess, Authority, Lease},
@@ -9,6 +7,8 @@ use super::{
         self, ACCEPT_FDS, Caller, Delivery, Endpoint, Message, ONE_WAY, Parcel, ReceivedParcel,
     },
 };
+#[cfg(feature = "keystore")]
+use crate::core::constants::environment as env_keys;
 use crate::{
     platforms::{process, process_identity::ProcessIdentity, unix_rights},
     subsystems::android::{

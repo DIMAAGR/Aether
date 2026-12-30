@@ -1,8 +1,8 @@
 //! The part of `/data` that init and vold prepare before installd starts, for
 //! the only user of the session. Owner, mode and label as the pinned reference
 //! lists them.
-use crate::core::constants::android::storage as storage_paths;
 use super::storage::Directory;
+use crate::core::constants::android::storage as storage_paths;
 use crate::subsystems::android::inode::Identity;
 use std::io;
 

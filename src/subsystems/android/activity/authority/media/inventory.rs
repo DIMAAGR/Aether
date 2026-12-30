@@ -1,5 +1,5 @@
-use crate::core::constants::android::content as content_types;
 use super::*;
+use crate::core::constants::android::content as content_types;
 
 impl Access {
     fn sees(self, item: &Item) -> bool {

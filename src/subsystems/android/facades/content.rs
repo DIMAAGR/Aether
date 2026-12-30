@@ -2,8 +2,8 @@
 //! DeviceConfig multiplexes listeners in-process. The sole provider cannot
 //! change beneath this session, so only Binder lifetime needs to be retained.
 //! The media and the providers of the apps do change, and their observers hear.
-use crate::core::constants::android::content as content_types;
 use super::*;
+use crate::core::constants::android::content as content_types;
 
 /// The system or secure table of the settings provider, or one key of it. That provider is
 /// exported and readable, so r1 lets any app observe it. TextKeyListener
@@ -126,7 +126,9 @@ pub(crate) fn named(call: &Call<'_>) -> io::Result<Vec<String>> {
 }
 
 fn authority(uri: &str) -> &str {
-    let name = uri.strip_prefix(content_types::URI_PREFIX).unwrap_or_default();
+    let name = uri
+        .strip_prefix(content_types::URI_PREFIX)
+        .unwrap_or_default();
     name.split(['/', '?', '#']).next().unwrap_or_default()
 }
 

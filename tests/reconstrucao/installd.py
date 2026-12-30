@@ -161,6 +161,7 @@ fn main(){
         pilot(METER + IDENTITY + r"""
 use std::io;
 use crate::core::constants::android::identity::FIRST_APPLICATION_UID as FIRST_APP;
+use crate::core::constants::android::identity::LAST_APPLICATION_UID as LAST_APP;
 const EPERM:i32=1;
 static OPENS:AtomicUsize=AtomicUsize::new(0);
 static CREATES:AtomicUsize=AtomicUsize::new(0);

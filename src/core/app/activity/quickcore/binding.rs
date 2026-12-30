@@ -1,8 +1,5 @@
 //! Build a worker from the admitted package and its checked installation.
 //! Only the subsequent release may commit the pending first use.
-use crate::core::constants::android::properties as property_keys;
-#[cfg(feature = "counter-audit")]
-use crate::core::constants::environment as env_keys;
 use super::super::{
     Window, app_components, app_documents, app_languages, app_worker, catalog, visual,
 };
@@ -11,6 +8,9 @@ use super::{
     package_cache, system_profile, uptime_millis, visual_request, volume,
 };
 use crate::android::package::parcel_info::ApplicationInfo;
+use crate::core::constants::android::properties as property_keys;
+#[cfg(feature = "counter-audit")]
+use crate::core::constants::environment as env_keys;
 use crate::platforms::stages::timed_result;
 
 pub(super) fn prepare<'a>(

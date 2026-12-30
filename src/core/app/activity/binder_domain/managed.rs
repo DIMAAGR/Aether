@@ -1,10 +1,10 @@
 //! One SystemServer per hosted session. The operation and descriptor set are
 //! frozen before the adapter can request startup.
+use super::*;
+use crate::core::constants::environment as env_keys;
 use crate::core::constants::logs as log_files;
 use crate::core::constants::profile as profile_paths;
 use crate::core::constants::session as session_files;
-use crate::core::constants::environment as env_keys;
-use super::*;
 use crate::core::contracts::diagnostic_event::ChildEvent;
 use std::{
     os::unix::fs::DirBuilderExt,
@@ -373,7 +373,9 @@ impl Server {
         let mut reader = matches!(step, Step::Select(_))
             .then(|| log_reader(&logs, "managed.stdout", &output))
             .transpose()?;
-        command.stdout(output).stderr(log(&logs, log_files::MANAGED_STDERR)?);
+        command
+            .stdout(output)
+            .stderr(log(&logs, log_files::MANAGED_STDERR)?);
         binding.checked(&store)?;
         let mut child = Running(command.spawn()?);
         drop(command);

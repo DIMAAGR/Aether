@@ -1,7 +1,7 @@
 //! The private shell worker receives only its Binder client, package inputs
 //! and an independent read-only property projection. No volume FD crosses.
-use crate::core::constants::environment as env_keys;
 use super::*;
+use crate::core::constants::environment as env_keys;
 use crate::core::contracts::diagnostic_event::ChildEvent;
 use std::{
     io::{Seek, SeekFrom},

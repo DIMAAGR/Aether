@@ -205,11 +205,11 @@ pub(super) fn system_ui(args: &[String]) -> Option<[u64; 4]> {
     let mut request = [0; 4];
     request[0] = sequence(seq)?;
     let mut fields = data.strip_prefix("--pkg-data-info-map=")?.split(',');
-    for (slot, name) in request[1..].iter_mut().zip([
-        "android",
-        SETTINGS_PACKAGE,
-        FUSED_LOCATION_PACKAGE,
-    ]) {
+    for (slot, name) in
+        request[1..]
+            .iter_mut()
+            .zip(["android", SETTINGS_PACKAGE, FUSED_LOCATION_PACKAGE])
+    {
         if fields.next()? != name || fields.next()? != "null" {
             return None;
         }

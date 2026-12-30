@@ -406,7 +406,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
             if args[4] == 0 {
                 space.copy_encoded_string(args[1] as usize, args[2] as usize, args[3] as usize)
-            } else if args[3] <= 1024 * 1024 {
+            } else if args[3] <= crate::core::contracts::bytes::mebibytes(1) {
                 space.copy_string_bytes(args[1] as usize, args[2] as usize, args[3] as usize, false)
             } else {
                 Ok(-22)
@@ -459,7 +459,8 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         173 => Ok(i64::from(std::os::unix::process::parent_id())),
         129 => {
             let uid = FILES.lock().unwrap_or_else(|e| e.into_inner()).guest_uid();
-            super::signals::kill(args, uid % 100_000 >= 10_000)
+            use crate::core::contracts::guest_files::at_or_above_app_uid;
+            super::signals::kill(args, at_or_above_app_uid(uid))
         }
         // getuid, geteuid, getgid and getegid: the primary group of an app and
         // of the system is its uid.

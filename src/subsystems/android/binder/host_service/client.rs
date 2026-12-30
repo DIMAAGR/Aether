@@ -1,6 +1,6 @@
 //! The caller owns the receive slot even while answering a nested request.
-use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
 use super::*;
+use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
 use std::io::Write as _;
 
 impl HostClient {

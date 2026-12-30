@@ -5,7 +5,7 @@
 use crate::platforms::legacy_digest;
 use std::{collections::BTreeMap, io};
 
-pub(crate) const DIRECTORY: &str = "/apex/com.android.conscrypt/cacerts";
+pub(crate) use crate::core::constants::android::storage::TRUSTED_ROOTS as DIRECTORY;
 /// Where native code has looked since before the module of Conscrypt.
 pub(crate) const SYSTEM_DIRECTORY: &str = "/system/etc/security/cacerts";
 const HOST_ROOTS: &str = "/etc/ssl/cert.pem";

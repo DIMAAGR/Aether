@@ -76,7 +76,12 @@ pub(super) fn set_time_zone(logs: &Path) -> io::Result<()> {
     rows.insert_str(position, &format!("{prefix}{} 0 0\n", sha256_hex(&area)));
     rows.push_str(ALIAS);
     private_files::publish(&dir, ZONE.as_bytes(), &area, true)?;
-    private_files::publish(&root, session_files::MANIFEST_NAME.as_bytes(), rows.as_bytes(), true)?;
+    private_files::publish(
+        &root,
+        session_files::MANIFEST_NAME.as_bytes(),
+        rows.as_bytes(),
+        true,
+    )?;
     Ok(())
 }
 

@@ -73,7 +73,12 @@ impl Persistent {
         let staged: std::collections::BTreeMap<_, _> = self
             .records
             .iter()
-            .filter_map(|(name, value)| Some((name.strip_prefix(property_keys::NEXT_BOOT_PREFIX)?, value.as_str())))
+            .filter_map(|(name, value)| {
+                Some((
+                    name.strip_prefix(property_keys::NEXT_BOOT_PREFIX)?,
+                    value.as_str(),
+                ))
+            })
             .collect();
         self.records.iter().filter_map(move |(name, value)| {
             if let Some(target) = name.strip_prefix(property_keys::NEXT_BOOT_PREFIX) {

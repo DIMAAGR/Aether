@@ -1,6 +1,5 @@
 //! A full ZIP parse precedes both the outline and streamed inspection.
 //! An outline alone is insufficient to admit DEX or native code.
-use crate::core::constants::android::apk::{ARM64_ABI, RESOURCES_ENTRY};
 #[cfg(feature = "keystore")]
 use super::super::Outline;
 use super::super::inventory::{KNOWN_ABIS, dex_order, native_abi};
@@ -9,6 +8,7 @@ use super::super::{
     MAX_TOTAL_EXTRACTED, Manifest, NativeLibrary, dex, manifest,
 };
 use super::{Budget, MANIFEST};
+use crate::core::constants::android::apk::{ARM64_ABI, RESOURCES_ENTRY};
 use crate::shared::algorithms::digest::sha256_hex;
 use crate::shared::codecs::zip::{Method, ZipArchive};
 

@@ -1,6 +1,6 @@
 //! Keep lookup, publication and reference rollback together for each domain.
-use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
 use super::*;
+use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
 
 impl HeldHandle<'_> {
     pub(crate) fn handle(&self) -> u32 {

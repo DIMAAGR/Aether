@@ -1,10 +1,10 @@
 //! Per-display authority for the accepted input scene, focus and channel lifetime.
 //! WMS still decides Activity placement. Only the compositor owns submitted frames.
-use crate::core::constants::android::probe as probe_ids;
 use super::{
     DisplayConfiguration, scene,
     window_focus::{Focus, WindowFocus},
 };
+use crate::core::constants::android::probe as probe_ids;
 use crate::subsystems::android::binder::host_service::{HeldHandle, HostService};
 use std::collections::BTreeMap;
 

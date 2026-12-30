@@ -1,5 +1,5 @@
-use crate::core::constants::profile as profile_paths;
 use super::*;
+use crate::core::constants::profile as profile_paths;
 
 /// A fresh image has no previous package to migrate.
 /// Library, process and application property declarations do not enter

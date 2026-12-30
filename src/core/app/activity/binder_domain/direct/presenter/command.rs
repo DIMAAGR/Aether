@@ -1,6 +1,6 @@
 //! Select and configure the window and only its permitted channels.
-use crate::core::constants::environment as env_keys;
 use super::*;
+use crate::core::constants::environment as env_keys;
 
 fn title(app: AdmittedApp) -> String {
     if let Some(fixture) = app.fixture() {

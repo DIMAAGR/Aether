@@ -47,9 +47,9 @@ const REASON_MINIMUM_LATENCY: i32 = 9;
 
 const JOB_INFO: &str = "android.app.job.JobInfo";
 const COMPONENT: &str = "android.content.ComponentName";
+use crate::core::constants::android::permission::ACCESS_NETWORK_STATE as NETWORK_STATE;
 use crate::core::constants::android::permission::BIND_JOB_SERVICE;
 use crate::core::constants::android::permission::RECEIVE_BOOT_COMPLETED as BOOT_COMPLETED;
-use crate::core::constants::android::permission::ACCESS_NETWORK_STATE as NETWORK_STATE;
 
 const CONSTRAINT_DEVICE_IDLE: i32 = 1 << 2;
 const FLAG_EXPEDITED: i32 = 1 << 4;

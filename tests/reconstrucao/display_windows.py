@@ -5,7 +5,8 @@ import unittest
 from .allocations import FRESH_COUNTER
 from .display_scene import DISPLAY, exercise
 from .display_split import module, source, split
-from .selecao import function, pilot
+from .selecao import function
+from .constant_modules import pilot
 from .switch_cost import method
 
 
@@ -142,6 +143,7 @@ fn main(){
         pilot(WIRE + r'''
 use std::io;
 use wire::{Reader,Writer,Binder};
+use crate::core::constants::android::{identity::SYSTEM_UID,selinux::SYSTEM_SERVER_CONTEXT};
 mod android{pub mod binder{pub mod wire{pub(crate) use crate::wire::Binder;}}}
 #[derive(Clone,Copy)]struct DisplayConfiguration;
 struct Layout;

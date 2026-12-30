@@ -1,10 +1,10 @@
 //! Fixed role APEX profile. The laboratory checks the protobuf exports and
 //! signing identities before freezing the input hashes in role_apex.lock.
 //! Any change, including revocation, requires repeating that verification.
-use crate::core::constants::units::MIB;
+use super::*;
 use crate::core::constants::profile as profile_paths;
 use crate::core::constants::session as session_files;
-use super::*;
+use crate::core::constants::units::MIB;
 use app_snapshot::source;
 use private_files as files;
 use std::collections::BTreeMap;

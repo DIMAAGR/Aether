@@ -139,6 +139,7 @@ pub(super) mod visual;
 mod visual_request;
 mod volume;
 pub use crate::android::permissions::decisions::Decision;
+pub use crate::core::constants::android::permission::POST_NOTIFICATIONS;
 pub use regime::Regime;
 pub use crate::subsystems::environment::ManifestInstallSource;
 #[cfg(feature = "telemetry")]

@@ -2,7 +2,8 @@
 import unittest
 
 from .account_choice import part
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 BINDER = ROOT / "src/subsystems/android/binder"
 

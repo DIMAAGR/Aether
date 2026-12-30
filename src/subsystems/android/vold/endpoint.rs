@@ -1,8 +1,8 @@
 //! A single Binder receiver serializes listener changes, resets and volume events.
-use crate::core::constants::android::service_log;
-use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
-use crate::core::constants::android::binder::{INTERFACE, PING};
 use super::*;
+use crate::core::constants::android::binder::{INTERFACE, PING};
+use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
+use crate::core::constants::android::service_log;
 
 struct Vold<'a> {
     user_zero_serial: Option<i32>,

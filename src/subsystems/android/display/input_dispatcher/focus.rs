@@ -1,6 +1,6 @@
 //! Focus transitions order gesture cancellation before the focus event.
-use crate::core::constants::units::NANOS_PER_SECOND;
 use super::*;
+use crate::core::constants::units::NANOS_PER_SECOND;
 
 impl Connection {
     pub(crate) fn new(channel: PacketStream) -> Self {

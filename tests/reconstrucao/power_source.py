@@ -1,7 +1,8 @@
 """R249-POWER. Count typed property lookups and check the actual HealthInfo writer."""
 import unittest
 
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 
 def check(body):
@@ -63,7 +64,7 @@ mod platforms {pub mod power_source {
           + data + "\nimpl PowerSource {\n" + read.replace("    fn from_properties", "    pub(crate) fn from_properties")
           + function(source, "percent") + "\n}}\n"
           + "mod subsystems {pub mod android {pub mod binder {pub mod wire {\n"
-          + "\n".join(line for line in wire.splitlines() if "const TYPE_HANDLE:" in line or "const INTERFACE_HEADER:" in line)
+          + "\n".join(line for line in wire.splitlines() if "use crate::core::constants::android::binder::TYPE_HANDLE;" in line or "const INTERFACE_HEADER:" in line)
           + "\n" + writer + "\n}}}}\nmod info {\n" + info + r'''
 }
 use platforms::power_source::PowerSource;

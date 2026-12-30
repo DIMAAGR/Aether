@@ -61,7 +61,7 @@ use removal::{remove, storage_of};
 const PLACE: &str = "Library/Application Support/Aether/Applications";
 /// Work in progress inside the managed folder, never listed as an app.
 const INSTALLING: &str = ".install-";
-pub(super) const REMOVING: &str = ".remove-";
+pub(super) use crate::core::constants::session::REMOVE_PREFIX as REMOVING;
 
 fn invalid(reason: impl std::fmt::Display) -> io::Error {
     io::Error::new(

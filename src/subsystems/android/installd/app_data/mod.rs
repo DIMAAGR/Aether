@@ -24,9 +24,9 @@ pub(super) const STORAGE_CE: i32 = 2;
 const STORAGE_SDK: i32 = 8;
 const FORCE: i32 = 1 << 13;
 
+use crate::core::constants::android::identity::LAST_APPLICATION_UID as LAST_APP;
 use crate::core::constants::android::identity::PER_USER_RANGE as USER_RANGE;
 use crate::core::constants::android::identity::SYSTEM_UID as AID_SYSTEM;
-use crate::core::constants::android::identity::LAST_APPLICATION_UID as LAST_APP;
 const FIRST_CACHE_GID: u32 = 20_000;
 const FIRST_SHARED_GID: u32 = 50_000;
 

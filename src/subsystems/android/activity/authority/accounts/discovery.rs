@@ -1,5 +1,5 @@
-use crate::core::constants::android::parcel::ACCOUNT_CLASS;
 use super::*;
+use crate::core::constants::android::parcel::ACCOUNT_CLASS;
 
 /// A Bundle with `KEY_ACCOUNTS`.
 fn account_list(account_type: &str, names: &[(String, i32)]) -> PrivateExtras {

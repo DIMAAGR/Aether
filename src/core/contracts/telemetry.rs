@@ -2,9 +2,11 @@
 //! operações. Apenas metadados estáticos do produto entram no catálogo.
 
 use crate::core::constants::telemetry as budget;
-pub(crate) use crate::core::constants::telemetry::{
-    DEFAULT_REPORT_BYTES, MAX_DURATION, TRACE_REPORT_BYTES,
-};
+use std::time::Duration;
+
+pub(crate) const DEFAULT_REPORT_BYTES: usize = budget::DEFAULT_REPORT_BYTES as usize;
+pub(crate) const TRACE_REPORT_BYTES: usize = budget::TRACE_REPORT_BYTES as usize;
+pub(crate) const MAX_DURATION: Duration = Duration::from_secs(budget::MAX_DURATION_SECS);
 
 pub(crate) const MAX_EXPORT: usize = budget::MAX_TRACE_BYTES as usize;
 pub(crate) const MAX_EVENTS: usize = budget::QUEUE_BYTES / size_of::<Event>();

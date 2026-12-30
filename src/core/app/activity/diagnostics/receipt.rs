@@ -1,8 +1,8 @@
 //! Final checks after worker collection. Check fatal diagnostics even
 //! when a change of session allows a partial presentation receipt.
-use crate::core::constants::logs as log_files;
 use super::guest::{fatal_kind, java_failure_context, pending_syscall};
 use super::*;
+use crate::core::constants::logs as log_files;
 
 /// How a direct session without an error ended.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -86,7 +86,11 @@ pub(super) fn check_ended(mut input: impl BufRead, preview: bool, end: End) -> i
 }
 
 pub(in super::super) fn check_direct(logs: &Path, end: End) -> io::Result<()> {
-    check_workers(logs, &[log_files::ACTIVITY_STDERR, log_files::PREVIEW_STDERR], end)
+    check_workers(
+        logs,
+        &[log_files::ACTIVITY_STDERR, log_files::PREVIEW_STDERR],
+        end,
+    )
 }
 
 /// The same for a session that has no window.
@@ -97,7 +101,11 @@ pub(in super::super) fn check_background(logs: &Path, end: End) -> io::Result<()
 pub(in super::super) fn check_managed(logs: &Path) -> io::Result<()> {
     check_workers(
         logs,
-        &[log_files::ACTIVITY_STDERR, log_files::PREVIEW_STDERR, log_files::MANAGED_STDERR],
+        &[
+            log_files::ACTIVITY_STDERR,
+            log_files::PREVIEW_STDERR,
+            log_files::MANAGED_STDERR,
+        ],
         End::Drained,
     )
 }

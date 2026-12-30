@@ -2,7 +2,8 @@
 import unittest
 
 from .allocations import FRESH_COUNTER
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 
 def check(case):
@@ -23,6 +24,7 @@ fn usage_error(message:&str)->i32 {
     2
 }
 mod activity {
+    pub use crate::core::constants::android::permission::POST_NOTIFICATIONS;
     use super::*;
     #[derive(Debug,Clone,Copy)]
     pub enum Decision { Allow, Deny, DenyOnce }

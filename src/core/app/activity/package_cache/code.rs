@@ -1,7 +1,7 @@
 //! Stage the APKs and clear code derived from the previous version.
-use crate::core::constants::android::storage as storage_paths;
-use crate::core::constants::android::apk::BASE_APK;
 use super::*;
+use crate::core::constants::android::apk::BASE_APK;
+use crate::core::constants::android::storage as storage_paths;
 
 /// On a new lease only. No path supplied by the CLI contributes a component
 /// of /data/app. The two random names are shared with the settings writer.

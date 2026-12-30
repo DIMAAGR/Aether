@@ -1,11 +1,11 @@
 //! A new account from the list where the user chooses one. The authenticator
 //! is asked as by `addAccount`, its screen opens over the Activity that waits,
 //! and the account goes to it as if it had been in the list.
-use crate::core::constants::android::parcel::INTENT_CLASS;
 use super::{
     choice::{Hears, Key, Offer},
     *,
 };
+use crate::core::constants::android::parcel::INTENT_CLASS;
 
 const MAX_ADDING: usize = 8;
 

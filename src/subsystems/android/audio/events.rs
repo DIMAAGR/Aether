@@ -1,7 +1,7 @@
 //! Death notifications and node releases have different scopes of ownership.
-use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
-use crate::core::constants::android::binder::{INTERFACE, PING};
 use super::*;
+use crate::core::constants::android::binder::{INTERFACE, PING};
+use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
 
 // Clients are ordered by node before uid and pid. AudioManager is held
 // only for the parameter service, regardless of other registered nodes.

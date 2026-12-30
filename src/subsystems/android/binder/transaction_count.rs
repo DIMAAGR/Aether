@@ -8,9 +8,9 @@
 //! descriptor. A Service Manager lookup answered without a binder is counted
 //! as an absent contract. The totals are written when the authority ends,
 //! followed by `binder-count-end`; a log without that line is incomplete.
-use crate::core::constants::environment as env_keys;
-use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
 use super::{FixturePrincipal, wire::Reader};
+use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
+use crate::core::constants::environment as env_keys;
 use std::{
     collections::BTreeMap,
     io::{self, Write},
@@ -48,12 +48,14 @@ fn increment<K: Ord>(table: &mut BTreeMap<K, u64>, key: K) -> bool {
 
 impl TransactionCount {
     pub(super) fn enabled() -> Option<Box<Self>> {
-        (std::env::var_os(env_keys::TEST_BINDER_COUNT).as_deref() == Some("1".as_ref())).then(|| {
-            Box::new(Self(Mutex::new(Totals {
-                stderr: true,
-                ..Default::default()
-            })))
-        })
+        (std::env::var_os(env_keys::TEST_BINDER_COUNT).as_deref() == Some("1".as_ref())).then(
+            || {
+                Box::new(Self(Mutex::new(Totals {
+                    stderr: true,
+                    ..Default::default()
+                })))
+            },
+        )
     }
 
     pub(super) fn call(

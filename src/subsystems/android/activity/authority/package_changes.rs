@@ -1,13 +1,13 @@
 //! What an open session hears when the user installs, updates or removes an
 //! app: the broadcasts of r1 and the end of the sessions of a store.
-use crate::core::constants::android::intent as intent_keys;
 use super::*;
 use crate::android::binder::bundle::{self, PrivateExtras, Reply};
+use crate::core::constants::android::intent as intent_keys;
 
 use crate::core::constants::android::intent::ACTION_PACKAGE_ADDED as ADDED;
-use crate::core::constants::android::intent::ACTION_PACKAGE_REPLACED as REPLACED;
-use crate::core::constants::android::intent::ACTION_PACKAGE_REMOVED as REMOVED;
 use crate::core::constants::android::intent::ACTION_PACKAGE_FULLY_REMOVED as FULLY_REMOVED;
+use crate::core::constants::android::intent::ACTION_PACKAGE_REMOVED as REMOVED;
+use crate::core::constants::android::intent::ACTION_PACKAGE_REPLACED as REPLACED;
 /// What `BroadcastHelper` sends here.
 pub(super) const ACTIONS: [&str; 4] = [ADDED, REPLACED, REMOVED, FULLY_REMOVED];
 /// `FLAG_RECEIVER_REGISTERED_ONLY_BEFORE_BOOT` and, as no manifest receiver
@@ -31,10 +31,7 @@ pub(crate) struct ChangedPackage {
 
 fn intent(action: &str, changed: &ChangedPackage) -> io::Result<Intent> {
     let mut entries = vec![
-        (
-            intent_keys::EXTRA_UID,
-            Reply::Integer(changed.uid as i32),
-        ),
+        (intent_keys::EXTRA_UID, Reply::Integer(changed.uid as i32)),
         (intent_keys::EXTRA_USER_HANDLE, Reply::Integer(0)),
     ];
     if changed.change == Change::Updated {

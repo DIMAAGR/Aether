@@ -1,6 +1,6 @@
 //! Playback state and controller operations share a single session timeline.
-use crate::core::constants::android::intent as intent_keys;
 use super::*;
+use crate::core::constants::android::intent as intent_keys;
 
 /// Where a playing session is by now (`getStateWithUpdatedPosition`).
 fn moved(state: &[u8], duration: i64, now: i64) -> Vec<u8> {

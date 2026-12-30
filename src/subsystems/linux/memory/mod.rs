@@ -17,7 +17,7 @@ use crate::platforms::memory::{anonymous, protection_at};
 use std::ops::Range;
 
 // First SQLite WAL index block, two guest pages on this profile.
-pub(super) const RECOVERY_INDEX_BYTES: u64 = 32 * 1024;
+pub(super) const RECOVERY_INDEX_BYTES: u64 = crate::core::contracts::bytes::kibibytes(32);
 mod access;
 pub(super) use access::{read_control, write_control};
 mod mapping;

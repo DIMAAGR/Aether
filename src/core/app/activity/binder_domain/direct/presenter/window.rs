@@ -1,6 +1,6 @@
 //! Observe the selected window process until the producer and its receipts settle.
-use crate::core::constants::logs as log_files;
 use super::*;
+use crate::core::constants::logs as log_files;
 
 pub(super) use super::super::Spawned as ViewProc;
 

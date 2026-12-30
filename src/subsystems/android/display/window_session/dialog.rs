@@ -1,8 +1,10 @@
 //! r1 WindowLayout and Gravity for a dialog or attached dropdown within
 //! the full display. This calculation alone does not admit a second window.
 
-use crate::core::constants::android::window::MAX_LAYOUT_COORDINATE;
-use crate::core::constants::android::window::{FLAG_NOT_FOCUSABLE, FLAG_SCALED};
+use crate::core::constants::android::window::{
+    DISPLAY_CLIP_HORIZONTAL, DISPLAY_CLIP_VERTICAL, FLAG_NOT_FOCUSABLE, FLAG_SCALED,
+    MAX_LAYOUT_COORDINATE, RELATIVE, TOP_LEFT,
+};
 
 use super::super::window_parcels::scaled;
 use super::{DisplayConfiguration, LayoutParams, Rect, scene};
@@ -18,10 +20,6 @@ const TYPE_APPLICATION_ABOVE_SUB_PANEL: i32 = 1005;
 pub(super) const INERT: i32 = FLAG_NOT_FOCUSABLE | 0x10;
 const TRANSPARENT: i32 = -2;
 const OPAQUE: i32 = -1;
-// Gravity.START | TOP | DISPLAY_CLIP_VERTICAL in the hosted LTR profile.
-const RELATIVE: i32 = 0x0080_0000;
-const DISPLAY_CLIP_HORIZONTAL: i32 = 0x0100_0000;
-const DISPLAY_CLIP_VERTICAL: i32 = 0x1000_0000;
 const CENTER: i32 = 0x11;
 const FLAG_DIM_BEHIND: i32 = 2;
 const FLAG_LAYOUT_IN_SCREEN: i32 = 0x100;
@@ -77,11 +75,8 @@ pub(super) fn overlay_geometry(
     parent: Rect,
     measured: Option<[i32; 2]>,
 ) -> Option<Geometry> {
-    const TOP_LEFT: i32 = 0x33;
-    const RELATIVE: i32 = 0x0080_0000;
-    const CLIP_VERTICAL: i32 = 0x1000_0000;
     let full = scene::app_extent(display, 1. / factor)?;
-    if attrs.gravity & !(RELATIVE | CLIP_VERTICAL) != TOP_LEFT
+    if attrs.gravity & !(RELATIVE | DISPLAY_CLIP_VERTICAL) != TOP_LEFT
         || attrs.horizontal_margin != 0.
         || attrs.vertical_margin != 0.
     {
@@ -502,9 +497,7 @@ pub(super) fn geometry(
 /// Whether a `TYPE_BASE_APPLICATION` window asks for floating/dialog placement
 /// rather than filling the task bounds or matching a top-left host resize.
 pub(super) fn is_dialog_activity(attrs: &LayoutParams) -> bool {
-    const TOP_LEFT: i32 = 0x33;
-    const RELATIVE: i32 = 0x0080_0000;
-    const CLIP: i32 = 0x1000_0000 | 0x0100_0000;
+    const CLIP: i32 = DISPLAY_CLIP_VERTICAL | DISPLAY_CLIP_HORIZONTAL;
     if attrs.kind != super::TYPE_BASE_APPLICATION {
         return false;
     }

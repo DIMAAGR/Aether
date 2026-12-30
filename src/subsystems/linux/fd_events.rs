@@ -102,7 +102,7 @@ fn write_pipe(
     if access != 1 {
         return Ok(-EBADF);
     }
-    if count > 1024 * 1024 {
+    if count > crate::core::contracts::bytes::mebibytes(1) {
         return Err(Pending("escrita em pipe acima do limite do perfil"));
     }
     let mut bytes = vec![0; count as usize];

@@ -1,7 +1,7 @@
+use super::*;
 use crate::core::constants::android::content as content_types;
 use crate::core::constants::android::intent as intent_keys;
 use crate::core::constants::android::settings_action as settings_actions;
-use super::*;
 
 /// Refuse the options of a start that ask for another display.
 pub(super) fn elsewhere(request: &mut Reader<'_>) -> Result<(), Refusal> {

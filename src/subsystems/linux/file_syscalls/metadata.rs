@@ -243,7 +243,7 @@ pub(super) fn explicit_times(bytes: [u8; 32]) -> Result<Result<std::fs::FileTime
 /// caller logs and survives, a missing one ENOENT. The package list keeps its
 /// fchown by descriptor. Anything else stays out of the contract.
 pub(in super::super) fn system_file_owner(args: [u64; 6]) -> Result<i64, Pending> {
-    const SYSTEM: u32 = 1000;
+    use crate::core::contracts::guest_files::SYSTEM_UID as SYSTEM;
     const PACKAGE_INFO: u32 = 1032;
     const UNCHANGED: u32 = u32::MAX;
     let (uid, gid, flags) = (args[2] as u32, args[3] as u32, args[4]);

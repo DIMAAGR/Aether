@@ -1,6 +1,5 @@
 //! Pure QuickCore binding diagnostics. No Activity start, display access,
 //! service publication or change to the effective permission authority.
-use crate::core::constants::android::properties as property_keys;
 use super::*;
 use crate::android::{
     activity::configuration::{self, CompatibilityInfo},
@@ -12,6 +11,7 @@ use crate::android::{
     },
     permissions::Permissions,
 };
+use crate::core::constants::android::properties as property_keys;
 use std::collections::BTreeSet;
 
 fn launcher(

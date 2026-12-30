@@ -1,6 +1,6 @@
+use super::*;
 use crate::core::constants::android::interfaces as descriptors;
 use crate::core::constants::android::permission as permission_names;
-use super::*;
 
 /// The binders a process published for exactly the providers it was bound to.
 pub(super) fn published_providers(

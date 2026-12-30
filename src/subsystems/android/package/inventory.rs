@@ -1,5 +1,5 @@
-use crate::core::constants::android::apk::ARM64_ABI;
 use super::{DexHeader, LIBRARY_ALIGNMENT, Manifest};
+use crate::core::constants::android::apk::ARM64_ABI;
 
 /// ABIs do NDK. Outras pastas em `lib/` são relatadas como desconhecidas.
 pub(super) const KNOWN_ABIS: &[&str] = &[

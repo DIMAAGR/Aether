@@ -1,6 +1,6 @@
 //! Order the visible layer, modal panel, callbacks and input on one turn.
-use crate::core::constants::android::memory::SHM_ALIGNMENT;
 use super::*;
+use crate::core::constants::android::memory::SHM_ALIGNMENT;
 
 // CPU Canvas RGBA is premultiplied. Over the hosted display's black
 // wallpaper the output RGB is exactly the stored RGB. This does not apply
