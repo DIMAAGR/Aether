@@ -87,6 +87,7 @@ fn main() {
     def test_adapter_arguments(self):
         self.assertTrue((S / "adapter.rs").is_file())
         run(ARGUMENTS)
+        self.assertNotIn('format!("AETHER_TEST_{key}")', (S / "adapter.rs").read_text())
 
     def test_admission_order(self):
         self.assertTrue((S / "adapter.rs").is_file())
@@ -389,6 +390,9 @@ fn main(){
  let prefix=["-I","tools/android_session/hosted.py",exe.to_str().unwrap(),"window","fd","fd","fd","inherit"];
  let boundary="D SystemServerTiming: UpdateWatchdogTimeout";
  reset(&[]);assert_eq!(go(Phase::Install,false,true),Ok(true));
+ for key in ["MEDIA_JNI","NO_WALLPAPER","PREPARE_AUDIO","NO_MEDIA_METRICS","LOCAL_CODECS"] {
+  assert_eq!(argument(&format!("AETHER_TEST_{key}")),Some(Some("1".into())));
+ }
  expected(&prefix,&["--window-manager-boundary",boundary,"--launch-mode","hosted","--keystore","create","--install-activity"]);
  assert_eq!(argument("AETHER_TEST_ACTIVATION_TRACE"),None);
  assert!(!events().contains(&"verified"));assert!(!events().contains(&"pending"));

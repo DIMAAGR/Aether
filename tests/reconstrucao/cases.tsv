@@ -648,6 +648,7 @@ R241-CI1	python	tests.reconstrucao.core_inputs.CoreInputs.test_package_rows	-
 R241-CI2	python	tests.reconstrucao.core_inputs.CoreInputs.test_memory	-
 R241-CI3	python	tests.reconstrucao.core_inputs.CoreInputs.test_idle_errors	-
 R241-CI4	python	tests.reconstrucao.core_inputs.CoreInputs.test_asset	-
+R241-CI4B	python	tests.reconstrucao.core_inputs.CoreInputs.test_installed_asset	-
 R241-CI5	python	tests.reconstrucao.core_inputs.CoreInputs.test_fonts	-
 R249-PRP1	python	tests.reconstrucao.properties_area.PropertiesArea.test_mapping	-
 R249-PRP2	python	tests.reconstrucao.properties_area.PropertiesArea.test_reader	-

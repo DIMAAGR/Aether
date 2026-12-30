@@ -42,6 +42,44 @@ class CoreInputs(unittest.TestCase):
         body = text[text.index("impl Asset {"):].replace("pub(in super::super)", "pub(crate)")
         pilot("use crate::core::constants::units::KIB;\n" + FIFO + ASSET + body, fifo)
 
+    def test_installed_asset(self):
+        text = (ACTIVITY / "session/assets.rs").read_text()
+        asset = text[text.index("pub(in super::super) struct Asset"):text.index("macro_rules! asset")]
+        body = text[text.index("impl Asset {"):]
+        pilot(FIFO + r'''
+fn runtime_root() -> &'static Path { Path::new("installation") }
+mod session {
+    pub mod assets {
+        use crate::core::constants::units::KIB;
+        use crate::libc;
+        use std::{fs, io, path::{Path, PathBuf}, sync::OnceLock};
+''' + asset + body + r'''
+        pub static IMAGE: Asset = Asset {
+            build: "local/aether-window", expected: b"correct",
+            installed: Some("aether-window"), path: OnceLock::new(),
+        };
+    }
+}
+fn main() -> std::io::Result<()> {
+    use session::assets::IMAGE;
+    use std::{fs,io::ErrorKind};
+    fs::create_dir("local")?;
+    fs::write("local/aether-window", b"correct")?;
+    let path = Path::new("installation/host/aether-window");
+    assert_eq!(IMAGE.path(), path);
+    let missing = IMAGE.verified_path().unwrap_err();
+    assert_eq!(missing.kind(), ErrorKind::NotFound);
+    assert!(missing.to_string().contains("instalação"));
+    assert!(!missing.to_string().contains("OUT_DIR"));
+    fs::create_dir_all(path.parent().unwrap())?;
+    fs::write(path, b"correct")?;
+    assert_eq!(IMAGE.verified_path()?, path);
+    fs::write(path, b"changed")?;
+    assert_eq!(IMAGE.verified_path().unwrap_err().kind(), ErrorKind::InvalidData);
+    Ok(())
+}
+''', features=("bundled-runtime",))
+
     def test_fonts(self):
         text = (ACTIVITY / "system_fonts.rs").read_text()
         pilot("use crate::core::constants::android::memory::SHM_ALIGNMENT;\n" + FIFO + FONTS + function(text, "share"), fifo)
@@ -266,11 +304,20 @@ fn main(){
     assert_eq!(IMAGE.verified_path().unwrap(),Path::new("asset"));
     let largest=MAX.load(SeqCst);
     assert_eq!(LINK.verified_path().unwrap(),Path::new("alias"));
+    fs::remove_file("asset").unwrap();
+    let missing=IMAGE.verified_path().unwrap_err();
+    assert_eq!(missing.kind(),io::ErrorKind::NotFound);
+    let message=missing.to_string();
+    assert!(message.contains("asset ausente") && message.contains("OUT_DIR"),"{message}");
+    fs::write("asset",EXPECTED.as_slice()).unwrap();
+    IMAGE.verified_path().unwrap();
     let mut changed=EXPECTED.to_vec();
     changed[262144]^=1;
     for bytes in [&changed[..],&EXPECTED[..262144],&[EXPECTED.as_slice(),b"!"].concat()[..]]{
         fs::write("asset",bytes).unwrap();
-        assert_eq!(IMAGE.verified_path().unwrap_err().kind(),io::ErrorKind::InvalidData);
+        let mismatch=IMAGE.verified_path().unwrap_err();
+        assert_eq!(mismatch.kind(),io::ErrorKind::InvalidData);
+        assert!(mismatch.to_string().contains("incompatível"));
     }
     fs::write("asset",EXPECTED.as_slice()).unwrap();
     IMAGE.verified_path().unwrap();

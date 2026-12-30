@@ -157,9 +157,14 @@ impl Asset {
                 _ => return error,
             };
             let name = self.build.rsplit('/').next().unwrap_or_default();
+            let repair = if path == Path::new(self.build) {
+                "restaure o auxiliar da mesma build no OUT_DIR do Cargo"
+            } else {
+                "restaure o auxiliar da mesma build na instalação do Aether"
+            };
             io::Error::new(
                 error.kind(),
-                format!("{name} {reason} para este build do Aether ({error})"),
+                format!("{name} {reason} para este build do Aether ({error}). {repair}"),
             )
         })?;
         Ok(path)

@@ -1,5 +1,9 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Resultado 183–195](../docs/research/reconstrucao/core_onda2.md#adaptador-e-auxiliares-da-sessão) · 13 nativos aprovados, um ignorado, 11 pilotos aprovados. A instalação empacotada foi simulada em diretório temporário.
+
+Plano 183–191 · Reproduzir a perda do apresentador da build 232 em fixture privada. Verificar ausência, imagem incompatível e restauração no mesmo processo. Preservar o erro original, a comparação integral e o uso headless. Centralizar nomes fixos do adaptador em constants/environment sem formatar cinco nomes por sessão. Testar os comandos e a remoção de variáveis herdadas. Reverter pelo diagnóstico e pelo laço anteriores.
+
 [Medição e projeção APEX](../docs/research/reconstrucao/core_onda2.md#medição-e-projeção-apex) · 166–182. Dez pilotos e sete nativos passaram, sete casos ignorados. Sem alegação de ganho de tempo de inicialização.
 
 Plano 166–182 · Medir a geração de TSV/XML e a projeção de linhas APEX num manifesto já alocado. Remover caminhos temporários e cópias por módulo sem mover a publicação para antes da conferência completa. Preservar ordem ART e módulos, digest, rejeição de entradas adicionais e links, prioridade das permissões e duração da medição local. Reversão pelo escritor original.

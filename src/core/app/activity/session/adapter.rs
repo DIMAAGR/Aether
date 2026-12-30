@@ -167,7 +167,7 @@ pub(super) fn prepare(
     // Install the internal key only after removing all inherited test keys.
     let mut capture = None;
     for (key, value) in std::env::vars_os() {
-        if key == "AETHER_BINDER_CAPTURE" {
+        if key == env_keys::BINDER_CAPTURE {
             capture = value.into_string().ok();
             command.env_remove(key);
         } else if key.as_encoded_bytes().starts_with(b"AETHER_TEST_")
@@ -176,14 +176,8 @@ pub(super) fn prepare(
             command.env_remove(key);
         }
     }
-    for key in [
-        "MEDIA_JNI",
-        "NO_WALLPAPER",
-        "PREPARE_AUDIO",
-        "NO_MEDIA_METRICS",
-        "LOCAL_CODECS",
-    ] {
-        command.env(format!("AETHER_TEST_{key}"), "1");
+    for key in env_keys::SESSION_FLAGS {
+        command.env(key, "1");
     }
     if logging == LaunchLogs::Full {
         command.env(env_keys::TEST_ACTIVATION_TRACE, "1");

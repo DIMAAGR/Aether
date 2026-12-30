@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241 · [Core 183–195](reconstrucao/core_onda2.md#adaptador-e-auxiliares-da-sessão). Próximo 196, startup/memory.rs::new. A release 232 conserva os dois auxiliares restaurados. O diagnóstico novo requer outra build.
+
 AET-241 · [Core 166–182](reconstrucao/core_onda2.md#medição-e-projeção-apex). Próximo 183, session/adapter.rs::execute. O grafo incremental de 23f17ced omitiu funções de arquivos preservados. A reconstrução completa Ms9aUQEc recuperou as relações. Verificar símbolos alterados e preservados.
 
 AET-241 · [Core 162–165](reconstrucao/core_onda2.md#manifesto-do-regime). Próximo 166, reuse::drop. Revisão independente e governança seguem abertas.

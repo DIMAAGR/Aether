@@ -1,5 +1,25 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Adaptador e auxiliares da sessão
+
+- 183 execute. A entrada de diagnóstico valida o nome, o digest e a coorte visual antes de construir os caminhos. A seleção pública continua separada.
+- 184 endpoints. Cria três pares de canais privados, um por função, na ordem de herança do adaptador.
+- 185 prepare. Por fase monta o comando, retira chaves herdadas e publica somente a seleção de captura válida. As cinco chaves fixas já não requerem formatação individual. A verificação do apresentador é restrita à prévia.
+- 186 authorize. Sem canal não há envio. Na prévia com entrada envia primeiro o registro do catálogo. A concessão visual usa as mesmas decisões do avaliador de Binder.
+- 187 executable. Em auditoria preserva a prioridade do contador sobre o script. O caminho normal seleciona a janela da build.
+- 188 counter_schedule. Percorre apenas a quantidade solicitada e recusa excesso, atrasos fora de faixa e sintaxe inválida.
+- 189 counter_load. As opções de auditoria continuam condicionadas a alvo e intervalo válidos. O modo settle impede cronograma explícito.
+- 190 Asset::path. O cache da instalação guarda apenas o caminho. Os programas de auditoria continuam no diretório de compilação.
+- 191 Asset::verified_path. A cada uso compara tipo, tamanho, blocos e EOF, inclusive após reparo. Ausência e divergência apontam para OUT_DIR ou instalação conforme a origem. Sem fallback para outra imagem. O apresentador direto e o adaptador chamam o verificador. A biblioteca web depende do canal de páginas.
+- 192 spawn. Confere a presença conjunta dos canais e do avaliador antes de spawn. O comando é descartado antes de observar o processo. Três observadores independentes já acompanham controle, UI e instalador.
+- 193 collect. Publicação e autorização podem falhar. A coleta ainda espera o processo e os observadores antes de avaliar a saída e retirar os logs temporários.
+- 194 work. Empresta a árvore temporária quando presente e usa os logs da sessão nos demais casos.
+- 195 session. Coordena criação, projeção, avaliador, spawn, autorização e coleta. A autorização fecha o canal antes da espera. Não há motivo para um executor global neste trecho.
+
+Arquitetura e consumidores. As chaves de sessão e a entrada da captura estão em constants/environment. Um adaptador migrou e cinco construções temporárias saíram do laço. Sem nova opção de Settings, migração de política QGK, evento de telemetria ou medição de latência.
+
+Validação. ykpTgWTu estabeleceu nove pilotos de referência. qNChRC5n reproduziu o diagnóstico sem orientação e a construção dinâmica de chaves. YmM4LhFG passou nove. A fixture de instalação 53yU61iZ precisou das constantes de abertura da fixture FIFO. tNAZXsM6 passou 11, inclusive rejeição da imagem local quando a instalada falta. TDHmbRl4 passou 13, com direct_files_match_consumers ignorado por depender de insumos fixados. Formatação 0hrjzG3h, consumidores r7Bkhavd e mapa TZvTjsTp passaram. Inventário 9uYcVHMb mantém as 16 divergências anteriores. Sem reinstalação, integração completa ou M00.
+
 ## Medição e projeção APEX
 
 ### Revisão individual
