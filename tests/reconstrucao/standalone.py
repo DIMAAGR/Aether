@@ -45,3 +45,6 @@ class Standalone(unittest.TestCase):
 
     def test_unbundled(self):
         self.resources("paths_are_once_per_key_but_files_are_rechecked", bundled=False)
+
+    def test_missing_window(self):
+        self.resources("missing_window_names_the_required_build_artifact", bundled=False)

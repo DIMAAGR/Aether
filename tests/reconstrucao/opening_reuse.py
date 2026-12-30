@@ -7,6 +7,17 @@ from .selecao import ROOT, function, pilot
 ACTIVITY = ROOT / "src/core/app/activity"
 
 
+# Both instrumentation forms run the real operation exactly once. The
+# counters below still observe all reads, including retries after a wait.
+TIMING = r"""
+fn timed<T>(_: &str, work: impl FnOnce() -> T) -> T { work() }
+fn timed_result<T, E>(_: &'static str, bytes: u64, work: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
+    assert_eq!(bytes, 0);
+    work()
+}
+"""
+
+
 def cut(text, start, end):
     at = text.index(start)
     return text[at:text.index(end, at)]
@@ -104,7 +115,7 @@ use std::{cell::Cell,io};
 thread_local!{static LOOKUPS:Cell<usize>=Cell::default();static CHECKS:Cell<usize>=Cell::default();}
 fn has_container(app:bool)->io::Result<bool>{LOOKUPS.set(LOOKUPS.get()+1);Ok(app)}
 fn named(target:&str)->Option<()>{(target=="counter").then_some(())}
-fn timed<T>(_:&str,run:impl FnOnce()->T)->T{run()}
+""" + TIMING + r"""
 mod container {use super::*;pub fn verify_admitted(_:bool)->io::Result<()>{CHECKS.set(CHECKS.get()+1);Ok(())}}
 #[allow(unused_variables)]
 fn check(app:bool,target:&str,preverified:Option<()>,shared:Option<()>)->io::Result<()>{
@@ -247,7 +258,7 @@ fn selection_with_data(target:&str)->io::Result<Option<Selected>>{
     })
 }
 fn selection(target:&str)->io::Result<Option<u8>>{selection_with_data(target).map(|o|o.map(|(a,_)|a))}
-fn timed<T>(_: &str,work:impl FnOnce()->T)->T{work()}
+""" + TIMING + r"""
 fn installed(_:u8)->io::Result<u8>{Ok(1)}
 mod package_cache {pub fn directory(_: &u8)->std::io::Result<u8>{Ok(1)}}
 mod session_control {use super::*;pub fn ask(_: &u8,_:Request)->io::Result<bool>{Ok(SHOWN.get())}}

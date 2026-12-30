@@ -74,6 +74,35 @@ fn audit_selection_does_not_resolve_window() {
 }
 
 #[test]
+fn missing_window_names_the_required_build_artifact() {
+    let build = Path::new(env!("OUT_DIR"));
+    let pilot = std::env::current_exe().unwrap();
+    assert_eq!(
+        build.canonicalize().unwrap(),
+        pilot
+            .parent()
+            .unwrap()
+            .join("build")
+            .canonicalize()
+            .unwrap()
+    );
+    let asset = assets::executable(false, false);
+    let path = build.join("aether-window");
+    assert_eq!(asset.path(), path);
+    fs::remove_file(&path).unwrap();
+    let missing = asset.verified_path().unwrap_err();
+    assert_eq!(missing.kind(), ErrorKind::NotFound);
+    assert!(missing.to_string().contains("aether-window"), "{missing}");
+    assert!(!missing.to_string().contains(&build.display().to_string()));
+    fs::write(&path, b"aether-windox").unwrap();
+    let mismatch = asset.verified_path().unwrap_err();
+    assert_eq!(mismatch.kind(), ErrorKind::InvalidData);
+    assert!(mismatch.to_string().contains("aether-window"), "{mismatch}");
+    fs::write(&path, b"aether-window").unwrap();
+    assert_eq!(asset.verified_path().unwrap(), path);
+}
+
+#[test]
 fn paths_are_once_per_key_but_files_are_rechecked() {
     let build = Path::new(env!("OUT_DIR"));
     // Refuse a regular Cargo OUT_DIR. Only the pilot's disposable directory

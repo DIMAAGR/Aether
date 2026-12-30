@@ -1,5 +1,7 @@
 # Reconstrução do Core · diagnóstico
 
+29/12/2026 · AET-241, fase 3 · [QuickCore e reconciliação da onda 2](quickcore_auxiliares.md). Notes exibiu 25 frames com os auxiliares do mesmo build. Seguem abertas a revisão das alterações locais e a consolidação de Pacotes.
+
 [AET-241 e condições de aceite](../../../tasks/241-reconstrucao-core.md) · 28/12/2026 · marco/m07.5 · base 977a6640df28f8a3775657f622c7ab6615773265. A evolução funcional do M07.5 está suspensa. Plano aprovado para a fase 3. A regressão final exige autorização específica.
 
 [Plano em implementação](plano.md) · [Matriz de validação e reversão](matriz.md) · [Migração por arquivo](indices/migracao.tsv) · [Tarefas 241–256](../../../tasks/README.md#migração-do-core-e-revisão-do-qgk)

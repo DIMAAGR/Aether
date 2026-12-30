@@ -148,8 +148,24 @@ impl Asset {
     // Cache only the path for this process generation. Recheck the file
     // on every launch so replacement is detected and repairs take effect.
     pub(in super::super) fn verified_path(&'static self) -> io::Result<&'static Path> {
-        use std::{io::Read, os::unix::fs::OpenOptionsExt};
         let path = self.path();
+        self.verify(path).map_err(|error| {
+            let reason = match error.kind() {
+                io::ErrorKind::NotFound => "ausente",
+                io::ErrorKind::InvalidData => "incompatível",
+                _ => return error,
+            };
+            let name = self.build.rsplit('/').next().unwrap_or_default();
+            io::Error::new(
+                error.kind(),
+                format!("{name} {reason} para este build do Aether ({error})"),
+            )
+        })?;
+        Ok(path)
+    }
+
+    fn verify(&self, path: &Path) -> io::Result<()> {
+        use std::{io::Read, os::unix::fs::OpenOptionsExt};
         // A replaced helper must not stall launch on a FIFO or determine
         // our allocation size. Compare exactly the embedded image plus EOF.
         let mut file = fs::File::options()
@@ -175,7 +191,7 @@ impl Asset {
             }
         }
         match file.read_exact(&mut buffer[..1]) {
-            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(path),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(()),
             Err(e) => Err(e),
             Ok(()) => Err(io::ErrorKind::InvalidData.into()),
         }

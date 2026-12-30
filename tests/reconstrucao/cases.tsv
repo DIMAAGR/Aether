@@ -482,6 +482,7 @@ R246-RES1	python	tests.reconstrucao.standalone.Standalone.test_assets	-
 R246-RES2	python	tests.reconstrucao.standalone.Standalone.test_counter	-
 R246-RES3	python	tests.reconstrucao.standalone.Standalone.test_recheck	-
 R246-RES4	python	tests.reconstrucao.standalone.Standalone.test_unbundled	-
+R246-RES5	python	tests.reconstrucao.standalone.Standalone.test_missing_window	-
 R247-VR1	python	tests.reconstrucao.visual_request.VisualRequest.test_transient_splits	-
 R247-VR2	python	tests.reconstrucao.visual_request.VisualRequest.test_retained_splits	-
 R250-W2	python	tests.reconstrucao.window_state.WindowState.test_receipt_allocations	-

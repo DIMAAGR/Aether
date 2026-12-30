@@ -34,12 +34,22 @@ A orientação vale para o agente principal e todos os subagentes. O [índice lo
 
 ### Uso obrigatório de RTK e Context Mode
 
-Determinação permanente do mantenedor em 22/12/2026. Vale para o agente principal e todos os subagentes, inclusive após compactação. Não é preferência.
+Desde 22/12/2026 o mantenedor exige RTK e Context Mode. A regra ampliada em 29/12/2026 inclui **GitNexus**. As três ferramentas são obrigatórias durante todo o desenvolvimento, inclusive na documentação, revisão e validação. Retome este fluxo após compactação, reinício, troca de modelo ou agente, mudança de tarefa ou marco.
 
-- **Context Mode.** `ctx_resume` ao iniciar ou retomar. `ctx_search` antes de qualquer investigação por leitura direta, `grep`, `rg`, `cat` ou `sed`. `ctx_execute` e `ctx_batch` para arquivos, logs, inventários, resultados e diffs extensos. Leitura direta só depois da consulta, para edição precisa, conferência de exatidão ou limite técnico.
-- **RTK.** Obrigatório nos comandos compatíveis, sobretudo Git, listagens e consultas operacionais. `evidence-run` continua em builds, testes, benchmarks e auditorias. Saída do RTK não entra no Context Mode.
-- **Falha da ferramenta.** Investigar e restabelecer antes de seguir com o que depende dela. Banco ocupado, lentidão e erro interno não justificam continuar tudo pelo terminal. Preservar configurações, hooks e integrações personalizadas. Sem conserto possível, comunicar o bloqueio ao mantenedor.
-- **Auditoria.** Consultar `ctx_stats`, `aether-context stats` e `aether-context verify`. Ao concluir cada lote, apresentar a utilização de RTK e Context Mode, separando indexação, pesquisas, processamento, leituras diretas e economia real, com desvios, falhas e correções. Volume indexado não é utilização.
+Confirme as operações disponíveis e prefira chamadas diretas aos servidores MCP locais. Use cada ferramenta sempre que a operação for pertinente, sem simular chamadas. Antes de distribuir trabalho, transmita estas regras a cada subagente e confirme o acesso de cada um. O coordenador verifica o uso real, executa consultas indisponíveis aos demais, compartilha apenas os resultados necessários e centraliza as atualizações dos índices para evitar concorrência.
+
+#### Fluxo por unidade de trabalho
+
+1. **Context Mode MCP.** Use `ctx_resume` ao iniciar ou retomar e `ctx_search` antes de leituras e pesquisas diretas. Recupere decisões, trabalho anterior de Codex e Claude, testes, evidências e pendências. Confira a validade para a árvore atual. Reinvestigue somente o que mudou e suas dependências. Limite leituras diretas à edição precisa, conferência de exatidão ou lacuna técnica.
+2. **GitNexus.** Confira a revisão indexada e as mudanças locais, inclusive arquivos novos. Antes de alterar métodos, estruturas, contratos ou módulos, investigue chamadores diretos e indiretos, consumidores, dependências, fluxos, responsabilidades, duplicações e impacto com `query`, `context`, `impact` ou `cypher` conforme necessário. Complemente o grafo na fonte, sobretudo em macros, despacho dinâmico, FFI e geração de código. A ausência de arestas não comprova desuso.
+3. **RTK.** Use nos comandos compatíveis, inclusive Git, listagens, buscas, diagnósticos e consultas complementares. Use `~/.local/share/aether-context-tools/bin/daily` quando faltar o hook de reescrita. Preserve builds, testes, CI, benchmarks, auditorias e resultados exatos em bruto com `evidence-run`, sem RTK, conforme o item 4 acima.
+4. **Processamento.** Use `ctx_execute` e `ctx_batch` para inventários, logs, resultados e diffs extensos. Agregue localmente contagens e diferenças. Use `ctx_index` apenas sobre material original elegível, após a medição. Nunca envie ao MCP saídas RTK, URLs, credenciais, segredos ou dados privados.
+5. **Implementação e validação.** Aplique TDD focal e os contratos aprovados, respeitando as fases e autorizações do lote. Verifique o impacto efetivo com GitNexus (`detect_changes` quando disponível). Após mudanças estruturais, atualize o grafo quando necessário e reavalie consumidores e fluxos afetados.
+6. **Continuidade.** Registre descobertas e pendências, sincronize incrementalmente e confira amostras das consultas contra os originais. Preserve materiais temporários elegíveis fora do Git em base local persistente, com procedência e deduplicação por conteúdo. Mantenha os inventários consultáveis entre sessões. Indexação não comprova revisão ou validação.
+
+**Indisponibilidade.** Informe imediatamente a limitação ao mantenedor, preserve o progresso, investigue a causa e tente restabelecer a ferramenta sem alterar configurações, hooks ou integrações personalizadas. Não substitua silenciosamente consultas por leituras extensas. Enquanto persistir o problema, obtenha autorização antes de operações de alto consumo dependentes da ferramenta.
+
+**Auditoria.** Consulte periodicamente `ctx_stats`, `aether-context stats`, `aether-context verify` e `rtk gain`. Em cada atualização de progresso e ao concluir o lote, informe pesquisas e processamento no Context Mode, investigações no GitNexus, comandos RTK, índices atualizados, leituras diretas e outras exceções com motivos, falhas e correções. Declare o escopo das métricas disponíveis. Separe volume indexado, uso e economia medida.
 
 ## Aether Settings acompanha o runtime
 

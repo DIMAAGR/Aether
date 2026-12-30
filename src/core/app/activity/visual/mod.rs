@@ -24,7 +24,6 @@ mod selection;
 
 use control::end_background;
 pub use control::{open_or_show, stop};
-#[cfg(feature = "telemetry")]
 use launch::launch_request;
 use launch::origin;
 pub(super) use launch::{authorize_installed, launch};

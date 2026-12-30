@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 2026-12-29 · [AET-241 QuickCore](../research/reconstrucao/quickcore_auxiliares.md). Missing window helper reproduced exit 3 and worker SIGKILL in the control. Fixed the keystore-only build and helper diagnostics. Restored matching artifacts, Fossify Notes displayed 25 frames, exit 0. Five asset controls and nine opening controls passed on the working tree. Staged projection passed cargo check and 11 controls. Active review ledger still reports 801 rechecks and 579 pending bodies.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Second pass per method, wave 1](../research/reconstrucao/metodos_be2f97b1.md).** 130 new focused cases passed. 475 affected cases were repeated and 465 passed at first. The other ten had stale mounts and pass after the mounts were updated. An external app is now authenticated once per opening, and two presentation defects are fixed. No timing was measured. Phase 3 continues.
 
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Channel retirement review](../research/reconstrucao/metodos_4dd06fba.md).** 13 new focused cases passed and 22 affected cases passed again. Four cargo checks passed on the active tree and on a clean copy of the index, with compiler warnings. The staged snapshot has 7,800 reviewed bodies and the catalog has 1,440 IDs. Phase 3 continues.
