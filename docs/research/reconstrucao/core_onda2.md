@@ -1,5 +1,20 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Memória da seleção de candidatos
+
+30/12 · Sobre f31cfcd3. A medição motivou revisar a árvore temporária introduzida na extração. A entrada de files::entries já possui o vetor de nomes. Em candidates, converter os bytes em String sem copiar, recusar nomes inválidos, remover o sufixo, ordenar por pacote e preferir o diretório a um índice de mesmo nome. Eliminar vizinhos repetidos antes das consultas. candidate_directory restaura a extensão canônica na capacidade da própria String apenas durante a abertura. Os consumidores ficam com a posse do nome. A saída persistente do observador continua em BTreeMap.
+
+- Revisão individual de Core 250 e 251 já contados. Permanecem 64 posições diferentes nesta sequência.
+- Otimização medida por R247-PW7 em processo isolado. Em 512 pacotes canônicos e novamente com 512 índices adicionais, pico acima dos bytes vivos da entrada caiu de 31.968 para zero no alocador do piloto. A métrica cobre a seleção, exclui criação da entrada, leitura de recibos e armazenamento de resultados. Reutilização de capacidade na coleta depende da toolchain. Não extrapolar para RSS ou latência.
+- Duplicação removida da árvore auxiliar e das duas cópias de nomes para as saídas.
+- Reconstrução sem novo proprietário. Uma única implementação de seleção no inventário.
+- QGK mantém a inscrição antes do instantâneo, os descritores e o retorno de erros de autorização.
+- Consumidores installed_now e container_states agora recebem nomes próprios, sem infraestrutura paralela de cache.
+- Observabilidade com LIVE_COUNTER na fixture. Nenhuma alteração de trace do runtime.
+- Validação vermelha aHgAkszB, seguida de TUwmy9l5 medindo ambos os cenários antes da asserção. Verde I7l6D28J com 23 testes do grupo de inventário e três sondagens em cada ordem. rustfmt 0ru8WVZF. Checks keystore com e sem telemetry UtVcBfgM e AddSC1hN. Catálogo com 1.658 IDs distintos.
+
+Em caso de regressão na seleção, o algoritmo anterior em f31cfcd3 já preservava a política de erro para pastas movidas. Comparar novamente a vida das alocações ao trocar toolchain ou iteradores.
+
 ## Inventário de containers
 
 30/12 · Sobre 7f4e01f8. GitNexus indicou impacto alto em container_states e candidate_name. Consumidores incluem declaração de autenticadores, propriedade, visibilidade, CLI e aplicativos dinâmicos. A lista de estados usa o mesmo critério do observador de pacotes. Antes, o ramo .place repetia a sondagem canônica e convertia qualquer falha de recibo em Incomplete. O contrato de container_states exige propagar erros de permissão. O caminho consultado por locate mantém sua própria confirmação de diretório.

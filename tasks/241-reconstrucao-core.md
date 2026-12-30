@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+30/12 · [Revisita de Core 250 e 251](../docs/research/reconstrucao/core_onda2.md#memória-da-seleção-de-candidatos). Medido o pico da estrutura temporária. Nenhum acréscimo à contagem de posições únicas.
+
 30/12 · [Core 246–251](../docs/research/reconstrucao/core_onda2.md#inventário-de-containers). Unificadas a seleção e a classificação de erros da listagem e do observador. Seis revisões individuais além das 58 do recorte anterior.
 
 30/12 · [Pacotes 620 e Core 260–261](../docs/research/reconstrucao/core_onda2.md#pico-na-releitura). Uma posição adicional. Releitura do recibo mantida, pico de bytes vivos medido no alocador do piloto.

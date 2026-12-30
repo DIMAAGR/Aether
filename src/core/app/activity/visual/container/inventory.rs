@@ -74,25 +74,25 @@ pub fn list_containers() -> io::Result<Vec<String>> {
         .collect())
 }
 
-fn candidate_name(entry: &[u8], directory: bool) -> Option<&str> {
-    std::str::from_utf8(entry)
-        .ok()?
-        .strip_suffix(if directory { ".aet" } else { ".place" })
-        .filter(|name| package_name(name))
+fn candidate_name(entry: Vec<u8>, directory: bool) -> Option<String> {
+    let mut file = String::from_utf8(entry).ok()?;
+    let name = file.strip_suffix(if directory { ".aet" } else { ".place" })?;
+    if !package_name(name) {
+        return None;
+    }
+    file.truncate(name.len());
+    Some(file)
 }
 
-fn candidates(entries: &[(Vec<u8>, bool)]) -> std::collections::BTreeMap<&str, Option<&[u8]>> {
-    let mut candidates = std::collections::BTreeMap::new();
-    for (entry, is_dir) in entries {
-        if let Some(name) = candidate_name(entry, *is_dir) {
-            // An index may survive beside its canonical container. Group
-            // by package so directory order never chooses the authority.
-            let canonical = candidates.entry(name).or_insert(None);
-            if *is_dir {
-                *canonical = Some(entry.as_slice());
-            }
-        }
-    }
+fn candidates(entries: Vec<(Vec<u8>, bool)>) -> Vec<(String, bool)> {
+    let mut candidates: Vec<_> = entries
+        .into_iter()
+        .filter_map(|(file, dir)| candidate_name(file, dir).map(|name| (name, dir)))
+        .collect();
+    // Equal package names sort with the directory first. Keep that entry
+    // even when the relocation index was enumerated before the directory.
+    candidates.sort_unstable_by(|(a, dir_a), (b, dir_b)| a.cmp(b).then_with(|| dir_b.cmp(dir_a)));
+    candidates.dedup_by(|a, b| a.0 == b.0);
     candidates
 }
 
@@ -107,14 +107,19 @@ fn candidate_metadata<T>(result: io::Result<T>) -> io::Result<Option<T>> {
 
 fn candidate_directory(
     parent: &File,
-    name: &str,
-    canonical: Option<&[u8]>,
-) -> io::Result<Option<File>> {
-    match canonical {
-        Some(entry) => files::open_directory(parent, entry).map(Some),
-        // locate checks the canonical path before following the relocation index.
-        None => candidate_metadata(locate(parent, name)),
+    mut name: String,
+    canonical: bool,
+) -> io::Result<Option<(String, File)>> {
+    if canonical {
+        // Restore the original suffix in the same buffer for openat.
+        let len = name.len();
+        name.push_str(".aet");
+        let dir = files::open_directory(parent, name.as_bytes())?;
+        name.truncate(len);
+        return Ok(Some((name, dir)));
     }
+    // locate checks the canonical path before following the relocation index.
+    Ok(candidate_metadata(locate(parent, &name))?.map(|dir| (name, dir)))
 }
 
 /// Install the watch *before* taking each snapshot. A package published
@@ -126,18 +131,17 @@ pub(in super::super) fn installed_now(
     use std::collections::BTreeMap;
     let parent = root(&home()?, false)?;
     follow(&parent)?;
-    let entries = files::entries(&parent)?;
-    let candidates = candidates(&entries);
+    let candidates = candidates(files::entries(&parent)?);
     let mut apps = BTreeMap::new();
     let mut folders = Vec::with_capacity(candidates.len() + 1);
     for (name, canonical) in candidates {
-        let Some(dir) = candidate_directory(&parent, name, canonical)? else {
+        let Some((name, dir)) = candidate_directory(&parent, name, canonical)? else {
             continue;
         };
         follow(&dir)?;
-        if let Some(saved) = candidate_metadata(receipt(&dir, name))? {
+        if let Some(saved) = candidate_metadata(receipt(&dir, &name))? {
             let splits = saved.splits().iter().map(|(n, d)| (n.as_str(), d.as_str()));
-            apps.insert(name.to_owned(), set_digest(&saved.sha256, splits));
+            apps.insert(name, set_digest(&saved.sha256, splits));
         }
         // Installing a receipt inside an existing folder need not
         // touch the parent. Keep watching even an incomplete folder.
@@ -154,19 +158,18 @@ pub fn container_states() -> io::Result<Vec<(String, Installation)>> {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
         other => other?,
     };
-    let entries = files::entries(&parent)?;
-    let candidates = candidates(&entries);
+    let candidates = candidates(files::entries(&parent)?);
     let mut names = Vec::with_capacity(candidates.len());
     for (name, canonical) in candidates {
-        let Some(dir) = candidate_directory(&parent, name, canonical)? else {
+        let Some((name, dir)) = candidate_directory(&parent, name, canonical)? else {
             continue;
         };
-        let state = if candidate_metadata(receipt(&dir, name))?.is_some() {
+        let state = if candidate_metadata(receipt(&dir, &name))?.is_some() {
             Installation::Container
         } else {
             Installation::Incomplete
         };
-        names.push((name.to_owned(), state));
+        names.push((name, state));
     }
     Ok(names)
 }

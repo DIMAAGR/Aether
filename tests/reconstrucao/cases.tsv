@@ -1656,3 +1656,4 @@ R247-PUB1	python	tests.reconstrucao.publication_record.PublicationRecord.test_sh
 R247-MAN3	python	tests.reconstrucao.manifest_cost.Cost.test_peak_during_readback	-
 R247-PW5	python	tests.reconstrucao.package_watch.PackageWatch.test_single_resolution	-
 R247-PW6	python	tests.reconstrucao.package_watch.PackageWatch.test_moved_errors	-
+R247-PW7	python	tests.reconstrucao.package_watch.PackageWatch.test_candidate_memory	-

@@ -1,6 +1,7 @@
 """AET-247. At each publication boundary, only signal registered descriptors."""
 import unittest
 
+from .allocations import LIVE_COUNTER
 from .container_source import container_source
 from .selecao import ROOT, function, pilot
 
@@ -135,6 +136,34 @@ fn main()->io::Result<()>{
 
 
 class PackageWatch(unittest.TestCase):
+    def test_candidate_memory(self):
+        source = container_source("inventory")
+        methods = "\n".join(function(source, n) for n in ("candidate_name", "candidates"))
+        pilot(LIVE_COUNTER + methods + r'''
+fn package_name(s: &str) -> bool { s.starts_with("com.") }
+fn main() {
+    let mut peaks = [0; 2];
+    for indices in [false, true] {
+        let mut entries = Vec::new();
+        for i in (0..512).rev() {
+            entries.push((format!("com.app{i:03}.aet").into_bytes(), true));
+            if indices { entries.push((format!("com.app{i:03}.place").into_bytes(), false)); }
+        }
+        entries.push((b"bad.aet".to_vec(), true));
+        entries.push((b"com.\xff.aet".to_vec(), true));
+        entries.push((b"com.wrong.place".to_vec(), true));
+        let start = LIVE.load(Relaxed);
+        PEAK.store(start, Relaxed);
+        let selected = candidates(entries);
+        let extra = PEAK.load(Relaxed) - start;
+        assert_eq!(selected.len(), 512);
+        println!("indices={indices} extra={extra}");
+        peaks[indices as usize] = extra;
+    }
+    assert_eq!(peaks, [0, 0]);
+}
+''')
+
     def test_single_resolution(self):
         run(r'''
     for name in ["com.b", "com.a"] {

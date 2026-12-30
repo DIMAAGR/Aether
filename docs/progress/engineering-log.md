@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+2026-12-30 · [AET-247 / R247-PW7](../research/reconstrucao/core_onda2.md#memória-da-seleção-de-candidatos). Peak live bytes above the input snapshot during candidate selection fell from 31,968 to zero on this toolchain for 512 packages, with and without relocation indices. Both listing orders still required three directory probes. All 23 focused tests, inventory.rs formatting and both locked offline checks passed. The checks emitted 24 and 14 warnings.
+
 2026-12-30 · [AET-247 / R247-PW5–6](../research/reconstrucao/core_onda2.md#inventário-de-containers). Listing and package observation now share canonical selection and metadata error handling. Directory probes fell from seven to three in the synthetic listing. Both entry orders passed. All 22 focused tests and rustfmt on inventory.rs passed. Locked offline checks passed with 24 warnings for keystore with telemetry and 14 for keystore alone.
 
 2026-12-30 · [AET-247 / R247-MAN3](../research/reconstrucao/core_onda2.md#pico-na-releitura). Releasing writer inputs before mandatory readback reduced peak live requested bytes from 38,570 to 30,730 in the isolated 64-split fixture. All 17 focused tests passed. The two locked offline checks passed with 24 and 14 warnings respectively. No RSS or startup measurement.
