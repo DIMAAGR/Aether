@@ -91,6 +91,15 @@ class PackageAdmission(unittest.TestCase):
                 '            &manifest,\n            true,\n        )',
                 'private_files::publish(&self.snapshot, b"manifest.txt", &manifest, true)')
         if unit == ("visual", "recovery"):
+            root = """    let temporary = temporary_root.is_some();
+    let root = match temporary_root {
+        Some(root) => std::borrow::Cow::Borrowed(root),
+        None => std::borrow::Cow::Owned(workspace()?),
+    };"""
+            self.assertEqual(source.count(root), 1)
+            self.assertEqual(source.count("temporary_root: Option<&Path>"), 1)
+            source = source.replace(root, "    let root = workspace()?;")
+            source = source.replace("temporary_root: Option<&Path>", "temporary: bool")
             # The runtime pilot executes the shared commit and failure paths.
             # Compare the rest of restoration with its original fingerprint.
             shared = """        Ok(true)
@@ -352,11 +361,20 @@ fn main(){
             "recovery": ("create", "stage"),
         }
         names = tuple(name for group in prior.values() for name in group)
-        bodies = sorted(self.method(CORE / f"visual/{unit}.rs", name)
-                        for unit, group in prior.items() for name in group)
+        bodies = []
+        for unit, group in prior.items():
+            for name in group:
+                body = self.method(CORE / f"visual/{unit}.rs", name)
+                if name == "create":
+                    self.assertEqual(body.count("opening, Some(&root), &dir"), 1)
+                    body = body.replace("opening, Some(&root), &dir", "opening, true, &dir")
+                bodies.append(body)
+        bodies.sort()
         self.assertEqual(sha256("\0".join(bodies).encode()).hexdigest(),
                          "8d20494351ba1754df4a34ad3ba4fb93c2eb9b7ea956e1b25bfb1e878b0281b9")
         runtime = self.method(CORE / "visual/recovery.rs", "prepare_runtime")
+        self.assertEqual(runtime.count("opening, None, &dir"), 1)
+        runtime = runtime.replace("opening, None, &dir", "opening, false, &dir")
         shared = """        Ok(true)
     })();
     finish_runtime(parent, &name, pinned, result)"""

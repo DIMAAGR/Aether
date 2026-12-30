@@ -39,8 +39,8 @@ impl File {
 }
 fn stage(_:&File)->io::Result<String> {Ok("stage".into())}
 fn reserve(_:&Path)->io::Result<Reservation> {Ok(Reservation(File("stage")))}
-fn create_admitted(_:(),_:Vec<u8>,_:Opening,_:bool,_:&Path,_:&Rc<Reservation>)
-    ->io::Result<bool> {Ok(!mode("refused"))}
+fn create_admitted(_:(),_:Vec<u8>,_:Opening,root:Option<&Path>,_:&Path,_:&Rc<Reservation>)
+    ->io::Result<bool> {assert!(root.is_none());Ok(!mode("refused"))}
 struct NativeFreshSettingsProof;
 impl NativeFreshSettingsProof {
     fn keep(pinned:&File,data:&File)->io::Result<()> {

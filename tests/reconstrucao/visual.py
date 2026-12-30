@@ -10,6 +10,7 @@ CREATION = r"""
 use std::{io::{self, ErrorKind}, path::{Path,PathBuf}, rc::Rc,
           sync::atomic::{AtomicUsize, Ordering::Relaxed}};
 static DROPS: AtomicUsize = AtomicUsize::new(0);
+static WORKSPACES: AtomicUsize = AtomicUsize::new(0);
 static FAIL: AtomicUsize = AtomicUsize::new(0);
 static PROOFS: AtomicUsize = AtomicUsize::new(0);
 static OPENS: AtomicUsize = AtomicUsize::new(0);
@@ -35,7 +36,11 @@ impl Regime { fn uses_system_server(self)->bool {self.0} }
 struct Opening<'a>{logs:LaunchLogs,regime:Regime,label:&'a str}
 struct Reservation(u8);
 struct Room{separate_parent:Option<()>,lease:volume::Lease,store:PathBuf,dir:PathBuf,reservation:Rc<Reservation>}
-fn workspace()->io::Result<PathBuf>{Ok("workspace".into())}
+fn workspace()->io::Result<PathBuf>{WORKSPACES.fetch_add(1,Relaxed);Ok("workspace".into())}
+fn check_root(root:&Path) {
+    let expected=if WORKSPACES.load(Relaxed)==0 {"temporary-root"} else {"workspace"};
+    assert_eq!(root,Path::new(expected));
+}
 mod private_files {
     use super::*;
     pub fn publish(dir:&u8,name:&[u8],bytes:&[u8],replace:bool)->io::Result<()> {
@@ -64,11 +69,13 @@ mod volume {
         }
     }
 }
-fn provision(_: &Path,_:&Path,file:&Path,digest:&str,_:LaunchLogs,lease:Option<&volume::Lease>)->io::Result<bool>{
+fn provision(root: &Path,_:&Path,file:&Path,digest:&str,_:LaunchLogs,lease:Option<&volume::Lease>)->io::Result<bool>{
+    check_root(root);
     step(2);assert_eq!(file,Path::new("room/sample.apk"));assert!(lease.is_some());
     assert_eq!(digest,"digest");Ok(FAIL.load(Relaxed)!=1)
 }
-fn provision_quickcore(_:&Path,_:&Path,_:&volume::Lease,_:AdmittedApp,bytes:&[u8],_:LaunchLogs)->io::Result<u8>{
+fn provision_quickcore(root:&Path,_:&Path,_:&volume::Lease,_:AdmittedApp,bytes:&[u8],_:LaunchLogs)->io::Result<u8>{
+    check_root(root);
     step(2);assert_eq!(bytes,b"apk");Ok(3)
 }
 mod visual_request {
@@ -107,11 +114,12 @@ fn main() {
         for (temporary,failure) in [(false,2),(false,0),(true,2),(true,1),(true,0),(true,3)] {
             if !server && failure==1 {continue}
             FAIL.store(failure,Relaxed);
-            for counter in [&DROPS,&PROOFS,&OPENS,&ORDER] {counter.store(0,Relaxed)}
+            for counter in [&DROPS,&PROOFS,&OPENS,&ORDER,&WORKSPACES] {counter.store(0,Relaxed)}
             let held=Rc::new(Reservation(1));
             let result=create_admitted(AdmittedApp,Source(b"apk".to_vec()),
                 Opening{logs:LaunchLogs::Off,regime:Regime(server),label:"sample"},
-                temporary,Path::new("room"),&held).map_err(|e|e.kind());
+                temporary.then_some(Path::new("temporary-root")),Path::new("room"),&held).map_err(|e|e.kind());
+            assert_eq!(WORKSPACES.load(Relaxed),usize::from(!temporary));
             assert_eq!(result,match failure {
                 1=>Ok(false),2=>Err(ErrorKind::PermissionDenied),3=>Err(ErrorKind::BrokenPipe),_=>Ok(true)
             });

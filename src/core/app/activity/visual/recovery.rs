@@ -7,7 +7,7 @@ pub(super) fn create(app: AdmittedApp, bytes: Vec<u8>, opening: Opening<'_>) -> 
     let dir = root.join(format!("temporary-{:032x}", container::random()?));
     fs::DirBuilder::new().mode(0o700).create(&dir)?;
     let reservation = Rc::new(reserve(&dir)?);
-    let result = create_admitted(app, bytes, opening, true, &dir, &reservation);
+    let result = create_admitted(app, bytes, opening, Some(&root), &dir, &reservation);
     private_files::remove_tree(
         &package_cache::directory(&root)?,
         dir.file_name().unwrap().as_encoded_bytes(),
@@ -145,7 +145,7 @@ fn prepare_runtime(
     let reservation = Rc::new(reserve(&dir)?);
     let pinned = &reservation.0;
     let result = (|| {
-        if !create_admitted(app, bytes, opening, false, &dir, &reservation)? {
+        if !create_admitted(app, bytes, opening, None, &dir, &reservation)? {
             return Ok(false);
         }
         let current = private_files::open_directory(parent, name.as_bytes())?;
@@ -168,11 +168,15 @@ fn create_admitted(
     app: AdmittedApp,
     bytes: Vec<u8>,
     opening: Opening<'_>,
-    temporary: bool,
+    temporary_root: Option<&Path>,
     dir: &Path,
     reservation: &Rc<Reservation>,
 ) -> io::Result<bool> {
-    let root = workspace()?;
+    let temporary = temporary_root.is_some();
+    let root = match temporary_root {
+        Some(root) => std::borrow::Cow::Borrowed(root),
+        None => std::borrow::Cow::Owned(workspace()?),
+    };
     let Opening { logs, regime, .. } = opening;
     let pinned = &reservation.0;
     let filename = format!("{}.apk", app.stem());
