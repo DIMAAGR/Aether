@@ -257,13 +257,6 @@ pub(super) fn verify_snapshot_cached(
     }
 }
 
-pub(in super::super) fn hex_digest(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
 pub(super) fn parse_verified(output: &[u8], expected: &str) -> io::Result<VerifiedSignature> {
     let invalid = || {
         io::Error::new(

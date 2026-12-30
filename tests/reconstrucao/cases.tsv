@@ -1572,3 +1572,16 @@ R245-SEL13	bin:aether	interfaces::cli::profile::opening::reconstrucao_opening::s
 R244-CAT11	tool:architecture	sites::tests::verdict_entry	-
 R249-PKG1	python	tests.reconstrucao.package_choices.PackageChoices.test_reads_by_code	-
 R249-PKG2	python	tests.reconstrucao.package_choices.PackageChoices.test_only_these_readers	-
+R247-IDT1	python	tests.reconstrucao.identity_text.IdentityText.test_one_digest_rule	-
+R247-IDT2	python	tests.reconstrucao.identity_text.IdentityText.test_container_package_boundary	-
+R247-IPT1	python	tests.reconstrucao.installd_paths.InstalldPaths.test_reopened_layout	-
+R247-IPT2	python	tests.reconstrucao.installd_paths.InstalldPaths.test_cache_handles	-
+R247-CVD1	python	tests.reconstrucao.container_digest.ContainerDigest.test_one_digest_per_apk	-
+R241-CON1	python	tests.reconstrucao.concurrency.Concurrency.test_window	-
+R241-CON2	python	tests.reconstrucao.concurrency.Concurrency.test_observer	-
+R241-CON3	python	tests.reconstrucao.concurrency.Concurrency.test_timeline	-
+R241-CON4	python	tests.reconstrucao.concurrency.Concurrency.test_inferred_chain	-
+R241-CON5	python	tests.reconstrucao.concurrency.Concurrency.test_binding	-
+R249-SCL1	python	tests.reconstrucao.service_class.ServiceClass.test_consumed_name	-
+R241-CON6	python	tests.reconstrucao.concurrency.Concurrency.test_cpu_overlap	-
+R241-CON7	python	tests.reconstrucao.concurrency.Concurrency.test_trace_landing	-

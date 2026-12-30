@@ -29,7 +29,8 @@ def exercise(main):
           + '#[allow(unfulfilled_lint_expectations)]\n'
           + f'#[path="{binder}/bundle/mod.rs"] pub mod bundle;\n'
           + f'#[path="{android}/intent/mod.rs"] mod intent;\n'
-          + "pub mod android { pub mod binder {pub use crate::{wire,bundle};}\n"
+          + "pub mod android { pub mod binder {pub use crate::{wire,bundle};\n"
+          + f'#[path="{binder}/refusal.rs"] pub mod refusal;}}\n'
           + "pub mod activity { pub mod transaction {pub(crate) use crate::ActivityResult;} } }\n"
           + "mod subsystems {pub use crate::android;}\n"
           + "struct ActivityResult {who:Option<String>,request:i32,code:i32,data:Option<Box<intent::Intent>>}\n"

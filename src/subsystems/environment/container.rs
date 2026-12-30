@@ -129,6 +129,11 @@ fn read(root: &Path, name: &str, limit: u64, oversize: Rule) -> Result<Vec<u8>, 
     Ok(bytes)
 }
 
+/// The digest was just taken from these same bytes to prove the manifest.
+fn inspect(bytes: &[u8], digest: &str) -> Result<Inventory, package::ApkError> {
+    package::inspect_with_arm64_native_compat_and_digest(bytes, Some(digest), |_, _| {})
+}
+
 /// Checks the container without executing or changing anything.
 pub fn validate(path: &Path) -> Result<Report, Failure> {
     // Rebuilding the path drops a trailing slash, which would follow a link.
@@ -190,7 +195,7 @@ pub fn validate(path: &Path) -> Result<Report, Failure> {
         ));
     }
     let inventory =
-        package::inspect(&bytes).map_err(|e| Failure::new(Rule::ApkInvalid, e.to_string()))?;
+        inspect(&bytes, &digest).map_err(|e| Failure::new(Rule::ApkInvalid, e.to_string()))?;
     let differs = |name: &str, declared: &str, found: &str| {
         Err(Failure::new(
             Rule::Identity,
@@ -227,7 +232,7 @@ pub fn validate(path: &Path) -> Result<Report, Failure> {
                 let detail = format!("{path}: manifest {sha256}, arquivo {digest}");
                 return Err(Failure::new(Rule::Hash, detail));
             }
-            let split = package::inspect(&bytes)
+            let split = inspect(&bytes, &digest)
                 .map_err(|e| Failure::new(Rule::ApkInvalid, format!("{path}: {e}")))?;
             let found = &split.manifest;
             if (&found.package, found.version_code, found.split.as_ref())

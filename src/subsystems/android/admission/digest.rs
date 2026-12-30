@@ -46,11 +46,17 @@ pub fn short_component(package: &str, class: &str) -> String {
     }
 }
 
-pub(super) fn hex(value: &str) -> bool {
-    value.len() == 64
+/// Lowercase digits only, so that equal bytes always have equal text.
+pub(crate) fn hex_text(value: &str, length: usize) -> bool {
+    value.len() == length
         && value
             .bytes()
             .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// The text of a SHA-256: an APK, a certificate or a set of APKs.
+pub(crate) fn hex(value: &str) -> bool {
+    hex_text(value, 64)
 }
 
 /// Used for launch identities and once per stored permission. Reject long

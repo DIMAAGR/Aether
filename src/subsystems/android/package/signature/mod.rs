@@ -9,7 +9,6 @@ pub(super) use cache::cache_dir;
 #[cfg(test)]
 use cache::{format_cache_entry, open_cache_dir};
 use cache::{read_cached, write_cached};
-pub(super) use verifier::hex_digest;
 use verifier::parse_verified;
 pub(crate) use verifier::verify_bytes_with_digest;
 #[cfg(test)]
@@ -22,6 +21,7 @@ pub(crate) use verifier::{
 
 use super::MAX_APK_SIZE;
 use crate::shared::algorithms::digest::sha256_hex;
+pub(super) use crate::subsystems::android::admission::hex as hex_digest;
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};

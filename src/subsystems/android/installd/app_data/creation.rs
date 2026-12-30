@@ -120,12 +120,10 @@ impl AppData<'_> {
         if args.flags & STORAGE_CE != 0 {
             let directory = self
                 .create_data_directory(&ce_path(user), uid, args)
-                .and_then(|directory| {
+                .and_then(|(directory, caches)| {
                     // Caches can then be found while names are encrypted.
-                    for (name, attribute) in
-                        [("cache", INODE_CACHE), ("code_cache", INODE_CODE_CACHE)]
-                    {
-                        let inode = directory.open(name)?.inode()?;
+                    for (cache, attribute) in caches.iter().zip([INODE_CACHE, INODE_CODE_CACHE]) {
+                        let inode = cache.inode()?;
                         if directory.noted_inode(attribute)? != Some(inode) {
                             directory.note_inode(attribute, inode)?;
                         }
@@ -136,7 +134,7 @@ impl AppData<'_> {
                 directory.map_err(|e| Failure::io(&e, format!("CE data of {package}")))?;
         }
         if args.flags & STORAGE_DE != 0 {
-            let directory = self
+            let (directory, _) = self
                 .create_data_directory(&de_path(user), uid, args)
                 .map_err(|e| Failure::io(&e, format!("DE data of {package}")))?;
             self.prepare_profiles(package, user, app)
@@ -173,43 +171,40 @@ impl AppData<'_> {
         Ok(())
     }
 
-    /// `createAppDataDirs`.
+    /// `createAppDataDirs`: the home, then its `cache` and `code_cache`.
     fn create_data_directory(
         &self,
         parent: &str,
         uid: u32,
         args: &CreateArgs,
-    ) -> io::Result<Directory> {
+    ) -> io::Result<(Directory, [Directory; 2])> {
         let parent = self.data.walk(parent)?;
         let label = self.contexts.data_label(uid, &args.seinfo, &args.package)?;
         let mode = home_mode(args.target_sdk);
         let (directory, existing) = self.prepare(&parent, &args.package, mode, uid, uid)?;
-        let mut fresh = Vec::new();
-        for name in ["cache", "code_cache"] {
-            match open_optional(&directory, name)? {
-                Some(cache) => self.repair_cache(&cache, uid)?,
-                None => fresh.push(self.create_directory(
-                    &directory,
-                    name,
-                    CACHE_MODE,
-                    uid,
-                    cache_gid(uid),
-                )?),
+        // Each cache with whether this call created it.
+        let cache = |name: &str| -> io::Result<(Directory, bool)> {
+            if let Some(cache) = open_optional(&directory, name)? {
+                self.repair_cache(&cache, uid)?;
+                return Ok((cache, false));
             }
-        }
+            self.create_directory(&directory, name, CACHE_MODE, uid, cache_gid(uid))
+                .map(|cache| (cache, true))
+        };
+        let caches = [cache("cache")?, cache("code_cache")?];
         // Only a changed label costs a walk over the contents.
-        if !existing || directory.identity()?.label != label {
+        if existing.is_none_or(|identity| identity.label != label) {
             self.relabel_tree(&directory, &label)?;
         } else {
-            for cache in fresh {
-                self.relabel_tree(&cache, &label)?;
+            for (cache, _) in caches.iter().filter(|(_, fresh)| *fresh) {
+                self.relabel_tree(cache, &label)?;
             }
         }
-        Ok(directory)
+        Ok((directory, caches.map(|(cache, _)| cache)))
     }
 
-    /// `fs_prepare_dir_strict`: return the pinned directory and whether
-    /// it already existed. A new directory needs a full relabel pass.
+    /// `fs_prepare_dir_strict`: return the pinned directory and, when it
+    /// already existed, its identity. A new one needs a full relabel pass.
     pub(super) fn prepare(
         &self,
         parent: &Directory,
@@ -217,15 +212,15 @@ impl AppData<'_> {
         mode: u32,
         uid: u32,
         gid: u32,
-    ) -> io::Result<(Directory, bool)> {
+    ) -> io::Result<(Directory, Option<Identity>)> {
         if let Some(existing) = open_optional(parent, name)? {
             let found = existing.identity()?;
             if (found.uid, found.gid) != (uid, gid) {
                 return Err(io::Error::from_raw_os_error(EPERM));
             }
-            return Ok((existing, true));
+            return Ok((existing, Some(found)));
         }
-        Ok((self.create_directory(parent, name, mode, uid, gid)?, false))
+        Ok((self.create_directory(parent, name, mode, uid, gid)?, None))
     }
 
     /// Called after an absent lookup. The exclusive rename still refuses

@@ -153,8 +153,8 @@ impl Studio {
                             .flex_1()
                             .min_w_0(),
                     )
-                    .child(legend(t().cyan, "critical path"))
-                    .child(legend(t().raised, "concurrent"))
+                    .child(legend(t().cyan, "Inferred from timestamps"))
+                    .child(legend(t().raised, "Other stages"))
                     .child(self.session_picker("startup", s, cx)),
             )
             .when(stages.is_empty(), |d| {
@@ -182,6 +182,7 @@ impl Studio {
         let csv_stages = Rc::clone(&stages);
         let json = move || serde_json::json!({
             "session": session, "application": application, "total_ms": observed,
+            "critical_basis": "timestamps_only",
             "stages": stages.iter().map(|x| serde_json::json!({"name": x.name, "start_ms": x.start, "end_ms": x.end, "critical": x.critical})).collect::<Vec<_>>(),
         });
         let csv = move || {
@@ -198,7 +199,7 @@ impl Studio {
         let name = format!("startup-{}", s.short());
         let (a, b) = (name.clone(), name);
         let side = col()
-            .child(label("Share of critical path").pb(px(8.)))
+            .child(label("Inferred stages · share of observed time").pb(px(8.)))
             .children(shares.into_iter().take(6).map(|(name, r)| {
                 col()
                     .gap(px(5.))

@@ -49,7 +49,7 @@ class PackageAdmission(unittest.TestCase):
         front = self.split(ANDROID / "admission", {
             "digest": ("file", "split_file", "set_digest", "split_name", "short_component", "java_name"),
             "registry": ("registry", "decimal", "row", "parse"),
-        }, 37, "3e68707dee2402355fe30f2f0e9a2be2b5e60cd4c966350a40ff3f9514f66036",
+        }, 38, "04b44bccfebece88a8a06976869709a21e781cee95f690326f6d8f8efac96263",
            "b2cb0f2aa7816666cd3566bfc0b4393966ef33feafaac1a8abd63c72cd3fed26",
            revised=("registered_launch",))
         for name in ["signed.lock", "verified.lock"]:
@@ -75,7 +75,7 @@ fn main(){
             "paths": ("valid_package", "check_user", "uid", "sandbox_paths", "subdirectories"),
             "creation": ("installed_inodes", "create_locked", "prepare_profiles", "remove_stage", "destroy"),
             "migration": ("migrate", "cleanup_invalid_package_dirs", "fixup_group"),
-        }, 33, "178cb48e0d7083f0508fd3bca3bce3d8124c1d060668255605e1f83faf0fa425",
+        }, 33, "e422ab03135dbb4a97965d5dd0d1a0969001f8ce6707c001fc7fcf393cad3bd1",
            "cf6a6ce81800de9a2c2f2d2e7811a0b2eb309eda10cb4581fd070d07fa182f58",
            revised=("cleanup_invalid_package_dirs", "create_locked"))
 

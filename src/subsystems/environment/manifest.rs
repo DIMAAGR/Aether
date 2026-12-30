@@ -4,10 +4,12 @@ use super::container::{Failure, Rule};
 use crate::shared::codecs::json::Json;
 #[cfg(feature = "keystore")]
 use crate::shared::codecs::json::{quoted, write_array};
-use crate::subsystems::android::admission::{package_name, split_name};
+use crate::subsystems::android::admission::{hex, hex_text, package_name, split_name};
 
 pub const MANIFEST_NAME: &str = "manifest.json";
 pub const MANIFEST_LIMIT: usize = 16 * 1024;
+/// Bytes of the longest package name that a container may have.
+pub const PACKAGE_LIMIT: usize = 230;
 /// The only major this reader understands, and the newest minor it knows.
 const MAJOR: u32 = 1;
 const MINOR: u32 = 4;
@@ -68,11 +70,10 @@ fn field(name: &str, reason: &str) -> Failure {
     Failure::new(Rule::Field, format!("{name}: {reason}"))
 }
 
-fn hex(value: &str, length: usize) -> bool {
-    value.len() == length
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+/// Whether an app of this name can have a container. The host adds a suffix
+/// to the name for its files, within the 255 bytes of a path component.
+pub fn container_package(name: &str) -> bool {
+    name.len() <= PACKAGE_LIMIT && package_name(name)
 }
 
 /// Relative, below `package/`, without a component another system could
@@ -151,7 +152,7 @@ impl Manifest {
             Some(_) => Err(field(name, "esperado texto")),
         };
         let package = text("package")?;
-        if !package_name(&package) || package.len() > 230 {
+        if !container_package(&package) {
             return Err(field("package", "nome de pacote inválido"));
         }
         let base = text("base")?;
@@ -162,7 +163,7 @@ impl Manifest {
             ));
         }
         let sha256 = text("sha256")?;
-        if !hex(&sha256, 64) {
+        if !hex(&sha256) {
             return Err(field(
                 "sha256",
                 "esperados 64 dígitos hexadecimais minúsculos",
@@ -322,7 +323,7 @@ impl Details {
                 .collect()
         }
         let instance = match need("instance_id")? {
-            Json::String(value) if hex(&value, 32) => value,
+            Json::String(value) if hex_text(&value, 32) => value,
             _ => {
                 return Err(field(
                     "instance_id",
@@ -339,8 +340,7 @@ impl Details {
             Json::String(value) => Some(value),
             _ => return Err(field("version_name", "esperado texto ou null")),
         };
-        let digest = |s: &str| hex(s, 64);
-        let mut lineage: Vec<_> = (list("lineage", need("lineage")?, digest)?.into_iter())
+        let mut lineage: Vec<_> = (list("lineage", need("lineage")?, hex)?.into_iter())
             .map(|certificate| (certificate, 0))
             .collect();
         let capabilities = (minor >= 3 && !lineage.is_empty()).then(|| need("lineage_capabilities"));
@@ -360,7 +360,7 @@ impl Details {
             generation,
             version_code: number("version_code", need("version_code")?)?,
             version_name,
-            signers: list("signers", need("signers")?, digest)?,
+            signers: list("signers", need("signers")?, hex)?,
             lineage,
             abis: list("abis", need("abis")?, |s| {
                 // Any directory name below lib/ is an ABI to Android.
@@ -404,7 +404,7 @@ fn splits(value: Json) -> Result<Vec<(String, String)>, Failure> {
         // The disk of the Mac may not tell two cases of a name apart.
         let repeated = found.iter().any(|(known, _)| known.eq_ignore_ascii_case(name));
         let ordered = found.last().is_none_or(|(last, _)| last < name);
-        if a != "name" || b != "sha256" || !split_name(name) || !hex(sha256, 64) || repeated || !ordered {
+        if a != "name" || b != "sha256" || !split_name(name) || !hex(sha256) || repeated || !ordered {
             return Err(refused());
         }
         found.push((name.clone(), sha256.clone()));
@@ -425,7 +425,7 @@ impl ManifestInstallSource {
         };
         let opt_pkg = |name: &str, v: Option<Json>| match v {
             None | Some(Json::Null) => Ok(None),
-            Some(Json::String(s)) if package_name(&s) && s.len() <= 230 => Ok(Some(s)),
+            Some(Json::String(s)) if container_package(&s) => Ok(Some(s)),
             Some(_) => Err(field(name, "nome de pacote inválido em install_source")),
         };
         let initiating = opt_pkg("initiating", take("initiating"))?;

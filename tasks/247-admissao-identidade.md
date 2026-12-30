@@ -1,5 +1,7 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+30/12/2026 · [Pacotes e concorrência na abertura](../docs/research/reconstrucao/concorrencia_abertura.md). Cinco pilotos recuperados e 16 controles vizinhos aprovados. Reavaliar posse e mudanças de identidade durante preparo antes do aceite concorrente.
+
 Em andamento desde 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Core e autoridade Android de pacotes. Dependências — AET-246.
 
 ## Fronteira e execução

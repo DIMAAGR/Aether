@@ -9,8 +9,10 @@ mod digest;
 mod registry;
 
 pub use digest::short_component;
-pub(crate) use digest::{class_name, package_name, set_digest, split_file, split_name};
-use digest::{file_name, hex};
+use digest::file_name;
+pub(crate) use digest::{
+    class_name, hex, hex_text, package_name, set_digest, split_file, split_name,
+};
 #[cfg(test)]
 use registry::parse;
 use registry::registry;

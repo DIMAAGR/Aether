@@ -1,5 +1,13 @@
 # Continuidade do Aether · M07 a M16
 
+30/12/2026 · [CPU da árvore e encaminhamento 2](reconstrucao/concorrencia_abertura.md). 1.586 seletores distintos. A projeção exigiu também o alias de assinatura. STOP e PEEK agora consomem o nome sem cópia. Segue pendente evitar composição integral sem perder recusas. Medido trabalho paralelo em 55 de 103 intervalos. Priorizar manager e APEX antes do spawn e detalhar o trecho até attach. Não atribuir ticks do host ao app. Verificar a posse de caches apontada abaixo antes de fechar a revisão de installd.
+
+30/12/2026 · AET-241, fase 3, marco/m07.5 sobre cb439cd7. [Pacotes e auditoria transversal](reconstrucao/concorrencia_abertura.md). Conferidos os 16 nomes e cinco pilotos. Dois parse alterados, um splits alterado. Não reaplicar roteamento. Antes de fechar installd testar troca de nome e de label durante o preparo e provar exclusão entre processos. Seguir com own_service, STOP e PEEK do encaminhamento 2 e rastrear spawn→attach. Medir esperas, causalidade, CPU, custo de instrumentação e regressões em cada frente. Preservar o trabalho local e as filas originais.
+
+Filas da onda 2 sem cabeçalho, em métodos por frente no lote de origem. Activity 848, arquivos 610, CLI 153, Core 454, display 681, Linux 999, Pacotes 697 e serviços 1.029. Contagens de inventário não declaram revisão. Renovar índices de corpos na integração da onda. Sem bateria ou M00.
+
+Roteamento obrigatório reforçado no projeto e na skill local. Na pasta de reversão codex-aet241.3Ig35Vbd, verify_guard.py testa um fragmento reader_guard.js em cópia temporária do roteador. BpGx0jB1 vermelho e 6sFTOROC verde para 7 recusas e 16 exceções sintéticas. Nenhum hook instalado ou alterado. Verificar entrega real de PreToolUse Bash para exec_command antes de considerar ativação. Pipes complexos e comandos compostos estão fora da garantia.
+
 29/12/2026 · [AET-241 e AET-249 · escolhas por transação](reconstrucao/tdd_package_choices.md). Sete controles focais aprovados nas duas árvores. Onda 2 em curso. Próxima unidade em Pacotes, cruzar os 16 apontamentos com os corpos e cinco pilotos, sem reaplicar o patch de roteamento. O encaminhamento 1 tem prova focal. Manter as filas de origem e preservar alterações locais. Após reiniciar o Codex, verificar o servidor gitnexus, SHOW_INDEXES e o símbolo install_packages_allowed. A sincronização incremental perdeu símbolos nesta sessão. A reconstrução forçada os recuperou. Seguir a nova ordem em AGENTS.md.
 
 29/12/2026 · AET-241, fase 3 · [QuickCore e reconciliação da onda 2](reconstrucao/quickcore_auxiliares.md). Notes exibiu 25 frames com os auxiliares do mesmo build. Seguem abertas a revisão das alterações locais e a consolidação de Pacotes.

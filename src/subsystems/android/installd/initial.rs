@@ -186,7 +186,7 @@ pub fn serve_initial_data(policy: UnixStream, storage: File, stream: UnixStream)
     let text = std::fs::read_to_string(session_contexts())?;
     verify_contexts(text.as_bytes())?;
     let root = layout::reopen(storage)?;
-    if !layout::prepared_ce(&root)? {
+    if !layout::reopened_ce(&root)? {
         return Err(InvalidData.into());
     }
     let data = AppData {

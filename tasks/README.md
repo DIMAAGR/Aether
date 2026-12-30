@@ -474,7 +474,7 @@ Implementação aprovada em 28/12/2026. A fila transversal usa a branch do M07.5
 
 | ID | Tarefa | Estado | Dependências |
 |---|---|---|---|
-| AET-241 | [Reconstrução do Core e revisão do QGK](241-reconstrucao-core.md) | Em andamento · fase 3 | Plano aprovado |
+| AET-241 | [Reconstrução do Core e revisão do QGK](241-reconstrucao-core.md) | Em andamento · fase 3 · [Pacotes e concorrência na abertura](../docs/research/reconstrucao/concorrencia_abertura.md) | Plano aprovado |
 | AET-242 | [Governança do código e inventário das provas](242-governanca-arquitetural.md) | Em andamento | Plano aprovado |
 | AET-243 | [ABI convidada e cópia de memória](243-abi-convidada.md) | Em andamento | AET-242 |
 | AET-244 | [Coleta hierárquica sob demanda](244-perfil-hierarquico.md) | Em andamento | AET-242 |

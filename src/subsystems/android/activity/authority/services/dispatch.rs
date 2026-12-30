@@ -42,7 +42,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 self.service_caller(call, request)?;
                 let intent = self.service_intent(request)?;
                 self.own_user(request)?;
-                let class = self.service_info(&intent)?.map(|(class, _)| class);
+                let class = self.service_class(&intent)?;
                 let found = self
                     .services
                     .live
@@ -141,7 +141,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 let intent = self.service_intent(request)?;
                 self.own_name(request)?;
                 finish(request)?;
-                let class = self.service_info(&intent)?.map(|(class, _)| class);
+                let class = self.service_class(&intent)?;
                 let binder = (self.services.live.iter())
                     .find(|record| Some(&record.class) == class.as_ref())
                     .and_then(|record| record.bindings.iter().find(|b| b.published.is_some()))
@@ -223,6 +223,19 @@ impl<A: App> ActivityAuthority<'_, A> {
         &self,
         intent: &Intent,
     ) -> Result<Option<(String, ServiceInfo)>, Refusal> {
+        let Some(info) = self.resolved_service(intent)? else {
+            return Ok(None);
+        };
+        let class = info.component.item.name.clone();
+        Ok(class.map(|class| (class, info)))
+    }
+
+    // STOP and PEEK discard the parcel after the same manifest checks.
+    fn service_class(&self, intent: &Intent) -> Result<Option<String>, Refusal> {
+        Ok(self.resolved_service(intent)?.and_then(|info| info.component.item.name))
+    }
+
+    fn resolved_service(&self, intent: &Intent) -> Result<Option<ServiceInfo>, Refusal> {
         let bind = &self.start.bind;
         let own = |package: &String| *package == bind.package_name;
         if !intent.component.as_ref().is_none_or(|(p, _)| own(p))
@@ -231,13 +244,8 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Ok(None);
         }
         let packages = (self.start.packages.as_ref()).ok_or_else(|| unanswered("no packages"))?;
-        let info = packages
+        packages
             .own_service(&bind.info, intent)
-            .map_err(|error| unanswered(error.to_string()))?;
-        let Some(info) = info else {
-            return Ok(None);
-        };
-        let class = info.component.item.name.clone();
-        Ok(class.map(|class| (class, info)))
+            .map_err(|error| unanswered(error.to_string()))
     }
 }

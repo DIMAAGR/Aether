@@ -82,12 +82,15 @@ pub fn serve_with_receipt(
         verify_contexts(seapp_contexts.as_bytes())?;
     }
     let contexts = SeappContexts::parse(seapp_contexts)?;
-    let data = if reopen {
-        layout::reopen(storage)?
+    let (data, prepared) = if reopen {
+        let data = layout::reopen(storage)?;
+        let prepared = layout::reopened_ce(&data)?;
+        (data, prepared)
     } else {
-        layout::prepare(storage)?
+        let data = layout::prepare(storage)?;
+        let prepared = layout::prepared_ce(&data)?;
+        (data, prepared)
     };
-    let prepared = layout::prepared_ce(&data)?;
     if prepared {
         println!("installd: internal CE layout verified for user 0");
     }

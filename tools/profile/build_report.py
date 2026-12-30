@@ -107,7 +107,7 @@ const REPO = __REPO_ROOT__;
 const state = {
   app: Object.keys(DATA.apps)[0] || "",
   cmp: "",
-  tab: "overview",
+  tab: Object.values(DATA.apps)[0]?.concurrency ? "timeline" : "overview",
   sub: "",
   proc: "",
   q: "",
@@ -169,6 +169,7 @@ function initSelectors() {
   document.getElementById("procSel").onchange = e => { state.proc = e.target.value; render(); };
   document.getElementById("searchBox").oninput = e => { state.q = e.target.value.toLowerCase(); render(); };
   document.querySelectorAll("nav.tabs button").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.tab === state.tab);
     btn.onclick = () => {
       document.querySelectorAll("nav.tabs button").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
@@ -269,7 +270,7 @@ function renderOverview(d) {
 
   let html = `<div class="note">
     <strong>Separação rigorosa de métricas:</strong> Footprint agregado não é PSS. Memória compartilhada estimada (${fmtMiB(b.shared_idle_mib)}) nunca é subtraída arbitrariamente. <code>Malloc Large (empty)</code> é memória retida pela quarentena de <code>libmalloc</code> (dirty/swapped recuperável pelo sistema sob pressão ou <code>madvise</code>, não é alocação Rust viva).
-    Baseline uninstrumentada: <strong>${esc(b.build || "n/d")}</strong> · Perfilada: <strong>${esc(i.build || "n/d")}</strong> · Overhead da instrumentação: <strong>${d.overhead_ms != null ? (d.overhead_ms >= 0 ? "+" : "") + fmtMs(d.overhead_ms) : "n/d"}</strong>.
+    ${d.concurrency ? "Abertura com observador externo" : "Baseline uninstrumentada"}: <strong>${esc(b.build || "n/d")}</strong> · Perfilada: <strong>${esc(i.build || "n/d")}</strong> · Overhead da instrumentação: <strong>${d.overhead_ms != null ? (d.overhead_ms >= 0 ? "+" : "") + fmtMs(d.overhead_ms) : "n/d"}</strong>.
   </div>`;
   html += `<div class="grid">
     <div class="card"><div class="lbl">T0 → T8 (baseline) ${badge("exact","EXACT")}</div><div class="val">${fmtMs(b.startup_ms)}</div><div class="sub">shutdown ${fmtMs(b.shutdown_ms)} · pressão ${esc(b.pressure || "?")}</div></div>
@@ -344,6 +345,53 @@ function openingChart(base) {
     }).join("") + `</svg>`;
 }
 
+function concurrencyChart(trace) {
+  if (!trace || !Number.isSafeInteger(trace.duration) || trace.duration <= 0) return "";
+  const lanes = new Map();
+  const x = ns => 146 + 960 * ns / trace.duration;
+  const stamp = ns => (ns / 1e6).toFixed(2) + " ms";
+  function mark(label, a, b, color, note) {
+    if (!lanes.has(label)) lanes.set(label, []);
+    lanes.get(label).push(`<rect x="${x(a)}" y="2" width="${Math.max(1, x(b)-x(a))}" height="12" fill="${color}"><title>${esc(label)} · ${stamp(a)} · ${esc(note)}</title></rect>`);
+  }
+  const states = ["", "executável", "parada", "espera", "ininterruptível", "suspensa"];
+  const colors = ["", "#54d3ad", "#db8c79", "#799bd7", "#fac363", "#b892eb"];
+  for (const [time, tree] of trace.samples) {
+    for (const [pid, threads] of tree) {
+      const label = "PID " + pid;
+      mark(label, time, time, "#dae5ef", threads.filter(Boolean).length + " threads");
+      threads.forEach((s, i) => {
+        if (states[s]) mark(label + " · T" + (i+1), time, time, colors[s], states[s]);
+      });
+    }
+  }
+  for (const [a,b,id,busy,total] of trace.cores) {
+    const percent = Math.round(100 * busy / total);
+    mark("CPU " + id + " · host", a, b, "hsl(166,55%," + (15 + percent * .48) + "%)",
+         percent + "% ocupado até " + stamp(b));
+  }
+  for (const [a,b,deltas] of trace.cpu || []) {
+    const used = deltas.reduce((sum, [,ns]) => sum + ns, 0);
+    const load = used / (b-a);
+    const note = deltas.map(([pid,ns]) => "PID " + pid + " · " + stamp(ns)).join(" / ");
+    mark("CPU · árvore", a, b, load > 1 ? "#f7bd5b" : "#5489bc",
+         load.toFixed(2) + "× · " + note);
+  }
+  const rows = Array.from(lanes).sort(([a],[b]) => a.localeCompare(b, "en", {numeric:true}));
+  const h = rows.length*18 + 30;
+  return `<div class="panel"><h2>Aether Traces · T0 → T8 · ${stamp(trace.duration)}</h2>
+    <p>Máximos amostrados · ${esc(String(trace.processes))} processos · ${esc(String(trace.threads))} threads · ${trace.samples.length} leituras</p>
+    <p>CPU do host inteiro por núcleo · claro indica mais ocupação. Sem atribuição de núcleo ao Aether.</p>
+    ${trace.cpu?.length ? "<p>CPU da árvore · tempo de CPU dos processos comuns a duas leituras dividido pelo intervalo que contém ambas. Dourado indica mais de um núcleo equivalente. Passe o cursor para ver os tempos por PID.</p>" : ""}
+    <p>${states.slice(1).map((s,i)=>'<span style="color:'+colors[i+1]+'">● '+s+'</span>').join(" · ")}.
+    Pontos indicam amostras. T é um identificador local reutilizável. Espaços sem dados não comprovam ociosidade.
+    Estado executável não comprova uso simultâneo de CPU. Motivo da espera indisponível.</p>
+    <div class="flame-box"><svg width="1120" height="${h}" fill="#cbd5e1" font-size="12">
+    ${Array.from({length:6},(_,i)=>`<text x="${146+i*192}" y="14" text-anchor="${i===5?'end':'start'}">${stamp(trace.duration*i/5)}</text>`).join("")}
+    ${rows.map(([label,marks],i)=>`<g transform="translate(0,${24+18*i})"><text y="13">${esc(label)}</text>${marks.join("")}</g>`).join("")}
+    </svg></div></div>`;
+}
+
 function renderTimeline(d) {
   const svg = openingChart(d.baseline);
   const bq = d.binder_qgk || {};
@@ -358,6 +406,7 @@ function renderTimeline(d) {
            " exibidos de " + sampled + " retidos · " + esc(info);
   };
   let html = `<div class="panel"><h2>Fases da abertura de referência</h2><div class="flame-box">${svg}</div></div>`;
+  html += concurrencyChart(d.concurrency);
   html += '<div class="panel"><h2>Ofertas declaradas · ' + source("regime.json", offers.length, offers.length) +
           '</h2>' + offers.map(o => '<span class="pill">' + esc(o) + '</span>').join(" ") + '</div>';
   html += '<div class="panel"><h2>Primeiro uso Binder · ' + source("authority.stderr", evs.length, bq.binder_events?.length || 0) +

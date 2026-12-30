@@ -69,14 +69,25 @@ const CE: [Row; 14] = [
     ("system_ce/0/backup_stage", SYSTEM, SYSTEM, 0o700, "u:object_r:backup_data_file:s0"),
 ];
 
+/// Whether the store has the whole internal CE layout, with its parents.
 pub(super) fn prepared_ce(root: &Directory) -> io::Result<bool> {
+    internal_ce(root, &DIRECTORIES)
+}
+
+/// The same for the root that [`reopen`] just returned: it compared every
+/// parent, and nothing ran in between. Any later question asks `prepared_ce`.
+pub(super) fn reopened_ce(root: &Directory) -> io::Result<bool> {
+    internal_ce(root, &[])
+}
+
+fn internal_ce(root: &Directory, parents: &[Row]) -> io::Result<bool> {
     // Old stores remain usable for inspection. Never upgrade them on reopen.
     match root.walk("vendor_ce") {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
         result => result?,
     };
-    for row in CE.into_iter().chain(DIRECTORIES) {
-        if root.walk(row.0)?.identity()? != identity(row) {
+    for row in CE.iter().chain(parents) {
+        if root.walk(row.0)?.identity()? != identity(*row) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
     }

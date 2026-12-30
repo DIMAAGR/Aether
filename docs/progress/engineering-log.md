@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+30 Dec 2026 · [AET-241 and AET-249](../research/reconstrucao/concorrencia_abertura.md) · Isolated keystore check passed with 12 warnings. The projection passed 21 package, 6 service and 12 observer and timeline checks. The synthetic service name transfer dropped from 36.81 to 19.92 ns median. A separate Notes run on build 229 recorded more CPU time than elapsed time in 55 of 103 intervals. No startup gain attributed to the service change.
+
+30 Dec 2026 · [AET-241 and AET-247](../research/reconstrucao/concorrencia_abertura.md) · Notes QuickCore build 229 on the working tree. CLI to Metal took 2,612.614 ms and 3,033.334 ms with the external sampler. Both runs started under memory pressure. The difference does not isolate observer cost. Five recovered package pilots, 16 adjacent checks and ten timeline and observer checks passed. Full validation pending.
+
 - 2026-12-29 · [AET-249 package choices](../research/reconstrucao/tdd_package_choices.md). Seven focused controls passed in both trees. The counted pilot avoided 28 unrelated record reads while five codes retained fresh decisions. Release build and QuickCore Notes smoke passed on the working tree, 21 frames displayed.
 
 - 2026-12-29 · [AET-241 QuickCore](../research/reconstrucao/quickcore_auxiliares.md). Missing window helper reproduced exit 3 and worker SIGKILL in the control. Fixed the keystore-only build and helper diagnostics. Restored matching artifacts, Fossify Notes displayed 25 frames, exit 0. Five asset controls and nine opening controls passed on the working tree. Staged projection passed cargo check and 11 controls. Active review ledger still reports 801 rechecks and 579 pending bodies.

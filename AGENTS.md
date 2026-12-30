@@ -22,6 +22,10 @@
 
 ## Investigação local e agentes
 
+**Roteamento obrigatório após reinício, compactação e delegação.** O agente principal e cada subagente definem a pergunta e o limite de retorno antes de investigar. Consultar `ctx_resume` na retomada e `ctx_search` por fonte na árvore. Usar Context Mode MCP para toda investigação tecnicamente aplicável. Agrupar consultas em `ctx_batch`, processar arquivos em `ctx_execute` com `file` e indexar apenas originais locais elegíveis em `ctx_index`. Filtrar CSS, metadados de interface e repetições localmente sem modificar os originais. Retornar apenas contagens, causas, IDs e excertos indispensáveis. Reutilizar resultados atuais. Nunca enviar URLs, segredos, conteúdo privado ou saída RTK ao MCP.
+
+É vedado investigar pelo terminal direto código, documentação extensa, pesquisas, material temporário, logs, resultados, listagens amplas, inventários ou diffs extensos. GitNexus MCP é obrigatório para símbolos, relações, fluxos, consumidores e impacto. Complementar lacunas na fonte pelo Context Mode. Reservar o terminal para compilar, testar, executar aplicativos e benchmarks autorizados, mutações Git, edições sem ferramenta dedicada, incompatibilidades demonstradas e trechos pequenos e exatos indispensáveis à edição. Usar RTK em comandos compatíveis e preservar evidência bruta no coletor. Registrar exceções e falhas. Validar em cópia reversível qualquer fiscalização dos hooks antes de ativar. Não presumir que o cliente dispara o hook.
+
 No macOS, crie os HOME de teste e backups de launchers em diretório temporário privado ou sob `target/launchers.noindex/`. Preserve a extensão `.app` apenas durante a prova. Ao arquivar bundles persistentes de laboratório, use `.app.backup` para evitar duplicatas na busca do macOS. Nunca mova instalações pessoais como parte da limpeza de testes.
 
 A orientação vale para o agente principal e todos os subagentes. O [índice local](tools/context/README.md) é o ponto de partida para investigar código, documentação, contratos, ADRs, QGK, roadmap, tarefas, AOSP por tag e evidências elegíveis. Git, arquivos e documentação versionada permanecem oficiais.

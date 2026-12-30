@@ -1,5 +1,7 @@
 # AET-249 · Autoridades Android e transporte Binder
 
+30/12/2026 · [STOP e PEEK](../docs/research/reconstrucao/concorrencia_abertura.md#encaminhamento-2--stop-e-peek). Seis controles verdes na árvore ativa e na projeção. Eliminada a cópia do nome. A projeção parcial de ServiceInfo ainda depende da preservação das recusas.
+
 29/12/2026 · [AET-241 e AET-249 · escolhas por transação](../docs/research/reconstrucao/tdd_package_choices.md). Sete controles focais aprovados nas duas árvores. Onda 2 em curso.
 
 Em andamento desde 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Subsistemas Android e Linux. Dependências — AET-243, AET-247, AET-248.

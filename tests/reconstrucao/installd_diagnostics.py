@@ -78,9 +78,10 @@ impl Directory {
 }
 struct AppData{data:Directory}
 impl AppData {
-    fn create_data_directory(&self,path:&str,_:u32,_:&CreateArgs)->io::Result<Directory>{
+    fn create_data_directory(&self,path:&str,_:u32,_:&CreateArgs)->io::Result<(Directory,[Directory;2])>{
         if self.data.0=="fatal"{return Err(denied())}
-        Ok(Directory(match path{"data"=>"data","user_de/0"=>"user_de/0",_=>panic!()}))
+        Ok((Directory(match path{"data"=>"data","user_de/0"=>"user_de/0",_=>panic!()}),
+            [Directory("cache"),Directory("cache")]))
     }
     fn prepare_profiles(&self,_:&str,_:u32,_:u32)->io::Result<()> {Ok(())}
     fn prepare(&self,parent:&Directory,name:&str,mode:u32,uid:u32,gid:u32)->io::Result<(Directory,bool)>{

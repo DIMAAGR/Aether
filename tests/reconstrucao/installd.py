@@ -20,8 +20,10 @@ IDENTITY = part((BASE.parent / "inode.rs").read_text(), "#[derive(Clone, Debug, 
 
 def protocol(case):
     wire = (BASE.parent / "binder/wire.rs").read_text()
-    wire = counter(wire, "        fields(self);", "WRITTEN")
-    wire = wire.replace("        fields(self);", "        fields(self); crate::LAST.store(self.bytes.as_ptr() as usize,crate::Relaxed);")
+    # Only Writer::parcelable carries this receipt. Writer::sized also calls fields.
+    body = part(wire, "fn parcelable(&mut self, fields:", "\n    }")
+    measured = counter(body, "        fields(self);", "WRITTEN")
+    wire = wire.replace(body, measured.replace("        fields(self);", "        fields(self); crate::LAST.store(self.bytes.as_ptr() as usize,crate::Relaxed);"))
     contract = part(OWNER, "pub(crate) struct DataRequest", '#[cfg(all(test, feature = "keystore"))]')
     contract = counter(contract.replace('#[cfg(feature = "keystore")]', ""),
                        "pub(crate) fn new(package: &str, uid: u32, target_sdk: i32, seinfo: &str) -> io::Result<Self> {",
