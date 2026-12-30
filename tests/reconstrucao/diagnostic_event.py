@@ -37,7 +37,7 @@ struct Server {trace:bool, generation:u32, logs:PathBuf}
 impl Server {
 ''' + event + r'''
 }
-struct Service { control:usize, stop_sample:Option<(PathBuf,&'static str)> }
+struct Service { control:usize, stop_sample:Option<(PathBuf,ChildEvent)> }
 fn request(n:&mut usize,_:&mut Running, real:bool, op:u8)->io::Result<bool>{
     assert!(real);assert_eq!(op,b'T');
     *n+=1;Ok(true)
@@ -73,7 +73,8 @@ fn main() {
     for name in ["installd","provider","gatekeeper","keystore","vold"] {
         for mode in [0,3] {
             MODE.store(mode,Relaxed);
-            let mut service=Service{control:0,stop_sample:Some((PathBuf::new(),name))};
+            let event=ChildEvent::before_stop(name).unwrap();
+            let mut service=Service{control:0,stop_sample:Some((PathBuf::new(),event))};
             reset();
             let result=service.stop(&mut child);
             let cost=FRESH.load(Relaxed);

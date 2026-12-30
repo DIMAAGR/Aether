@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+[Eventos e decisões 410–417](../docs/research/reconstrucao/core_onda2.md#core-410-a-417). 18 testes nativos e 12 pilotos passaram.
+
 [401–409 e vínculo QuickCore](../docs/research/reconstrucao/core_onda2.md#core-401-a-409). Sobreposição observada. Controle serial inconclusivo para desempenho.
 
 [AET-241 até 400](../docs/research/reconstrucao/core_onda2.md#core-394-a-400). Primeira comparação de tempo e RSS com um auxiliar.

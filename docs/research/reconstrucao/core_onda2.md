@@ -1,5 +1,22 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Core 410 a 417
+
+| Nº | Responsabilidade, frequência e decisão |
+|---|---|
+| 410 before_stop | Selecionar uma vez pelo nome na ativação de cada serviço observado. Cinco papéis elegíveis. Desconhecido continua sem evento. |
+| 411 ChildEvent::fmt | Escreve identificadores estáticos no formatador e só interpola geração e fase para artd. O gravador consome o evento sem remontar o nome. |
+| 412 Denial::fmt | Formata motivo e correção no destino quando a recusa é apresentada. Sem alocação intermediária própria. |
+| 413 decide | Por pedido, preserva a primeira recusa. Assinatura e origem precedem lugar, modo, declaração e autorização de debug. Não avaliar em paralelo. |
+| 414 Check::new | Doctor e admission_check constroem evidência por verificação. Consome a String já produzida e conserva o nome da fase emprestado. |
+| 415 parse | CLI e abertura reconhecem três nomes exatos, sem normalizar ou alocar. |
+| 416 name | Devolve literal estático por regime. A correspondência de ida e volta está coberta. |
+| 417 uses_system_server | Predicado compartilhado pela preparação, recuperação e reserva. Mantém QuickCore fora do adaptador gerenciado. |
+
+Otimização e duplicação. No caminho de parada observado de Service::advance, duas consultas ao papel passaram a uma. Sem reivindicação de tempo medido. Arquitetura e consumidores. Um consumidor migrou o estado pendente de nome textual para ChildEvent do contrato existente. Nenhuma nova divisão, serviço ou mudança no QGK. Observabilidade. Mantidos os nomes do fio, coleta antes do término, inatividade sem trace e descarte único do evento.
+
+Validação local. O piloto uHXQu3T2 detectou o nome textual no consumidor e a dependência ausente de constantes de logs. XHSaUnWt revelou a dependência de unidades e a asserção pelo tipo antigo. O harness passou a usar os módulos reais. 0T8FG3F8 passou sete testes de diagnostic_event, trace_decision e child_sample. qOrIhhoi passou cinco em core_session_split. C2rrmcC9 passou nove testes Rust de serviços e QuickCore, ZnPfgkfh mais nove do mesmo executável em política e regime. Sem cobertura nativa adicional atribuída ao Doctor. A busca MCP apresentou erro interno temporário, conferida via ponte local de Context Mode e restabelecida. GitNexus não resolveu Check::new pelo nome, conferido no original pelo Context Mode.
+
 ## Core 401 a 409
 
 Revisão estrutural da segunda onda. A frequência é por entrada salvo indicação específica.

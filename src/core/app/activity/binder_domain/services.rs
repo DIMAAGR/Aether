@@ -20,7 +20,7 @@ enum State {
 pub(super) struct Service {
     pub(super) control: UnixStream,
     state: State,
-    stop_sample: Option<(std::path::PathBuf, &'static str)>,
+    stop_sample: Option<(std::path::PathBuf, ChildEvent)>,
 }
 
 impl Service {
@@ -165,8 +165,8 @@ impl Service {
                 self.control.write_all(&child.0.id().to_le_bytes())?;
                 // Pending already owns the log directory. Move it only once
                 // the adapter can request termination of this exact child.
-                if grants.trace && ChildEvent::before_stop(spec.name).is_some() {
-                    self.stop_sample = Some((std::mem::take(logs), spec.name));
+                if grants.trace && let Some(event) = ChildEvent::before_stop(spec.name) {
+                    self.stop_sample = Some((std::mem::take(logs), event));
                 }
                 self.state = State::Active(child, settings);
                 Ok(false)
@@ -187,11 +187,7 @@ impl Service {
                         let observed = self
                             .stop_sample
                             .take()
-                            .map(|(logs, name)| {
-                                let event = ChildEvent::before_stop(name)
-                                    .ok_or(io::ErrorKind::InvalidData)?;
-                                child_sample::record(&logs, child, event)
-                            })
+                            .map(|(logs, event)| child_sample::record(&logs, child, event))
                             .transpose();
                         // Reap even if the diagnostic destination disappeared.
                         let done = request(&mut self.control, child, true, b'T')?;
@@ -423,7 +419,7 @@ mod tests {
             let mut s = Service {
                 control,
                 state: State::Active(child, None),
-                stop_sample: Some((root.clone(), "provider")),
+                stop_sample: Some((root.clone(), ChildEvent::ProviderStop)),
             };
             peer.write_all(b"T")?;
             let result = s.advance(&grants::Session::default());

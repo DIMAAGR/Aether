@@ -175,7 +175,8 @@ class TraceDecision(unittest.TestCase):
                 let mut pid=[0;4]; peer.read_exact(&mut pid)?;
                 assert_ne!(pid,[0;4]);
                 let expected=trace && name!="netd";
-                assert_eq!(service.stop_sample.as_ref().map(|e|e.1),expected.then_some(name));
+                assert_eq!(service.stop_sample.as_ref().map(|e|e.1.to_string()),
+                           expected.then(||format!("worker.{name}.before_stop")));
                 peer.write_all(b"T")?;
                 assert!(service.advance(&session)?);
                 assert_eq!(SAMPLES.swap(0,Relaxed),expected as usize);

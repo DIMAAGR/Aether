@@ -89,7 +89,16 @@ mod process {
 """ + observe + "\n}\nmod sample {\n" + encode + r"""
 }
 """
-    return program
+    logs = ROOT / "src/core/constants/logs.rs"
+    units = ROOT / "src/core/constants/units/mod.rs"
+    return program + f"""
+mod core {{
+    pub mod constants {{
+        #[path="{units}"] pub mod units;
+        #[path="{logs}"] pub mod logs;
+    }}
+}}
+"""
 
 
 def samples():

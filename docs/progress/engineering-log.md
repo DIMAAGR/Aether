@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+[Service stop and domain decisions](../research/reconstrucao/core_onda2.md#core-410-a-417). One typed event per traced service. Eighteen native tests and twelve pilots passed, including collection after log failure.
+
 - 30 Dec 2026 · [AET-246 guest files, units and Binder](../../tasks/246-bases-core.md#décima-rodada) · Cargo check passed. No forbidden dependencies on Core constants remain. 494 Rust tests and 162 reconstruction checks passed, six Rust tests were ignored and two failures reproduced on the original revision. M00 stopped at the existing formatting check.
 
 [QuickCore binding](../research/reconstrucao/paralelismo_quickcore.md). Ten focused tests passed. The private-volume candidate presented four frames with 170.22 ms of actual overlap. The serial control stalled after one frame. No end-to-end speedup established.

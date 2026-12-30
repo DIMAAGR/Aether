@@ -1,5 +1,9 @@
 # AET-248 · Supervisão, eventos e IPC de sessão
 
+[Evento de parada](../docs/research/reconstrucao/core_onda2.md#core-410-a-417). Eliminada a reconversão do nome no pedido de parada.
+
+Plano 410–411. Transportar ChildEvent do reconhecimento do serviço até a amostra de parada. Provar nos cinco serviços e no papel desconhecido que o contrato de texto permanece estável. Manter coleta do filho mesmo se o registro falhar. Reversão local em Service e no piloto de diagnóstico.
+
 [Vínculo de imagem](../docs/research/reconstrucao/core_onda2.md#core-401-a-409). Precedência de erros e retorno serial cobertos. Controle de apresentação pendente.
 
 Plano 401–409 e QuickCore. Manter a transferência de controle na thread dona. Em `quickcore/settings.rs`, testar a coleta de uma verificação auxiliar do JAR em paralelo com o manifesto. Exigir coleta mesmo após falha do manifesto, precedência do erro primário, falha do JAR adiada até o vínculo e fallback serial se a criação falhar. Propagar `stages::link`, preservar permissões e relógio do provedor. Reversão pela chamada serial anterior. Comparar primeiro quadro em laboratório antes de promover release.
