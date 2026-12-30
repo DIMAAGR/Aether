@@ -1,5 +1,29 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Raiz de ambientes
+
+30/12 · Sobre 847f913d. GitNexus classificou a raiz de Applications como crítica. A fonte confirma a ligação de environments à CLI e ao contexto de inicialização. A verificação de Applications continua obrigatória com os mesmos modos de leitura e criação. O diretório pai de Applications também contém Environments. Transferir o descritor já validado evita resolver esse pai pelo caminho absoluto uma segunda vez. O caminho textual devolvido continua o mesmo.
+
+| Core | Revisão individual |
+|---|---|
+| 278 implied | Seleção implícita por alvo em abertura e medição. Depende da presença da seleção. Não memorizar entre comandos. |
+| 279 mode | Decisão constante por lançamento. Automação tem precedência, instalação corresponde a consumidor, os demais ambientes a desenvolvimento. Preservar políticas de admissão. |
+| 280 valid | Uma regra ASCII para nomes de 1 a 64 bytes. Primeiro caractere alfanumérico minúsculo ou dígito. Produzir diagnóstico só em pedido explícito. |
+| 281 root | Uma caminhada por abertura, consulta, listagem ou reset. Usar application_directories e abrir Environments relativo ao pai verificado. |
+| 282 declaration | Leitura independente na autorização. Manter padrão somente em ausência. Não condicionar a política de automação à existência de Applications. |
+| 283 child | Revisita. Usar managed_entry, que centraliza abertura, UID e modo. O ambiente passa o UID do pai e a hierarquia de instalação conserva o UID inicial da HOME. |
+| 284 in_use | Traduzir WouldBlock para diagnóstico local. Conservar os demais erros. |
+| 285 Area::open | Uma posse compartilhada por ambiente. Após travar, reabrir a entrada para confirmar identidade. O intervalo de aquisição justifica a segunda abertura. |
+| 286 Area::check | Ler o APK como fluxo, confirmar a versão ao final e recusar digest divergente. A validação posterior dentro da reserva permanece necessária. |
+| 287 hold_app | Até três caminhos, com um prefixo de descritores por caminho. A falta de um componente encerra só aquele percurso. Não distribuir entre threads partes da mesma posse. |
+| 288 environments | Uma enumeração e ordenação por listagem da CLI ou contexto. Descartar não diretórios, UTF-8 inválido e nomes não aceitos sem gerar erros transitórios. |
+| 289 open | Consulta de administração só abre o diretório solicitado. Manter a ausência de criação. |
+| 290 reset_environment | Exigir posse exclusiva, manter descritores dos aplicativos até a troca de nome e a limpeza. Preservar sincronização do pai e erros antes de qualquer remoção. |
+
+Indicadores independentes. Revisão de 12 novas posições, 98 distintas no recorte acumulado. Otimização de uma reabertura absoluta a menos por raiz e 192 para zero alocações novas na seleção de 64 entradas de estágio. Duplicação retirada da checagem de dono e modo e da regra de nomes. Reconstrução no proprietário de acesso por descritor em container/location.rs. QGK sem mudança de autorização ou vida dos locks. Consumidores em container::root, managed, environment::root e child, além de valid e environments para o predicado. Observabilidade apenas nos pilotos.
+
+Validação ENV1 vermelha HcBTXGRH pela segunda resolução absoluta e verde qignVmcL. ENV2 vermelha x4mmYWHe e verde ZS6QPCyn com 27 testes. Módulos environment_root, volumes, package_watch, private_directory, container_owners, admitted_read, container_digest e PackageAdmission.test_visual. Inventário com 1.664 IDs distintos. Teste de ordem de descritores simulado, incluindo ausência, dono e modo inválidos. Checks keystore com e sem telemetry fdaOaUzb e SMzUVa5p. Sem novas diferenças de rustfmt BKg1IP83. Reversão conjunta das fachadas e do uso do pai. Sem inferir equivalência em caso de renomeação concorrente pelo host, redução de latência ou suporte Android adicional.
+
 ## Criação na recuperação e no cache
 
 30/12 · Sobre ffc90edf. A falha de lN3VD1UU precedia as duas alterações. Comparação por nome e corpo com o mesmo extrator de métodos dos testes.

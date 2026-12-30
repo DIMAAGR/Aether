@@ -45,9 +45,10 @@ use location::{
     versioned_receipt, with_receipt,
 };
 pub(super) use location::{
-    base_file, busy, checked_directory, external_by_name_with_data, from_path,
-    has_external_by_name, home, inspect_stored_base, locate, located, path, path_of, receipt, root,
-    share, stored_file_and_digest, stored_mapped_with_digest, stored_with_digest,
+    application_directories, base_file, busy, checked_directory, external_by_name_with_data,
+    from_path, has_external_by_name, home, inspect_stored_base, locate, located, managed_entry,
+    path, path_of, receipt, root, share, stored_file_and_digest, stored_mapped_with_digest,
+    stored_with_digest,
 };
 pub(in crate::core::app::activity) use location::{install_source, launcher_name};
 use publication::{Apks, SilentTarget, matches_set, publish_silent, publish_with_options};

@@ -1,5 +1,7 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+30/12 · [R247-ENV1 e ENV2](../docs/research/reconstrucao/core_onda2.md#raiz-de-ambientes). Mantida a conferência de Applications antes de Environments. Seleção na listagem não constrói erros.
+
 30/12 · [R247-DIR3–4](../docs/research/reconstrucao/core_onda2.md#criação-na-recuperação-e-no-cache). Testadas as decisões de commit do runtime e o cache privado em HOME temporário. Controles APX9 e REC4 reconciliados.
 
 30/12 · [R247-DIR1 e DIR2](../docs/research/reconstrucao/core_onda2.md#criação-de-diretórios-privados). Preparação concorrente e validação de tipos pelo host. Restam dois consumidores com divergências nos controles prévios.

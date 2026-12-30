@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+30/12 · [Raiz e listagem de ambientes](../docs/research/reconstrucao/core_onda2.md#raiz-de-ambientes). 12 posições adicionais. O proprietário da hierarquia confere UID e modo para os dois caminhos. Sem nova divisão.
+
 30/12 · [Revisão de recuperação e cache](../docs/research/reconstrucao/core_onda2.md#criação-na-recuperação-e-no-cache). Duas posições novas. Dez consumidores na migração de diretórios, com as reservas exclusivas preservadas.
 
 30/12 · [Core 262–277 e dependências](../docs/research/reconstrucao/core_onda2.md#criação-de-diretórios-privados). Separadas criação idempotente e reserva exclusiva. Revisadas 20 posições adicionais, sem encerrar filas.

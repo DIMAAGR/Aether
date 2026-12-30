@@ -38,28 +38,47 @@ pub(in super::super) fn home() -> io::Result<PathBuf> {
 }
 
 pub(in super::super) fn root(home: &Path, create: bool) -> io::Result<File> {
-    managed(home, b"Applications", create)
+    Ok(application_directories(home, create)?.1)
+}
+
+/// Keep the checked parent for siblings of Applications without reopening
+/// the absolute path after walking the managed hierarchy.
+pub(in super::super) fn application_directories(
+    home: &Path,
+    create: bool,
+) -> io::Result<(File, File)> {
+    managed_pair(home, b"Applications", create)
 }
 
 pub(super) fn managed(home: &Path, leaf: &[u8], create: bool) -> io::Result<File> {
+    Ok(managed_pair(home, leaf, create)?.1)
+}
+
+fn managed_pair(home: &Path, leaf: &[u8], create: bool) -> io::Result<(File, File)> {
     let mut parent = package_cache::directory(home)?;
     let owner = parent.metadata()?.uid();
-    for name in [
-        b"Library".as_slice(),
-        b"Application Support",
-        b"Aether",
-        leaf,
-    ] {
-        if create {
-            files::make_directory_if_missing(&parent, name)?;
-        }
-        parent = files::open_directory(&parent, name)?;
-        let m = parent.metadata()?;
-        if m.uid() != owner || m.mode() & 0o022 != 0 {
-            return Err(ErrorKind::PermissionDenied.into());
-        }
+    for name in [b"Library".as_slice(), b"Application Support", b"Aether"] {
+        parent = managed_entry(&parent, name, create, owner)?;
     }
-    Ok(parent)
+    let directory = managed_entry(&parent, leaf, create, owner)?;
+    Ok((parent, directory))
+}
+
+pub(in super::super) fn managed_entry(
+    parent: &File,
+    name: &[u8],
+    create: bool,
+    owner: u32,
+) -> io::Result<File> {
+    if create {
+        files::make_directory_if_missing(parent, name)?;
+    }
+    let directory = files::open_directory(parent, name)?;
+    let metadata = directory.metadata()?;
+    if metadata.uid() != owner || metadata.mode() & 0o022 != 0 {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    Ok(directory)
 }
 
 #[cfg(feature = "bundled-runtime")]

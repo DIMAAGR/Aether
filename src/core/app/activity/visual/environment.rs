@@ -43,14 +43,19 @@ impl<'a> Environment<'a> {
     }
 }
 
-fn valid(name: &str) -> io::Result<&str> {
-    let bytes = name.as_bytes();
-    if (1..=64).contains(&bytes.len())
-        && bytes[0].is_ascii_alphanumeric()
-        && bytes
+fn valid_name(name: &str) -> bool {
+    let Some((&first, rest)) = name.as_bytes().split_first() else {
+        return false;
+    };
+    name.len() <= 64
+        && matches!(first, b'a'..=b'z' | b'0'..=b'9')
+        && rest
             .iter()
             .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_'))
-    {
+}
+
+fn valid(name: &str) -> io::Result<&str> {
+    if valid_name(name) {
         return Ok(name);
     }
     Err(io::Error::new(
@@ -61,11 +66,8 @@ fn valid(name: &str) -> io::Result<&str> {
 
 fn root(create: bool) -> io::Result<(File, PathBuf)> {
     let home = container::home()?;
-    let applications = container::root(&home, create)?;
-    drop(applications);
-    let path = home.join("Library/Application Support/Aether");
-    let parent = package_cache::directory(&path)?;
-    let path = path.join("Environments");
+    let (parent, _) = container::application_directories(&home, create)?;
+    let path = home.join("Library/Application Support/Aether/Environments");
     Ok((child(&parent, PLACE, create)?, path))
 }
 
@@ -80,15 +82,7 @@ pub(super) fn declaration() -> io::Result<policy::Declaration> {
 }
 
 fn child(parent: &File, name: &[u8], create: bool) -> io::Result<File> {
-    if create {
-        files::make_directory_if_missing(parent, name)?;
-    }
-    let dir = files::open_directory(parent, name)?;
-    let (m, owner) = (dir.metadata()?, parent.metadata()?.uid());
-    if m.uid() != owner || m.mode() & 0o022 != 0 {
-        return Err(ErrorKind::PermissionDenied.into());
-    }
-    Ok(dir)
+    container::managed_entry(parent, name, create, parent.metadata()?.uid())
 }
 
 fn in_use(error: io::Error) -> io::Error {
@@ -194,7 +188,7 @@ pub fn environments() -> io::Result<Vec<String>> {
         .into_iter()
         .filter(|(_, directory)| *directory)
         .filter_map(|(name, _)| String::from_utf8(name).ok())
-        .filter(|name| valid(name).is_ok())
+        .filter(|name| valid_name(name))
         .collect();
     names.sort_unstable();
     Ok(names)
