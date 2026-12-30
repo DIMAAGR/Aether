@@ -1,4 +1,5 @@
 destino	tarefa	responsabilidade
+tests/reconstrucao/graphic_buffer_magic.py	AET-241	Verificar o marcador de GraphicBuffer na exportação e na leitura
 tools/architecture/phases.py	AET-241	Reconciliação de identidades e impedimentos por fase
 tools/architecture/test_phases.py	AET-241	Controles de progresso, evidência e fechamento prematuro
 src/subsystems/android/package/settings/signing/file.rs	AET-241	Interpretação do bloco APK no leitor de arquivos Android

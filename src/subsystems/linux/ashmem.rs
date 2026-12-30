@@ -257,7 +257,7 @@ impl Region {
         let word = |i: usize| u32::from_le_bytes(blob[i * 4..i * 4 + 4].try_into().unwrap());
         if word(0) != 80
             || word(1) != 1
-            || word(2) != u32::from_be_bytes(*b"GB01")
+            || word(2) != crate::android::graphics_allocator::GRAPHIC_BUFFER_MAGIC
             || word(7) != 1
             || word(12) != 1
             || word(13) != 7

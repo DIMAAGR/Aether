@@ -2,7 +2,7 @@
 //! Validate the entire transaction before retaining any reference. The broker
 //! has already matched the flattened native handle to the issued region.
 use super::*;
-use crate::android::graphics_allocator::{USAGES, pixel_bytes};
+use crate::android::graphics_allocator::{GRAPHIC_BUFFER_MAGIC, USAGES, pixel_bytes};
 use crate::core::constants::android::window::MAX_BUFFER_EDGE;
 
 #[derive(Debug)]
@@ -463,7 +463,7 @@ pub(super) fn buffer_data(
         expect(r, 1)?; // fence, frame number, cache insertion
         expect(r, 80)?;
         expect(r, 1)?;
-        expect(r, u32::from_be_bytes(*b"GB01") as i32)?;
+        expect(r, GRAPHIC_BUFFER_MAGIC as i32)?;
         let [width, height, stride, format] = rect(r)?;
         if !(1..=MAX_BUFFER_EDGE).contains(&width)
             || !(1..=MAX_BUFFER_EDGE).contains(&height)

@@ -295,6 +295,7 @@ mod subsystems { pub mod android {
         }
     }
     pub mod graphics_allocator {
+        GRAPHIC_BUFFER_DECLARATION
         pub const RGB_565: i32 = 4;
         pub const USAGES: i64 = 0xb33;
         pub fn pixel_bytes(f: i32) -> Option<u64> { matches!(f, 1 | 2).then_some(4) }
@@ -443,7 +444,10 @@ def turn(body, edit=lambda path, text: text):
                 text = text.replace("pub(super)", "pub(crate)") if name == "window/state" else text
                 put(Path(name) / inner, text)
 
-        put("main.rs", ROOT_SOURCE + CORE)
+        allocator = (ANDROID / "graphics_allocator.rs").read_text()
+        magic = next(line for line in allocator.splitlines()
+                     if line.startswith("pub(crate) const GRAPHIC_BUFFER_MAGIC:"))
+        put("main.rs", ROOT_SOURCE.replace("GRAPHIC_BUFFER_DECLARATION", magic) + CORE)
         put("platforms.rs", PLATFORMS + "pub mod iosurface_hub {\n" + hub() + "\n}\n")
         copy(WINDOW / "pacing.rs", "window/pacing.rs")
         copy(WINDOW / "state", "window/state")

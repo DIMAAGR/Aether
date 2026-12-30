@@ -39,6 +39,7 @@ pub(crate) fn valid_buffer_size(size: u64) -> bool {
     (1..=MAX_SIZE).contains(&size)
 }
 const UNSUPPORTED_DESCRIPTOR: i32 = 2;
+pub(crate) const GRAPHIC_BUFFER_MAGIC: u32 = u32::from_be_bytes(*b"GB01");
 /// Often read and written by the CPU, sampled and drawn by the GPU, composed.
 /// The GL driver copies in both directions.
 pub(super) const USAGES: i64 = 0xb33;

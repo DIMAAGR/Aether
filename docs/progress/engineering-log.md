@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- [AET-241 · GraphicBuffer marker](../research/reconstrucao/fases.md#marcador-de-graphicbuffer) · 13 native tests and three pilots passed. The Linux export and Android reader use one marker definition and retain independent checks.
+
 - [AET-241 · Exact method locations](../research/reconstrucao/fases.md#inventário-arquitetural) · 35 governance tests passed. The inspector returned 7,054 methods under src. Unmatched methods still require reconciliation against the frozen original IDs.
 
 - [AET-241 · Phase ledgers](../research/reconstrucao/fases.md#inventário-arquitetural) · 33 governance tests passed. The incremental report kept the optimization gate closed. The initial 404 decisions are submissions awaiting reconciliation and review.

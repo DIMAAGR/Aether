@@ -46,7 +46,15 @@ R241-ZIP6. d4AWNjYq acusou ausência da nova API. 1E5mPWN9 falhou por falta do d
 
 ## Decisões em aberto e permanências
 
+### Marcador de GraphicBuffer
+
+GB01 é parte do protocolo gráfico Android. Subsystems, Interfaces, Shared e coordenação concordaram em colocar GRAPHIC_BUFFER_MAGIC em android/graphics_allocator. A exportação em linux/ashmem::drawing já depende do alocador e a leitura em android/display/scene_wire/drawing::buffer_data usa o mesmo contrato. Saíram os dois literais produtivos. Permanece o literal independente na fixture. O Core não define o formato, Shared não conhece GraphicBuffer e a interpretação não depende da API do host. Continuam independentes as verificações de layout, identidade e permissão de exportação. Reversão conjunta nos dois consumidores e no proprietário.
+
+R241-GB01. HTUEIjJp falhou antes da declaração. 0aaSMiCK, wsXmGArB e skKnnOb8 passaram, o último com três pilotos incluindo alteração do marcador e verificação do catálogo. N3prhBwU passou 13 testes nativos com o controle de recusa de encaminhamento gravável. Migração 6DEY8L6l e consumidores S1lLPn69 passaram. r6xZkNmk retém as mesmas 16 divergências históricas. Sem hipótese de aceleração, alteração de QGK ou instrumentação do runtime.
+
+### Outras fronteiras
+
 - built_for_4k em Android adapta uma entrada e delega a execution/elf. Preservar os dois papéis sem segundo verificador.
 - timed_result em Platforms observa o host. A composição de telemetria permanece no Core. Verificar cobertura por regime antes de mudar.
 - shared/testing.rs possui proteção nominal no inventário. Manter o código e registrar impedimento relativo a isolated e isolated_output enquanto a política de testes e a responsabilidade de process forem reconciliadas.
-- digest_hex em hosted e nos testes diferenciais exige confirmação de fachada e independência do oráculo antes de qualquer alteração.
+- A fachada keystore em src/lib.rs mantém hashing privado e expõe append_hex. Manter a composição de hosted, que atende também m03 por inclusão indireta, sem ampliar a API nem acoplar o oráculo diferencial à rotina medida.
