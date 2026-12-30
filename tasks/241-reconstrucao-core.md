@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+30/12 · [Core 245 e 252–261](../docs/research/reconstrucao/core_onda2.md#publicação-do-recibo). Uma implementação da projeção de inventário em recibo. Onze revisões individuais adicionais. Não antecipar a publicação nem transferir locks para workers.
+
 30/12 · [Core 240–244, 443, 446 e 453](../docs/research/reconstrucao/core_onda2.md#identidade-da-prévia). Separadas a inspeção emprestada e a posse da assinatura. A prévia continua informativa. Oito posições além das 38 do recorte anterior, sem fechar as filas.
 
 30/12 · [Leitores da fachada](../docs/research/reconstrucao/core_onda2.md#leitores-da-fachada). O quarto leitor anterior calculava o caminho. A revisão de métodos permanece separada desta correção.

@@ -56,6 +56,35 @@ impl Apks<'_> {
         }
         Ok(())
     }
+
+    /// The caller owns the installation history. Package fields and split
+    /// order always come from the same inventory that supplied the bytes.
+    fn record(
+        &self,
+        base: &str,
+        instance: String,
+        generation: u32,
+        installed_at: u64,
+        (signers, lineage): (Vec<String>, Lineage),
+        install_source: Option<ManifestInstallSource>,
+    ) -> io::Result<String> {
+        let manifest = &self.inventory.manifest;
+        let details = Details {
+            instance,
+            generation,
+            version_code: manifest.version_code.unwrap_or_default(),
+            version_name: manifest.version_name.clone(),
+            signers,
+            lineage,
+            abis: self.abis(),
+            installed_at,
+            install_source,
+            splits: self.listed(),
+        };
+        Manifest::installed(&manifest.package, base, &self.inventory.sha256, details)
+            .map(|(_, record)| record)
+            .map_err(|e| io::Error::new(ErrorKind::InvalidInput, e))
+    }
 }
 
 /// Makes the next preparation build `runtime` again, around the data. Where
@@ -183,7 +212,7 @@ fn write_update(
     new_source: Option<ManifestInstallSource>,
 ) -> io::Result<()> {
     let inventory = apks.inventory;
-    let (name, digest) = (inventory.manifest.package.as_str(), &inventory.sha256);
+    let name = inventory.manifest.package.as_str();
     let old = saved.details.ok_or_else(|| {
         io::Error::new(
             ErrorKind::InvalidData,
@@ -236,24 +265,14 @@ fn write_update(
         (Some(incoming), None) => Some(incoming),
         (None, previous) => previous,
     };
-    let (_, record) = Manifest::installed(
-        name,
+    let record = apks.record(
         &new_base,
-        digest,
-        Details {
-            instance: old.instance,
-            generation: next_gen,
-            version_code: new_version,
-            version_name: inventory.manifest.version_name.clone(),
-            signers,
-            lineage,
-            abis: apks.abis(),
-            installed_at: old.installed_at,
-            install_source: merged_source,
-            splits: apks.listed(),
-        },
-    )
-    .map_err(|e| io::Error::new(ErrorKind::InvalidInput, e))?;
+        old.instance,
+        next_gen,
+        old.installed_at,
+        (signers, lineage),
+        merged_source,
+    )?;
     forget_runtime(&dir.0)?;
     files::publish(&dir.0, MANIFEST_NAME.as_bytes(), record.as_bytes(), true)?;
     check_stored(&dir.0, &receipt(&dir.0, name)?)?;
@@ -270,8 +289,7 @@ pub(super) fn publish_with_options(
     install_source: Option<ManifestInstallSource>,
     mut step: impl FnMut(Step) -> io::Result<()>,
 ) -> io::Result<()> {
-    let inventory = apks.inventory;
-    let (name, digest) = (inventory.manifest.package.as_str(), &inventory.sha256);
+    let name = apks.inventory.manifest.package.as_str();
     validate_publication(parent, apks)?;
     match locate(parent, name) {
         Ok(existing) => {
@@ -303,24 +321,14 @@ pub(super) fn publish_with_options(
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(io::Error::other)?
         .as_secs();
-    let (_, record) = Manifest::installed(
-        name,
+    let record = apks.record(
         FIRST_BASE,
-        digest,
-        Details {
-            instance: format!("{:032x}", random()?),
-            generation: 1,
-            version_code: inventory.manifest.version_code.unwrap_or_default(),
-            version_name: inventory.manifest.version_name.clone(),
-            signers,
-            lineage,
-            abis: apks.abis(),
-            installed_at,
-            install_source,
-            splits: apks.listed(),
-        },
-    )
-    .map_err(|e| io::Error::new(ErrorKind::InvalidInput, e))?;
+        format!("{:032x}", random()?),
+        1,
+        installed_at,
+        (signers, lineage),
+        install_source,
+    )?;
     let stage = format!("{INSTALLING}{:032x}", random()?);
     let pinned = transaction::install(parent, &stage, &folder(name), |dir| {
         step(Step::Reserved)?;

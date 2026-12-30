@@ -30,7 +30,7 @@ def decision():
     update += r'''
     assert_eq!(apks.bytes, &[1]);
     assert_eq!(apks.splits,&[2,3]);
-    assert_eq!(digest,"1");
+    assert_eq!(apks.inventory.sha256,"1");
     assert_eq!(parent.0,0);
     assert_eq!(dir.0.0,10);
     assert_eq!(new_source,Some(store()));
@@ -40,7 +40,7 @@ def decision():
 }
 '''
     ordinary = fragment(source, "fn publish_with_options(", "    let installed_at = std")
-    ordinary += 'assert_eq!(digest,"1"); let _ = &mut step; event("create"); Ok(())\n}\n'
+    ordinary += 'assert_eq!(apks.inventory.sha256,"1"); let _ = &mut step; event("create"); Ok(())\n}\n'
     special = ""
     if "struct SilentTarget {" in source:
         special = fragment(source, "struct SilentTarget {", "fn update_in_place(")

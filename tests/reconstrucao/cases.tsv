@@ -1652,3 +1652,4 @@ R248-LPR1	python	tests.reconstrucao.launch_process.LaunchProcess.test_process_an
 R247-CM1	python	tests.reconstrucao.container_metadata.ContainerMetadata.test_readers	-
 R247-CM2	python	tests.reconstrucao.container_metadata.ContainerMetadata.test_borrow_package	-
 R247-PID1	python	tests.reconstrucao.preview_identity.PreviewIdentity.test_preserve_signature	-
+R247-PUB1	python	tests.reconstrucao.publication_record.PublicationRecord.test_shared_writer	-

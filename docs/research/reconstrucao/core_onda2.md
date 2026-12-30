@@ -1,5 +1,36 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Publicação do recibo
+
+30/12 · Fase 3 sobre e4b6aed4. Posições originais da segunda onda. GitNexus ligou silent_update_from_store a silent_update, publish_silent a install_received, write_update às duas rotas e publish_with_options ao caminho explícito. Conferidos na fonte os usos de Manifest::installed pelo Core ausentes do grafo. AET-247, sem mudança de esquema ou de autoridade.
+
+| Core | Consumo, frequência e decisão |
+|---|---|
+| 245 silent_update_from_store | Um pedido por atualização da loja. Ler primeiro o conjunto e a instalação. Exigir origem, assinatura e versão compatíveis antes da mutação. Levar recibo, versão e descritor ao ponto de confirmação, inclusive para conjunto idêntico. |
+| 252 matches_set | Abertura e publicação. Digest e cardinalidade precedem comparação linear ordenada. Preservar saída no primeiro desvio. |
+| 253 are | Cada decisão sobre o conjunto usa iteração emprestada. Reavaliar ao mudar a posse do diretório. |
+| 254 listed | Um vetor próprio de nomes e digests por recibo emitido. Os empréstimos da conferência não substituem a posse durante a escrita. |
+| 255 abis | União por geração. Ordena e deduplica nomes emprestados só com splits. Não repetir a produção em cada ramo. |
+| 256 publish | Uma publicação por base e por parte, em ordem, com parada no erro. Escritas no mesmo diretório de geração não são tarefas independentes. |
+| 257 forget_runtime | Uma invalidação antes da troca do manifesto em atualização. Preserva inode de lock e registro legado. Sincroniza o diretório se removeu arquivos. |
+| 258 publish_silent | A decisão inicial escolhe posse compartilhada para conjunto igual e exclusiva para alteração. Reconfere diretório, versão e recibo sob posse. Divergência volta ao usuário. |
+| 259 update_in_place | Uma posse exclusiva de diretório e volume. Relê o recibo porque a observação de publish_with_options precede a exclusão. Não eliminar essa leitura. |
+| 260 write_update | Sob exclusão, exige signatário compatível e versão sem downgrade. Incremento verificado. Preserva instância e instante inicial, mescla procedência e entrega a projeção ao dono comum antes de invalidar runtime. |
+| 261 publish_with_options | Instalação explícita. Distingue igualdade, recusa e atualização antes de reservar a primeira geração. Nova instância e instante somente na criação. |
+
+| Dimensão | Evidência deste recorte |
+|---|---|
+| Revisão individual | Onze posições adicionais. 57 distintas na sequência registrada, sem inferir a cobertura das demais sessões. |
+| Otimização | Não há ganho de tempo demonstrado. Cada operação já produzia um único recibo. |
+| Duplicação | Dois blocos de Details, serialização e conversão de erro passaram a um em Apks::record. |
+| Reconstrução | Projeção do conjunto consolidada em core/app/activity/visual/container/publication.rs. O formato e a validação permanecem em subsystems/environment/manifest.rs. |
+| QGK | Nenhuma alteração de admissão, posse ou cancelamento. Não mover a publicação de geração para pool. |
+| Consumidores | write_update e publish_with_options. As rotas explícita e silenciosa continuam convergindo em write_update. |
+| Observabilidade | Sem evento novo. |
+| Validação | R247-PUB1 vermelho cNQqCduI. yDAVge0e revelou ordem inválida na fixture. Mantida a recusa e incluída ordem válida. 1nH1PNwN passou 16 testes com um aviso de variável não usada no piloto. Catálogo com 1.654 IDs distintos. |
+
+Reprodução focal em tests.reconstrucao com publication_record, manifest_cost, apk_set, container_owners, update_identity e container_digest. Manifesto e codec reais com inventário simulado. Controles para geração zero, ordem das partes e preservação dos campos. Checks offline locked keystore com e sem telemetry aVt6n396 e bjk87gI7. Mesmas diferenças de rustfmt em zgUizMnG. Reversão conjunta dos dois consumidores e da fixture. Sem instalação no host, diferencial Android ou nova opção no Settings.
+
 ## Identidade da prévia
 
 30/12 · Sobre 85ffba5a. GitNexus mostra install e preview entrando por preview_install e install_received e preview_install entrando antes por verified_profile. O alcance de verified_profile_with_digest e report inclui a abertura de aplicações. Impacto crítico no grafo. Limitar a mudança à posse, manter a chamada do inspetor, o ponto de trace e a comparação dos digests antes de qualquer registro.

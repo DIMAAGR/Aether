@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12 · [Publicação do recibo](reconstrucao/core_onda2.md#publicação-do-recibo) sobre e4b6aed4. Fase 3. Continuar Pacotes 620 junto de Core 260 e 261. Avaliar a vida das alocações até a releitura obrigatória antes de qualquer mudança. Preservar a verificação de armazenamento e os locks.
+
 30/12 · [Identidade da prévia](reconstrucao/core_onda2.md#identidade-da-prévia) sobre 85ffba5a. Fase 3 aberta. Retomar Core 245 e 252–261 em conjunto com 439, distinguindo o custo de publicação sob exclusão da prévia informativa. Conferir a geração e o conjunto prévio sob a posse real. Preservar os checkpoints das oito filas.
 
 30/12 · [Correção dos leitores](reconstrucao/core_onda2.md#leitores-da-fachada) sobre bc4b0b52. Core 243 e 244 em revisão junto da admissão. Preservar a assinatura na falha de prévia.

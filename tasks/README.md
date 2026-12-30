@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+30/12 · [AET-241 e AET-247](../docs/research/reconstrucao/core_onda2.md#publicação-do-recibo). Instalação inicial e atualização compartilham a montagem do recibo. Dezesseis testes focais.
+
 30/12 · [AET-247](247-admissao-identidade.md). A prévia devolve a assinatura original mesmo quando a inspeção falha. Testes focais com inventário simulado.
 
 30/12 · [AET-247](247-admissao-identidade.md). Corrigida também a montagem indireta do caminho da fachada. Quinze testes focais verdes.

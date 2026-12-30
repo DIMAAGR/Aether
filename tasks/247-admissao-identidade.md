@@ -1,5 +1,7 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+30/12 · [R247-PUB1](../docs/research/reconstrucao/core_onda2.md#publicação-do-recibo). Primeiro registro e nova geração usam Apks::record. Preservadas a ordem dos APKs, a origem, a identidade e a recusa de lista desordenada.
+
 30/12 · [R247-PID1](../docs/research/reconstrucao/core_onda2.md#identidade-da-prévia). Sem clone do objeto de assinatura na prévia. A divergência de digest continua bloqueando o perfil e a atualização continua exigindo sua própria decisão.
 
 30/12 · Corrigidas duas leituras em container_owners. Mantidos os três hashes e verificados os dois novos donos em location. [Evidência](../docs/research/reconstrucao/core_onda2.md#leitores-da-fachada).

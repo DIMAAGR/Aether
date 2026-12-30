@@ -17,7 +17,7 @@ def receipt(minor, **extra):
     return text.replace(r"\n", r"\u000a") + "\n"
 
 
-def compare(samples, negatives):
+def manifest_support():
     src = ROOT / "src"
     env = src / "subsystems/environment"
     # The standalone pilot selects only production items under keystore.
@@ -30,14 +30,19 @@ def compare(samples, negatives):
     names = "\n".join(function(admission, n) for n in (
         "java_name", "package_name", "split_name", "split_file", "hex_text", "hex"))
     container = (env / "container.rs").read_text()
+    end = "impl std::error::Error for Failure {}"
     errors = container[container.index("#[derive(Clone, Copy, Debug, PartialEq, Eq)]"):
-                       container.index("impl fmt::Display for Failure")]
+                       container.index(end) + len(end)]
+    return ("\nmod shared { pub mod codecs { pub mod json {\n" + codec
+            + "\n}}}\nmod subsystems { pub mod android { pub mod admission {\n" + names
+            + "\n}}}\nmod container {\nuse std::fmt;\n" + errors + "\n}\nmod manifest {\n"
+            + manifest + "\n}\nuse manifest::*;\nuse container::Rule;\n")
+
+
+def compare(samples, negatives):
     # One fresh String for the record and one per actual quoted value.
     cases = ",\n".join(f'(r####"{text}"####, {count})' for text, count in samples)
-    pilot(FRESH_COUNTER + "\nmod shared { pub mod codecs { pub mod json {\n" + codec
-          + "\n}}}\nmod subsystems { pub mod android { pub mod admission {\n" + names
-          + "\n}}}\nmod container {\n" + errors + "\n}\nmod manifest {\n" + manifest
-          + "\n}\nuse manifest::*;\nuse container::Rule;\nfn main() {\nlet cases = ["
+    pilot(FRESH_COUNTER + manifest_support() + "fn main() {\nlet cases = ["
           + cases + r'''];
     let mut observations = Vec::new();
     for (wire, expected) in cases {
