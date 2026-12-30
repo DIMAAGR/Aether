@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241/247 · [Core 69–84](reconstrucao/core_onda2.md#core-69-a-84-e-digest-de-apk) sobre fb786bdd. Retomar na posição 85, check_version. Fila original preservada. Inventário legado ainda com 16 caminhos.
+
 AET-241/248 · [Contrato QGK e rodada por pasta](reconstrucao/core_onda2.md#contrato-de-snapshots-do-qgk-e-revisão-paralela) sobre `0838045c`. Próxima posição 69 no Core, 488 em execution, 65 em shared, 633 em Linux e 67 em pacotes. Plataformas encerrou apenas arquivos 2–50. Conservar os blocos e conferir sobreposição histórica antes de somar cobertura.
 
 AET-241 · [Linux 621–632](reconstrucao/rodada_linux.md), [ABI 616–620](reconstrucao/rodada_guest_abi.md) e [environment 606–625](reconstrucao/rodada_environment.md) conferidos na rodada. Retomar Linux 633 e Core 69, mantendo a consolidação QGK pendente. Relatório incremental `TKa3vWNj` em 3ace8547 incompleto.

@@ -48,6 +48,33 @@ def run(case, *, scenarios=None):
 
 
 class SessionTransfer(unittest.TestCase):
+    def test_environment_name_cost(self):
+        source = (ROOT / "src/core/app/activity/mod.rs").read_text()
+        pilot(FRESH_COUNTER + function(source, "visual_environment") + r"""
+struct AdmittedApp;
+impl AdmittedApp {
+    fn stem(&self) -> &'static str { "sample-a" }
+}
+fn main() {
+    FRESH.store(0, Relaxed);
+    for (name, accepted) in [
+        ("m06-sample-a-0123456789", true),
+        ("m06-sample-a-FedCBa9876", true),
+        ("m06-sample-a-012345678", false),
+        ("m06-sample-a-01234567890", false),
+        ("m06-sample-a-012345678z", false),
+        ("m06-sample-a0123456789", false),
+        ("m06-sample-ab-0123456789", false),
+        ("m06-sample-a-01234567é", false),
+    ] {
+        assert_eq!(visual_environment(name, AdmittedApp), accepted);
+    }
+    let count = FRESH.load(Relaxed);
+    println!("name allocations={count}");
+    assert_eq!(count, 0);
+}
+""")
+
     def test_layout(self):
         facade = (BASE / "mod.rs").read_text()
         self.assertNotIn("fn session(", facade)
@@ -195,7 +222,11 @@ fn ordered(names:&[&str]){
 fn argument(k:&str)->Option<Option<String>>{ENV.lock().unwrap().iter().find(|p|p.0==k).map(|p|p.1.clone())}
 fn valid_name(s:&str)->bool{s=="a"}
 fn visual_environment(_: &str,_:AdmittedApp)->bool{true}
-fn sha256_hex(_:&[u8])->String{APK.into()}
+fn diagnostic_digest(path:&Path,limit:u64)->io::Result<String>{
+ assert_eq!(limit,16*1024*1024);
+ assert_eq!(fs::read(path)?, b"fixture");
+ Ok(APK.into())
+}
 fn workspace()->io::Result<PathBuf>{Ok("work".into())}
 fn essentials()->PathBuf{"essential".into()}
 fn uptime_ns()->io::Result<i64>{Ok(19)}

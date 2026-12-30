@@ -1,6 +1,7 @@
 //! Development checkout only. The public command owns the profile and the
 //! one-shot environment admission. Existing Android workers still run in
 //! the differential backend until their transports move into the runtime.
+use crate::core::app::apk_input::diagnostic_digest;
 use crate::core::constants::environment as env_keys;
 #[doc(hidden)]
 pub use crate::platforms::runtime::root as runtime_root;
@@ -74,7 +75,9 @@ fn verify_owner(root: &Path, directory: &File, expected: &[u8; 16]) -> io::Resul
 }
 
 fn visual_environment(name: &str, app: AdmittedApp) -> bool {
-    name.strip_prefix(&format!("m06-{}-", app.stem()))
+    name.strip_prefix("m06-")
+        .and_then(|tail| tail.strip_prefix(app.stem()))
+        .and_then(|tail| tail.strip_prefix('-'))
         .is_some_and(|key| key.len() == 10 && key.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 

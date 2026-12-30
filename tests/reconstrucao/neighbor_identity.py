@@ -3,7 +3,7 @@ import re
 import textwrap
 import unittest
 
-from .container_source import container_source
+from .container_source import apk_digest_source, container_source
 from .selecao import ROOT, function
 from .constant_modules import pilot
 
@@ -196,7 +196,8 @@ def exercise(case):
     probe = probe.replace("SUPPORT", function(source, "number"))
     probe = probe.replace("CHECKS", function(private, "open_private_object") + "\n" +
                           function(private, "same_version"))
-    probe = probe.replace("CONTAINER", "\n".join(function(container, name) for name in readers))
+    probe = probe.replace("CONTAINER", apk_digest_source() + "\n" +
+                          "\n".join(function(container, name) for name in readers))
     pilot(probe.replace("CASE", case))
 
 

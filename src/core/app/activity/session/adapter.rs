@@ -16,14 +16,16 @@ pub(in super::super) struct Diagnostic {
 // Keep the diagnostic APK cohort separate from the public visual path.
 // The caller chooses provisioning or session only after these checks.
 pub(in super::super) fn execute(name: &str, apk: &Path, visual: bool) -> io::Result<Diagnostic> {
-    if !valid_name(name) || !apk.symlink_metadata()?.is_file() || apk.metadata()?.len() > 16 * MIB {
+    if !valid_name(name) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let digest = sha256_hex(&fs::read(apk)?);
+    let digest = diagnostic_digest(apk, 16 * MIB)?;
     let fixture = if visual {
         let app = AdmittedApp::from_digest(&digest).ok_or(io::ErrorKind::InvalidInput)?;
-        let expected = format!("{}.apk", app.stem());
-        if apk.file_name() != Some(expected.as_ref()) || !visual_environment(name, app) {
+        if apk.file_stem() != Some(app.stem().as_ref())
+            || apk.extension() != Some("apk".as_ref())
+            || !visual_environment(name, app)
+        {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         Some(app)

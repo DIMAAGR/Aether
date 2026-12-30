@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241 · [Core 69–84](../docs/research/reconstrucao/core_onda2.md#core-69-a-84-e-digest-de-apk). Digest compartilhado em três caminhos de admissão. Segunda onda em andamento.
+
 AET-241/248 · [QGK](../docs/research/reconstrucao/core_onda2.md#contrato-de-snapshots-do-qgk-e-revisão-paralela) com dois produtores e dois leitores no mesmo contrato. Rodada de plataformas, execução, shared e Zephyr registrada.
 
 AET-241 · [Linux](../docs/research/reconstrucao/rodada_linux.md), [ABI](../docs/research/reconstrucao/rodada_guest_abi.md) e [environment](../docs/research/reconstrucao/rodada_environment.md). A bateria focal voltou a passar, 30 pilotos e 21 testes nativos, mais dois controles de rede e memória.

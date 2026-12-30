@@ -1,7 +1,7 @@
 """R247-AR. Change the receipt by rename while a real file is being read."""
 import unittest
 
-from .container_source import container_source
+from .container_source import apk_digest_source, container_source
 from .selecao import ROOT, function, pilot
 
 
@@ -142,7 +142,7 @@ mod files {
 }
 mod container {
     use super::*;
-''' + "\n".join(function(source, n) for n in names) + r'''
+''' + apk_digest_source() + "\n" + "\n".join(function(source, n) for n in names) + r'''
     pub(super) fn verify_for_test(dir:&File,m:&Manifest)->io::Result<()>{check_stored(dir,m)}
     pub(super) fn mapped()->io::Result<()>{
         let dir=located("com.a")?;
@@ -221,8 +221,11 @@ class AdmittedRead(unittest.TestCase):
         private = (ROOT / "src/platforms/macos/private_files/mod.rs").read_text()
         stream = function(source, "stream_base")
         self.assertEqual(stream.count("files::open_private_object("), 1)
-        self.assertLess(stream.index("open_private_object("), stream.index("sha256_stream_hex("))
-        self.assertLess(stream.index("sha256_stream_hex("), stream.index("files::same_version("))
+        self.assertLess(stream.index("open_private_object("), stream.index("digest_open_apk("))
+        self.assertIn("digest_open_apk(&file, &before, SOURCE_LIMIT)?", stream)
+        digest = apk_digest_source()
+        self.assertLess(digest.index("sha256_stream_hex("), digest.index("files::same_version("))
+        self.assertIn("files::same_version(before, &file.metadata()?)?", digest)
         for reader in ("map_versioned_object", "read_versioned_object"):
             self.assertIn("open_private_object(", function(private, reader))
         self.assertIn("metadata.uid() != dir.metadata()?.uid()", function(private, "open_private_object"))

@@ -1,6 +1,7 @@
 //! Keep the room reserved across resolution, verification and opening.
-use crate::core::constants::android::storage as storage_paths;
 use super::*;
+use crate::core::app::apk_input::digest_open_apk;
+use crate::core::constants::android::storage as storage_paths;
 
 pub(super) fn reserve(dir: &Path) -> io::Result<Reservation> {
     hold(package_cache::directory(dir)?)
@@ -46,9 +47,7 @@ fn resolve_locked_with_preverified(
         if !before.is_file() || before.mode() & 0o7777 != 0o600 || before.nlink() != 1 || before.len() > SOURCE_LIMIT {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let digest =
-            crate::shared::algorithms::digest::sha256_stream_hex(&file, SOURCE_LIMIT)?;
-        private_files::same_version(&before, &file.metadata()?)?;
+        let digest = digest_open_apk(&file, &before, SOURCE_LIMIT)?;
         // The borrowed bytes cost no copy. The catalog inspects them only
         // during migration. Retrying on NotFound repeated the owner checks
         // and could switch to a different view between the two reads.

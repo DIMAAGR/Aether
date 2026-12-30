@@ -1,5 +1,6 @@
 //! Locate and lease the managed directory, then validate the receipt on the descriptor in hand.
 use super::*;
+use crate::core::app::apk_input::digest_open_apk;
 
 /// Reads persisted installer provenance (`schema 1.2`) from an installed `.aet`.
 /// Returns manual-install defaults for `1.0`/`1.1` containers or missing entries.
@@ -513,8 +514,7 @@ pub(super) fn stream_base(
     // Streaming must enforce the same owner and mode as mapping or
     // copying. Verify the file version again after the full hash.
     let (file, before) = files::open_private_object(parent, filename.as_bytes(), SOURCE_LIMIT)?;
-    let digest = crate::shared::algorithms::digest::sha256_stream_hex(&file, SOURCE_LIMIT)?;
-    files::same_version(&before, &file.metadata()?)?;
+    let digest = digest_open_apk(&file, &before, SOURCE_LIMIT)?;
     if digest != manifest.sha256 {
         return Err(invalid("o hash do APK não confere"));
     }

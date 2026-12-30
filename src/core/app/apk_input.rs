@@ -1,6 +1,8 @@
-//! APK input shared by static diagnosis and Native Probe.
+//! APK input shared by diagnostics, Native Probe and activity admission.
 
 use crate::platforms::memory::file::ReadOnlyMap;
+#[cfg(feature = "keystore")]
+use crate::platforms::private_files as files;
 use crate::subsystems::android::package::{self, ApkError, ErrorKind};
 use std::{fs::File, io::Read, path::Path};
 
@@ -46,6 +48,35 @@ pub(super) fn with_open_apk<T>(
     Ok(result)
 }
 
+/// Hash a freshly opened APK at offset zero. Each caller retains its own
+/// admission policy and takes the initial metadata before the read.
+#[cfg(feature = "keystore")]
+pub(super) fn digest_open_apk(
+    file: &std::fs::File,
+    before: &std::fs::Metadata,
+    limit: u64,
+) -> std::io::Result<String> {
+    let digest = crate::shared::algorithms::digest::sha256_stream_hex(file, limit)?;
+    files::same_version(before, &file.metadata()?)?;
+    Ok(digest)
+}
+
+#[cfg(feature = "keystore")]
+pub(super) fn diagnostic_digest(path: &Path, limit: u64) -> std::io::Result<String> {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let before = path.symlink_metadata()?;
+    if !before.is_file() || before.len() > limit {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    let file = File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    files::same_version(&before, &file.metadata()?)?;
+    digest_open_apk(&file, &before, limit)
+}
+
 #[cfg(test)]
 mod reconstrucao {
     use super::*;
@@ -53,6 +84,33 @@ mod reconstrucao {
     use std::os::fd::OwnedFd;
     use std::os::unix::fs::DirBuilderExt;
     use std::os::unix::net::UnixStream;
+
+    #[cfg(feature = "keystore")]
+    #[test]
+    fn diagnostic_digest_checks_limit_type_and_version() -> std::io::Result<()> {
+        use std::fs;
+        use std::io::ErrorKind::InvalidInput;
+        let root = std::env::temp_dir().join(format!("aether-digest-{}", std::process::id()));
+        fs::DirBuilder::new().mode(0o700).create(&root)?;
+        let path = root.join("probe.apk");
+        let link = root.join("link.apk");
+        fs::write(&path, b"abcd")?;
+        std::os::unix::fs::symlink(&path, &link)?;
+        let digest = crate::shared::algorithms::digest::sha256_hex(b"abcd");
+        assert_eq!(diagnostic_digest(&path, 4)?, digest);
+        for (input, limit) in [(&path, 3), (&link, 4), (&root, 4)] {
+            assert_eq!(
+                diagnostic_digest(input, limit).unwrap_err().kind(),
+                InvalidInput
+            );
+        }
+        let file = File::open(&path)?;
+        let before = file.metadata()?;
+        fs::write(&path, b"changed")?;
+        assert!(digest_open_apk(&file, &before, 8).is_err());
+        assert!(digest_open_apk(&File::open(&path)?, &file.metadata()?, 4).is_err());
+        fs::remove_dir_all(root)
+    }
 
     #[test]
     fn size_limit_includes_the_last_byte() {

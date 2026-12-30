@@ -5,6 +5,12 @@ BASE = Path(__file__).resolve().parents[2] / "src/core/app/activity/visual/conta
 FACADE = BASE / "mod.rs"
 
 
+def apk_digest_source():
+    """Include the production digest and version check in isolated readers."""
+    from .selecao import ROOT, function
+    return function((ROOT / "src/core/app/apk_input.rs").read_text(), "digest_open_apk")
+
+
 def container_source(*modules):
     """Read only the owners a pilot needs, keeping their production bodies."""
     parts = []

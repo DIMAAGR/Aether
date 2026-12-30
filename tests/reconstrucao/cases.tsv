@@ -1700,3 +1700,5 @@ R248-QGK2	lib	core::contracts::gate_snapshot::reconstrucao::only_blockers_have_a
 R247-ENV3	lib	subsystems::environment::manifest::tests::reconstrucao::split_fields_move_in_either_order_and_reject_extra_keys	keystore,telemetry
 R251-PO3	python	tests.reconstrucao.private_objects.PrivateObjects.test_clone_allocations	-
 R250-ZEP1	lib	subsystems::zephyr::runtime::tests::reconstrucao::capabilities_obey_both_the_session_and_the_backend	keystore,telemetry
+R247-INPUT4	lib	core::app::apk_input::reconstrucao::diagnostic_digest_checks_limit_type_and_version	keystore,telemetry
+R247-ENV4	python	tests.reconstrucao.session_transfer.SessionTransfer.test_environment_name_cost	-

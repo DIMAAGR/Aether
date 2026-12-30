@@ -95,6 +95,17 @@ class PackageAdmission(unittest.TestCase):
                 original.append(f"        const {name}: &str = {literal}")
             source = source.replace(moved, "\n".join(original))
         if unit == ("visual", "reservation"):
+            owner = CORE.parent / "apk_input.rs"
+            self.assertIn("use crate::platforms::private_files as files;", self.owner(owner).splitlines())
+            helper = self.method(owner, "digest_open_apk")
+            operation, guard, result, end = helper.split("{\n", 1)[1].splitlines()
+            self.assertEqual((result.strip(), end), ("Ok(digest)", "}"))
+            moved = "        let digest = digest_open_apk(&file, &before, SOURCE_LIMIT)?;"
+            self.assertEqual(source.count(moved), 1)
+            operation = operation.replace("    let digest = ", "        let digest =\n            ")
+            operation = operation.replace("(file, limit)", "(&file, SOURCE_LIMIT)")
+            guard = guard.replace("    files::same_version(before,", "        private_files::same_version(&before,")
+            source = source.replace(moved, operation + "\n" + guard)
             storage = self.owner(CONSTANTS / "android/storage.rs")
             self.assertIn("pub(crate) const MAX_SETTINGS_XML: usize = crate::core::constants::units::MIB as usize;",
                           storage.splitlines())

@@ -1,5 +1,34 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Core 69 a 84 e digest de APK
+
+Base fb786bdd, fila core original. Revisão em src/core/app/activity/mod.rs e consumidores com GitNexus e Context Mode. Frequências abaixo inferidas do fluxo.
+
+| Linha | Método | Consumo, custo e decisão |
+|---|---|---|
+|69|valid_name|Entrada diagnóstica de execute, até 40 bytes. Manter a gramática distinta da visual de até 64 bytes.|
+|70|expect_control_byte|Espera de Activity no worker. Ler um byte exato, distinguir fim de fluxo de conteúdo incorreto.|
+|71|identity|Leitura privada de até 16 bytes por verificação. Preservar recusa de tamanho incorreto. Medir antes de especializar o buffer.|
+|72|admit|Uma troca por admissão. Comparar geração e verificar proprietário antes de confirmar pelo canal.|
+|73|verify_owner|Admissão, snapshot e QuickCore. Exigir diretório, dispositivo, inode e identidade no descritor. Não armazenar resultado entre requisições.|
+|74|visual_environment|Adapter visual. Comparar prefixos por fatias e dez dígitos hexadecimais ASCII sem montar String.|
+|75|prepare_art_descriptors|Capacidade de 2048 antes do ART. Diagnóstico condicionado ao sinal de ativação.|
+|76|session_path|Geração nova por sessão. Manter os 16 bytes de entropia por chamada.|
+|77|session_destination|Ticket QuickCore e sessão nova. Um caminho derivado da mesma geração. Preservar ordem nativa e largura.|
+|78|essentials|Laboratório, criação e regras de bibliotecas derivam a raiz do runtime. Sem cache global de caminhos.|
+|79|laboratory|Descrição de aplicativo. Uma junção com apps.|
+|80|workspace empacotado|Sessões visuais seguem o destino da instalação.|
+|81|workspace de desenvolvimento|Canonicalizar target/differential na resolução. Não compartilhar resultado entre builds.|
+|82|execute|Sessão e adapter. Preservar ordem de preparação e admissão. Comparar nome e extensão do APK visual sem formatação.|
+|83|uptime_ns|Fonte UptimeRaw do processo usada na observação. Evitar instrumentação recursiva.|
+|84|counter_request|Auditoria condicional a logs completos, aplicativo, janela e solicitação. Sem trabalho paralelo neste predicado.|
+
+- Otimização. Oito nomes, oito alocações em BX0otPSR e zero em aDE8Aos0. Diagnóstico deixa de carregar o APK inteiro, com limite de 16 MiB. Sem medida de RSS ou latência.
+- Duplicação e Core. apk_input::digest_open_apk centraliza hashing limitado e comparação final da versão. Abertura diagnóstica recusa links e confere a versão também antes da leitura. Manter políticas de cada origem nos chamadores.
+- Consumidores. session/adapter via diagnostic_digest, visual/reservation e visual/container/location diretamente. Os dois últimos deixam de repetir a sequência de digest e validação. A comparação histórica reconstrói as operações do corpo real e mantém o hash anterior.
+- QGK sem alteração. Concorrência depende da ordem de leitura e validação do descritor. Nenhum pool introduzido. Observabilidade por piloto de alocação, sem eventos por predicado ou opção de Settings.
+- Validação focal no macOS. 9m2ieAlO falhou antes da implementação. p3xviXUe passou 7 testes Rust com keystore e telemetry. tEc9i5ya detectou a extração no teste histórico. BgJqjYiW e aDE8Aos0 passaram o caso isolado e 34 pilotos respectivamente. K3pMOS1Q passou rustfmt em apk_input e adapter. gwLwshwh apontou também formatação preexistente nos demais arquivos, preservada. IeF5fhIo gerou o mapa. RpxeW8T1 manteve os 16 caminhos de BM9ThFIZ. Integração e M00 pendentes.
+
 ## Contrato de snapshots do QGK e revisão paralela
 
 Base `0838045c`. As linhas 44–46 e 65–68 motivaram a revisão conjunta dos leitores e emissores de saúde e suspensão.

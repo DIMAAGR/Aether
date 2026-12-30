@@ -1,5 +1,9 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+[Digest no descritor](../docs/research/reconstrucao/core_onda2.md#core-69-a-84-e-digest-de-apk) · Diagnóstico, reserva e leitura do contêiner compartilham a operação limitada e a conferência final de versão.
+
+Plano da revisita 69–84 · Tratar em conjunto a seleção da sessão, o digest do APK na reserva e a leitura de base. Compartilhar em core/app/apk_input a leitura limitada e a conferência da versão após o hash. Preservar admissão pelo proprietário, erros, limites, nome exato e ordem de autorização. TDD com limite inclusivo, arquivo trocado, link, alterações de metadados e alocações de nome. Reverter a extração e os três consumidores juntos em caso de divergência.
+
 R247-ENV3 registra os controles do split em `tests::reconstrucao`. O primeiro ID colidiu em `Ez7geUWJ`, corrigido em `HofvAgl4`. A formatação automática de quatro trechos legados alterou a impressão digital de manifest.rs em `q18YCHiG`. Restaurada a grafia original dos testes antigos. `BM9ThFIZ` mantém os mesmos 16 caminhos pendentes de `hyhf8vLU`. Preservar as quebras de linha originais até revisão do inventário.
 
 [Environment 606–625](../docs/research/reconstrucao/rodada_environment.md) · 624 transfere strings do objeto validado sem clonar ou ordenar as chaves. Sete casos de manifesto aprovados em `fco77YXP`.

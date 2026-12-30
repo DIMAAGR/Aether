@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+2026-12-30 · [AET-247](../research/reconstrucao/core_onda2.md#core-69-a-84-e-digest-de-apk). Seven focused Rust tests and 34 pilot tests passed. The eight-name fixture went from eight allocations to zero. No launch time or peak RSS measurement.
+
 2026-12-30 · [AET-241/248 QGK and folder reviews](../research/reconstrucao/core_onda2.md#contrato-de-snapshots-do-qgk-e-revisão-paralela). 39 runtime tests, six admin library tests and eight admin integration tests passed. Observation and folder pilot suites passed separately. No integrated baseline claim.
 
 2026-12-30 · [Linux](../research/reconstrucao/rodada_linux.md), [guest ABI](../research/reconstrucao/rodada_guest_abi.md) and [environment](../research/reconstrucao/rodada_environment.md). 30 pilots passed after resolving the two historical checks. 21 native tests and two additional controls passed. No end-to-end memory or latency claims.
