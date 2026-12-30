@@ -1,5 +1,9 @@
 # Tarefas do Aether
 
+AET-241 · [Linux](../docs/research/reconstrucao/rodada_linux.md), [ABI](../docs/research/reconstrucao/rodada_guest_abi.md) e [environment](../docs/research/reconstrucao/rodada_environment.md). A bateria focal voltou a passar, 30 pilotos e 21 testes nativos, mais dois controles de rede e memória.
+
+AET-248 · [Eventos de saúde](../docs/research/reconstrucao/core_onda2.md#core-65-a-68--observação-de-saúde) com três testes Rust e 13 pilotos. Sem mudança do protocolo.
+
 AET-247 · [Preparo de estágio](../docs/research/reconstrucao/rodada_installd.md) · 14 pilotos e teste Rust de remoção aprovados.
 
 AET-245 · [Filtro do Traces](../docs/research/reconstrucao/rodada_traces.md) evita publicações redundantes, com intervalos de leitura e filtragem em Instruments.

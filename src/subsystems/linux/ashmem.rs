@@ -42,12 +42,7 @@ pub(super) fn device_path(boot_identifier: &[u8]) -> Option<Vec<u8>> {
     let id = boot_identifier
         .strip_suffix(b"\n")
         .unwrap_or(boot_identifier);
-    let valid = id.len() == 36
-        && id.iter().enumerate().all(|(at, byte)| match at {
-            8 | 13 | 18 | 23 => *byte == b'-',
-            _ => matches!(byte, b'0'..=b'9' | b'a'..=b'f'),
-        });
-    valid.then(|| [DEVICE, id].concat())
+    crate::core::foundation::identity::uuid_text(id).then(|| [DEVICE, id].concat())
 }
 
 /// fstat of an open device, as the reference answers it.
@@ -73,13 +68,9 @@ fn pages(size: u64) -> u64 {
 const SETTINGS_BYTES: u64 = 1024 * 4;
 fn settings_array(name: &[u8], size: u64) -> bool {
     size == SETTINGS_BYTES
-        && name.len() == 36
+        && crate::core::foundation::identity::uuid_text(name)
         && name[14] == b'4'
         && matches!(name[19], b'8' | b'9' | b'a' | b'b')
-        && name.iter().enumerate().all(|(i, &b)| match i {
-            8 | 13 | 18 | 23 => b == b'-',
-            _ => b.is_ascii_digit() || (b'a'..=b'f').contains(&b),
-        })
 }
 
 pub(super) struct Region(Mutex<State>);
@@ -175,14 +166,14 @@ impl Region {
     pub(super) fn profile(&self) -> Option<(u32, Arc<File>)> {
         let state = self.state();
         let suffix = state.name.strip_prefix(b"GFXStats-")?;
-        let pid = std::str::from_utf8(suffix).ok()?.parse::<u32>().ok()?;
-        if pid == 0
-            || suffix != pid.to_string().as_bytes()
+        // The decimal parser accepts a leading '+' and zeroes. Neither is canonical.
+        if !matches!(suffix.first(), Some(b'1'..=b'9'))
             || state.size != 584
             || state.allowed & 3 != 3
         {
             return None;
         }
+        let pid = std::str::from_utf8(suffix).ok()?.parse::<u32>().ok()?;
         Some((pid, state.memory.clone()?))
     }
     pub(super) fn received_profile(pid: u32, memory: File) -> Option<Self> {
@@ -233,9 +224,12 @@ impl Region {
         words: [u8; 28],
         credit: Option<Arc<File>>,
     ) -> Option<Self> {
-        if !crate::android::graphics_allocator::valid_buffer_size(size)
-            || !file::writable_shm(&memory, pages(size)).ok()?
-            || !file::readonly_shm(&reader, pages(size)).ok()?
+        if !crate::android::graphics_allocator::valid_buffer_size(size) {
+            return None;
+        }
+        let mapped_size = pages(size);
+        if !file::writable_shm(&memory, mapped_size).ok()?
+            || !file::readonly_shm(&reader, mapped_size).ok()?
         {
             return None;
         }

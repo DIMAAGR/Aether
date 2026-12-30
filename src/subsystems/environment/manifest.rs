@@ -203,7 +203,10 @@ impl Manifest {
     /// The path of a split, beside the base.
     pub(crate) fn split_path(&self, name: &str) -> String {
         let folder = self.base.rsplit_once('/').map_or("", |(folder, _)| folder);
-        format!("{folder}/{}", crate::subsystems::android::admission::split_file(name))
+        format!(
+            "{folder}/{}",
+            crate::subsystems::android::admission::split_file(name)
+        )
     }
 
     /// Generation 1 is the installation. Every update creates the next one.
@@ -346,7 +349,8 @@ impl Details {
         let mut lineage: Vec<_> = (list("lineage", need("lineage")?, hex)?.into_iter())
             .map(|certificate| (certificate, 0))
             .collect();
-        let capabilities = (minor >= 3 && !lineage.is_empty()).then(|| need("lineage_capabilities"));
+        let capabilities =
+            (minor >= 3 && !lineage.is_empty()).then(|| need("lineage_capabilities"));
         if let Some(capabilities) = capabilities.transpose()? {
             let name = "lineage_capabilities";
             match capabilities {
@@ -388,29 +392,45 @@ impl Details {
 
 fn splits(value: Json) -> Result<Vec<(String, String)>, Failure> {
     const NAME: &str = "splits";
-    let refused = || field(NAME, "esperados nome e SHA-256 de cada APK, em ordem de nome");
+    let refused = || {
+        field(
+            NAME,
+            "esperados nome e SHA-256 de cada APK, em ordem de nome",
+        )
+    };
     let Json::Array(items) = value else {
         return Err(refused());
     };
     if items.is_empty() || items.len() > MAX_SPLITS {
         return Err(field(NAME, "de 1 a 64 itens"));
     }
-    let mut found: Vec<(String, String)> = Vec::new();
+    let mut found: Vec<(String, String)> = Vec::with_capacity(items.len());
     for item in items {
-        let Json::Object(mut fields) = item else {
+        let Json::Object(fields) = item else {
             return Err(refused());
         };
-        fields.sort_by(|a, b| a.0.cmp(&b.0));
-        let [(a, Json::String(name)), (b, Json::String(sha256))] = fields.as_slice() else {
+        let mut pair: [_; 2] = fields.try_into().map_err(|_| refused())?;
+        if pair[0].0 == "sha256" {
+            pair.swap(0, 1);
+        }
+        let [(a, Json::String(name)), (b, Json::String(sha256))] = pair else {
             return Err(refused());
         };
         // The disk of the Mac may not tell two cases of a name apart.
-        let repeated = found.iter().any(|(known, _)| known.eq_ignore_ascii_case(name));
-        let ordered = found.last().is_none_or(|(last, _)| last < name);
-        if a != "name" || b != "sha256" || !split_name(name) || !hex(sha256) || repeated || !ordered {
+        let repeated = found
+            .iter()
+            .any(|(known, _)| known.eq_ignore_ascii_case(&name));
+        let ordered = found.last().is_none_or(|(last, _)| last < &name);
+        if a != "name"
+            || b != "sha256"
+            || !split_name(&name)
+            || !hex(&sha256)
+            || repeated
+            || !ordered
+        {
             return Err(refused());
         }
-        found.push((name.clone(), sha256.clone()));
+        found.push((name, sha256));
     }
     Ok(found)
 }
@@ -500,6 +520,35 @@ mod tests {
     }
 
     #[test]
+    fn split_fields_move_in_either_order_and_reject_extra_keys() {
+        for reversed in [false, true] {
+            let name = String::from("config.pt");
+            let hash = HASH.to_owned();
+            let storage = (name.as_ptr(), hash.as_ptr());
+            let mut fields = vec![
+                ("name".into(), Json::String(name)),
+                ("sha256".into(), Json::String(hash)),
+            ];
+            if reversed {
+                fields.reverse();
+            }
+            let parsed = splits(Json::Array(vec![Json::Object(fields)])).unwrap();
+            let (name, hash) = &parsed[0];
+            assert_eq!((name.as_str(), hash.as_str()), ("config.pt", HASH));
+            assert_eq!((name.as_ptr(), hash.as_ptr()), storage);
+        }
+        let extra = Json::Object(vec![
+            ("name".into(), Json::String("config.pt".into())),
+            ("sha256".into(), Json::String(HASH.into())),
+            ("other".into(), Json::Null),
+        ]);
+        assert_eq!(
+            splits(Json::Array(vec![extra])).unwrap_err().rule,
+            Rule::Field
+        );
+    }
+
+    #[test]
     #[cfg(feature = "keystore")]
     fn the_other_apks_are_listed_once_each_since_1_4() {
         let read = Manifest::parse(second().as_bytes()).unwrap();
@@ -510,8 +559,14 @@ mod tests {
         ];
         let (kept, record) =
             Manifest::installed(&read.package, &read.base, &read.sha256, details.clone()).unwrap();
-        assert_eq!((kept.schema, kept.splits()), ((1, 4), details.splits.as_slice()));
-        assert_eq!(kept.split_path("config.pt"), "package/2/split_config.pt.apk");
+        assert_eq!(
+            (kept.schema, kept.splits()),
+            ((1, 4), details.splits.as_slice())
+        );
+        assert_eq!(
+            kept.split_path("config.pt"),
+            "package/2/split_config.pt.apk"
+        );
         assert!(kept.unknown.is_empty());
         for (from, to) in [
             ("\"1.4\"", "\"1.3\""),
@@ -632,13 +687,9 @@ mod tests {
             update_owner: Some("org.example.store".into()),
             package_source: 2,
         });
-        let (parsed, text) = Manifest::installed(
-            &read.package,
-            &read.base,
-            &read.sha256,
-            with_source.clone(),
-        )
-        .unwrap();
+        let (parsed, text) =
+            Manifest::installed(&read.package, &read.base, &read.sha256, with_source.clone())
+                .unwrap();
         assert_eq!(parsed.schema, (1, 2));
         assert_eq!(
             parsed.details.as_ref().unwrap().install_source,
@@ -651,9 +702,12 @@ mod tests {
         rotated.lineage = vec![(old.clone(), 23), (HASH.into(), 31)];
         let (kept, record) =
             Manifest::installed(&read.package, &read.base, &read.sha256, rotated.clone()).unwrap();
-        assert_eq!((kept.schema, kept.details.as_ref()), ((1, 3), Some(&rotated)));
-        let before = (record.replace("\"1.3\"", "\"1.2\""))
-            .replace(",\"lineage_capabilities\":[23,31]", "");
+        assert_eq!(
+            (kept.schema, kept.details.as_ref()),
+            ((1, 3), Some(&rotated))
+        );
+        let before =
+            (record.replace("\"1.3\"", "\"1.2\"")).replace(",\"lineage_capabilities\":[23,31]", "");
         let before = Manifest::parse(before.as_bytes()).unwrap().details.unwrap();
         assert_eq!(before.lineage, [(old, 0), (HASH.into(), 0)]);
         for bad in ["[23]", "[23,-1]", "\"23\"", "null"] {
@@ -661,10 +715,7 @@ mod tests {
         }
 
         // `install_source` is rejected in schema 1.1.
-        assert_eq!(
-            refused(&text.replace("\"1.2\"", "\"1.1\"")),
-            Rule::Field
-        );
+        assert_eq!(refused(&text.replace("\"1.2\"", "\"1.1\"")), Rule::Field);
         // Invalid package name or out-of-range package_source is refused.
         assert_eq!(
             refused(&text.replace("org.example.store", "../bad")),

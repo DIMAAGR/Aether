@@ -1,5 +1,9 @@
 # AET-248 · Supervisão, eventos e IPC de sessão
 
+[Linux 621–632](../docs/research/reconstrucao/rodada_linux.md) · forma canônica de UUID em foundation, política de emissor preservada. R241-LR6 e seleção em `3EkiWXxb`, sete testes nativos de ashmem em `fco77YXP`.
+
+[Observação IHealth](../docs/research/reconstrucao/core_onda2.md#core-65-a-68--observação-de-saúde) · manter perda explícita de linha parcial e serviço independente da entrega da telemetria.
+
 [Publicação da sessão](../docs/research/reconstrucao/core_onda2.md#core-25-a-38--propriedades-de-sessão) · ordem da lista e validação da área preservadas. Piloto de coleta usa constantes efetivas do runtime.
 
 [Resultado da revisita 12–24](../docs/research/reconstrucao/core_onda2.md#core-12-a-24--espera-supervisionada) · supervisor mantém o filho sob guarda no timeout. Políticas locais de prazo e saída preservadas.

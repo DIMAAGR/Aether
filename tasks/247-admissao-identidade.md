@@ -1,5 +1,7 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+[Environment 606–625](../docs/research/reconstrucao/rodada_environment.md) · 624 transfere strings do objeto validado sem clonar ou ordenar as chaves. Sete casos de manifesto aprovados em `fco77YXP`.
+
 Controles complementares de R247-IST1. `4MRNyXWa` detectou o novo namespace de seis testes. `Z3yp2D87` isolou a alteração de remove_stage após recompor o bloco de testes. `T2YA2b8A` aprovou os 11 casos após verificar literalmente o novo prefixo e a substituição do trecho revisado antes de comparar os hashes originais, sem trocar os valores de referência.
 
 [Installd 52–66](../docs/research/reconstrucao/rodada_installd.md) · controle R247-IST1 registrado. `6ThBFEfi` aprovou a remoção limitada ao estágio nomeado. `mVZVGiGO` validou registro e piloto.

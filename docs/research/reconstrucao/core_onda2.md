@@ -1,5 +1,21 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Core 65 a 68 · Observação de saúde
+
+Base `372f016a`. Frequências estruturais. Comparação de gate_trace, broker_trace e dos leitores gates/owner e gates/suspend no admin.
+
+|Linha|Método|Decisão|
+|---|---|---|
+|65|destination|Uma abertura por concessão na configuração do worker. Manter descritor já aberto e checagens de tipo, único vínculo, proprietário e modo.|
+|66|emit|Uma linha por observação válida. Cursor sobre 384 bytes locais. Health schema 1 permite contagem positiva sem o teto de 64 de suspend.|
+|67|append|Tentar uma escrita por linha. Truncamento vira WriteZero. Repetir fragmentos arriscaria misturar registros de produtores diferentes.|
+|68|traced_health|Uma consulta de relógio por evento até a primeira perda. Desativar apenas o destino, registrar o erro uma vez e manter callbacks. Nenhuma thread extra.|
+
+- Revisão de quatro posições. Sem nova otimização ou ganho de tempo atribuído.
+- Duplicação ainda presente na classificação de estados em quatro pontos. Verificar contrato comum de estado e razão em core/contracts com testes cruzados de leitura e emissão. Preservar limites, schema 2, estado closed, razões de retenção distintas e ordem por endpoint.
+- Arquitetura, QGK e migrações de consumidores sem mudança nesta revisão. Observabilidade atual preservada, sem registrar o próprio emissor no fluxo que ele produz.
+- Validação `m4ERDGUN` inclui owner_trace, private_destination e one_write_or_loss. `ONEuAXBI` com 13 pilotos de saúde, perda e entrega do broker após corrigir a seleção. Sem nova prova de carga nem M00.
+
 ## Seletor da segunda onda após 1f1dd986
 
 Em `8gqN7c3M`, R165-ADM1 não pôde ser selecionado por causa da primeira entrada fora do namespace reservado, linha 921. Mantido o seletor estrito. Mover apenas os 17 testes da campanha para módulos reconstrucao preserva os testes legados fora da seleção.

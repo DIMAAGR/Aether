@@ -13,3 +13,18 @@ pub(crate) fn hex_text(value: &str, length: usize) -> bool {
 pub(crate) fn hex(value: &str) -> bool {
     hex_text(value, 64)
 }
+
+/// Canonical lowercase UUID text. Version and variant depend on the issuer.
+pub(crate) fn uuid_text(value: &[u8]) -> bool {
+    if value.len() != 36 {
+        return false;
+    }
+    let Ok(text) = std::str::from_utf8(value) else {
+        return false;
+    };
+    let mut fields = text.split('-');
+    [8, 4, 4, 4, 12]
+        .into_iter()
+        .all(|len| fields.next().is_some_and(|field| hex_text(field, len)))
+        && fields.next().is_none()
+}

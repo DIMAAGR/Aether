@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+2026-12-30 · [Linux](../research/reconstrucao/rodada_linux.md), [guest ABI](../research/reconstrucao/rodada_guest_abi.md) and [environment](../research/reconstrucao/rodada_environment.md). 30 pilots passed after resolving the two historical checks. 21 native tests and two additional controls passed. No end-to-end memory or latency claims.
+
+2026-12-30 · [AET-248 health observations](../research/reconstrucao/core_onda2.md#core-65-a-68--observação-de-saúde). Three native gate tests and 13 pilots passed after restoring focused selection. No new runtime metrics.
+
 2026-12-30 · [AET-247 installd stage checks](../research/reconstrucao/rodada_installd.md). The synthetic batch removed eight allocations and two reallocations. Fourteen pilots and the named stage removal test passed. No disk or latency measurement.
 
 2026-12-30 · [AET-245 Traces filters](../research/reconstrucao/rodada_traces.md). The Swift probe observed three to zero repeated filter publications and two to one reset publications. Optimized build passed. No installation.

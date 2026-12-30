@@ -1,0 +1,27 @@
+# AET-241 · ABI compartilhada, fila Linux 616–620
+
+Levantamento e plano para [AET-241](../../../tasks/241-reconstrucao-core.md), conforme [origens e vigência](requisitos.md). Preservar as cinco funções em `src/subsystems/guest_abi`. A fronteira compartilhada evita que as autoridades Android importem o despacho Linux. Nenhuma alteração de execução, capacidade configurável ou integração com Settings. A revisão independente e o relatório incremental continuam pendentes.
+
+## Procedência e limites
+
+Context Mode recuperou `wave2/linux.queue.tsv` com SHA-256 `9c07d60562f1c7e7c9292eea1f3171a76b7b08a950d585f6842dd764373e6797`. Os quatro arquivos da pasta coincidem com os hashes de `wave2/linux/base` no catálogo. O acesso por objeto compactado falhou para parte da base, portanto essa igualdade vale somente para os quatro arquivos conferidos. A consulta por diretório não localizou fonte e foi refeita com o caminho de `network.rs`.
+
+GitNexus `context` e `impact` ascendente até três níveis, repositório aether, grafo 2f965ade, quatro commits atrás de 51d083ba. Risco HIGH nos cinco símbolos. No Context Mode, comparar por arquivo e linha de texto sem número as ocorrências de `(errno::of|iovec::entries|socket_address|admitted_family|ip_available)\\(` em `src/subsystems` nas duas revisões deu 55 em cada, sem diferenças de multiplicidade. Inclui definições e testes. A conferência na árvore ativa revelou chamadas em closures que o grafo omitiu. As contagens abaixo são chamadores do grafo e total impactado, sem somar sobreposições entre métodos.
+
+## Decisão por método
+
+| Fila e origem | Fluxo e responsabilidade | Custo, decisão e controle focal |
+| --- | --- | --- |
+| 616 · `errno.rs:7 of` · 14 / 24 | Converte erro Darwin em número Linux positivo. `netd/apps/server.rs:112 open` usa i32. Descritores, arquivos e sockets Linux negam no retorno, inclusive `volume/publication.rs:27 publish` ausente do grafo. | Custo constante, nenhuma alocação. Preservar precedência de EDEADLK sobre a faixa 1–34 e EIO para desconhecido. Propor teste de EAGAIN 11, EDEADLK 35, erro sem código 5 e sinais em ambos os consumidores. |
+| 617 · `iovec.rs:10 entries` · 6 / 10 | `process_vm_readv` percorre dois snapshots, `streams::{write,vectors}`, mensagens de sockets, pacotes e INET interpretam pares de 64 bits little-endian. O chamador valida contagem e copia sob SPACE. O iterador não acessa os endereços descritos. | O(n) para n registros de 16 bytes, sem coleção própria. Preservar ordem e vazios, pois os consumidores filtram ou validam destinos em momentos distintos. Usar `process_vm_readv_copies_own_memory_only` como controle indireto. Propor vazios intercalados, limite 1024 e rejeição acima do limite no chamador. A asserção de alinhamento só atua em debug. |
+| 618 · `network.rs:12 socket_address` · 6 / 7 | `netd/apps/resolver.rs:110 resolve`, INET `accept`, `name`, netlink `ask` e `inet/messages.rs:117 source` (ausente do grafo) usam bytes Linux. Dois chamadores do grafo são testes INET. | Uma alocação de 16 ou 28 bytes por resposta. `source` devolve vetor próprio. Mudar para buffer emprestado exigiria rever a propriedade nos consumidores, sem custo medido que justifique a mudança. Preservar porta big-endian, família e escopo little-endian, padding e fluxo zerados. Exercitar `guest_sockaddr_preserves_port_padding_and_scope` e `guest_reader_rejects_truncated_addresses_and_preserves_full_scope`. |
+| 619 · `network.rs:33 admitted_family` · 2 / 30 | `endpoints.rs:168–180 create` distingue admissão direta das rotas mediadas. `ip_available` consulta o mesmo predicado. | Uma comparação por chamada. Preservar AF_UNIX como única admissão direta. Uma tabela, cache ou registro duplicaria política. Verificar AF_UNIX positivo e famílias IP e desconhecidas negativas em `direct_profile_allows_only_unix_and_never_grants_ip`. |
+| 620 · `network.rs:37 ip_available` · 7 / 28 | netd `apply`, firewall inicial, alerta e estatísticas de tethering, Linux `open_stats_barrier`, `control` e `synchronize_stats` projetam ausência de IP direto. | Até duas consultas com curto-circuito. Preservar derivação da admissão em vez de fixar false nos consumidores. Verificar ausência com o teste anterior e `multicast_probe_reports_absent_ipv6_without_admitting_other_protocols`. |
+
+## Instrumentação e validação proposta
+
+Nas cinco funções há zero criações de thread, aquisições explícitas de lock, emissões de log, leituras de relógio e contadores próprios. A alocação do vetor pode envolver o alocador do processo. Nenhum tempo ou ganho foi medido. Manter as funções síncronas, sem estado compartilhado novo. Não deslocar validação de acesso para a decodificação.
+
+Se houver hipótese de custo em lote autorizado, contar no harness chamadas por código de erro, registros efetivamente consumidos, endereços por família e bytes produzidos, decisões por família e respostas de disponibilidade IP. Medir tempo por lote com os mesmos insumos e separar cópia sob SPACE, coleta no chamador e serialização. Não adicionar logs nem temporizadores por chamada. Reabrir a proposta de buffer apenas com perfil de alocações e equivalência byte a byte em ambos os caminhos. Descartar a variante se perder equivalência ou não demonstrar benefício.
+
+Os filtros indicados são controles existentes ou propostas explicitamente identificadas. Esta leitura não demonstra execução, cobertura diferencial, aprovação de bateria ou encerramento.
