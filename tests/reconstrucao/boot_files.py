@@ -21,6 +21,54 @@ fn allocations<T>(run: impl FnOnce() -> T) -> (T, usize) {
 
 
 class BootFiles(unittest.TestCase):
+    def test_mutable_property_paths(self):
+        source = (APP / "boot_files.rs").read_text()
+        helpers = source[source.index("fn empty_area("):source.index("fn build_properties(")]
+        pilot(ALLOCATOR + COMMON + helpers + function(source, "properties") + r"""
+use std::io::Write;
+const KIB: usize = 1024;
+type File = Vec<u8>;
+fn build_properties(_: &File, _: &mut File) -> io::Result<()> { Ok(()) }
+fn sha256_hex(_: &[u8]) -> &'static str { "digest" }
+struct Area(u64);
+impl Area {
+    fn metadata(self) -> io::Result<Self> { Ok(self) }
+    fn len(&self) -> u64 { self.0 }
+}
+fn source(root: &File, path: &str) -> io::Result<Area> {
+    assert!(["debug_prop", "dalvik_runtime_prop", "timezone_prop"].iter().any(|n| path.contains(n)));
+    Ok(Area(if root.is_empty() { 1 } else { 131072 }))
+}
+fn create(root: &File, path: &str, bytes: &[u8]) -> io::Result<()> {
+    if path == "/mutable-properties.txt" { assert_eq!(bytes, root); }
+    else { assert_eq!(bytes.len(), 131072); }
+    Ok(())
+}
+fn main() {
+    assert_eq!(properties(&vec![], &mut vec![], false).unwrap_err().kind(), BAD);
+    let mut counts = Vec::new();
+    for launch in [false, true] {
+        let mut names = vec!["system", "debug", "dalvik_runtime", "timezone",
+                             "binder_cache_system_server", "default"];
+        if launch { names.extend(["config", "bootanim_system", "boot_status",
+                                  "exported3_system", "camera_config"]); }
+        names.extend(["retaildemo", "crashrecovery", "system_lmk", "powerctl"]);
+        let expected: String = names.iter().map(|n|
+            format!("/dev/__properties__/u:object_r:{n}_prop:s0\n")).collect();
+        let mut manifest = Vec::with_capacity(128);
+        let root = expected.into_bytes();
+        let (result, count) = allocations(|| properties(&root, &mut manifest, launch));
+        result.unwrap();
+        assert_eq!(manifest, if launch {
+            "file /dev/__properties__/u:object_r:init_service_status_private_prop:s0 digest 0 0\n"
+        } else { "" }.as_bytes());
+        println!("mutable launch={launch} allocations={count}");
+        counts.push(count);
+    }
+    assert!(counts.iter().all(|&n| n <= 2));
+}
+""")
+
     def test_mount_rows(self):
         code = function((APP / "boot_files.rs").read_text(), "mounts")
         pilot(ALLOCATOR + COMMON + code + r"""

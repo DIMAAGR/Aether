@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+2026-12-30 · [AET-241 session property list](../research/reconstrucao/core_onda2.md#core-25-a-38--propriedades-de-sessão). With stubbed I/O, allocation and resize calls fell from 18 to 2 for install and 26 to 2 for launch. 4 native tests and 16 pilot tests passed.
+
 2026-12-30 · [AET-241/248 supervised waits](../research/reconstrucao/core_onda2.md#core-12-a-24--espera-supervisionada). 46 native tests passed, 3 ignored. 49 pilot tests passed. No startup or memory claim.
 
 [App snapshot](../research/reconstrucao/core_onda2.md#revisita-core-2-a-11). Two fresh allocations became zero in the frozen-row comparison pilot. Five pilots and ten native tests passed. Pending-app checks after eb151384 passed four native tests and three administration pilots.

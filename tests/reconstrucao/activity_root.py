@@ -254,7 +254,14 @@ class ActivityRoot(unittest.TestCase):
         end = source.index("    // The Core's own proof", start)
         services = services_source().replace("pub(in crate::core)", "pub(crate)")
         services = services.replace("let outcome = monitor", 'crate::event("join"); let outcome = monitor')
-        pilot(services + "}\n" + COLLECTION.replace("BODY", source[start:end]))
+        constants = ROOT / "src/core/constants"
+        modules = (
+            f'#[path="{constants}/units/bytes.rs"] mod units;\n'
+            f'#[path="{constants}/logs.rs"] mod log_files;\n'
+            f'#[path="{constants}/session.rs"] mod session_files;\n'
+        )
+        pilot(services + "}\n" + modules + COLLECTION.replace("BODY", source[start:end]),
+              features=("keystore",))
 
     def test_hosted_decisions(self):
         adapter = (SOURCE / "adapter.rs").read_text()

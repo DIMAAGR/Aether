@@ -1,5 +1,7 @@
 # AET-248 · Supervisão, eventos e IPC de sessão
 
+[Publicação da sessão](../docs/research/reconstrucao/core_onda2.md#core-25-a-38--propriedades-de-sessão) · ordem da lista e validação da área preservadas. Piloto de coleta usa constantes efetivas do runtime.
+
 [Resultado da revisita 12–24](../docs/research/reconstrucao/core_onda2.md#core-12-a-24--espera-supervisionada) · supervisor mantém o filho sob guarda no timeout. Políticas locais de prazo e saída preservadas.
 
 Plano da revisita Core 12–24 da AET-241. Centralizar no supervisor da aplicação a espera de `Running` sem captura, hoje repetida em política, serviços, instalador e artd. Exercitar prazo zero sem encerrar o filho e saída não zero com diagnóstico. Manter sondagem, autorização, sinais, captura e handshake nos donos atuais. Reverter em conjunto adaptador e chamadas se houver divergência.

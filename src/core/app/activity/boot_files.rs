@@ -27,11 +27,24 @@ fn empty_area() -> Vec<u8> {
     area
 }
 
+const PROPERTY_PREFIX: &str = "/dev/__properties__/u:object_r:";
+const PROPERTY_SUFFIX: &str = ":s0";
+
+fn append_property_path<'a>(paths: &'a mut String, name: &str) -> &'a str {
+    let start = paths.len();
+    paths.push_str(PROPERTY_PREFIX);
+    paths.push_str(name);
+    paths.push_str(PROPERTY_SUFFIX);
+    &paths[start..]
+}
+
 fn build_properties(root: &File, manifest: &mut File) -> io::Result<()> {
     let framework = package_cache::directory(
         &crate::platforms::runtime::root().join("essentials/assets/assets-clock"),
     )?;
-    let path = |name: &str| format!("/dev/__properties__/u:object_r:{name}:s0");
+    let mut path = String::with_capacity(
+        PROPERTY_PREFIX.len() + "build_vendor_prop".len() + PROPERTY_SUFFIX.len(),
+    );
     for (name, digest) in [
         (
             "fingerprint_prop",
@@ -46,8 +59,9 @@ fn build_properties(root: &File, manifest: &mut File) -> io::Result<()> {
         if sha256_hex(&bytes) != digest {
             return Err(BAD.into());
         }
-        let guest = path(name);
-        create(root, &guest, &bytes)?;
+        path.clear();
+        let guest = append_property_path(&mut path, name);
+        create(root, guest, &bytes)?;
         writeln!(manifest, "file {guest} {digest} 0 0")?;
     }
     Ok(())
@@ -55,9 +69,8 @@ fn build_properties(root: &File, manifest: &mut File) -> io::Result<()> {
 
 fn properties(root: &File, manifest: &mut File, launch: bool) -> io::Result<()> {
     build_properties(root, manifest)?;
-    let path = |name: &str| format!("/dev/__properties__/u:object_r:{name}:s0");
     let area = empty_area();
-    let mut names = vec![
+    let common = [
         "system_prop",
         "debug_prop",
         "dalvik_runtime_prop",
@@ -65,36 +78,44 @@ fn properties(root: &File, manifest: &mut File, launch: bool) -> io::Result<()> 
         "binder_cache_system_server_prop",
         "default_prop",
     ];
-    if launch {
-        let status = path("init_service_status_private_prop");
-        create(root, &status, &area)?;
-        writeln!(manifest, "file {status} {} 0 0", sha256_hex(&area))?;
-        names.extend([
-            "config_prop",
-            "bootanim_system_prop",
-            "boot_status_prop",
-            "exported3_system_prop",
-            "camera_config_prop",
-        ]);
-    }
+    let launch_only = [
+        "config_prop",
+        "bootanim_system_prop",
+        "boot_status_prop",
+        "exported3_system_prop",
+        "camera_config_prop",
+    ];
     // powerctl_prop receives init's power command, the session's Gate OUT.
-    names.extend([
+    let tail = [
         "retaildemo_prop",
         "crashrecovery_prop",
         "system_lmk_prop",
         "powerctl_prop",
-    ]);
-    let mut list = String::new();
+    ];
+    let names = common
+        .into_iter()
+        .chain(launch.then_some(launch_only).into_iter().flatten())
+        .chain(tail);
+    let capacity = names
+        .clone()
+        .map(|name| PROPERTY_PREFIX.len() + name.len() + PROPERTY_SUFFIX.len() + 1)
+        .sum();
+    let mut list = String::with_capacity(capacity);
+    if launch {
+        let status = append_property_path(&mut list, "init_service_status_private_prop");
+        create(root, status, &area)?;
+        writeln!(manifest, "file {status} {} 0 0", sha256_hex(&area))?;
+        list.clear();
+    }
     for name in names {
-        let guest = path(name);
+        let guest = append_property_path(&mut list, name);
         if matches!(name, "debug_prop" | "dalvik_runtime_prop" | "timezone_prop") {
-            if source(root, &guest)?.metadata()?.len() != area.len() as u64 {
+            if source(root, guest)?.metadata()?.len() != area.len() as u64 {
                 return Err(BAD.into());
             }
         } else {
-            create(root, &guest, &area)?;
+            create(root, guest, &area)?;
         }
-        list.push_str(&guest);
         list.push('\n');
     }
     create(root, "/mutable-properties.txt", list.as_bytes())

@@ -1,5 +1,34 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Core 25 a 38 · Propriedades de sessão
+
+Base `649a7b6c`. Frequências estruturais. As chamadas qualificadas em session e binder_domain/direct foram confirmadas em fonte porque o grafo não as resolveu.
+
+|Linha|Método|Análise|
+|---|---|---|
+|25|create|Por arquivo, resolução relativa e criação exclusiva antes da escrita. Preservar garantias do diretório.|
+|26|empty_area|Uma área de 128 KiB compartilhada entre escritas por chamada de properties. Cabeçalho little-endian.|
+|27|build_properties|Duas leituras com digest fixado por execução. Reusar caminho entre fingerprint e vendor.|
+|28|properties|Em stage, 10 ou 15 nomes em ordem fixa. Conferir três áreas existentes. Status privado publicado separadamente no lançamento.|
+|29|compose|Por manifesto composto, preservar espaços e recusar envelope inválido.|
+|30|mounts|Validar cada geometria antes de deduplicar. Manter ordenação das linhas completas em colisões com data e system.|
+|31|data_system|Uma criação em direct ou stage, antes de declarar UID e GID.|
+|32|data_geometry|Verificar captura antes de editar flags e anexar registro.|
+|33|publish_inventory|Publicar XML antes de reler inventário para mounts. Escritas no mesmo manifesto impedem paralelização ingênua.|
+|34|install_properties|system_profile e visual/provision abrem o leitor após anexar propriedades de build.|
+|35|direct|QuickCore via binder_domain/direct publica inventário e boot_id sem gerar lista mutável.|
+|36|boot_id|Uma identidade por boot, bits de versão e variante, recusar segunda criação.|
+|37|managed_framework|Em stage, verificar fragmento keystore antes de compor serviços.|
+|38|stage|Preparar sessão e firewall em ordem, gráficos apenas em preview, devolver manifesto aberto.|
+
+- Revisão de 14 posições originais sem crédito cumulativo por revisita.
+- Otimização da lista com arrays e uma reserva pelo comprimento dos nomes. Piloto inclui área, exclui I/O real, digest e build_properties. Alocações e realocações 18 → 2 e 26 → 2. Sem inferência sobre RSS, latência ou a barra direta do QuickCore.
+- Duplicação de dois formatadores removida em favor de append_property_path.
+- Arquitetura mantida no proprietário boot_files. Nenhuma transferência entre divisões.
+- QGK sem alteração. Consumidores internos build_properties e properties migrados. Nenhuma nova opção de Settings.
+- Instrumentação do alocador do piloto. Trace session.boot_files preservado.
+- Validação macOS. Vermelho `lvhB6PaW` e `XG4MCwOG`, verde nativo `bNNcidL4` com quatro testes. Piloto de coleta desatualizado em `G9n7TChz` e `BRg5xQvJ`, corrigidos imports de logs, sessão, unidades e feature keystore. `VoDeUSKF` com 16 testes aprovados, três falhas de monitor induzidas. Controle negativo de tamanho, lista byte a byte e status fora da lista. M00 e integração pendentes.
+
 ## Core 12 a 24 · Espera supervisionada
 
 Base `e6b239ed`. Numeração do inventário congelado. Frequência por fluxo inferida da fonte, sem perfil dinâmico.
