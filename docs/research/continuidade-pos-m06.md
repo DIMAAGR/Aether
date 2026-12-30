@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12 · [Resultado de monitores](reconstrucao/core_onda2.md#resultado-compartilhado-entre-binder-e-core) sobre 42c31092. Serviços 101, Linux 950–951 e AND-561. Preservar as filas. Revisar posse, cancelamento e coleta de chegadas tardias e artd, sem importar services no subsistema. Não antecipar integração ou M00.
+
 30/12 · [Binder direto](reconstrucao/core_onda2.md#binder-direto) sobre f771bbf9. Três consumidores da coleta com escopo. Seguir pela fila Serviços 101 e supervise_observed, preservando as dependências de RULES.md e a posse de emissores.
 
 30/12 · [Coordenação dos monitores](reconstrucao/core_onda2.md#coordenação-de-monitores-por-operação) sobre 3769395d. Coleta comum do broker e avaliador. Prosseguir com Direct::supervise, ligação do trace e falha de criação. Manter ordem e propriedade dos canais.

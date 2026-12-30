@@ -209,7 +209,9 @@ fn main(){
         service = service.replace("pub(in crate::core)", "pub(crate)")
         service = service.replace("std::thread::ScopedJoinHandle<'scope, io::Result<()>>",
                                   "crate::std::thread::Job")
-        pilot(MONITOR + "\nmod core {pub mod services {pub mod concurrency {use crate::io;\n"
+        foundation = ROOT / "src/core/foundation/mod.rs"
+        pilot(MONITOR + f'\nmod core {{#[path="{foundation}"] pub mod foundation;'
+              + "\npub mod services {pub mod concurrency {use crate::io;\n"
               + service + "\n}}}\nimpl Drop for Broker {" + impls + MONITOR_CASES)
 
     def test_direct(self):
@@ -362,9 +364,9 @@ mod std {
    }
   }
   impl Job{
-   pub fn join(self)->Result<io::Result<()>,()>{
+   pub fn join(self)->host::thread::Result<io::Result<()>>{
     mark(self.1+10);
-    if (self.1==3 && SCENARIO.get()==4) || SCENARIO.get()==8 {Err(())}else{Ok(self.0)}
+    if (self.1==3 && SCENARIO.get()==4) || SCENARIO.get()==8 {Err(Box::new(()))}else{Ok(self.0)}
    }
   }
  }

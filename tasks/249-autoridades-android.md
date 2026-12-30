@@ -1,5 +1,7 @@
 # AET-249 · Autoridades Android e transporte Binder
 
+30/12 · [R249-BC1](../docs/research/reconstrucao/core_onda2.md#resultado-compartilhado-entre-binder-e-core). Coleta dos resultados fixos mesmo após erro. Falta revisar chegadas tardias e artd sob demanda.
+
 30/12/2026 · [STOP e PEEK](../docs/research/reconstrucao/concorrencia_abertura.md#encaminhamento-2--stop-e-peek). Seis controles verdes na árvore ativa e na projeção. Eliminada a cópia do nome. A projeção parcial de ServiceInfo ainda depende da preservação das recusas.
 
 29/12/2026 · [AET-241 e AET-249 · escolhas por transação](../docs/research/reconstrucao/tdd_package_choices.md). Sete controles focais aprovados nas duas árvores. Onda 2 em curso.

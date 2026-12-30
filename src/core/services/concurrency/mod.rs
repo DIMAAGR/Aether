@@ -9,7 +9,7 @@ use std::io;
 /// A panic prevents certification of the operation. Otherwise keep its
 /// first I/O failure, followed by observer errors in the caller's order.
 pub(in crate::core) fn collect_scoped<'scope>(
-    mut operation: io::Result<()>,
+    operation: io::Result<()>,
     monitors: impl IntoIterator<
         Item = (
             &'static str,
@@ -17,17 +17,9 @@ pub(in crate::core) fn collect_scoped<'scope>(
         ),
     >,
 ) -> io::Result<()> {
-    let mut panic = None;
+    let mut results = crate::core::foundation::MonitorResults::new(operation);
     for (name, monitor) in monitors {
-        match monitor.join() {
-            Ok(result) => operation = operation.and(result),
-            Err(_) => {
-                panic.get_or_insert(name);
-            }
-        }
+        results.record(name, monitor.join());
     }
-    match panic {
-        Some(name) => Err(io::Error::other(name)),
-        None => operation,
-    }
+    results.finish()
 }

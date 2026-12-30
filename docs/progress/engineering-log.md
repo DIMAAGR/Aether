@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+30 Dec 2026 · [AET-249 Binder completion](../research/reconstrucao/core_onda2.md#resultado-compartilhado-entre-binder-e-core). The failing pilot recorded one of six explicit joins. Eleven targeted cases passed after consolidation. Formatting passed. Keystore checks with and without telemetry passed with 24 and 14 warnings.
+
 30 Dec 2026 · [AET-248 direct Binder](../research/reconstrucao/core_onda2.md#binder-direto). Nine controls verified rejected startup, cleanup, trace links and worker confinement. Formatting passed. Cargo check with keystore and telemetry passed with 24 warnings.
 
 30 Dec 2026 · [AET-248 scoped supervisors](../research/reconstrucao/core_onda2.md#coordenação-de-monitores-por-operação). Six broker and stop controls passed, as did 14 adapter controls and the additional native scoped thread test. Formatting and both keystore checks passed with 24 and 14 compiler warnings.

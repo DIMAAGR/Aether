@@ -4,8 +4,7 @@ use super::{
     ContextError, ContextNode, FixturePrincipal, STRONG, WEAK,
     domain::{AdmittedProcess, Authority, Lease},
     parcel::{
-        self, ACCEPT_FDS, Caller, Delivery, Endpoint, Message, ONE_WAY, Parcel,
-        ReceivedParcel,
+        self, ACCEPT_FDS, Caller, Delivery, Endpoint, Message, ONE_WAY, Parcel, ReceivedParcel,
     },
 };
 use crate::{
@@ -31,6 +30,9 @@ mod client;
 mod delivery;
 mod endpoint;
 
+pub(crate) use admission::hosted_visual_app;
+#[cfg(test)]
+use admission::validate_activity_roles;
 use delivery::{
     MAX_CHAIN_DEPTH, TransactionFrame, eligible_transaction, late_pickup, notify_dead,
     notify_frames, notify_undelivered, send_death, send_parcel_files, send_received,
@@ -38,9 +40,6 @@ use delivery::{
 #[cfg(test)]
 use endpoint::serve_endpoint;
 use endpoint::{serve, serve_with_observer};
-#[cfg(test)]
-use admission::validate_activity_roles;
-pub(crate) use admission::hosted_visual_app;
 
 const INSTALL: u8 = 1;
 const RELEASE: u8 = 2;
@@ -544,7 +543,11 @@ pub(crate) fn supervise_observed(
                     };
                     scope.spawn(move || {
                         if let Err(error) = serve(authority, channel, role, None, None, None) {
-                            let _ = writeln!(io::stderr(), "later participant {}: {error}", role.name());
+                            let _ = writeln!(
+                                io::stderr(),
+                                "later participant {}: {error}",
+                                role.name()
+                            );
                         }
                     });
                 }
@@ -633,25 +636,20 @@ pub(crate) fn supervise_observed(
                 })
             })
             .collect();
+        // Observe every fixed participant explicitly. Leaving a second panic
+        // for thread::scope to propagate would bypass the transport verdict.
+        let mut results = crate::core::foundation::MonitorResults::new(Ok(()));
         for worker in workers {
-            worker
-                .join()
-                .map_err(|_| io::Error::other("worker Binder interrompido"))??;
+            results.record("worker Binder interrompido", worker.join());
         }
         if let Some((endpoint, compositor)) = compositor {
-            compositor
-                .join()
-                .map_err(|_| io::Error::other("compositor Binder interrompido"))??;
-            endpoint
-                .join()
-                .map_err(|_| io::Error::other("canal do compositor Binder interrompido"))??;
+            results.record("compositor Binder interrompido", compositor.join());
+            results.record("canal do compositor Binder interrompido", endpoint.join());
         }
         for worker in property_workers {
-            worker
-                .join()
-                .map_err(|_| io::Error::other("property service worker interrupted"))??;
+            results.record("property service worker interrupted", worker.join());
         }
-        Ok(())
+        results.finish()
     });
     result?;
     authority.finish_observation()
