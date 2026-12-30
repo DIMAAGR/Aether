@@ -1,5 +1,23 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Core 387 a 393
+
+Na base 41aceefd, a fila permanece intacta. Revisão individual de sete métodos.
+
+| Nº | Chamadas, custo e propriedade |
+|---|---|
+| 387 module | Por site observado, corta prefixo e sufixos emprestados. A identificação da fonte permanece na ponte. |
+| 388 arrive | Uma chegada por passagem. Transfere a correlação para a identidade da thread de destino. |
+| 389 settled | Entrega trabalho e bytes ao produtor. A política de registro continua no serviço. |
+| 390 carry | Aloca a passagem somente quando há handoff. Sem agendador próprio. |
+| 391 run | Uma execução por filho. Mantém ambiente, pipes e guarda de término no supervisor. |
+| 392 finish | Uma vez por pipe. Dispensa a leitura residual ao atingir o limite, reaproveita o vetor UTF-8 válido e preserva substituição de sequências inválidas. |
+| 393 wait | Drena ambos os fluxos mesmo após o limite, aguarda o filho e mantém cancelamento e coleta no prazo. |
+
+Otimização computacional comprovada por identidade do buffer cheio, sem medição de tempo. Duplicação eliminada em três conversões de vetores próprios. Reconstrução do Core e QGK sem transferência neste recorte. Consumidores migrados para `shared/codecs/utf8` são finish, retention::tail e codesign. O codec genérico atende host e Core. Rust mínimo 1.85, operação padrão equivalente desde 1.99. Instrumentação existente revisada, sem novos eventos.
+
+Validação local macOS Apple Silicon, rustc 1.100.1, cargo test --lib com keystore,telemetry. QYFWGtWm revelou a cópia e WouldBlock no teste de consumo de reserva. Os dois testes de perfil passaram isolados em UYbgaUev. Depois da mudança passaram 24/24 em série (5w6a3GCK) e 24/24 em paralelo (tjwPdvFI), incluindo corte de caractere, saída extensa e timeout. Causa do WouldBlock inconclusiva. Sem bateria integrada ou M00.
+
 ## Aether Traces local
 
 30/12/2026 · AET-244/245 · `5a843ab3` e `e4461683`. Leitor em interfaces/admin/src/traces.rs, binário aether-traces-reader e testes em interfaces/admin/tests/traces.rs. Interface SwiftUI, script de bundle e verificador em [interfaces/traces](../../../interfaces/traces/README.md). Instalação solicitada em `/Applications/Aether Traces.app`, sem versão anterior. macOS 27.0, Swift 6.4, arm64, alvo macOS 14+. Versão 0.23.73 (231), dev.aether.traces, assinatura ad hoc local.

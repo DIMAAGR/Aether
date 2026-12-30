@@ -54,12 +54,14 @@ pub fn run(program: &Path, args: &[String], timeout: Duration) -> io::Result<Out
 // NOTE_EXIT pode chegar antes do último evento de leitura. Após recolher
 // o filho só interessa o que já está no pipe, mesmo se outro escritor existir.
 fn finish(stream: impl Read, mut bytes: Vec<u8>) -> io::Result<String> {
-    let mut rest = stream.take(OUTPUT_LIMIT - bytes.len() as u64);
-    match rest.read_to_end(&mut bytes) {
-        Err(error) if error.kind() != io::ErrorKind::WouldBlock => return Err(error),
-        _ => {}
+    let remaining = OUTPUT_LIMIT - bytes.len() as u64;
+    if remaining != 0 {
+        match stream.take(remaining).read_to_end(&mut bytes) {
+            Err(error) if error.kind() != io::ErrorKind::WouldBlock => return Err(error),
+            _ => {}
+        }
     }
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    Ok(crate::shared::codecs::utf8::decode_lossy(bytes))
 }
 
 fn wait(
@@ -100,6 +102,22 @@ fn wait(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_capture_reuses_its_buffer() {
+        let bytes = vec![b'x'; OUTPUT_LIMIT as usize];
+        let original = bytes.as_ptr();
+        let text = finish(io::empty(), bytes).unwrap();
+        assert_eq!(text.len(), OUTPUT_LIMIT as usize);
+        assert_eq!(text.as_ptr(), original);
+    }
+
+    #[test]
+    fn capture_replaces_a_codepoint_split_by_the_limit() {
+        let bytes = vec![b'x'; OUTPUT_LIMIT as usize - 1];
+        let text = finish("é".as_bytes(), bytes).unwrap();
+        assert_eq!(&text[OUTPUT_LIMIT as usize - 1..], "�");
+    }
 
     #[test]
     fn observes_short_lived_child_and_preserves_both_streams() {

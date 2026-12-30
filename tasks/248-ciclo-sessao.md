@@ -1,5 +1,9 @@
 # AET-248 · Supervisão, eventos e IPC de sessão
 
+[Captura limitada](../docs/research/reconstrucao/core_onda2.md#core-387-a-393). Preservadas a drenagem e a supervisão do filho.
+
+Plano 387–393 da AET-241. Verificar o transporte de spans e a coleta final dos dois pipes. Para `supervisor::finish`, `retention::tail` e `app_launcher::codesign`, compartilhar em `shared/codecs` a conversão de bytes próprios compatível com Rust 1.85. Provar reutilização pelo endereço no limite de captura e comparar bytes incompletos com a conversão padrão. Preservar drenagem, erros, timeout e assinatura. Reversão conjunta dos três pontos e do codec.
+
 30/12/2026 · [Volumes 367–371](../docs/research/reconstrucao/core_onda2.md#volumes-e-entrada-única-do-apk). R248-VOL1 aprovado com as duas origens de Settings e com a trava de volume preservada.
 
 30/12/2026 · Plano Core 367–371. Reutilizar o espaço de composição dos nomes de Settings nos dois caminhos da Lease. Pilotar as 16 consultas da origem nativa, recusar competidores, repetir conferência do volume e limitar alocações do caminho válido. Preservar global, secure, system e config, o caráter opcional de config, as provas de versão e a retenção da trava pelos descritores. Sem cache entre aberturas.

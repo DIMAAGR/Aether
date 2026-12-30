@@ -5,4 +5,5 @@ pub(crate) mod json;
 pub(crate) mod lzip;
 #[cfg(feature = "keystore")]
 pub(crate) mod tar;
+pub(crate) mod utf8;
 pub(crate) mod zip;

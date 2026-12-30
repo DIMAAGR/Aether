@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+[Core 387–393](reconstrucao/core_onda2.md#core-387-a-393). Seguir em `worker/admission.rs::probe_impl` (394).
+
 30/12/2026 · [Core 367–386](reconstrucao/core_onda2.md#volumes-e-entrada-única-do-apk) em `d8426918` e `8f241db4`. Próximo 387 em `core/app/profile.rs::module`. GitNexus atualizado em 8f241db4. Governança incremental com 32 requisitos sem prova.
 
 30/12/2026 · [Core 356–366](reconstrucao/core_onda2.md#transferência-única-por-geração) em `6a69bbf9`, `6d832550` e `cae88e5f`. Próximo 367 em `activity/volume.rs::settings`. Aether Traces em frente paralela a pedido do mantenedor.

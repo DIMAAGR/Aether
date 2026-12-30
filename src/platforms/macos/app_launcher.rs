@@ -22,9 +22,9 @@ fn codesign(path: &Path, args: &[&str]) -> io::Result<()> {
         .arg(path)
         .output()?;
     if !output.status.success() {
-        return Err(io::Error::other(
-            String::from_utf8_lossy(&output.stderr).into_owned(),
-        ));
+        return Err(io::Error::other(crate::shared::codecs::utf8::decode_lossy(
+            output.stderr,
+        )));
     }
     Ok(())
 }

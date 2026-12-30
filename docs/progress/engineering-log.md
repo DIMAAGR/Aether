@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+[Core 387–393](../research/reconstrucao/core_onda2.md#core-387-a-393). A full valid 1 MiB capture kept its allocation. All 24 focused tests passed serially and in parallel after an initial transient profiling failure.
+
 - 2026-12-30 · [Aether Traces local viewer](../research/reconstrucao/core_onda2.md#aether-traces-local). Rust reader passed 3/3. Installed app 0.23.73 (231) passed strict signature and capture checks in `1sLk9FBY` and `vRklLyUT`. Viewer showed 22 stages in one real session. No live collection or overhead claim.
 
 - 2026-12-30 · [Core 367–386](../research/reconstrucao/core_onda2.md#volumes-e-entrada-única-do-apk). Settings pilot allocation count fell from 28 to zero for 16 probes. `tHL9df8i` passed six volume tests. `6fsX97dx` passed 12 native tests and `HUbRC1ML` passed eight pilots. The incremental governance report still lists 32 unproven requirements.

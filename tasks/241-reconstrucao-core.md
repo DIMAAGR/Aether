@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Onda 2 até 393](../docs/research/reconstrucao/core_onda2.md#core-387-a-393). Três consumidores de texto. Sem nova migração de domínio.
+
 30/12/2026 · [Core 367–386](../docs/research/reconstrucao/core_onda2.md#volumes-e-entrada-única-do-apk). Vinte métodos revistos. A governança sobre 56 arquivos identifica 240 métodos em escopo e 143 realocações, sem atribuí-los à cobertura de revisão.
 
 30/12/2026 · [Core 356–366](../docs/research/reconstrucao/core_onda2.md#transferência-única-por-geração). Invariante de entrega única em core/foundation/synchronization.rs. Validação de raízes compartilhada em InstalledCode. Próximo 367.

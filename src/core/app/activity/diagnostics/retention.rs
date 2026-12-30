@@ -98,7 +98,7 @@ fn tail(logs: &Path, name: &str) -> String {
     {
         return String::new();
     }
-    String::from_utf8_lossy(&data).into_owned()
+    crate::shared::codecs::utf8::decode_lossy(data)
 }
 
 fn printable(s: &str) -> String {

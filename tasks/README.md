@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+[Supervisão e texto 387–393](../docs/research/reconstrucao/core_onda2.md#core-387-a-393). Dois lotes focais verdes. AET-241 aberta.
+
 30/12/2026 · [Aether Traces](../docs/research/reconstrucao/core_onda2.md#aether-traces-local) instalado. AET-244/245 continuam em andamento.
 
 30/12/2026 · AET-241/247/248 [Core 367–386](../docs/research/reconstrucao/core_onda2.md#volumes-e-entrada-única-do-apk). Inspeção e Native Probe usam a entrada comum de APK. Settings sem alocações de nomes no piloto.
