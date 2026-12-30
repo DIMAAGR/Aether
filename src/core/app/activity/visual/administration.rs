@@ -107,25 +107,28 @@ pub(super) fn occupied(name: &str) -> io::Result<crate::android::activity::autho
         code: sum(&dir, &["package"])?,
         ..Default::default()
     };
-    let volume: &[&str] = match files::open_directory(&dir, b"data") {
-        Err(e) if e.kind() == ErrorKind::NotFound => &["runtime", "volume", "data"],
-        other => other.map(|_| &["data", "volume", "data"])?,
+    let area = match files::open_directory(&dir, b"data") {
+        Err(e) if e.kind() == ErrorKind::NotFound => "runtime",
+        other => other.map(|_| "data")?,
     };
-    // Credential and device encrypted.
-    for home in [&["data", name][..], &["user_de", "0", name]] {
-        let home = [volume, home].concat();
-        result.data += sum(&dir, &home)?;
+    // The last slot is only included when measuring a cache directory.
+    let mut ce = [area, "volume", "data", "data", name, ""];
+    let mut de = [area, "volume", "data", "user_de", "0", name, ""];
+    for home in [&mut ce[..], &mut de[..]] {
+        let last = home.len() - 1;
+        result.data += sum(&dir, &home[..last])?;
         for cache in ["cache", "code_cache"] {
-            result.cache += sum(&dir, &[&home[..], &[cache]].concat())?;
+            home[last] = cache;
+            result.cache += sum(&dir, home)?;
         }
     }
-    let shared = ["0", "Android", "data", name];
+    let shared = ["0", "Android", "data", name, "cache"];
     match super::container::storage_root() {
         Err(e) if e.kind() == ErrorKind::NotFound => {}
         root => {
             let root = root?;
-            result.data += sum(&root, &shared)?;
-            result.external_cache = sum(&root, &[&shared[..], &["cache"]].concat())?;
+            result.data += sum(&root, &shared[..4])?;
+            result.external_cache = sum(&root, &shared)?;
             result.cache += result.external_cache;
         }
     }
@@ -167,13 +170,17 @@ fn describe(parent: &File, name: &str) -> io::Result<InstalledApp> {
     }
     let opened_at = files::attribute(&dir, OPENED)?
         .and_then(|value| String::from_utf8(value).ok()?.parse().ok());
+    let (sha256, details) = match manifest {
+        Some(m) => (Some(m.sha256), m.details),
+        None => (None, None),
+    };
     Ok(InstalledApp {
         package: name.to_owned(),
         state,
         open,
         serving,
-        sha256: manifest.as_ref().map(|m| m.sha256.clone()),
-        details: manifest.and_then(|m| m.details),
+        sha256,
+        details,
         path: PathBuf::from(std::ffi::OsString::from_vec(files::path_of(&dir)?)),
         app: Usage {
             files: all.files.saturating_sub(data.files),

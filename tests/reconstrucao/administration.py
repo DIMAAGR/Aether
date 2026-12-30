@@ -1,6 +1,7 @@
 """Control resource lifetimes without opening the host's application directories."""
 import unittest
 
+from .allocations import FRESH_COUNTER
 from .selecao import ROOT, function, pilot
 
 VISUAL = ROOT / "src/core/app/activity/visual"
@@ -253,6 +254,52 @@ fn main(){
 
 
 class Administration(unittest.TestCase):
+    def test_occupied_paths(self):
+        source = (VISUAL / "administration.rs").read_text()
+        pilot(FRESH_COUNTER + r"""
+use std::io::{self, ErrorKind};
+struct File;
+#[derive(Default)] struct Usage { bytes: u64 }
+mod files {
+    use super::*;
+    pub fn open_directory(_: &File, _: &[u8]) -> io::Result<File> { Ok(File) }
+}
+mod container {
+    use super::*;
+    pub fn located(_: &str) -> io::Result<File> { Ok(File) }
+    pub fn storage_root() -> io::Result<File> { Ok(File) }
+}
+mod android {pub mod activity {pub mod authority {
+    #[derive(Default)] pub struct Occupied {pub code:u64,pub data:u64,pub cache:u64,pub external_cache:u64}
+}}}
+mod administration {
+    use super::*;
+    fn part(_: &File, path: &[&str], usage: &mut Usage) -> io::Result<bool> {
+        usage.bytes = match path {
+            ["package"] => 1,
+            ["data","volume","data","data","pkg"] => 2,
+            ["data","volume","data","user_de","0","pkg"] => 4,
+            ["data","volume","data","data","pkg","cache"] => 8,
+            ["data","volume","data","data","pkg","code_cache"] => 16,
+            ["data","volume","data","user_de","0","pkg","cache"] => 32,
+            ["data","volume","data","user_de","0","pkg","code_cache"] => 64,
+            ["0","Android","data","pkg"] => 128,
+            ["0","Android","data","pkg","cache"] => 256,
+            _ => panic!("unexpected path {path:?}"),
+        };
+        Ok(true)
+    }
+""" + function(source, "occupied") + r"""
+}
+fn main() {
+    FRESH.store(0,Relaxed);
+    let stats = administration::occupied("pkg").unwrap();
+    let allocations = FRESH.load(Relaxed);
+    assert_eq!((stats.code,stats.data,stats.cache,stats.external_cache),(1,134,376,256));
+    assert_eq!(allocations,0);
+}
+""")
+
     def test_borrow_usage_root(self):
         source = (VISUAL / "administration.rs").read_text()
         body = "\n".join(function(source, n) for n in ("measure", "part", "data", "occupied"))

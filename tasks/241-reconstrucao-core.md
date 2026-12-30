@@ -1,5 +1,9 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Resultado 220–230](../docs/research/reconstrucao/core_onda2.md#medição-de-armazenamento). Cinco pilotos e três testes nativos passaram. Sem migração arquitetural neste recorte.
+
+**Onda 2 · Core 220–230 · plano.** Isolar as alocações de composição dos caminhos em occupied. Cobrir volumes atual e antigo, dados CE/DE, cache compartilhado e ausência de diretório. Conservar ordem, raiz fixada e propagação de erros. Avaliar transferir a propriedade do digest em describe sem copiar. Reversão local em visual/administration.
+
 [Resultado 215–219](../docs/research/reconstrucao/core_onda2.md#partição-da-store). R248-WCM4 ampliado e consumidores migrados. Permanecem separados presença, integridade e concessão de acesso.
 
 **Onda 2 · Core 215–219 · plano.** Confrontar o mapa de fontes e a sondagem do perfil com a chave da Store. Testar a mesma partição de dois caracteres, raiz local e barra inicial da chave. Preservar validação de conteúdo, metadados, permissões, manifestação de bibliotecas e busca de marcadores. Reversão conjunta nos três caminhos.

@@ -1,5 +1,25 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Medição de armazenamento
+
+Validação nativa y6ejNAn3 com três testes aprovados. A atualização do GitNexus falhou em C0rie3Di e FD8VDDW6 no componente nativo e passou em C69wzeq3 com GITNEXUS_WORKER_POOL_SIZE=1. Busca e arestas da Store confirmadas em 678366da. O analisador limitou os candidatos a pontos de entrada. A ausência de aresta não exclui consumidores.
+
+A consulta de consumidores e impacto usou 76445940 após duas falhas nativas do analisador em 678366da. O Context Mode confirmou código e piloto de administração idênticos entre as duas revisões.
+
+- 220 measure. Percorre entradas por descritor, soma tamanho lógico e quantidade e tolera desaparecimento ou permissão negada por entrada. Uma fila paralela mudaria a pressão de descritores e a ordem de falhas.
+- 221 environment_usage. list_json mede cada ambiente existente. Mantém a ordem e omite somente o que desapareceu.
+- 222 part. Empresta a raiz fixada e detém apenas os filhos. Distingue ausência de erro de permissão.
+- 223 data. O volume anterior só entra quando data está ausente. Um diretório vazio presente não autoriza a troca.
+- 224 occupied. A consulta Android separa código, dados CE/DE, cache e cache externo. Reutiliza o último componente nos dois caminhos locais e passa uma fatia menor para a árvore externa inteira. Mantém a reabertura por componente e a inclusão dos caches na contagem dos dados.
+- 225 listening_at. describe verifica o endpoint anterior quando o container ainda não possui dados. Só a ausência do diretório vira falso.
+- 226 describe. Mede o total e a subárvore separadamente. A primeira passagem tolera certas falhas por entrada que a segunda deve propagar na raiz. Transfere digest e detalhes do manifesto consumido sem clonar a String.
+- 227 installed_app. Valida nome antes de localizar o container e procura o launcher no HOME. Uma consulta isolada conserva o erro de ausência.
+- 228 installed_apps. Pré-aloca pelo total de nomes e descarta entradas removidas entre enumeração e descrição. Compartilhar o descritor pai mudaria a observação de trocas durante a enumeração. Reavaliar com teste de substituição e medição de aberturas.
+- 229 checked. A instalação, a redefinição e a remoção compartilham a validação Android e o teto local de 230 bytes.
+- 230 missing. Tradução localizada de NotFound. Os demais erros seguem intactos.
+
+Revisão até 230/454. Custo — R241-AD1 passou de sete alocações novas para zero com I/O simulado. Duplicação — eliminadas concatenações repetidas e uma cópia de digest. Arquitetura — composição específica de CE/DE e armazenamento compartilhado permanece na administração. Nenhuma migração de consumidor ou política QGK. Instrumentação — contador isolado, sem novo evento em runtime. Validação — 3y4oi1il vermelho e TvMWgB0i verde com cinco pilotos, incluindo volumes em disco privados. Formatação x3ttTZBN, migração icwj90Da e consumidores oODfiIGC passaram. BxXbDIMl preserva as 16 diferenças do inventário.
+
 ## Partição da Store
 
 Fila original sobre 76445940. GitNexus liga share a map, config_path à validação do manifesto e found a scan. A fonte confirma a criação tardia em readiness, o uso de map no lançamento direto e a sondagem do JAR em libraries e compatibility.

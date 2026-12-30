@@ -539,6 +539,7 @@ R249-JBR7	python	tests.reconstrucao.jobs_broadcasts.JobsBroadcasts.test_retry	-
 R249-JBR8	python	tests.reconstrucao.jobs_broadcasts.JobsBroadcasts.test_backoff	-
 R241-NET1	python	tests.reconstrucao.inet_stream.InetStream.test_own_stops_and_releases	-
 R247-AD1	python	tests.reconstrucao.administration.Administration.test_borrow_usage_root	-
+R241-AD1	python	tests.reconstrucao.administration.Administration.test_occupied_paths	-
 R247-AD2	python	tests.reconstrucao.administration.Administration.test_source_copy_lifetime	-
 R247-AD3	python	tests.reconstrucao.administration.Administration.test_pending_metadata	-
 R249-JBR9	python	tests.reconstrucao.jobs_broadcasts.JobsBroadcasts.test_register	-
