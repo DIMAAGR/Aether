@@ -1654,3 +1654,5 @@ R247-CM2	python	tests.reconstrucao.container_metadata.ContainerMetadata.test_bor
 R247-PID1	python	tests.reconstrucao.preview_identity.PreviewIdentity.test_preserve_signature	-
 R247-PUB1	python	tests.reconstrucao.publication_record.PublicationRecord.test_shared_writer	-
 R247-MAN3	python	tests.reconstrucao.manifest_cost.Cost.test_peak_during_readback	-
+R247-PW5	python	tests.reconstrucao.package_watch.PackageWatch.test_single_resolution	-
+R247-PW6	python	tests.reconstrucao.package_watch.PackageWatch.test_moved_errors	-

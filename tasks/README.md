@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+30/12 · [AET-247 e AET-241](../docs/research/reconstrucao/core_onda2.md#inventário-de-containers). Listagem e observação compartilham candidatos. Recusa de acesso a diretório movido chega ao chamador.
+
 30/12 · [AET-247](../docs/research/reconstrucao/core_onda2.md#pico-na-releitura). Reduzido o pico de memória do piloto de 64 splits na releitura do manifesto.
 
 30/12 · [AET-241 e AET-247](../docs/research/reconstrucao/core_onda2.md#publicação-do-recibo). Instalação inicial e atualização compartilham a montagem do recibo. Dezesseis testes focais.

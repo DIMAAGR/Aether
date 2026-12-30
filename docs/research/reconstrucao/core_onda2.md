@@ -1,5 +1,31 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Inventário de containers
+
+30/12 · Sobre 7f4e01f8. GitNexus indicou impacto alto em container_states e candidate_name. Consumidores incluem declaração de autenticadores, propriedade, visibilidade, CLI e aplicativos dinâmicos. A lista de estados usa o mesmo critério do observador de pacotes. Antes, o ramo .place repetia a sondagem canônica e convertia qualquer falha de recibo em Incomplete. O contrato de container_states exige propagar erros de permissão. O caminho consultado por locate mantém sua própria confirmação de diretório.
+
+| Posição | Revisão individual |
+|---|---|
+| Core 246 check_stored | Publicação inicial, atualização e confirmação de conjunto existente. Validar a base uma vez e liberar o descritor antes das partes. |
+| 247 others | Iteração preguiçosa por parte em ordem do recibo. Consumidores demandam tempos de vida diferentes para o mapeamento. |
+| 248 verify_splits | Em conferência, descartar cada mapa antes do próximo e interromper no primeiro erro. Paralelizar aqui aumentaria o número de mapas simultâneos. |
+| 249 admitted_splits | Sem partes, dispensar abertura do diretório de APKs. Com partes, devolver o conjunto de mapas ao consumidor que os retém. Não substituir por descarte imediato. |
+| 250 installed_now | Um instantâneo por inscrição ou mudança. Inscrever o pai antes da enumeração e cada diretório antes da leitura. Conservar descritores inclusive das pastas incompletas para nova notificação. |
+| 251 container_states | Uma enumeração por consulta. Compartilhar a seleção dos candidatos, respeitar a preferência canônica e distinguir recibo incompleto de falha de acesso. Raiz ausente continua sendo lista vazia. |
+
+| Dimensão | Resultado e limite |
+|---|---|
+| Revisão individual | Seis posições novas, 64 distintas no recorte. |
+| Otimização | Em R247-PW5, sete sondagens de diretório antes e três depois em cada ordem. Uma leitura por candidato resolvido. A listagem passa a usar uma árvore temporária de nomes emprestados. Custo adicional de memória por nome distinto ainda sem medição em diretórios grandes. |
+| Duplicação | Retiradas sondagem repetida do caminho canônico, classificação local dos erros e ordenação final. |
+| Reconstrução | Uma política de seleção em candidates, candidate_directory e candidate_metadata no proprietário do inventário em Core. Sem novo serviço global. |
+| QGK | Apenas NotFound e InvalidData de índice ou recibo são tratados como ausência ou incompletude. Falha ao abrir um diretório canônico enumerado continua propagada. Registro e vida dos descritores permanecem no observador. |
+| Consumidores | installed_now e container_states. Um observador mantém a inscrição, uma listagem devolve estados sem instalar observadores. |
+| Observabilidade | Contagem local de sondagens, inscrições e leituras. Sem mudança no trace de produção. |
+| Validação | bW8JVWRG vermelho pela sondagem e pela recusa ocultada. AErCOvcx verde. xNSneq3A repetiu 22 testes com ordens direta e reversa. 1.657 IDs únicos. |
+
+Módulos de tests.reconstrucao em package_watch, container_owners, apk_set, admitted_read, container_digest e installed_lists. Simulação local da relocação, sem operação real no Finder. Os controles cobrem alteração durante leitura, diretório incompleto, nova tentativa após falha, inscrição anterior e descarte. Checks keystore com e sem telemetry hlxpGlpx e 1eMvPGHW. rustfmt 7WxNdfBd verde no arquivo de produção. Para reverter a extração, manter explícita a propagação de erros nos dois caminhos. Sem nova opção de Settings.
+
 ## Pico na releitura
 
 30/12 · Fase 3 sobre ff9d3868. GitNexus confirmou Apks::record em write_update e publish_with_options. A fonte confirmou a chamada a Manifest::installed, que o grafo só associou a testes. Uma serialização por nova geração. O escritor possuía Details até o fim da releitura. Após fechar o objeto JSON, apenas a String de saída é necessária. Descartar Details nesse ponto libera vetores, nomes e digests antes de reconstruir o manifesto, inclusive quando o leitor recusa o resultado. Sem cache, mudança de schema, paralelismo ou remoção da releitura.

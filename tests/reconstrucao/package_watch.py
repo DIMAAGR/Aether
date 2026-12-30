@@ -10,7 +10,8 @@ def run(case):
     source = container_source("location", "inventory").replace("pub fn container_states", "pub(super) fn container_states")
     peers = (root / "neighbors/mod.rs").read_text()
     methods = "\n".join(function(source, n) for n in (
-        "folder", "candidate_name", "installed_now", "container_states"
+        "folder", "candidate_name", "candidates", "candidate_directory",
+        "candidate_metadata", "installed_now", "container_states"
     ) if f"fn {n}" in source)
     watch = peers[peers.index("struct Watch {"):peers.index("fn unavailable(")]
     watch += (root / "neighbors/changes.rs").read_text().split("use super::*;", 1)[1].replace("pub(super) ", "")
@@ -20,6 +21,9 @@ use std::{cell::{Cell,RefCell},collections::BTreeMap,fs::{self,File},io::{self, 
           os::unix::fs::MetadataExt,path::{Path,PathBuf},os::fd::{AsRawFd,RawFd}};
 thread_local!{
     static METRICS: Cell<[usize;4]> = Cell::new([0;4]);
+    static OPENS: Cell<usize> = Cell::new(0);
+    static ORDERED: Cell<bool> = Cell::new(false);
+    static REVERSE: Cell<bool> = Cell::new(false);
     static RACE: Cell<bool> = Cell::new(false);
     static READY: Cell<bool> = Cell::new(false);
     static FAIL: Cell<u64> = Cell::new(0);
@@ -60,14 +64,21 @@ mod files{
         count(1);
         let mut entries=vec![];
         for e in fs::read_dir("apps")?{let e=e?;entries.push((e.file_name().into_encoded_bytes(),e.file_type()?.is_dir()))}
+        if ORDERED.get() {
+            entries.sort_unstable();
+            if REVERSE.get() { entries.reverse(); }
+        }
         if RACE.get(){publish("com.b","new")}
         Ok(entries)
     }
     pub fn open_directory(_: &File,name:&[u8])->io::Result<File>{
+        OPENS.set(OPENS.get()+1);
         File::open(Path::new("apps").join(std::str::from_utf8(name).unwrap()))
     }
 }
 fn locate(parent:&File,name:&str)->io::Result<File>{
+    if name=="com.denied" {return Err(ErrorKind::PermissionDenied.into())}
+    if name=="com.badindex" {return Err(ErrorKind::InvalidData.into())}
     match files::open_directory(parent,format!("{name}.aet").as_bytes()){
         Err(e) if e.kind()==ErrorKind::NotFound=>File::open(format!("moved/{name}")),
         other=>other,
@@ -124,6 +135,51 @@ fn main()->io::Result<()>{
 
 
 class PackageWatch(unittest.TestCase):
+    def test_single_resolution(self):
+        run(r'''
+    for name in ["com.b", "com.a"] {
+        fs::write(format!("apps/{name}.place"),"index")?;
+        publish(name,"ok");
+    }
+    fs::write("apps/com.m.place","index")?;
+    fs::create_dir_all("moved/com.m")?;
+    fs::write("moved/com.m/receipt","invalid")?;
+    fs::write("apps/com.badindex.place","bad")?;
+    ORDERED.set(true);
+    for reverse in [false,true] {
+        REVERSE.set(reverse);
+        METRICS.set([0;4]);
+        OPENS.set(0);
+        let states=container::container_states()?;
+        assert_eq!(states.iter().map(|(n,_)|n.as_str()).collect::<Vec<_>>(),
+                   ["com.a","com.b","com.m"]);
+        assert_eq!(states[2].1,Installation::Incomplete);
+        assert_eq!(METRICS.get()[2],3);
+        println!("reverse={reverse} directory probes {}",OPENS.get());
+        assert_eq!(OPENS.get(),3);
+    }
+    OPENS.set(0);
+    assert!(p.changed_packages(Some(&[]))?.is_empty());
+    assert_eq!(OPENS.get(),3);
+    assert_eq!(p.watch.as_ref().unwrap().apps.len(),2);
+''')
+
+    def test_moved_errors(self):
+        run(r'''
+    fs::write("apps/com.m.place","index")?;
+    fs::create_dir_all("moved/com.m")?;
+    fs::write("moved/com.m/receipt","denied")?;
+    assert!(matches!(container::container_states(),Err(e) if e.kind()==ErrorKind::PermissionDenied));
+    assert_eq!(p.changed_packages(Some(&[])).unwrap_err().kind(),ErrorKind::PermissionDenied);
+    fs::write("moved/com.m/receipt","fixed")?;
+    assert_eq!(container::container_states()?.len(),2);
+    fs::write("apps/com.denied.place","index")?;
+    assert!(matches!(container::container_states(),Err(e) if e.kind()==ErrorKind::PermissionDenied));
+    fs::remove_file("apps/com.denied.place")?;
+    assert!(p.changed_packages(Some(&[]))?.is_empty());
+    assert_eq!(p.watch.as_ref().unwrap().apps.len(),2);
+''')
+
     def test_first_snapshot(self):
         run(r'''
     RACE.set(true);

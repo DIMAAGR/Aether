@@ -1,5 +1,7 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+30/12 · [R247-PW5 e PW6](../docs/research/reconstrucao/core_onda2.md#inventário-de-containers). Precedência estável de .aet nas duas ordens. Um índice de relocação inválido não publica um app. Falha de permissão no caminho movido não vira estado incompleto.
+
 30/12 · [R247-MAN3](../docs/research/reconstrucao/core_onda2.md#pico-na-releitura) mede o pico entre serialização e validação. A saída escrita e o resultado lido continuam idênticos nas fixtures.
 
 30/12 · [R247-PUB1](../docs/research/reconstrucao/core_onda2.md#publicação-do-recibo). Primeiro registro e nova geração usam Apks::record. Preservadas a ordem dos APKs, a origem, a identidade e a recusa de lista desordenada.

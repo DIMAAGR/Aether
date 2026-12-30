@@ -81,6 +81,42 @@ fn candidate_name(entry: &[u8], directory: bool) -> Option<&str> {
         .filter(|name| package_name(name))
 }
 
+fn candidates(entries: &[(Vec<u8>, bool)]) -> std::collections::BTreeMap<&str, Option<&[u8]>> {
+    let mut candidates = std::collections::BTreeMap::new();
+    for (entry, is_dir) in entries {
+        if let Some(name) = candidate_name(entry, *is_dir) {
+            // An index may survive beside its canonical container. Group
+            // by package so directory order never chooses the authority.
+            let canonical = candidates.entry(name).or_insert(None);
+            if *is_dir {
+                *canonical = Some(entry.as_slice());
+            }
+        }
+    }
+    candidates
+}
+
+/// Only stale or malformed metadata is local to a candidate. Permissions
+/// and other filesystem errors must reach both listing and observation.
+fn candidate_metadata<T>(result: io::Result<T>) -> io::Result<Option<T>> {
+    match result {
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::InvalidData) => Ok(None),
+        other => other.map(Some),
+    }
+}
+
+fn candidate_directory(
+    parent: &File,
+    name: &str,
+    canonical: Option<&[u8]>,
+) -> io::Result<Option<File>> {
+    match canonical {
+        Some(entry) => files::open_directory(parent, entry).map(Some),
+        // locate checks the canonical path before following the relocation index.
+        None => candidate_metadata(locate(parent, name)),
+    }
+}
+
 /// Install the watch *before* taking each snapshot. A package published
 /// after enumeration, or a receipt replaced after reading, must leave a
 /// signal for the next comparison. Keep the exact descriptors registered.
@@ -91,40 +127,20 @@ pub(in super::super) fn installed_now(
     let parent = root(&home()?, false)?;
     follow(&parent)?;
     let entries = files::entries(&parent)?;
-    let mut candidates = BTreeMap::new();
-    for (entry, is_dir) in &entries {
-        if let Some(name) = candidate_name(entry, *is_dir) {
-            // An index may survive beside its canonical container. Group
-            // by package so directory order never chooses the authority.
-            let canonical = candidates.entry(name).or_insert(None);
-            if *is_dir {
-                *canonical = Some(entry.as_slice());
-            }
-        }
-    }
+    let candidates = candidates(&entries);
     let mut apps = BTreeMap::new();
     let mut folders = Vec::with_capacity(candidates.len() + 1);
     for (name, canonical) in candidates {
-        let dir = if let Some(entry) = canonical {
-            files::open_directory(&parent, entry)?
-        } else {
-            match locate(&parent, name) {
-                // A stale or malformed Finder note cannot publish an app.
-                Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::InvalidData) => continue,
-                other => other?,
-            }
+        let Some(dir) = candidate_directory(&parent, name, canonical)? else {
+            continue;
         };
         follow(&dir)?;
-        match receipt(&dir, name) {
-            Ok(saved) => {
-                let splits = saved.splits().iter().map(|(n, d)| (n.as_str(), d.as_str()));
-                apps.insert(name.to_owned(), set_digest(&saved.sha256, splits));
-            }
-            // Installing a receipt inside an existing folder need not
-            // touch the parent. Keep watching even an incomplete folder.
-            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::InvalidData) => {}
-            Err(e) => return Err(e),
+        if let Some(saved) = candidate_metadata(receipt(&dir, name))? {
+            let splits = saved.splits().iter().map(|(n, d)| (n.as_str(), d.as_str()));
+            apps.insert(name.to_owned(), set_digest(&saved.sha256, splits));
         }
+        // Installing a receipt inside an existing folder need not
+        // touch the parent. Keep watching even an incomplete folder.
         folders.push(dir);
     }
     folders.push(parent);
@@ -138,32 +154,19 @@ pub fn container_states() -> io::Result<Vec<(String, Installation)>> {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
         other => other?,
     };
-    let mut names = Vec::new();
-    for (entry, is_dir) in files::entries(&parent)? {
-        let Some(name) = candidate_name(&entry, is_dir) else {
+    let entries = files::entries(&parent)?;
+    let candidates = candidates(&entries);
+    let mut names = Vec::with_capacity(candidates.len());
+    for (name, canonical) in candidates {
+        let Some(dir) = candidate_directory(&parent, name, canonical)? else {
             continue;
         };
-        if !is_dir {
-            // A container that Finder moved is still installed.
-            if files::open_directory(&parent, folder(name).as_bytes()).is_err()
-                && let Ok(dir) = locate(&parent, name)
-            {
-                let state = receipt(&dir, name)
-                    .map_or(Installation::Incomplete, |_| Installation::Container);
-                names.push((name.to_owned(), state));
-            }
-            continue;
-        }
-        let dir = files::open_directory(&parent, &entry)?;
-        let state = match receipt(&dir, name) {
-            Ok(_) => Installation::Container,
-            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::InvalidData) => {
-                Installation::Incomplete
-            }
-            Err(e) => return Err(e),
+        let state = if candidate_metadata(receipt(&dir, name))?.is_some() {
+            Installation::Container
+        } else {
+            Installation::Incomplete
         };
         names.push((name.to_owned(), state));
     }
-    names.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     Ok(names)
 }

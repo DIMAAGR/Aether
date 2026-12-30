@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12 · [Core 246–251](reconstrucao/core_onda2.md#inventário-de-containers) sobre 7f4e01f8. Fase 3. Conferir no grafo a convergência de installed_now e container_states. Seguir para Core 262–265 e as operações de posse em 266–273. Testar custo de listagem sem cache antes de propor outra estrutura.
+
 30/12 · [Pacotes 620](reconstrucao/core_onda2.md#pico-na-releitura) sobre ff9d3868. Retomar Core 246–251, em especial enumeração de .aet e .place, erro de leitura e ordem de inscrição do observador.
 
 30/12 · [Publicação do recibo](reconstrucao/core_onda2.md#publicação-do-recibo) sobre e4b6aed4. Fase 3. Continuar Pacotes 620 junto de Core 260 e 261. Avaliar a vida das alocações até a releitura obrigatória antes de qualquer mudança. Preservar a verificação de armazenamento e os locks.
