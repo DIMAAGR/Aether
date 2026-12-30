@@ -47,15 +47,17 @@ pub fn preview_install(path: &Path) -> io::Result<InstallPreview> {
         .map(|(label, icon)| (label, icon.ok()))
         .unwrap_or_default();
     let permissions = inventory.manifest.declared_permission_names();
-    let (registered, mut incompatibilities) = match signature.clone() {
+    let (signature, registered, mut incompatibilities) = match signature {
         None => (
+            None,
             false,
             vec!["somente assinatura v1: fica guardado, sem abrir".to_owned()],
         ),
-        Some(signature) => match admission_check::verified_profile(&bytes, signature) {
-            Ok(report) => (report.registered, report.incompatibilities),
-            Err((_, reason)) => (false, vec![reason]),
-        },
+        Some(signature) => {
+            let (signature, registered, issues) =
+                admission_check::preview_profile(&bytes, signature);
+            (Some(signature), registered, issues)
+        }
     };
     incompatibilities.extend(missing.map(|e| e.to_string()));
     let existing = existing_for_preview(&inventory, signature.as_ref());

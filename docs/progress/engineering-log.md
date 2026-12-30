@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+2026-12-30 · [AET-247 / R247-PID1](../research/reconstrucao/core_onda2.md#identidade-da-prévia). The preview pilot counted five signature copies before and zero after across five signed scenarios. All 16 focused tests passed, including a precomputed digest mismatch. Locked offline checks passed with 24 warnings for keystore with telemetry and 14 for keystore alone. Existing formatting deltas remain unchanged. Synthetic inspections only.
+
 2026-12-30 · [AET-247 / fixture paths](../research/reconstrucao/core_onda2.md#leitores-da-fachada). Three tests failed after a fixture computed the former path. All 15 focused checks passed after switching to a shared fixture path. All three original hash assertions remain in force.
 
 2026-12-30 · [AET-247 / Core 431–439](../research/reconstrucao/core_onda2.md#fachada-e-leituras-do-container). Ten focused tests passed after moving descriptor metadata readers and switching the installation package name to a borrow. Both locked offline checks passed with 24 warnings for keystore with telemetry and 14 for keystore alone. The two touched Rust files still fail formatting with the same removed and added lines as the previous revision. No Android or host installation was performed.

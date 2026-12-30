@@ -83,6 +83,25 @@ pub(super) fn verified_profile(
     verified_profile_with_digest(bytes, signature, None)
 }
 
+/// The installer still displays the original signer when inspection fails.
+/// This projection never grants permission to run or update a package.
+pub(super) fn preview_profile(
+    bytes: &[u8],
+    signature: signature::VerifiedSignature,
+) -> (signature::VerifiedSignature, bool, Vec<String>) {
+    match inspect_verified(bytes, &signature, None) {
+        Ok((inventory, checks)) => {
+            let report = report(inventory, checks, signature);
+            (
+                report.signature,
+                report.registered,
+                report.incompatibilities,
+            )
+        }
+        Err((_, reason)) => (signature, false, vec![reason]),
+    }
+}
+
 /// The checks of an opening. What the manifest and the signature say is judged
 /// again by the rules of this Aether. Reading all the code takes over a second
 /// in a large app, so it happens once for each APK and each set of rules.
@@ -147,6 +166,15 @@ fn verified_profile_with_digest(
     signature: signature::VerifiedSignature,
     precomputed_sha256: Option<&str>,
 ) -> Result<Preflight, (FailureClass, String)> {
+    let (inventory, checks) = inspect_verified(bytes, &signature, precomputed_sha256)?;
+    Ok(report(inventory, checks, signature))
+}
+
+fn inspect_verified(
+    bytes: &[u8],
+    signature: &signature::VerifiedSignature,
+    precomputed_sha256: Option<&str>,
+) -> Result<(Inventory, Vec<doctor::Check>), (FailureClass, String)> {
     let (inventory, checks) = crate::platforms::stages::timed_bytes("select.inspect", bytes.len() as u64, || {
         doctor::check_bytes_with_digest(bytes, precomputed_sha256)
     })
@@ -162,7 +190,7 @@ fn verified_profile_with_digest(
     if blocking(&checks).next().is_none() {
         package::contents::remember(&inventory.sha256);
     }
-    Ok(report(inventory, checks, signature))
+    Ok((inventory, checks))
 }
 
 /// Additional constraints of the stopped, native installation product.

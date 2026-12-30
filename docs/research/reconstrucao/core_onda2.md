@@ -1,5 +1,24 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Identidade da prévia
+
+30/12 · Sobre 85ffba5a. GitNexus mostra install e preview entrando por preview_install e install_received e preview_install entrando antes por verified_profile. O alcance de verified_profile_with_digest e report inclui a abertura de aplicações. Impacto crítico no grafo. Limitar a mudança à posse, manter a chamada do inspetor, o ponto de trace e a comparação dos digests antes de qualquer registro.
+
+| Posição original | Uso, custo e decisão |
+|---|---|
+| Core 240 read | Uma leitura de base e partes por pedido. Inspeciona os bytes, recusa parte isolada e associa a identidade verificada à mesma base. A autenticação das partes depende dos signatários. Avaliar custo e memória do conjunto antes de distribuir trabalho. |
+| 241 digest | Percorre nomes e digests na ordem autenticada por prévia e confirmação. O digest do conjunto não substitui o da base. |
+| 242 complete | Uma conferência de dependências por prévia ou instalação. Pendência informativa no primeiro caso e impeditiva no segundo. |
+| 243 preview_install | Por pedido de CLI ou instalador. Com assinatura disponível, transferir a posse para preview_profile e recuperar o mesmo objeto em sucesso ou falha. Sem ele, preservar o aviso v1. Não duplicar a cadeia para manter o resultado de apresentação. |
+| 244 existing_for_preview | Consulta o recibo por descritor após a inspeção e projeta versão, ordem e instalador para exibição. Falha de leitura não autoriza atualização. Evitar reusar o resultado fora dessa prévia. |
+| 443 verified_profile | install_received ainda precisa do relatório completo. A prévia só projeta registro e impedimentos. Manter classificação original de erro no caminho obrigatório. |
+| 446 verified_profile_with_digest | Abertura e preflight continuam usando o mesmo contrato. inspect_verified recebe a assinatura emprestada, preserva o parâmetro de digest, o bloqueio por divergência e a condição de remember. O relatório só é montado depois da conferência. |
+| 453 report | Uma construção por inspeção aceita. Mantém as verificações de catálogo, compatibilidade estática, advertências e propriedade da assinatura. Na prévia só se movem os campos necessários. |
+
+**Indicadores independentes.** Revisão individual de oito posições adicionais, 46 no recorte rastreável. Otimização de cinco clones para zero em cinco cenários assinados. Duplicação removida de um objeto por prévia assinada, sem alegar remoção de uma segunda implementação. Arquitetura com inspeção compartilhada no dono atual em app/admission_check, nenhuma divisão nova. QGK mantém a admissão separada da apresentação. Consumidores com uma troca de entrada em preview_install. Observabilidade preserva select.inspect por inspeção. Validação com R247-PID1 vermelho rUxPFuZ0 e 16 testes verdes ECYgsFzi. Catálogo com 1.653 IDs distintos.
+
+O piloto usa os blocos reais da decisão e da inspeção com inventário, relatório e assinatura simulados. Verifica ausência, sucesso, falha de leitura, divergência, incompatibilidade, split ausente, identidade do armazenamento e classificação no caminho obrigatório com e sem digest pré-calculado. Não ensaia APKs nem comprova redução de latência. Checks offline locked keystore com e sem telemetry jwOxMLEt e 9mlhjv9j. Mesmo conjunto de diferenças de formatação ante 85ffba5a em aBBl2mVn. Reversão conjunta da extração e do consumidor. Sem novo ajuste de usuário.
+
 ## Leitores da fachada
 
 Correção sobre bc4b0b52. Além dos três leitores localizados por caminho literal, container_owners calculava o caminho anterior duas vezes. Três erros em K8sKuSj0. Passaram em Am4ox7Rq, inclusive as três verificações por hash, sem modificar seus valores. O teste agora também rejeita a fachada antiga e exige os dois leitores de metadados em location. container_source.FACADE centraliza o caminho nas fixtures de leitura. EGU540Zg cobre os dez casos anteriores, os três de container_owners e dois de approval_cost. Não somar a repetição a métodos revisados ou migrações de produção. O grafo em bc4b0b52 confirmou prepare, installed, command e session_choices.

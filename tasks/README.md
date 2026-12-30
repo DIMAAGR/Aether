@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+30/12 · [AET-247](247-admissao-identidade.md). A prévia devolve a assinatura original mesmo quando a inspeção falha. Testes focais com inventário simulado.
+
 30/12 · [AET-247](247-admissao-identidade.md). Corrigida também a montagem indireta do caminho da fachada. Quinze testes focais verdes.
 
 30/12 · [AET-247](247-admissao-identidade.md) e [AET-241](241-reconstrucao-core.md). Duas leituras transferidas para location. Conferidos 134 destinos físicos. Revisão dos contratos e consumidores segue aberta.
