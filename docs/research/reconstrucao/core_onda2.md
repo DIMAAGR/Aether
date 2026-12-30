@@ -1,5 +1,34 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Core 12 a 24 · Espera supervisionada
+
+Base `e6b239ed`. Numeração do inventário congelado. Frequência por fluxo inferida da fonte, sem perfil dinâmico.
+
+| Linha | Método | Decisão e consumidor |
+|---|---|---|
+|12|wait_for_activity|Uma leitura de liberação em confine_worker após handoff. Manter byte exato.|
+|13|stop|Parada intencional sem destinatário delega uma vez a stop_reporting.|
+|14|reported_code|Uma conversão por saída para gestão, amostra, serviços e instalador. Código ou sinal negativo permanece no protocolo.|
+|15|stop_reporting|Relatar antes de classificar SIGTERM enviado ou saída anterior. Prazo de 12 s com observação armada antes do sinal.|
+|16|finish|Nome check-policy específico, prazo do chamador.|
+|17|wait_success|Mover validação genérica para app/supervisor, preservando sete chamadas de política, volume, apresentação e execução direta.|
+|18|policy_command|Preparar diretório, política pré-compilada, socket e stdin por processo. sealed trata descritores.|
+|19|direct|Seleciona modo direto uma vez por lançamento.|
+|20|installation|Seleciona modo de instalação com log próprio.|
+|21|logged_policy|Compartilha limpeza de ambiente e redirecionamento. Preservar distinção de logs.|
+|22|start_policy|Transferência do endpoint e descarte do comando antes do handshake.|
+|23|prepare|Grant por fase, ambiente permitido e scratch opcional do avaliador.|
+|24|supervise|Confirmar fase antes do spawn, separar canal de gestão, servir readiness enquanto o monitor avança e recolher com precedência do erro de monitor. Preservar prazo de 3 s.|
+
+- Revisão individual de 13 posições sem crédito duplo.
+- Otimização computacional sem ganho medido. Espera bloqueante sem worker adicional.
+- Duplicação reduzida de cinco configurações sem pipes para uma e dois testes tardios de timeout removidos.
+- Arquitetura em `core/app/supervisor.rs` por depender do observador macOS. A guarda continua em services e a captura do runner mantém os pipes.
+- QGK sem alteração de admissão ou ciclo de vida.
+- Consumidores de wait_exit em wait_success, services (W 12 s e K 3 s), installer (W 60 s condicionado à fase) e artd (3 s após kill). Só a sondagem P pode devolver pendência.
+- Observabilidade preservada em child_sample, artd e callback de parada. Nenhum evento novo.
+- Validação focal em macOS, biblioteca com keystore e telemetry. Vermelho `2raWDLWG` por método ausente e visibilidade. Verde `TCUXvmMp` 46 aprovados e três ignorados. Prazo zero conserva filho vivo, saída 23 preserva status e erro nomeado. `EhLvfJmE` 49 testes de pilotos aprovados, três pânicos declarados de observador e supervisor. Integração e M00 pendentes.
+
 ## Revisita Core 2 a 11
 
 Após eb151384, os seis fluxos afetados indicados pelo GitNexus passavam por verify_pending_app. F3KKiqgs confirmou quatro casos nativos e XtT1EUGE três de administração. O primeiro inventário de revisões por arquivo não é usado como prova da segunda onda.

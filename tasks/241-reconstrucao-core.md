@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Segunda onda 12–24](../docs/research/reconstrucao/core_onda2.md#core-12-a-24--espera-supervisionada) · 13 entradas conferidas, sem somar revisitas. O adaptador sai da política Binder.
+
 [Core 2–11](../docs/research/reconstrucao/core_onda2.md#revisita-core-2-a-11). Cobertura inicial em reconciliação. Preservados os oito inventários.
 
 [Core 427–455](../docs/research/reconstrucao/core_onda2.md#core-427-a-455). A chegada à última linha não prova revisão integral. Sem crédito duplicado nas revisitas de 431–439, 443, 446 e 453.

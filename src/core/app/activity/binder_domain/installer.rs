@@ -354,7 +354,7 @@ impl Client {
             let status = match op[0] {
                 b'P' => child.try_wait()?,
                 b'W' if matches!(*step, Step::Install | Step::Complete) => {
-                    process::wait_for_exit(&mut child.0, Duration::from_secs(60), [], |_, _| {})?
+                    Some(child.wait_exit(Duration::from_secs(60))?)
                 }
                 _ => return Err(DENIED.into()),
             };
@@ -374,9 +374,6 @@ impl Client {
                 } else {
                     Err(io::Error::other(format!("installer {step:?}: {status}")))
                 };
-            }
-            if op[0] != b'P' {
-                return Err(io::ErrorKind::TimedOut.into());
             }
             control.write_all(&i32::MAX.to_le_bytes())?;
         }

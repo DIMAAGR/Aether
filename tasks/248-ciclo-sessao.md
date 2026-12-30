@@ -1,5 +1,9 @@
 # AET-248 · Supervisão, eventos e IPC de sessão
 
+[Resultado da revisita 12–24](../docs/research/reconstrucao/core_onda2.md#core-12-a-24--espera-supervisionada) · supervisor mantém o filho sob guarda no timeout. Políticas locais de prazo e saída preservadas.
+
+Plano da revisita Core 12–24 da AET-241. Centralizar no supervisor da aplicação a espera de `Running` sem captura, hoje repetida em política, serviços, instalador e artd. Exercitar prazo zero sem encerrar o filho e saída não zero com diagnóstico. Manter sondagem, autorização, sinais, captura e handshake nos donos atuais. Reverter em conjunto adaptador e chamadas se houver divergência.
+
 [Snapshot de aplicação](../docs/research/reconstrucao/core_onda2.md#revisita-core-2-a-11). Seleção única para congelamento e conferência da projeção.
 
 Revisita das linhas 2–11 da fila Core. Em app_snapshot, separar a seleção das linhas do classpath da validação inicial. Comparar a projeção congelada por ordem e bytes, preservando rejeição de duplicatas e diferenças de metadados. Medir alocações novas no piloto com manifesto válido e linhas extras. Não dispensar a reabertura nomeada após clone.

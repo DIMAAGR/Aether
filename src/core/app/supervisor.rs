@@ -17,6 +17,23 @@ use crate::platforms::process::{signal_exit, wait_for_exit};
 pub use crate::core::contracts::supervision::{Outcome, Termination};
 pub use crate::platforms::process::signal_name;
 
+#[cfg(feature = "keystore")]
+impl Running {
+    /// Sem captura. O chamador mantém a guarda do filho ao expirar o prazo.
+    pub(super) fn wait_exit(&mut self, timeout: Duration) -> io::Result<std::process::ExitStatus> {
+        wait_for_exit(&mut self.0, timeout, [], |_, _| {})?
+            .ok_or_else(|| io::ErrorKind::TimedOut.into())
+    }
+
+    pub(super) fn wait_success(mut self, name: &str, timeout: Duration) -> io::Result<()> {
+        let status = self.wait_exit(timeout)?;
+        if !status.success() {
+            return Err(io::Error::other(format!("{name}: {status}")));
+        }
+        Ok(())
+    }
+}
+
 /// Limite de bytes capturados de cada fluxo do filho.
 pub const OUTPUT_LIMIT: u64 = MIB;
 
@@ -102,6 +119,40 @@ fn wait(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "keystore")]
+    #[test]
+    fn deadline_leaves_the_live_child_owned() -> io::Result<()> {
+        let mut child = Running(
+            crate::platforms::process::sealed("/bin/sleep")
+                .arg("30")
+                .spawn()?,
+        );
+        assert_eq!(
+            child.wait_exit(Duration::ZERO).unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
+        assert!(child.try_wait()?.is_none());
+        child.cancel_and_wait()?;
+        Ok(())
+    }
+
+    #[cfg(feature = "keystore")]
+    #[test]
+    fn caller_selects_status_or_named_failure() -> io::Result<()> {
+        let spawn = || {
+            crate::platforms::process::sealed("/bin/sh")
+                .args(["-c", "exit 23"])
+                .spawn()
+                .map(Running)
+        };
+        let timeout = Duration::from_secs(3);
+        assert_eq!(spawn()?.wait_exit(timeout)?.code(), Some(23));
+        let error = spawn()?.wait_success("fixture", timeout).unwrap_err();
+        assert!(error.to_string().starts_with("fixture: "));
+        assert!(error.to_string().contains("23"));
+        Ok(())
+    }
 
     #[test]
     fn full_capture_reuses_its_buffer() {

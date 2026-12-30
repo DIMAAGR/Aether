@@ -209,7 +209,7 @@ pub(super) fn request(
 ) -> io::Result<bool> {
     let status = match action {
         b'P' => child.try_wait()?,
-        b'W' => process::wait_for_exit(&mut child.0, Duration::from_secs(12), [], |_, _| {})?,
+        b'W' => Some(child.wait_exit(Duration::from_secs(12))?),
         b'T' if service => {
             child.stop_reporting("Binder child", |code| {
                 control.write_all(&code.to_le_bytes())
@@ -218,7 +218,7 @@ pub(super) fn request(
         }
         b'K' => {
             child.0.kill()?;
-            process::wait_for_exit(&mut child.0, Duration::from_secs(3), [], |_, _| {})?
+            Some(child.wait_exit(Duration::from_secs(3))?)
         }
         _ => return Err(io::ErrorKind::InvalidData.into()),
     };
@@ -230,9 +230,6 @@ pub(super) fn request(
         } else {
             Err(io::Error::other(format!("Binder child: {status}")))
         };
-    }
-    if action != b'P' {
-        return Err(io::ErrorKind::TimedOut.into());
     }
     control.write_all(&i32::MAX.to_le_bytes())?;
     Ok(false)

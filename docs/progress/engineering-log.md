@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+2026-12-30 · [AET-241/248 supervised waits](../research/reconstrucao/core_onda2.md#core-12-a-24--espera-supervisionada). 46 native tests passed, 3 ignored. 49 pilot tests passed. No startup or memory claim.
+
 [App snapshot](../research/reconstrucao/core_onda2.md#revisita-core-2-a-11). Two fresh allocations became zero in the frozen-row comparison pilot. Five pilots and ten native tests passed. Pending-app checks after eb151384 passed four native tests and three administration pilots.
 
 [Typed APK findings](../research/reconstrucao/core_onda2.md#core-427-a-455). The final focused runs passed 22 native tests, 32 admission pilots and 23 profiling pilots. Diagnostic wording no longer determines admission.

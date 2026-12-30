@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241/248 · [Core 12–24](reconstrucao/core_onda2.md#core-12-a-24--espera-supervisionada) reconciliado em `e6b239ed`. Próxima linha 25, `boot_files::create`. Preservadas as oito filas.
+
 [Revisita 2–11](reconstrucao/core_onda2.md#revisita-core-2-a-11). Continuar conferência da segunda onda em 12, wait_for_activity. Não somar revisitas como inéditas.
 
 [Linhas 427–455](reconstrucao/core_onda2.md#core-427-a-455). Fim físico da fila Core, 454 entradas mais cabeçalho. Conferir lacunas até 239 e revisitas antes de fechar cobertura. As outras sete filas seguem abertas.

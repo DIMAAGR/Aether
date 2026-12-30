@@ -163,8 +163,7 @@ impl Supervisor {
         self.event(&mut child, ArtdPhase::BeforeCleanup)?;
         let outcome = if child.try_wait()?.is_none() {
             child.0.kill()?;
-            process::wait_for_exit(&mut child.0, Duration::from_secs(3), [], |_, _| {})?
-                .ok_or(io::ErrorKind::TimedOut)?;
+            child.wait_exit(Duration::from_secs(3))?;
             ArtdPhase::KillRequestedReaped
         } else {
             ArtdPhase::AlreadyExitedReaped
