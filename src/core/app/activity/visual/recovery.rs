@@ -135,11 +135,7 @@ fn prepare_runtime(
         }
         // The volume is the commit. Before it, an orphan proof binds nothing.
         // After it, a lost runtime is rebuilt around the volume.
-        match private_files::make_directory(parent, b"data") {
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
-            other => other?,
-        }
-        let data = private_files::open_directory(parent, b"data")?;
+        let data = private_files::ensure_directory(parent, b"data")?;
         NativeFreshSettingsProof::keep(pinned, &data)?;
         private_files::rename(pinned, b"volume", &data, b"volume", false)?;
         data.sync_all()?;

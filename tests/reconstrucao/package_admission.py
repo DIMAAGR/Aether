@@ -198,6 +198,22 @@ fn main(){
 }''')
 
     def test_visual(self):
+        # Keep separate fingerprints for the unchanged 104a819c bodies,
+        # the six digest/trace/name revisions and the DIR3 migration.
+        prior = {
+            "selection": ("admitted",),
+            "reservation": ("open_with_preverified",),
+            "launch": ("authorize", "review"),
+            "recovery": ("create", "stage"),
+        }
+        names = tuple(name for group in prior.values() for name in group)
+        bodies = sorted(self.method(CORE / f"visual/{unit}.rs", name)
+                        for unit, group in prior.items() for name in group)
+        self.assertEqual(sha256("\0".join(bodies).encode()).hexdigest(),
+                         "8d20494351ba1754df4a34ad3ba4fb93c2eb9b7ea956e1b25bfb1e878b0281b9")
+        runtime = self.method(CORE / "visual/recovery.rs", "prepare_runtime")
+        self.assertEqual(sha256(runtime.encode()).hexdigest(),
+                         "2f3a38bb7fa72c628186d5b55dc45364672d67e2a72292dd8fe29f510443da58")
         front = self.split(CORE / "visual", {
             "selection": ("named", "selection_with_data", "read_bounded", "admitted", "installation_of"),
             "reservation": ("reserve", "resolve_locked", "resolve_locked_with_preverified", "open_with_preverified"),
@@ -205,14 +221,15 @@ fn main(){
             "control": ("open_or_show", "stop", "wait_closed"),
             "provision": ("prepare_stopped", "with_code", "provision_native", "with_product"),
             "recovery": ("create", "restore_runtime", "prepare_runtime", "create_admitted"),
-        }, 43, "97f2f4364bda71960f82c2946f1247d993ccf6e52dfd824dc137e2df523c2bd1",
+        }, 36, "14e769fa5e098628fb5143493d244cf1681d74399463ca7981c875b948219e36",
            "d8e323b5aec379f4ab35ba428c6c78d9c65decd868061eb8b4e001879eaea3d4",
            (b"#[test]\nfn installation_requires",1050,
             "ecdf376e992d896316bbd4df9e921efe77c36a0af3051899cb24d1fefbe84f28"),
             revised=(
                 "end_background", "hold", "launch", "launch_installed", "launch_request",
                 "open", "open_or_show", "reserve", "reserved", "resolve_visual",
-                "selection_with_data", "stop", "subject", "wait_closed"))
+                "selection_with_data", "stop", "subject", "wait_closed",
+                "prepare_runtime", *names))
         self.assertIn("mod container;",front)
 
     def test_show(self):

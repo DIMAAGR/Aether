@@ -35,12 +35,7 @@ pub(super) fn open_cache_dir(home: &Path, create: bool) -> io::Result<File> {
         let opened = match private_files::open_directory(&parent, name) {
             Ok(dir) => dir,
             Err(e) if create && e.kind() == io::ErrorKind::NotFound => {
-                match private_files::make_directory(&parent, name) {
-                    Ok(()) => (),
-                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
-                    Err(e) => return Err(e),
-                }
-                private_files::open_directory(&parent, name)?
+                private_files::ensure_directory(&parent, name)?
             }
             Err(e) => return Err(e),
         };
@@ -109,5 +104,43 @@ pub(super) fn write_cached(dir: &File, digest: &str, verified: Option<&VerifiedS
             payload.as_bytes(),
             true,
         );
+    }
+}
+
+#[cfg(test)]
+mod reconstrucao_cache {
+    use super::open_cache_dir;
+    use std::fs;
+    use std::io::ErrorKind;
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt, symlink};
+
+    #[test]
+    fn creation_is_explicit_and_private() {
+        let mut nonce = [0; 8];
+        crate::platforms::process::entropy(&mut nonce).unwrap();
+        let home = std::env::temp_dir().join(format!(
+            "aether-cache-dir-{:016x}",
+            u64::from_ne_bytes(nonce)
+        ));
+        fs::DirBuilder::new().mode(0o700).create(&home).unwrap();
+        let missing = open_cache_dir(&home, false).unwrap_err();
+        assert_eq!(missing.kind(), ErrorKind::NotFound);
+        assert!(!home.join("Library").exists());
+        let dir = open_cache_dir(&home, true).unwrap();
+        let path = home.join("Library/Application Support/Aether/Caches/apksig-v1");
+        let inode = dir.metadata().unwrap().ino();
+        for create in [false, true] {
+            let current = open_cache_dir(&home, create).unwrap();
+            assert_eq!(current.metadata().unwrap().ino(), inode);
+        }
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o750)).unwrap();
+        for create in [false, true] {
+            let error = open_cache_dir(&home, create).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+        }
+        fs::rename(&path, path.with_file_name("old")).unwrap();
+        symlink("old", &path).unwrap();
+        assert!(open_cache_dir(&home, true).is_err());
+        fs::remove_dir_all(home).unwrap();
     }
 }

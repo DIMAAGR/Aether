@@ -1,5 +1,25 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Criação na recuperação e no cache
+
+30/12 · Sobre ffc90edf. A falha de lN3VD1UU precedia as duas alterações. Comparação por nome e corpo com o mesmo extrator de métodos dos testes.
+
+- APX9. O conjunto de 43 de 104a819c reproduz o hash antigo. Os 36 que não mudaram mantêm o mesmo digest agregado nas duas árvores. Seis tinham revisões anteriores em admitted, open_with_preverified, authorize, review, create e stage. Conferidos em grupo próprio para separar a reutilização de digest, o trace e o gerador de nomes. prepare_runtime tem hash próprio e DIR3. Permanecem os controles da região de testes e da lista de funções.
+- REC4. Os 29 de d4638b9f reproduzem o controle original. Os 27 inalterados coincidem antes e depois. hex_digest já havia sido substituído pela reexportação de admission::hex. O teste exige a reexportação e ausência de segunda função em verifier, complementado pelo piloto IdentityText.test_one_digest_rule. open_cache_dir e a nova prova nativa têm controles individuais. Preservado o hash da suíte original de assinatura.
+
+| Dimensão | Resultado |
+|---|---|
+| Revisão individual | Core 344 prepare_runtime confirma a reserva antes da pasta data. Guardar prova, publicar volume, sincronizar e só então publicar runtime. Limpar o estágio por descritor se houver erro. Pacotes 537 open_cache_dir percorre componentes uma vez por consulta e só admite criação após NotFound quando autorizada. Preservar UID, restrições de escrita e modo final. 86 posições na sequência, sem incorporar totais de outras sessões. |
+| Otimização | O cache conserva leitura antes de criação para evitar mkdir no acerto. Não estimar tempo a partir da redução textual. |
+| Duplicação | Duas ocorrências restantes dos dez blocos match sobre files::make_directory ou private_files::make_directory retiradas. |
+| Reconstrução | Operação do host no proprietário existente. Publicação e políticas do cache permanecem em suas camadas. |
+| QGK | Não mover a publicação para workers concorrentes. A prova e as sincronizações dependem da geração admitida. Falha de permissão continua distinta de ausência. |
+| Consumidores | Mais dois, totalizando dez da mesma migração. Nenhuma criação exclusiva modificada. |
+| Observabilidade | Apenas eventos na fixture de preparação e contagem de operações. |
+| Validação | DIR3 e DIR4 verdes antes da migração Fhv8Ce9G e ZOG4hgsp. M78loEYi com 30 testes focais e wx2795Fx com dois casos nativos exatos após migração. 1.662 IDs únicos. |
+
+DIR3 usa a função de produção com I/O simulado e cobre recusa, troca de diretório, falha de criação ou abertura, reuso e criação. DIR4 usa diretório privado temporário no host, com ausência em modo de leitura, criação, reabertura, permissões e link. A primeira chamada combinada JrMOjhmq foi rejeitada pelo Cargo antes da execução. Repetida com ambos os nomes após o separador do libtest e --exact. Checks offline locked com keystore e telemetry VEY3NYu8 e sem telemetry 7u3ehOzC. Sem novo delta de formatação em cS7ULTAF. Reversão em conjunto das chamadas e de seus controles individuais. Sem opção pública nova.
+
 ## Criação de diretórios privados
 
 30/12 · Sobre ed2f8241. A inspeção de chamadas por alias complementou GitNexus, que omitiu chamadas a make_directory. O impacto de open_directory e directory_at é crítico. Suas implementações foram preservadas. Oito consumidores retiraram os tratamentos locais de AlreadyExists. make_directory_if_missing informa se mkdirat criou a entrada. ensure_directory exige depois a abertura por descritor com os controles existentes de componente, grafia e links. A operação de sistema pertence a platforms/macos/private_files. Decidir se é permitido criar, qual proprietário aceitar e quando exigir reserva exclusiva continua no chamador.

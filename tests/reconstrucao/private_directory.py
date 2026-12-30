@@ -12,6 +12,81 @@ def creation_helpers():
 
 
 class PrivateDirectory(unittest.TestCase):
+    def test_runtime_commit(self):
+        recovery = (BASE.parent / "recovery.rs").read_text()
+        pilot(r'''
+use std::{io, path::{Path,PathBuf}, rc::Rc, cell::RefCell};
+type AdmittedApp = ();
+type LaunchLogs = ();
+type Regime = ();
+enum Window { Interactive(u32) }
+struct Opening {hold:Window, logs:(), start:Option<()>, regime:(), container:bool}
+struct File(&'static str);
+struct Reservation(File);
+thread_local! {
+    static EVENTS: RefCell<Vec<&'static str>> = RefCell::new(Vec::new());
+    static MODE: RefCell<&'static str> = RefCell::new("");
+}
+fn mode(name:&str)->bool { MODE.with_borrow(|m| *m == name) }
+fn event(name:&'static str) { EVENTS.with_borrow_mut(|v|v.push(name)); }
+impl File {
+    fn metadata(&self) -> io::Result<&str> {Ok(self.0)}
+    fn sync_all(&self) -> io::Result<()> {event(self.0); Ok(())}
+}
+fn stage(_:&File)->io::Result<String> {Ok("stage".into())}
+fn reserve(_:&Path)->io::Result<Reservation> {Ok(Reservation(File("stage")))}
+fn create_admitted(_:(),_:Vec<u8>,_:Opening,_:bool,_:&Path,_:&Rc<Reservation>)
+    ->io::Result<bool> {Ok(!mode("refused"))}
+struct NativeFreshSettingsProof;
+impl NativeFreshSettingsProof {
+    fn keep(pinned:&File,data:&File)->io::Result<()> {
+        assert_eq!((pinned.0,data.0),("stage","data"));event("proof");Ok(())
+    }
+}
+mod private_files {
+    use super::*;
+    pub fn make_directory(_:&File,n:&[u8])->io::Result<()> {
+        assert_eq!(n,b"data");event("make");
+        if mode("denied") {return Err(io::ErrorKind::PermissionDenied.into())}
+        if mode("exists") {return Err(io::ErrorKind::AlreadyExists.into())}
+        Ok(())
+    }
+    pub fn open_directory(_:&File,n:&[u8])->io::Result<File> {
+        if n==b"stage" {return Ok(File(if mode("changed") {"other"} else {"stage"}))}
+        assert_eq!(n,b"data");event("open");
+        if mode("invalid") {return Err(io::ErrorKind::InvalidData.into())}
+        Ok(File("data"))
+    }
+    pub fn same_directory(a:&&str,b:&&str)->bool {a==b}
+    pub fn rename(_:&File,_:&[u8],_:&File,to:&[u8],replace:bool)->io::Result<()> {
+        assert!(!replace);
+        match to {b"volume"=>event("volume"),b"runtime"=>event("runtime"),_=>panic!()}
+        Ok(())
+    }
+    pub fn remove_tree(_:&File,n:&[u8],pinned:&File)->io::Result<()> {
+        assert_eq!(n,b"stage");assert_eq!(pinned.0,"stage");event("cleanup");Ok(())
+    }
+''' + creation_helpers() + "\n}\n" + function(recovery, "prepare_runtime") + r'''
+fn main(){
+    for name in ["refused","changed","denied","invalid","exists","new"] {
+        MODE.set(name);
+        let result=prepare_runtime((),vec![],(),(),&File("parent"),Path::new("p"));
+        let events=EVENTS.take();
+        match name {
+            "refused"=>{assert!(!result.unwrap());assert_eq!(events,["cleanup"])}
+            "changed"=>{assert_eq!(result.unwrap_err().kind(),io::ErrorKind::PermissionDenied);
+                        assert_eq!(events,["cleanup"])}
+            "denied"=>{assert_eq!(result.unwrap_err().kind(),io::ErrorKind::PermissionDenied);
+                       assert_eq!(events,["make","cleanup"])}
+            "invalid"=>{assert_eq!(result.unwrap_err().kind(),io::ErrorKind::InvalidData);
+                        assert_eq!(events,["make","open","cleanup"])}
+            _=>{assert!(result.unwrap());
+                assert_eq!(events,["make","open","proof","volume","data","stage","runtime","parent"])}
+        }
+    }
+}
+''')
+
     def test_shared_storage_first_user(self):
         removal = (BASE / "removal.rs").read_text()
         start = removal.index("const STANDARD_DIRECTORIES:")

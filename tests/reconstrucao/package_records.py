@@ -12,7 +12,7 @@ class PackageRecords(unittest.TestCase):
         self.assertTrue(target.is_file(), f"owner missing: {path}")
         return target.read_text()
 
-    def split(self, name, members, count, methods, tests):
+    def split(self, name, members, count, methods, tests, revised=None):
         self.assertFalse((PACKAGE / (name + ".rs")).exists(), f"still flat: {name}")
         original = self.owner(name + "/mod.rs")
         front, sep, tail = original.partition("#[cfg(test)]\nmod tests {")
@@ -26,9 +26,14 @@ class PackageRecords(unittest.TestCase):
             self.assertTrue(set(expected) <= names, (unit, names))
             sources.append(code)
         # The verifier moved one directory deeper. test_paths checks the actual target.
+        revised = revised or {}
+        found = [m for code in sources for m in METHOD.finditer(code)]
+        for method, digest in revised.items():
+            (body,) = [m[2] for m in found if m[3] == method]
+            self.assertEqual(sha256(body.encode()).hexdigest(), digest, method)
         bodies = sorted(m[2].replace("../../../../interfaces/cli/inspect/VerifyApk.java",
                                      "../../../interfaces/cli/inspect/VerifyApk.java")
-                        for code in sources for m in METHOD.finditer(code))
+                        for m in found if m[3] not in revised)
         self.assertEqual(len(bodies), count)
         self.assertEqual(sha256("\0".join(bodies).encode()).hexdigest(), methods)
         for code in sources:
@@ -80,13 +85,20 @@ class PackageRecords(unittest.TestCase):
         self.assertIn("#[cfg(test)]\npub(super) fn compare_signing", front)
 
     def test_signature(self):
-        self.split("signature", {
+        # 27 original d4638b9f bodies, DIR4 and the shared admission predicate.
+        front = self.split("signature", {
             "signers": ("from", "installed", "same", "allow", "may_update", "shares", "serves"),
             "verifier": ("who", "verifier", "drop", "diagnose_file", "verify_snapshot_cached",
-                         "verify_bytes", "parse_verified", "hex_digest"),
+                         "verify_bytes", "parse_verified"),
             "cache": ("cache_dir", "open_cache_dir", "format_cache_entry", "read_cached", "write_cached"),
-        }, 29, "e5f4c8dd46f7687e1c3e572572ee45c90f494f117ad922cc9f51ffe3dbfb98c3",
-           "0ac83bb483faee7a505eeff7c520f3ebe023a2fd36ad70ce029e5ee8d3d44f45")
+        }, 27, "f135489d30bcb535f830262d25305b02f90e7040bc5d43e9196bd255657d33df",
+           "0ac83bb483faee7a505eeff7c520f3ebe023a2fd36ad70ce029e5ee8d3d44f45",
+           revised={
+               "open_cache_dir": "5c04ffc07ec5aeb607f1dd9a6cf9d98202e99812cb63f006b5043a662a1016c1",
+               "creation_is_explicit_and_private": "68ce8d7e130d1a939eab68604f9b40e1908f46a7b3bd2642a9c18e30cea0befc",
+           })
+        self.assertIn("use crate::subsystems::android::admission::hex as hex_digest;", front)
+        self.assertNotIn("fn hex_digest(", self.owner("signature/verifier.rs"))
 
     def test_restrictions(self):
         body = self.owner("settings/restrictions.rs")

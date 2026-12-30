@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+30/12 · [AET-241 e AET-247](../docs/research/reconstrucao/core_onda2.md#criação-na-recuperação-e-no-cache). Dez pontos de criação idempotente migrados. APX9 e REC4 reconciliados por origem e comportamento.
+
 30/12 · [AET-247](../docs/research/reconstrucao/core_onda2.md#criação-de-diretórios-privados). Oito consumidores passaram a usar a operação do host. Um criador por usuário no piloto. Duas provas de integridade anteriores em revisão.
 
 30/12 · [AET-247](../docs/research/reconstrucao/core_onda2.md#memória-da-seleção-de-candidatos). Reuso dos nomes da enumeração em listagem e observação, medido com 512 pacotes.

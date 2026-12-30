@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12 · [Core 344 e Pacotes 537](reconstrucao/core_onda2.md#criação-na-recuperação-e-no-cache) sobre ffc90edf. DIR3 e DIR4, APX9 e REC4 verdes. Fase 3. Próxima sequência em Core 278–282 e 284 em diante, com o custo por abertura da hierarquia. Comparar com 283 já revisado e conservar as oito filas.
+
 30/12 · [Criação de diretórios e reservas](reconstrucao/core_onda2.md#criação-de-diretórios-privados) sobre ed2f8241. Fase 3. Antes de alterar prepare_runtime ou open_cache_dir, reconciliar APX9 e REC4 com os métodos originais. Duas falhas anteriores nessas provas em lN3VD1UU.
 
 30/12 · [Inventário e memória](reconstrucao/core_onda2.md#memória-da-seleção-de-candidatos) sobre f31cfcd3. Retomar Core 262–265 e 266–273. As filas e os pontos de retomada originais permanecem em uso. Conferir o grafo na nova revisão.

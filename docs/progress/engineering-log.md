@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+2026-12-30 · [AET-247 / R247-DIR3–4](../research/reconstrucao/core_onda2.md#criação-na-recuperação-e-no-cache). All 30 focused Python cases and two exact macOS library tests passed after migrating recovery and signature cache directory creation. The two stale ownership checks were reconciled against their historical source groups. Both offline checks passed with 24 and 14 warnings respectively. No full regression or Android differential run.
+
 2026-12-30 · [AET-247 / R247-DIR1–2](../research/reconstrucao/core_onda2.md#criação-de-diretórios-privados). Five user-directory opens instead of ten and one default-directory initialization instead of two in an isolated concurrent pilot. All 24 focused Python cases and one exact macOS library test passed. Locked offline checks passed with 24 and 14 warnings. Two additional baseline checks APX9 and REC4 failed before modifying their target methods.
 
 2026-12-30 · [AET-247 / R247-PW7](../research/reconstrucao/core_onda2.md#memória-da-seleção-de-candidatos). Peak live bytes above the input snapshot during candidate selection fell from 31,968 to zero on this toolchain for 512 packages, with and without relocation indices. Both listing orders still required three directory probes. All 23 focused tests, inventory.rs formatting and both locked offline checks passed. The checks emitted 24 and 14 warnings.

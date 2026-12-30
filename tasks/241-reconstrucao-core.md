@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+30/12 · [Revisão de recuperação e cache](../docs/research/reconstrucao/core_onda2.md#criação-na-recuperação-e-no-cache). Duas posições novas. Dez consumidores na migração de diretórios, com as reservas exclusivas preservadas.
+
 30/12 · [Core 262–277 e dependências](../docs/research/reconstrucao/core_onda2.md#criação-de-diretórios-privados). Separadas criação idempotente e reserva exclusiva. Revisadas 20 posições adicionais, sem encerrar filas.
 
 30/12 · [Revisita de Core 250 e 251](../docs/research/reconstrucao/core_onda2.md#memória-da-seleção-de-candidatos). Medido o pico da estrutura temporária. Nenhum acréscimo à contagem de posições únicas.
