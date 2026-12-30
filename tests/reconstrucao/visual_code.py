@@ -101,7 +101,12 @@ class VisualCode(unittest.TestCase):
         self.assertFalse(OLD.exists())
         parent, code = sources()
         frozen = parent.index("#[cfg(test)]\npub(super) use tests::with_installed_code;")
-        self.assertEqual(sha256(parent[frozen:].encode()).hexdigest(), INLINE)
+        # rustfmt wrapped this single match arm. Keep the original fingerprint
+        # and require the exact same attribute mutation in both layouts.
+        assignment = 'private_files::set_attribute(&pin.installed, INODE, b"changed")?'
+        wrapped = '                        "late_apk" => {\n' + " " * 28 + assignment + "\n" + " " * 24 + "}"
+        inline = parent[frozen:].replace(wrapped, '                        "late_apk" => ' + assignment + ',')
+        self.assertEqual(sha256(inline.encode()).hexdigest(), INLINE)
         self.assertIn("mod dispatch;", parent)
         self.assertIn("mod code;", parent)
         for name in ["InstalledCode", "VerifiedPackage"]:

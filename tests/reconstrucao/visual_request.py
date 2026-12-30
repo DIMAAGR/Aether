@@ -15,6 +15,9 @@ FIXTURE = r"""
 use std::{fs, io::{self,Read}, path::{Path,PathBuf}, os::unix::fs::{MetadataExt,PermissionsExt},
     cell::RefCell, ops::RangeInclusive};
 mod android {pub mod package {pub const MAX_APK_SIZE:u64=32;}}
+mod core {pub mod constants {pub mod android {pub mod apk {
+    pub use crate::android::package::MAX_APK_SIZE;
+}}}}
 const DENIED:io::ErrorKind=io::ErrorKind::PermissionDenied;
 const INODE:&std::ffi::CStr=c"aether.android.inode";
 const DIR:&str="data/app/~~one/lab-slot";
