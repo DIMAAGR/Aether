@@ -1,5 +1,25 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Core 401 a 409
+
+Revisão estrutural da segunda onda. A frequência é por entrada salvo indicação específica.
+
+| Nº | Método e decisão |
+|---|---|
+| 401 | enter prepara páginas por segmento e pilha, ordena antes de publicar, mantém sinais, TLS, x18 e transferência de controle na thread dedicada. Sem distribuição dessas transições. |
+| 402 | probe_entry concentra a invocação emprestada de quatro páginas dos três probes. |
+| 403 | probe seleciona TLS e delega sem reconstruir o ambiente. |
+| 404 | measure_original_prefix preserva o perfil original da medição. |
+| 405 | bootstrap_worker encaminha política TLS e trace do worker pela entrada de prova. |
+| 406 | launch_worker delega ao lançamento com trace habilitado. |
+| 407 | launch_worker_with_trace rejeita argv vazio antes da admissão e usa pilha de 64 páginas com a estratégia de produção. |
+| 408 | bionic_worker_boundary preserva o símbolo externo de observação imediatamente antes da transferência. |
+| 409 | bionic_boundary só formata o diagnóstico de entrada pendente. Não deslocar para a execução normal. |
+
+Otimização computacional integrada ao vínculo conforme [medição e limites](paralelismo_quickcore.md). Sem nova consolidação do QGK, transferência entre divisões ou eliminação de duplicações neste recorte. Um consumidor migrado, quickcore/binding. Os demais continuam no preparo serial. Instrumentação adicional de defaults, sem supervisor global. O serviço collect_scoped trata supervisores de retorno unitário. A coleta tipada da imagem continua no proprietário do vínculo.
+
+Validação tKyaCB1i falhou antes da implementação por ausência de collect_image. o1NQxiFK passou 10 casos incluindo coleta após erro, precedência e fallback. As execuções completas estão discriminadas no relatório. A fila e os inventários permanecem inalterados. Sem integração final ou M00.
+
 ## Core 394 a 400
 
 [Mapa da abertura e experimento](paralelismo_quickcore.md). A frequência abaixo é estrutural.
@@ -8,7 +28,7 @@
 |---|---|
 | 394 probe_impl | Chamado pela entrada de prova e pelo lançamento do worker. Calcula identidade para LinuxWorker uma vez e reaproveita o resultado na admissão. Mantida a decisão antes da entrada. |
 | 395 open | Um digest por arquivo. Encaminha sem lista dinâmica ao verificador de intervalo. |
-| 396 open_all | Usado pela suíte diferencial. Distribui índices com contador relaxado, inclui o chamador no limite de quatro e ordena os resultados após coleta. Uma falha de criação reduz o paralelismo. O custo de ordenar permanece local ao lote de testes. |
+| 396 open_all | Distribui índices com contador relaxado, inclui o chamador no limite de quatro e ordena os resultados após coleta. Uma falha de criação reduz o paralelismo. Correção após a prova 409, o worker real também reutiliza publish_activity_hwui em tests/differential/m03.rs. |
 | 397 open_unread | Abertura sem seguir link e sem bloquear antes de conferir a versão. Não equivale a validar digest. |
 | 398 open_with | Mesmo descritor para tamanho, digest, EOF e entrega. Coleta de uso condicional, não somar CPU de processo de intervalos sobrepostos. |
 | 399 finish | Reconfere versão no descritor e no nome antes de restaurar modo e posição. Preserva as duas verificações. |

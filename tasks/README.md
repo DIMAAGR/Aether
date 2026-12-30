@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+[401–409 e vínculo QuickCore](../docs/research/reconstrucao/core_onda2.md#core-401-a-409). Sobreposição observada. Controle serial inconclusivo para desempenho.
+
 [AET-241 até 400](../docs/research/reconstrucao/core_onda2.md#core-394-a-400). Primeira comparação de tempo e RSS com um auxiliar.
 
 [Supervisão e texto 387–393](../docs/research/reconstrucao/core_onda2.md#core-387-a-393). Dois lotes focais verdes. AET-241 aberta.

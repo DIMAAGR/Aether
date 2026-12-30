@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+[QuickCore binding](../research/reconstrucao/paralelismo_quickcore.md). Ten focused tests passed. The private-volume candidate presented four frames with 170.22 ms of actual overlap. The serial control stalled after one frame. No end-to-end speedup established.
+
 - 30 Dec 2026 · [AET-246 telemetry and launch keys](../../tasks/246-bases-core.md#nona-rodada) · The exporter and Traces reader share the 64 MiB ceiling. All 43 focused runtime tests, 81 admin tests and 72 reconstruction cases passed.
 
 [QuickCore overlap](../research/reconstrucao/paralelismo_quickcore.md). Across 12 release samples per mode the median for two image reads fell from 64.96 to 35.31 ms. Median peak process RSS rose from 10.80 to 10.91 MiB. Five worker artifact tests passed (kQeZEpGi).

@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Revisão até 409](../docs/research/reconstrucao/core_onda2.md#core-401-a-409). Nova etapa core_defaults e coleta com escopo limitado. Sem promoção de release.
+
 [394–400](../docs/research/reconstrucao/core_onda2.md#core-394-a-400). Sem alteração das regras de admissão ou da fila.
 
 [Onda 2 até 393](../docs/research/reconstrucao/core_onda2.md#core-387-a-393). Três consumidores de texto. Sem nova migração de domínio.

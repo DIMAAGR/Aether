@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+[Onda 2 até 409](reconstrucao/core_onda2.md#core-401-a-409). Seguir em diagnostic_event::before_stop (410). Controle gráfico serial pendente.
+
 [Onda 2 até 400](reconstrucao/core_onda2.md#core-394-a-400). Próximo 401, `worker/entry.rs::enter`. Experimento QuickCore isolado.
 
 [Core 387–393](reconstrucao/core_onda2.md#core-387-a-393). Seguir em `worker/admission.rs::probe_impl` (394).

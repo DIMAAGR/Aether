@@ -1,5 +1,9 @@
 # AET-248 · Supervisão, eventos e IPC de sessão
 
+[Vínculo de imagem](../docs/research/reconstrucao/core_onda2.md#core-401-a-409). Precedência de erros e retorno serial cobertos. Controle de apresentação pendente.
+
+Plano 401–409 e QuickCore. Manter a transferência de controle na thread dona. Em `quickcore/settings.rs`, testar a coleta de uma verificação auxiliar do JAR em paralelo com o manifesto. Exigir coleta mesmo após falha do manifesto, precedência do erro primário, falha do JAR adiada até o vínculo e fallback serial se a criação falhar. Propagar `stages::link`, preservar permissões e relógio do provedor. Reversão pela chamada serial anterior. Comparar primeiro quadro em laboratório antes de promover release.
+
 [Medição QuickCore](../docs/research/reconstrucao/core_onda2.md#core-394-a-400). Abertura completa e pressão de memória pendentes.
 
 Experimento QuickCore da onda 2. Em processos novos, comparar `permission_source` e `core_defaults` em série ou com um auxiliar de escopo limitado. Usar imagem local verificada, medir intervalo, CPU e pico RSS do processo separadamente com ordem alternada. Reprovar falha de qualquer entrada. Sem antecipar grants, tabelas, timestamp do provedor ou inicialização de Binder. Não extrapolar o recorte para o boot.

@@ -119,11 +119,13 @@ pub(super) fn prepare<'a>(
     use crate::android::activity::configuration::{self, CompatibilityInfo};
     let reader = system_profile::visual_properties()?;
     let density = CompatibilityInfo::device_density(|key| reader.get_int(key))?;
-    let platform = timed_result(
-        "quickcore.platform_manifest",
-        0,
-        system_profile::permission_source,
-    )
+    let (platform, defaults) = super::settings::read_image(|| {
+        timed_result(
+            "quickcore.platform_manifest",
+            0,
+            system_profile::permission_source,
+        )
+    })
     .map_err(|e| io::Error::new(e.kind(), format!("quickcore · framework-res.apk: {e}")))?;
     let mut permissions = platform.registry().map_err(|e| {
         io::Error::new(
@@ -176,7 +178,7 @@ pub(super) fn prepare<'a>(
         )
     })?;
     let mut session = timed_result("quickcore.settings", 0, || {
-        SessionSettings::prepare(tables, &info)
+        SessionSettings::prepare_with_defaults(tables, &info, defaults)
     })
     .map_err(|e| {
         io::Error::new(

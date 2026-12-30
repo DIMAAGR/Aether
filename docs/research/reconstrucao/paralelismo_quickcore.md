@@ -1,5 +1,15 @@
 # AET-241 · Dependências da abertura direta do QuickCore
 
+## Integração no vínculo
+
+O QuickCore passa a verificar o JAR em uma auxiliar de escopo limitado enquanto a thread dona prepara o manifesto. `stages::link` conduz a correlação até `quickcore.core_defaults`. A thread dona recolhe a auxiliar antes de instalar permissões. O resultado do JAR só entra depois das tabelas e de `SettingsAuthority::for_application`, na posição anterior. Uma falha de criação preserva a leitura serial. O provedor, seu timestamp, as permissões, o volume e a configuração da janela ficam na thread original. Nenhuma chave nova do Settings. A estratégia é interna, limitada a uma auxiliar e não substitui o serviço de supervisão de filhos.
+
+Provas de 30/12/2026 com Mac Apple Silicon, macOS 27.0 e Rust 1.100.1. Bases de código comparadas com cda535d1, diferenças nos dois arquivos de QuickCore. Cargo release com keystore, diretórios de saída privados, 37z3juAN e 4ADGDILf. A candidata uoM2DAKC abriu org.fossify.math com `run org.fossify.math on quickcore --hold 5 -l` no volume privado criado pelo runtime. Quatro quadros visíveis, saída 0, 170,22 ms de interseção entre manifesto e defaults, 212,93 ms do início do par ao fim de settings. O leitor externo de stderr observou o primeiro aviso de quadro em 4,32 s. Houve ZipException também no controle. Sem conclusão de estabilidade, interação, RAM da árvore ou ganho até apresentação.
+
+O controle isolado exigiu imagem, Store, APEX, diretório differential, fixtures reais em vez de links, integrações de runtime, módulos e perfil HWUI. Falhas de montagem Ux58tRo2, yzpEd6M4, rm2YQHMS, BEhenFjP, IHZdg35d, BXQIbzLk, qWddTaAk e jyVt31Yn não entram nas medições. A proteção de identidade recusou cópias de uma instalação em 5LErmVe7 e EkSYi24M. Os controles 3FIEZTz5, Q2bwelYl e zkIXOi5Y apresentaram um quadro, estagnaram e precisaram de encerramento da janela de laboratório. Registrar como falhas, sem calcular razão entre candidatos.
+
+Correção sobre isolamento. Um HOME descartável com apenas APK e manifesto permite que `visual/selection.rs::installed` escolha a instalação legada do checkout em `essentials/apps`. Isso afeta a interpretação das provas anteriores jhqEUyOs, i5IfkPKo, Dwizm94J e bfjQpHhw. O HOME separado não comprova isolamento do volume. Em uoM2DAKC foi reutilizado o volume criado diretamente em HOME de teste e reconhecido como instalado. Repetir com volumes próprios equivalentes, controle gráfico estável e mesma árvore antes de atribuir ganho ou promover release.
+
 ## Experimento de sobreposição
 
 Em 30/12/2026, macOS 27.0 Apple Silicon e rustc 1.100.1, comparei apenas `permission_source()` e `core_defaults()` sobre a imagem local fixada. O primeiro autentica e lê o manifesto e o segundo verifica o JAR. A versão paralela inicia uma thread auxiliar para o JAR, executa o manifesto na thread do teste e aguarda ambas. O processo é novo a cada amostra. O cache estático começa vazio e o cache de arquivos do sistema permanece disponível.
@@ -31,7 +41,7 @@ Leitura em `41aceefd`, anterior ao experimento. Recibo local `yCFDJypC` do [leit
 
 ## Barreiras
 
-A verificação paralela de `Artifact::open_all` não participa de `session.apex`. Seus quatro usos externos estão na suíte diferencial (`m03.rs` e `bionic_resources.rs`). O caminho `role_apex.rs` opera em diretórios vinculados por descritor, com `pinned`, `verified_inventory` e clonagem por módulo. Medir essa etapa exige separar custo de verificação e de publicação. O limite de quatro participantes de `open_all` não descreve esse caminho.
+As quatro chamadas de `Artifact::open_all` estão em arquivos da suíte diferencial. O worker QuickCore também executa esse código. GitNexus liga `launch` a `publish_activity_hwui`, e o controle jyVt31Yn chegou ao erro de biblioteca nessa função. A preparação de `session.apex` segue outro fluxo em `role_apex.rs`, com diretórios vinculados por descritor, `pinned`, `verified_inventory` e clonagem por módulo. Medir essa etapa exige separar custo de verificação e de publicação. O limite de quatro participantes de `open_all` não descreve esse caminho.
 
 Valores em ms de parede e CPU da thread que marcou a etapa. Os caminhos abaixo são relativos a [activity](../../../src/core/app/activity/). CPU de outra thread ou processo fica fora dessa coluna.
 
