@@ -4,7 +4,8 @@ import unittest
 from .facade_owners import network_source
 
 from .account_choice import counter, part
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 from .wire_text import HARNESS
 
 
@@ -17,12 +18,12 @@ def base():
     parcel = (BINDER / "parcel/mod.rs").read_text()
     limit = next(l for l in parcel.splitlines() if "const MAX_PARCEL:" in l)
     parent = (AUTHORITY / "requests.rs").read_text().replace("pub(super) fn ", "fn ")
-    return (HARNESS.split("const VALUES:")[0] + limit + "\n"
+    return (HARNESS.split("const VALUES:")[0] + "use crate::core::constants::units::KIB;\n" + limit + "\n"
             + f'#[path="{BINDER}/wire.rs"] pub mod wire;\n'
             + f'#[path="{BINDER}/kept.rs"] mod kept;\n'
             + f'#[allow(unfulfilled_lint_expectations)] #[path="{BINDER}/bundle/mod.rs"] pub mod bundle;\n'
             + f'#[path="{ANDROID}/intent/mod.rs"] mod intent;\n'
-            + "pub mod android { pub mod binder {pub use crate::{wire,bundle};}\n"
+            + "pub mod android { pub mod binder {pub use crate::{wire,bundle};pub mod refusal {pub fn note(line:std::fmt::Arguments){eprintln!(\"{line}\")}}}\n"
             + "pub mod package {pub mod parcel_info {pub(crate) use crate::ActivityInfo;} } }\n"
             + "mod subsystems {pub use crate::android;}\n" + BASE
             + function(parent, "malformed") + "\n" + function(parent, "unanswered") + "\n"
@@ -88,7 +89,7 @@ def jobs(case):
                 + "impl Networks {\n" + part(support, "    fn register(", "/// Per delivery pass")
                 .replace("call: &Call<", "call: &Client<"))
     pilot(base() + "static LOOKUPS:AtomicUsize=AtomicUsize::new(0);\n"
-          + "mod jobs {use super::*;\n" + owner + NETWORK + network + JOBS + methods
+          + "mod jobs {use super::*;use crate::android::binder::refusal::note;use crate::core::constants::android::parcel::{EX_SERVICE_SPECIFIC, EX_NULL_POINTER};\n" + owner + NETWORK + network + JOBS + methods
           + "fn turn(&mut self){" + steps + "}\n}\n"
           + function(source, "denied") + "\n" + function(source, "elapsed") + "\n"
           + case + "\n}\nfn main(){jobs::run()}\n")
@@ -438,7 +439,7 @@ def broadcasts(case):
               + part(front, "struct Delivery", "impl Broadcasts")
               + filters[filters.index("/// `Parcel.writeStringArray`"):]
               + delivery[delivery.index("impl<A: App>"):]).replace("pub(super) fn ", "fn ").replace("pub(in super::super) fn ", "pub(super) fn ")
-    types = (part(source, "const REGISTER:", "const BATTERY_CHANGED:")
+    types = (part(source, "const REGISTER:", "use crate::core::constants::android::intent::ACTION_BATTERY_CHANGED as BATTERY_CHANGED;")
              + part(source, "struct Filter {", "/// `Parcel.writeStringArray`"))
     methods = (part(source, "    /// `IApplicationThread.scheduleReceiver", "    fn send_broadcast(")
                + part(source, "    /// `finishReceiver`", "    /// Who gets the Intent"))

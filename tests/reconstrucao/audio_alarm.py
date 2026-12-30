@@ -3,7 +3,8 @@ import unittest
 
 from .facade_owners import mounted
 
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 from .wire_text import HARNESS
 
 
@@ -14,13 +15,13 @@ def example(module, case):
     facade = (root / "mod.rs").read_text()
     limit = next(l for l in (binder / "parcel/mod.rs").read_text().splitlines() if "const MAX_PARCEL:" in l)
     finish = function(facade, "finish").replace("if request.is_empty()", "FINISH.fetch_add(1,Relaxed); if request.is_empty()")
-    body = (HARNESS.split("const VALUES:")[0] + limit + "\n"
+    body = (HARNESS.split("const VALUES:")[0] + "use crate::core::constants::units::KIB;\n" + limit + "\n"
             + f'#[path="{binder}/wire.rs"] pub mod wire;\n'
             + f'#[path="{binder}/kept.rs"] mod kept;\n'
             + f'#[allow(unfulfilled_lint_expectations)] #[path="{binder}/bundle/mod.rs"] pub mod bundle;\n'
             + FIXTURE + function(facade, "malformed") + "\n"
             + function(facade, "unanswered") + "\n" + finish + "\n")
-    body += "mod facades { use super::*;\n"
+    body += "mod facades { use super::*; fn note(line:std::fmt::Arguments){eprintln!(\"{line}\")}\n"
     for name in (("alarm", "media_session") if module == "media_session" else (module,)):
         source = mounted(root / name) if (root / name / "mod.rs").exists() else (root / f"{name}.rs").read_text()
         if name == "alarm":
@@ -62,7 +63,7 @@ const ACCESSIBILITY_NODE:u64=300;
 pub mod activity{pub mod authority{pub const FIRST_SENDER_NODE:u64=1<<30;}}
 mod android{
     pub use crate::activity;
-    pub mod binder{pub mod host_service{pub(crate) use crate::push_binder;}}
+    pub mod binder{pub mod refusal{pub fn note(line:std::fmt::Arguments){eprintln!("{line}")}}pub mod host_service{pub(crate) use crate::push_binder;}}
     pub mod intent{
         #[derive(Default)]
         pub struct Intent{

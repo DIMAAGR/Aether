@@ -3,7 +3,8 @@ import re
 import unittest
 
 from .account_choice import part
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 
 PACKAGE = ROOT / "src/subsystems/android/package"
@@ -21,7 +22,7 @@ def app_types():
     app = source("app_info")
     manifest = source("manifest")
     launcher = source("launcher/eligibility").replace("pub(in super::super) fn ", "fn ")
-    attrs = part(app, "const fn attr(", "// <manifest>")
+    attrs = part(app, "pub(super) use crate::core::constants::android::manifest::", "// <manifest>")
     attrs = re.sub(r"^pub\(super\) ", "", attrs, flags=re.M)
     element = part(app, "struct Element<", "\n}") + "\n}\n"
     element += part(source("app_info/attributes"), "impl Element<", "\n}").replace("pub(super) fn ", "fn ") + "\n}"
@@ -32,8 +33,9 @@ use std::sync::Arc;
 """ + part(source("axml"),"#[derive(Clone, Debug, PartialEq, Eq)]\npub(super) enum Value", "#[derive(Clone, Debug)]\npub(super) enum Event") + r"""
 }
 use axml::{Value,Attribute};
-#[derive(Clone,Copy,Debug)]struct AndroidAttr{name:&'static str,id:u32}
-""" + next(l for l in manifest.splitlines() if l.startswith("const ANDROID_NS:")) + "\n" + attrs + r"""
+use crate::core::constants::android::manifest::AndroidAttr;
+""" + "use crate::core::constants::android::resources::ANDROID_NS;" + "\n" + attrs + r"""
+const fn attr(name:&'static str,id:u32)->AndroidAttr{AndroidAttr{name,id}}
 const EXPORTED:AndroidAttr=attr("exported",0x01010010);
 fn field(attr:AndroidAttr,value:Value)->Attribute{
     Attribute{namespace:Some(ANDROID_NS.into()),name:attr.name.into(),resource_id:Some(attr.id),value}
@@ -61,7 +63,7 @@ fn main(){
 
     def test_service(self):
         service = source("app_service")
-        code = part(service, "const FOREGROUND_SERVICE_TYPE:", "pub(super) fn foreign_with_libraries(")
+        code = part(service, "pub(super) use crate::core::constants::android::manifest::", "pub(super) fn foreign_with_libraries(")
         code = code[:code.rfind("\n}")+2].replace("pub(super) ","")
         pilot(app_types() + r"""
 const VISIBLE_TO_INSTANT_APPS:AndroidAttr=attr("visibleToInstantApps",0x01010531);
@@ -162,8 +164,8 @@ fn main(){
 
     def test_activity(self):
         launcher = source("launcher")
-        attrs = part(launcher, "const PARENT_ACTIVITY:", "/// Keys that change")
-        attrs = re.sub("^const (ALLOW_TASK_REPARENTING|UI_OPTIONS):.*$", "", attrs, flags=re.M)
+        attrs = part(launcher, "pub(super) use crate::core::constants::android::manifest::", "/// Keys that change")
+        attrs = attrs.replace("ALLOW_TASK_REPARENTING,", "", 1).replace("UI_OPTIONS,", "", 1)
         eligible = source("launcher/eligibility").replace("pub(super) fn ", "fn ")
         checks = eligible[eligible.index("fn check_activity("):] + part(launcher, "fn check_alias(", "pub(crate) fn launcher_info(")
         checks = checks[:checks.rfind("\n}")+2]

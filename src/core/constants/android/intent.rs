@@ -28,3 +28,4 @@ pub(crate) const EXTRA_TITLE: &str = "android.intent.extra.TITLE";
 pub(crate) const EXTRA_UID: &str = "android.intent.extra.UID";
 pub(crate) const EXTRA_USER_HANDLE: &str = "android.intent.extra.user_handle";
 pub(crate) const LAUNCH_DISPLAY_ID: &str = "android.activity.launchDisplayId";
+pub(crate) const GRANT_PERSISTABLE_URI_PERMISSION: i32 = 0x40;

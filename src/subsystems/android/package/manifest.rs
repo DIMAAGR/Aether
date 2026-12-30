@@ -12,119 +12,26 @@ use crate::core::constants::android::resources::ANDROID_NS;
 const MAX_DEPTH: usize = 64;
 
 pub(crate) use crate::core::constants::android::intent::ACTION_MAIN;
-pub(crate) use crate::core::constants::android::intent::CATEGORY_LAUNCHER;
 pub(crate) use crate::core::constants::android::intent::CATEGORY_INFO;
+pub(crate) use crate::core::constants::android::intent::CATEGORY_LAUNCHER;
 
-/// Atributos `android:` usados aqui, com seus identificadores de recurso.
-#[derive(Clone, Copy)]
-pub(super) struct AndroidAttr {
-    pub(super) name: &'static str,
-    pub(super) id: u32,
-}
+pub(super) use crate::core::constants::android::manifest::AndroidAttr;
 
-pub(super) const DIRECT_BOOT_AWARE: AndroidAttr = AndroidAttr {
-    name: "directBootAware",
-    id: 0x0101_0505,
+pub(super) use crate::core::constants::android::manifest::{
+    DIRECT_BOOT_AWARE, GL_ES_VERSION, NAME, REQ_FIVE_WAY_NAV, REQ_HARD_KEYBOARD, REQ_KEYBOARD_TYPE,
+    REQ_NAVIGATION, REQ_TOUCH_SCREEN, REQUIRED, VERSION,
 };
-pub(super) const NAME: AndroidAttr = AndroidAttr {
-    name: "name",
-    id: 0x0101_0003,
-};
-pub(super) const REQUIRED: AndroidAttr = AndroidAttr {
-    name: "required",
-    id: 0x0101_028e,
-};
-pub(super) const REQ_TOUCH_SCREEN: AndroidAttr = AndroidAttr {
-    name: "reqTouchScreen",
-    id: 0x0101_0227,
-};
-pub(super) const REQ_KEYBOARD_TYPE: AndroidAttr = AndroidAttr {
-    name: "reqKeyboardType",
-    id: 0x0101_0228,
-};
-pub(super) const REQ_HARD_KEYBOARD: AndroidAttr = AndroidAttr {
-    name: "reqHardKeyboard",
-    id: 0x0101_0229,
-};
-pub(super) const REQ_NAVIGATION: AndroidAttr = AndroidAttr {
-    name: "reqNavigation",
-    id: 0x0101_022a,
-};
-pub(super) const REQ_FIVE_WAY_NAV: AndroidAttr = AndroidAttr {
-    name: "reqFiveWayNav",
-    id: 0x0101_0232,
-};
-pub(super) const GL_ES_VERSION: AndroidAttr = AndroidAttr {
-    name: "glEsVersion",
-    id: 0x0101_0281,
-};
-pub(super) const VERSION: AndroidAttr = AndroidAttr {
-    name: "version",
-    id: 0x0101_0519,
-};
-const VERSION_CODE: AndroidAttr = AndroidAttr {
-    name: "versionCode",
-    id: 0x0101_021b,
-};
-const VERSION_NAME: AndroidAttr = AndroidAttr {
-    name: "versionName",
-    id: 0x0101_021c,
-};
-const MIN_SDK: AndroidAttr = AndroidAttr {
-    name: "minSdkVersion",
-    id: 0x0101_020c,
-};
-const TARGET_SDK: AndroidAttr = AndroidAttr {
-    name: "targetSdkVersion",
-    id: 0x0101_0270,
-};
+use crate::core::constants::android::manifest::{MIN_SDK, TARGET_SDK, VERSION_CODE, VERSION_NAME};
 // Identificadores públicos conferidos no framework-res do Android 15.
-const SHARED_USER_ID: AndroidAttr = AndroidAttr {
-    name: "sharedUserId",
-    id: 0x0101_000b,
-};
-pub(super) const EXPORTED: AndroidAttr = AndroidAttr {
-    name: "exported",
-    id: 0x0101_0010,
-};
-const AUTHORITIES: AndroidAttr = AndroidAttr {
-    name: "authorities",
-    id: 0x0101_0018,
-};
-const ENABLED: AndroidAttr = AndroidAttr {
-    name: "enabled",
-    id: 0x0101_000e,
-};
-const PROCESS: AndroidAttr = AndroidAttr {
-    name: "process",
-    id: 0x0101_0011,
-};
-pub(super) const TARGET_ACTIVITY: AndroidAttr = AndroidAttr {
-    name: "targetActivity",
-    id: 0x0101_0202,
-};
+pub(super) use crate::core::constants::android::manifest::EXPORTED;
+use crate::core::constants::android::manifest::SHARED_USER_ID;
+pub(super) use crate::core::constants::android::manifest::TARGET_ACTIVITY;
+use crate::core::constants::android::manifest::{AUTHORITIES, ENABLED, PROCESS};
 
 // APK metadata is inspected before any decision about the credentials
 // backend. The accessors below must also work in the headless reader.
-const IS_SPLIT_REQUIRED: AndroidAttr = AndroidAttr {
-    name: "isSplitRequired",
-    id: 0x0101_0591,
-};
-const ISOLATED_SPLITS: AndroidAttr = AndroidAttr {
-    name: "isolatedSplits",
-    id: 0x0101_054b,
-};
-const REQUIRED_SPLIT_TYPES: AndroidAttr = AndroidAttr {
-    name: "requiredSplitTypes",
-    id: 0x0101_064e,
-};
-const SPLIT_TYPES: AndroidAttr = AndroidAttr {
-    name: "splitTypes",
-    id: 0x0101_064f,
-};
-const REVISION_CODE: AndroidAttr = AndroidAttr {
-    name: "revisionCode",
-    id: 0x0101_04d5,
+use crate::core::constants::android::manifest::{
+    IS_SPLIT_REQUIRED, ISOLATED_SPLITS, REQUIRED_SPLIT_TYPES, REVISION_CODE, SPLIT_TYPES,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -273,12 +180,11 @@ pub(super) use parser::{parse, with_provider};
 pub(crate) use product::review_product_apk;
 
 /// `android:name` and `android:value` of a `<meta-data>`.
-const METADATA_VALUE: u32 = 0x0101_0024;
+const METADATA_VALUE: u32 = crate::core::constants::android::manifest::VALUE.id;
 
 fn values(metadata: &mut [Attribute]) -> impl Iterator<Item = &mut Attribute> {
-    (metadata.iter_mut()).filter(|attribute| {
-        [Some(METADATA_VALUE), Some(NAME.id)].contains(&attribute.resource_id)
-    })
+    (metadata.iter_mut())
+        .filter(|attribute| [Some(METADATA_VALUE), Some(NAME.id)].contains(&attribute.resource_id))
 }
 
 impl Declared {
@@ -336,10 +242,12 @@ impl Declared {
             .chain(self.launcher_alias.iter().map(|(_, target)| target))
             .chain(&self.application)
             .filter_map(|attributes| {
-                attributes.iter().find_map(|attribute| match attribute.value {
-                    Value::Reference(id) if attribute.resource_id == Some(name) => Some(id),
-                    _ => None,
-                })
+                attributes
+                    .iter()
+                    .find_map(|attribute| match attribute.value {
+                        Value::Reference(id) if attribute.resource_id == Some(name) => Some(id),
+                        _ => None,
+                    })
             })
             .collect();
         named.sort_unstable();
@@ -355,7 +263,9 @@ impl Declared {
     pub(super) fn needs_resources(&mut self) -> bool {
         self.has_component_references()
             || self.own_themes().iter().any(|id| id >> 24 != 1)
-            || !self.activity_references(super::app_info::KNOWN_EMBEDDING_CERTS.id).is_empty()
+            || !self
+                .activity_references(super::app_info::KNOWN_EMBEDDING_CERTS.id)
+                .is_empty()
     }
 
     pub(super) fn has_component_references(&mut self) -> bool {
@@ -382,9 +292,11 @@ impl Declared {
     pub(super) fn resolve_components(&mut self, table: &[u8]) {
         self.see_through = self.own_themes();
         (self.see_through).retain(|&theme| super::theme::see_through(table, theme));
-        self.embedding_certs = (self.activity_references(super::app_info::KNOWN_EMBEDDING_CERTS.id).into_iter())
-            .filter_map(|id| Some((id, super::resource_table::strings(table, id)?)))
-            .collect();
+        self.embedding_certs = (self
+            .activity_references(super::app_info::KNOWN_EMBEDDING_CERTS.id)
+            .into_iter())
+        .filter_map(|id| Some((id, super::resource_table::strings(table, id)?)))
+        .collect();
         use crate::core::constants::android::resources::TYPE_STRING;
         const TYPE_FLOAT: u8 = 0x04;
         const TYPE_FIRST_INT: u8 = 0x10;
@@ -1255,8 +1167,16 @@ pub(super) mod tests {
         }
         // The name of a metadata is only ever a string.
         let named = |types: &[Vec<u8>]| {
-            let item = E("meta-data", vec![("value", V::S("v")), ("name", V::R(0x7f01_0000))], vec![]);
-            let root = E("manifest", vec![], vec![E("application", vec![], vec![item])]);
+            let item = E(
+                "meta-data",
+                vec![("value", V::S("v")), ("name", V::R(0x7f01_0000))],
+                vec![],
+            );
+            let root = E(
+                "manifest",
+                vec![],
+                vec![E("application", vec![], vec![item])],
+            );
             let mut manifest = parse(&compile(&root, "dev.app")).unwrap();
             manifest.declared.resolve_components(&table(types));
             find(&manifest.declared.application_metadata[0], NAME).cloned()
@@ -2075,7 +1995,11 @@ pub(super) mod tests {
                 ),
                 E("provider", vec![("name", V::S(".Init"))], vec![]),
                 E("receiver", vec![("name", V::S(".Boot"))], vec![]),
-                E("receiver", vec![("name", V::S(".Locale")), ("process", V::S(""))], vec![]),
+                E(
+                    "receiver",
+                    vec![("name", V::S(".Locale")), ("process", V::S(""))],
+                    vec![],
+                ),
             ],
         );
         let root = E(
@@ -2145,10 +2069,7 @@ pub(super) mod tests {
                     ),
                     E(
                         "service",
-                        vec![
-                            ("name", V::S(".Svc")),
-                            ("enabled", V::R(0x7f02_0001)),
-                        ],
+                        vec![("name", V::S(".Svc")), ("enabled", V::R(0x7f02_0001))],
                         vec![],
                     ),
                     E(

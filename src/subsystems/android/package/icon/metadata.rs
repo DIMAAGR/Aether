@@ -1,19 +1,13 @@
 //! A label request can stop before loading a drawable. Keep drawing errors
 //! in the nested result so the caller can still use the application label.
-use crate::core::constants::android::apk::{MANIFEST_ENTRY, RESOURCES_ENTRY};
 use super::super::{
-    MAX_ENTRY_SIZE, MAX_MANIFEST_SIZE, Manifest,
+    ICON, LABEL, MANIFEST_ENTRY, MAX_ENTRY_SIZE, MAX_MANIFEST_SIZE, Manifest, RESOURCES_ENTRY,
     axml::{self, Event, Value},
-    manifest::{self, AndroidAttr},
+    manifest,
 };
 use super::{Layer, Source, attr, resolve, vector::vector};
 use crate::shared::codecs::zip::ZipArchive;
 use std::io::{self, ErrorKind::InvalidData};
-
-const ICON: AndroidAttr = AndroidAttr {
-    name: "icon",
-    id: 0x0101_0002,
-};
 
 pub(crate) fn launcher_metadata(apk: &[u8]) -> io::Result<(Option<String>, io::Result<Vec<u8>>)> {
     let archive = ZipArchive::parse(apk).map_err(|_| InvalidData)?;
@@ -45,13 +39,7 @@ pub(in super::super) fn launcher_fields(
         .application
         .as_deref()
         .ok_or(InvalidData)?;
-    let value = manifest::find(
-        attrs,
-        AndroidAttr {
-            name: "label",
-            id: 0x0101_0001,
-        },
-    );
+    let value = manifest::find(attrs, LABEL);
     // Only a reference or a requested drawable needs the resource table.
     // Return a literal label directly, even when the table is absent.
     let literal = match value {

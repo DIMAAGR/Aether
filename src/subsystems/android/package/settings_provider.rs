@@ -1,24 +1,22 @@
 //! r1 SettingsProvider in the pinned system image. The image supplies the
 //! scan state. No manifest attribute can grant a caller the system UID.
-use crate::core::constants::android::identity::SYSTEM_UID;
-use crate::core::constants::android::identity::SYSTEM_SHARED_USER;
 use super::super::{
     inspection, manifest,
     parcel_info::{ComponentInfo, ProviderInfo},
 };
 use super::*;
+use crate::core::constants::android::identity::SYSTEM_SHARED_USER;
+use crate::core::constants::android::identity::SYSTEM_UID;
 
 pub(crate) const SETTINGS_APK: &str = "/system/priv-app/SettingsProvider/SettingsProvider.apk";
 use crate::core::constants::android::identity::SETTINGS_PACKAGE as PACKAGE;
 const FLAG_SINGLE_USER: i32 = 1 << 30;
 const FLAG_VISIBLE_TO_INSTANT_APP: i32 = 1 << 20;
 
-const EXPORTED: AndroidAttr = attr("exported", 0x0101_0010);
-const MULTIPROCESS: AndroidAttr = attr("multiprocess", 0x0101_0013);
-const AUTHORITIES: AndroidAttr = attr("authorities", 0x0101_0018);
-const INIT_ORDER: AndroidAttr = attr("initOrder", 0x0101_001a);
-const SINGLE_USER: AndroidAttr = attr("singleUser", 0x0101_03bf);
-const VISIBLE: AndroidAttr = attr("visibleToInstantApps", 0x0101_0531);
+use crate::core::constants::android::manifest::{
+    AUTHORITIES, EXPORTED, INIT_ORDER, MULTIPROCESS, SINGLE_USER,
+    VISIBLE_TO_INSTANT_APPS as VISIBLE,
+};
 
 /// The Core supplies the pin from the product lock. Bind verification and
 /// parsing to exactly the same immutable bytes, before granting scan state.
@@ -36,8 +34,7 @@ fn derive(
     attributes: &[Attribute],
     timestamp: i64,
 ) -> io::Result<ProviderInfo> {
-    if manifest.package != PACKAGE
-        || manifest.shared_user_id.as_deref() != Some(SYSTEM_SHARED_USER)
+    if manifest.package != PACKAGE || manifest.shared_user_id.as_deref() != Some(SYSTEM_SHARED_USER)
     {
         return Err(invalid("unexpected settings package or shared user"));
     }

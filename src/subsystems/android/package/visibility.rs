@@ -12,18 +12,7 @@ use super::{
 };
 use std::io;
 
-const AUTHORITIES: AndroidAttr = AndroidAttr {
-    name: "authorities",
-    id: 0x0101_0018,
-};
-const MIME_TYPE: AndroidAttr = AndroidAttr {
-    name: "mimeType",
-    id: 0x0101_0026,
-};
-const SCHEME: AndroidAttr = AndroidAttr {
-    name: "scheme",
-    id: 0x0101_0027,
-};
+use crate::core::constants::android::manifest::{AUTHORITIES, MIME_TYPE, SCHEME};
 use crate::core::constants::android::permission::QUERY_ALL_PACKAGES;
 /// `PackageManager.FILTER_APPLICATION_QUERY` is enabled since this target.
 const FILTERED_SINCE: i32 = 30;
@@ -237,10 +226,7 @@ fn offers(target: &Manifest, authorities: &[String]) -> Option<bool> {
 
 /// `<application android:forceQueryable>`, which r1 `AppsFilterImpl` reads
 /// only from an app of the system.
-const FORCE_QUERYABLE: AndroidAttr = AndroidAttr {
-    name: "forceQueryable",
-    id: 0x0101_0608,
-};
+use crate::core::constants::android::manifest::FORCE_QUERYABLE;
 
 /// Whether every app sees `target`: it asks for it, and it is the provider of
 /// the Google services that the user switched on (ADR 104), which here stands
@@ -270,7 +256,10 @@ pub(crate) fn sees(caller: &Manifest, target: &Manifest) -> io::Result<bool> {
         certain &= answer.is_some();
         answer == Some(true)
     };
-    if queries.intents.iter().any(|intent| grants(intent.matches(target)))
+    if queries
+        .intents
+        .iter()
+        .any(|intent| grants(intent.matches(target)))
         || (!queries.authorities.is_empty() && grants(offers(target, &queries.authorities)))
     {
         return Ok(true);
@@ -329,8 +318,16 @@ mod tests {
         assert!(seen_by_all(&provider, MICROG_SIGNER_SHA256, true));
         assert!(!seen_by_all(&provider, MICROG_SIGNER_SHA256, false));
         assert!(!seen_by_all(&provider, &"0".repeat(64), true));
-        assert!(!seen_by_all(&of(GMS_PACKAGE, false), MICROG_SIGNER_SHA256, true));
-        assert!(!seen_by_all(&of("b.target", true), MICROG_SIGNER_SHA256, true));
+        assert!(!seen_by_all(
+            &of(GMS_PACKAGE, false),
+            MICROG_SIGNER_SHA256,
+            true
+        ));
+        assert!(!seen_by_all(
+            &of("b.target", true),
+            MICROG_SIGNER_SHA256,
+            true
+        ));
     }
 
     fn caller(queries: Vec<E>) -> Manifest {
@@ -493,7 +490,10 @@ mod tests {
             vec![],
             vec![E(
                 "uses-library",
-                vec![("name", V::S("com.example.shared")), ("required", V::B(false))],
+                vec![
+                    ("name", V::S("com.example.shared")),
+                    ("required", V::B(false)),
+                ],
                 vec![],
             )],
         );

@@ -15,7 +15,6 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
-use crate::core::constants::android::identity::SYSTEM_SHARED_USER;
 use super::{
     Manifest,
     axml::{Attribute, Value},
@@ -23,98 +22,38 @@ use super::{
     parcel_info::{ApplicationInfo, ItemInfo, PackageInfo},
     system_config::AbsentOptionalLibraries,
 };
+use crate::core::constants::android::identity::SYSTEM_SHARED_USER;
 use std::io::{self, ErrorKind};
 
-const fn attr(name: &'static str, id: u32) -> AndroidAttr {
-    AndroidAttr { name, id }
-}
-
-// Identifiers from the r1 core/res/res/values/public-final.xml.
-const NAME: AndroidAttr = attr("name", 0x0101_0003);
-const LABEL: AndroidAttr = attr("label", 0x0101_0001);
-const ICON: AndroidAttr = attr("icon", 0x0101_0002);
-pub(super) const THEME: AndroidAttr = attr("theme", 0x0101_0000);
-const PERMISSION: AndroidAttr = attr("permission", 0x0101_0006);
-const PROCESS: AndroidAttr = attr("process", 0x0101_0011);
-const TASK_AFFINITY: AndroidAttr = attr("taskAffinity", 0x0101_0012);
-const ALLOW_BACKUP: AndroidAttr = attr("allowBackup", 0x0101_0280);
-const ALLOW_CLEAR_USER_DATA: AndroidAttr = attr("allowClearUserData", 0x0101_0005);
-const ALLOW_CLEAR_ON_FAILED_RESTORE: AndroidAttr =
-    attr("allowClearUserDataOnFailedRestore", 0x0101_0600);
-const ALLOW_NATIVE_HEAP_POINTER_TAGGING: AndroidAttr =
-    attr("allowNativeHeapPointerTagging", 0x0101_0612);
-const ENABLED: AndroidAttr = attr("enabled", 0x0101_000e);
-const EXTRACT_NATIVE_LIBS: AndroidAttr = attr("extractNativeLibs", 0x0101_04ea);
-const HAS_CODE: AndroidAttr = attr("hasCode", 0x0101_000c);
-const ALLOW_TASK_REPARENTING: AndroidAttr = attr("allowTaskReparenting", 0x0101_0204);
-const CANT_SAVE_STATE: AndroidAttr = attr("cantSaveState", 0x0101_056e);
-const CROSS_PROFILE: AndroidAttr = attr("crossProfile", 0x0101_060e);
-const DEBUGGABLE: AndroidAttr = attr("debuggable", 0x0101_000f);
-const DEFAULT_TO_DE_STORAGE: AndroidAttr = attr("defaultToDeviceProtectedStorage", 0x0101_0504);
-const IS_GAME: AndroidAttr = attr("isGame", 0x0101_03f4);
-const HAS_FRAGILE_USER_DATA: AndroidAttr = attr("hasFragileUserData", 0x0101_059a);
-const LARGE_HEAP: AndroidAttr = attr("largeHeap", 0x0101_035a);
-const MULTI_ARCH: AndroidAttr = attr("multiArch", 0x0101_048e);
-const SUPPORTS_RTL: AndroidAttr = attr("supportsRtl", 0x0101_03af);
-const TEST_ONLY: AndroidAttr = attr("testOnly", 0x0101_0272);
-const USE_EMBEDDED_DEX: AndroidAttr = attr("useEmbeddedDex", 0x0101_059e);
-const USES_NON_SDK_API: AndroidAttr = attr("usesNonSdkApi", 0x0101_058e);
-const VM_SAFE_MODE: AndroidAttr = attr("vmSafeMode", 0x0101_02b8);
-const ATTRIBUTIONS_USER_VISIBLE: AndroidAttr = attr("attributionsAreUserVisible", 0x0101_064b);
-const ON_BACK_INVOKED: AndroidAttr = attr("enableOnBackInvokedCallback", 0x0101_066c);
-const AUDIO_PLAYBACK_CAPTURE: AndroidAttr = attr("allowAudioPlaybackCapture", 0x0101_0601);
-const HARDWARE_ACCELERATED: AndroidAttr = attr("hardwareAccelerated", 0x0101_02d3);
-const LEGACY_EXTERNAL_STORAGE: AndroidAttr = attr("requestLegacyExternalStorage", 0x0101_0603);
-const CLEARTEXT_TRAFFIC: AndroidAttr = attr("usesCleartextTraffic", 0x0101_04ec);
-const UI_OPTIONS: AndroidAttr = attr("uiOptions", 0x0101_0398);
-const APP_CATEGORY: AndroidAttr = attr("appCategory", 0x0101_0545);
-const BANNER: AndroidAttr = attr("banner", 0x0101_03f2);
-const DESCRIPTION: AndroidAttr = attr("description", 0x0101_0020);
-const LOGO: AndroidAttr = attr("logo", 0x0101_02be);
-const NETWORK_SECURITY_CONFIG: AndroidAttr = attr("networkSecurityConfig", 0x0101_0527);
-const ROUND_ICON: AndroidAttr = attr("roundIcon", 0x0101_052c);
-const DATA_EXTRACTION_RULES: AndroidAttr = attr("dataExtractionRules", 0x0101_063e);
-const LOCALE_CONFIG: AndroidAttr = attr("localeConfig", 0x0101_065b);
-const CLASS_LOADER: AndroidAttr = attr("classLoader", 0x0101_056b);
-const ZYGOTE_PRELOAD_NAME: AndroidAttr = attr("zygotePreloadName", 0x0101_059d);
-const CROSS_UID_SWITCH_FROM_BELOW: AndroidAttr =
-    attr("allowCrossUidActivitySwitchFromBelow", 0x0101_06a1);
-const MANAGE_SPACE_ACTIVITY: AndroidAttr = attr("manageSpaceActivity", 0x0101_0004);
-const BACKUP_AGENT: AndroidAttr = attr("backupAgent", 0x0101_027f);
-const KILL_AFTER_RESTORE: AndroidAttr = attr("killAfterRestore", 0x0101_029c);
-const RESTORE_ANY_VERSION: AndroidAttr = attr("restoreAnyVersion", 0x0101_02ba);
-const FULL_BACKUP_ONLY: AndroidAttr = attr("fullBackupOnly", 0x0101_0473);
-const BACKUP_IN_FOREGROUND: AndroidAttr = attr("backupInForeground", 0x0101_051a);
-const FULL_BACKUP_CONTENT: AndroidAttr = attr("fullBackupContent", 0x0101_04eb);
-const PERSISTENT: AndroidAttr = attr("persistent", 0x0101_000d);
-const RESIZEABLE_ACTIVITY: AndroidAttr = attr("resizeableActivity", 0x0101_04f6);
-const APP_COMPONENT_FACTORY: AndroidAttr = attr("appComponentFactory", 0x0101_057a);
-const GWP_ASAN_MODE: AndroidAttr = attr("gwpAsanMode", 0x0101_0616);
-const MEMTAG_MODE: AndroidAttr = attr("memtagMode", 0x0101_0624);
-const NATIVE_HEAP_ZERO_INIT: AndroidAttr = attr("nativeHeapZeroInitialized", 0x0101_0625);
-const RAW_EXTERNAL_STORAGE: AndroidAttr = attr("requestRawExternalStorageAccess", 0x0101_0645);
-pub(super) const KNOWN_EMBEDDING_CERTS: AndroidAttr = attr("knownActivityEmbeddingCerts", 0x0101_066a);
+pub(super) use crate::core::constants::android::manifest::KNOWN_EMBEDDING_CERTS;
+pub(super) use crate::core::constants::android::manifest::THEME;
+use crate::core::constants::android::manifest::{
+    ALLOW_BACKUP, ALLOW_CLEAR_ON_FAILED_RESTORE, ALLOW_CLEAR_USER_DATA,
+    ALLOW_NATIVE_HEAP_POINTER_TAGGING, ALLOW_TASK_REPARENTING, APP_CATEGORY, APP_COMPONENT_FACTORY,
+    ATTRIBUTIONS_USER_VISIBLE, AUDIO_PLAYBACK_CAPTURE, BACKUP_AGENT, BACKUP_IN_FOREGROUND, BANNER,
+    CANT_SAVE_STATE, CLASS_LOADER, CLEARTEXT_TRAFFIC, CROSS_PROFILE, CROSS_UID_SWITCH_FROM_BELOW,
+    DATA_EXTRACTION_RULES, DEBUGGABLE, DEFAULT_TO_DE_STORAGE, DESCRIPTION, ENABLED,
+    EXTRACT_NATIVE_LIBS, FULL_BACKUP_CONTENT, FULL_BACKUP_ONLY, GWP_ASAN_MODE,
+    HARDWARE_ACCELERATED, HAS_CODE, HAS_FRAGILE_USER_DATA, IS_GAME, KILL_AFTER_RESTORE, LARGE_HEAP,
+    LEGACY_EXTERNAL_STORAGE, LOCALE_CONFIG, LOGO, MANAGE_SPACE_ACTIVITY, MEMTAG_MODE, MULTI_ARCH,
+    NATIVE_HEAP_ZERO_INIT, NETWORK_SECURITY_CONFIG, ON_BACK_INVOKED, PERMISSION, PERSISTENT,
+    PROCESS, RAW_EXTERNAL_STORAGE, RESIZEABLE_ACTIVITY, RESTORE_ANY_VERSION, ROUND_ICON,
+    SUPPORTS_RTL, TASK_AFFINITY, TEST_ONLY, UI_OPTIONS, USE_EMBEDDED_DEX, USES_NON_SDK_API,
+    VM_SAFE_MODE, ZYGOTE_PRELOAD_NAME,
+};
+use crate::core::constants::android::manifest::{ICON, LABEL, NAME};
 // <manifest>
-const VERSION_CODE: AndroidAttr = attr("versionCode", 0x0101_021b);
-const VERSION_CODE_MAJOR: AndroidAttr = attr("versionCodeMajor", 0x0101_0576);
-const VERSION_NAME: AndroidAttr = attr("versionName", 0x0101_021c);
-const COMPILE_SDK: AndroidAttr = attr("compileSdkVersion", 0x0101_0572);
-const COMPILE_SDK_CODENAME: AndroidAttr = attr("compileSdkVersionCodename", 0x0101_0573);
-const INSTALL_LOCATION: AndroidAttr = attr("installLocation", 0x0101_02b7);
-const TARGET_SANDBOX: AndroidAttr = attr("targetSandboxVersion", 0x0101_054c);
-const ISOLATED_SPLITS: AndroidAttr = attr("isolatedSplits", 0x0101_054b);
+use crate::core::constants::android::manifest::{
+    COMPILE_SDK, COMPILE_SDK_CODENAME, INSTALL_LOCATION, ISOLATED_SPLITS, TARGET_SANDBOX,
+    VERSION_CODE, VERSION_CODE_MAJOR, VERSION_NAME,
+};
 // <supports-screens>
-const SMALL_SCREENS: AndroidAttr = attr("smallScreens", 0x0101_0284);
-const NORMAL_SCREENS: AndroidAttr = attr("normalScreens", 0x0101_0285);
-const LARGE_SCREENS: AndroidAttr = attr("largeScreens", 0x0101_0286);
-const XLARGE_SCREENS: AndroidAttr = attr("xlargeScreens", 0x0101_02bf);
-const RESIZEABLE: AndroidAttr = attr("resizeable", 0x0101_028d);
-const ANY_DENSITY: AndroidAttr = attr("anyDensity", 0x0101_026c);
-const REQUIRES_SMALLEST_WIDTH: AndroidAttr = attr("requiresSmallestWidthDp", 0x0101_0364);
-const COMPATIBLE_WIDTH_LIMIT: AndroidAttr = attr("compatibleWidthLimitDp", 0x0101_0365);
-const LARGEST_WIDTH_LIMIT: AndroidAttr = attr("largestWidthLimitDp", 0x0101_0366);
+use crate::core::constants::android::manifest::{
+    ANY_DENSITY, COMPATIBLE_WIDTH_LIMIT, LARGE_SCREENS, LARGEST_WIDTH_LIMIT, NORMAL_SCREENS,
+    REQUIRES_SMALLEST_WIDTH, RESIZEABLE, SMALL_SCREENS, XLARGE_SCREENS,
+};
 // <profileable>
-const PROFILEABLE_SHELL: AndroidAttr = attr("shell", 0x0101_0594);
+use crate::core::constants::android::manifest::PROFILEABLE_SHELL;
 
 // android.os.Build.VERSION_CODES used by the parser defaults.
 const DONUT: i32 = 4;
@@ -330,8 +269,8 @@ mod declarations;
 mod identity;
 mod projection;
 
-pub(crate) use attributes::{declared_processes, has_other_process, valid_process_name};
 use attributes::{class_name, component_process, compound_name, sdk_level};
+pub(crate) use attributes::{declared_processes, has_other_process, valid_process_name};
 use declarations::{parse_declarations, parse_with_libraries};
 #[cfg(test)]
 use identity::base64_url;
@@ -340,8 +279,8 @@ pub(crate) use identity::{code_path, default_se_info};
 pub(crate) use projection::debuggable;
 #[cfg(all(test, feature = "keystore"))]
 pub(super) use projection::scan_info;
-pub(crate) use projection::{apply_shared_libraries, target_sdk};
 use projection::{application, check_flags, install, split_names};
+pub(crate) use projection::{apply_shared_libraries, target_sdk};
 #[cfg(feature = "keystore")]
 pub(super) use projection::{image_info, scan_info_with_libraries};
 
@@ -431,9 +370,11 @@ fn parse_base(manifest: &Manifest) -> io::Result<Base<'_>> {
         let name = library.string(NAME)?;
         if let Some(name) = name
             && target_sdk > R
-            && library.bool(true, attr("required", 0x0101_028e))?
+            && library.bool(true, crate::core::constants::android::manifest::REQUIRED)?
         {
-            return Err(unsupported(format!("the native library {name}, which it requires")));
+            return Err(unsupported(format!(
+                "the native library {name}, which it requires"
+            )));
         }
     }
 
@@ -478,7 +419,7 @@ fn parse_base(manifest: &Manifest) -> io::Result<Base<'_>> {
         if manifest.package != "android"
             || manifest.shared_user_id.as_deref() != Some(SYSTEM_SHARED_USER)
             || app
-                .value(attr("persistentWhenFeatureAvailable", 0x0101_0563))
+                .value(crate::core::constants::android::manifest::PERSISTENT_WHEN_FEATURE_AVAILABLE)
                 .is_some()
         {
             return Err(unsupported("persistent applications"));
@@ -657,7 +598,8 @@ pub(super) use component_state::ComponentStates;
 #[path = "settings_provider.rs"]
 mod settings_provider;
 pub(crate) use app_service::{
-    accepting_receivers, accepting_services, described_services, offered_activity, offered_with_libraries, receiver_info, service_info,
+    accepting_receivers, accepting_services, described_services, offered_activity,
+    offered_with_libraries, receiver_info, service_info,
 };
 pub(super) use app_service::{matching_receivers, matching_services};
 pub(crate) use launcher::{FLAG_NO_HISTORY, activity_info, launcher_info};
@@ -1030,7 +972,9 @@ mod tests {
             }));
             manifest.declared.native_libraries = vec![library];
             manifest.target_sdk = Some(target.into());
-            application_info(&manifest, &state, 0, 0).map(|_| ()).map_err(|e| e.kind())
+            application_info(&manifest, &state, 0, 0)
+                .map(|_| ())
+                .map_err(|e| e.kind())
         };
         assert_eq!(ask(Some(false), "35"), Ok(()));
         assert_eq!(ask(None, "35"), Err(ErrorKind::Unsupported));
@@ -1060,7 +1004,8 @@ mod tests {
     }
 
     #[test]
-    fn verified_staged_java_libraries_populate_shared_library_fields_and_roundtrip() -> io::Result<()> {
+    fn verified_staged_java_libraries_populate_shared_library_fields_and_roundtrip()
+    -> io::Result<()> {
         use super::super::system_config::{Collector, Partition};
         let mut config = Collector::new(false);
         config.read(
@@ -1089,11 +1034,7 @@ mod tests {
         ]];
 
         // Required library without staged JAR is strictly refused.
-        assert!(
-            config
-                .resolve_java_libraries(&manifest, &[], &[])
-                .is_err()
-        );
+        assert!(config.resolve_java_libraries(&manifest, &[], &[]).is_err());
 
         // Required library with verified XML + staged JAR resolves cleanly.
         let proof = config.resolve_java_libraries(&manifest, &[], &staged)?;
@@ -1105,7 +1046,8 @@ mod tests {
         );
 
         // Without GET_SHARED_LIBRARY_FILES, both fields remain None (r1 PackageInfoUtils).
-        let plain = application_info_with_libraries(&manifest, &reference_state(), 0, 0, Some(&proof))?;
+        let plain =
+            application_info_with_libraries(&manifest, &reference_state(), 0, 0, Some(&proof))?;
         assert!(plain.shared_library_files.is_none());
         assert!(plain.shared_library_infos.is_none());
 
@@ -1124,10 +1066,12 @@ mod tests {
         );
         assert_eq!(
             with_libs.shared_library_infos.as_deref(),
-            Some(&[parcel_info::SharedLibraryInfo::builtin(
-                "com.android.location.provider",
-                "/system/framework/com.android.location.provider.jar",
-            )][..])
+            Some(
+                &[parcel_info::SharedLibraryInfo::builtin(
+                    "com.android.location.provider",
+                    "/system/framework/com.android.location.provider.jar",
+                )][..]
+            )
         );
         let wire = parcel_info::application_reply(Some(&with_libs));
         let decoded = parcel_info::read_application_reply(&wire)?.unwrap();

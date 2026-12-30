@@ -3,38 +3,13 @@
 //! filter that narrows its data with them is never claimed as a match.
 use super::{
     axml::{Attribute, Value},
-    manifest::{AndroidAttr, find},
+    manifest::find,
 };
 
-const MIME_TYPE: AndroidAttr = AndroidAttr {
-    name: "mimeType",
-    id: 0x0101_0026,
-};
-const SCHEME: AndroidAttr = AndroidAttr {
-    name: "scheme",
-    id: 0x0101_0027,
-};
-const HOST: AndroidAttr = AndroidAttr {
-    name: "host",
-    id: 0x0101_0028,
-};
-const PORT: AndroidAttr = AndroidAttr {
-    name: "port",
-    id: 0x0101_0029,
-};
-const PATH: AndroidAttr = AndroidAttr {
-    name: "path",
-    id: 0x0101_002a,
-};
-const PATH_PREFIX: AndroidAttr = AndroidAttr {
-    name: "pathPrefix",
-    id: 0x0101_002b,
-};
-const PATH_PATTERN: AndroidAttr = AndroidAttr {
-    name: "pathPattern",
-    id: 0x0101_002c,
-};
 use crate::core::constants::android::intent::CATEGORY_DEFAULT;
+use crate::core::constants::android::manifest::{
+    HOST, MIME_TYPE, PATH, PATH_PATTERN, PATH_PREFIX, PORT, SCHEME,
+};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct ActivityFilter {

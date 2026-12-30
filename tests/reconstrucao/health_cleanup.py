@@ -3,7 +3,8 @@ import unittest
 
 from . import health_cost
 from .observation_controls import once
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 
 BASE = ROOT / "src/subsystems/android"
@@ -21,11 +22,10 @@ def remote():
     binder = BASE / "binder/host_service"
     owner = (binder / "registration.rs").read_text()
     start = owner.index("    pub(crate) fn watch(")
-    constants = [line for line in (binder / "mod.rs").read_text().splitlines()
-                 if line.startswith(("const RETAIN:", "const RELEASE:"))]
+    constants = "use crate::core::constants::android::binder::{RETAIN, RELEASE};"
     return (health_cost.instrument(False) + health_cost.HARNESS.split("struct Clients;")[0]
             + IDLE + service[service.index("impl Peers for HostService"):service.index("struct Health<")]
-            + "\n".join(constants) + r"""
+            + constants + r"""
 #[derive(Default)]
 struct HostService {
     fault:char, retained:Cell<bool>, watched:Cell<bool>, order:RefCell<String>,

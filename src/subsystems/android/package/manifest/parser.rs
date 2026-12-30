@@ -1,4 +1,5 @@
 use super::*;
+use crate::core::constants::android::manifest::{AUTO_VERIFY, PRIORITY};
 
 pub(in super::super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
     parse_as(bytes, false, None)
@@ -113,8 +114,8 @@ fn parse_as(
                             "path-permission" => Some(&mut declaration.paths),
                             _ => None,
                         };
-                        let filter = name == "intent-filter"
-                            || stack.get(3) == Some(&"intent-filter");
+                        let filter =
+                            name == "intent-filter" || stack.get(3) == Some(&"intent-filter");
                         if let Some(list) = list {
                             list.push(attributes.clone());
                         } else if !filter {
@@ -156,7 +157,7 @@ fn parse_as(
                             // explicit launch reads no filter.
                             filter_ranked = attributes.iter().any(|a| {
                                 matches!(a.name.as_str(), "priority" | "order")
-                                    || matches!(a.resource_id, Some(0x0101_001c))
+                                    || a.resource_id == Some(PRIORITY.id)
                             });
                             true
                         }
@@ -412,22 +413,19 @@ fn parse_as(
                         activity_search.observe(attributes);
                     }
                     (Some("activity" | "activity-alias"), "intent-filter") if stack.len() == 3 => {
-                        let auto = AndroidAttr {
-                            name: "autoVerify",
-                            id: 0x0101_04ee,
-                        };
+                        let auto = AUTO_VERIFY;
                         manifest.declared.auto_verify |= !matches!(
                             find(attributes, auto),
                             None | Some(Value::Bool(false) | Value::Int(0))
                         );
                         filter = (false, false);
-                        const PRIORITY: u32 = 0x0101_001c;
+
                         manifest.declared.activity_filters.push(
                             super::super::intent_filter::ActivityFilter {
                                 activity: manifest.activity_declarations.len(),
                                 exported: activity_exported,
                                 narrowed: (attributes.iter())
-                                    .any(|a| a.resource_id == Some(PRIORITY)),
+                                    .any(|a| a.resource_id == Some(PRIORITY.id)),
                                 ..Default::default()
                             },
                         );

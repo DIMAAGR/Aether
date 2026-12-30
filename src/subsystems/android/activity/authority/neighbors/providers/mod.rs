@@ -24,7 +24,7 @@ const FIRST_LINK_NODE: u64 = 1 << 35;
 
 const MODES: i32 = provider::READ | provider::WRITE;
 const PREFIX: i32 = 0x80;
-const PERSISTABLE: i32 = 0x40;
+use crate::core::constants::android::intent::GRANT_PERSISTABLE_URI_PERMISSION as PERSISTABLE;
 const MAX_WANTED: usize = 256;
 const MAX_LEASES: usize = 1024;
 const MAX_GRANTS: usize = 1024;

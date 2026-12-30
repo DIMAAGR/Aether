@@ -6,3 +6,4 @@ pub(crate) const MAX_BUFFER_EDGE: i32 = 16_384;
 
 /// Limite absoluto dos deslocamentos e tamanhos validados pelo layout.
 pub(crate) const MAX_LAYOUT_COORDINATE: i32 = 16_384;
+pub(crate) const LAYER_DESTINATION: u64 = 1 << 32;

@@ -47,7 +47,7 @@ const SCHEDULE_UNBIND_SERVICE: u32 = 12;
 
 const CONNECTION: &str = "android.app.IServiceConnection";
 const START_ARGS: &str = "android.app.ServiceStartArgs";
-pub(super) const BIND_AUTO_CREATE: i64 = 1;
+pub(super) use crate::core::constants::android::activity::BIND_AUTO_CREATE;
 const TYPE_MANIFEST: i32 = -1;
 /// `ActivityThread.SERVICE_DONE_EXECUTING_*`.
 const DONE_START: i32 = 1;

@@ -1,10 +1,10 @@
 //! Differential client for Android 15 r1 IArtd. No compilation request is made.
-use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
 use super::*;
 use crate::android::binder::FixturePrincipal;
+use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
 use std::os::unix::net::UnixStream;
 
-const GET_SERVICE: u32 = 1;
+use crate::core::constants::android::binder::GET_SERVICE;
 const GET_DEXOPT_STATUS: u32 = 3;
 const GET_DEXOPT_NEEDED: u32 = 14;
 const CREATE_CANCELLATION_SIGNAL: u32 = 16;
@@ -26,9 +26,7 @@ fn response(parcel: &Parcel) -> io::Result<Reader<'_>> {
 pub fn observe_artd(channel: UnixStream) -> io::Result<()> {
     let client = HostClient::new(Domain::remote(channel, FixturePrincipal::SystemServer)?);
     let mut lookup = Writer::default();
-    lookup
-        .interface(SERVICE_MANAGER_DESCRIPTOR)
-        .string("artd");
+    lookup.interface(SERVICE_MANAGER_DESCRIPTOR).string("artd");
     let request = Parcel::new(lookup.bytes, vec![]);
     let deadline = Instant::now() + Duration::from_secs(6);
     let mut code = GET_SERVICE;

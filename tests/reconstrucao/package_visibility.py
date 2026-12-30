@@ -2,7 +2,8 @@
 import unittest
 
 from .allocations import FRESH_COUNTER
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 PACKAGE = ROOT / "src/subsystems/android/package"
 AUTH = "\n".join((PACKAGE / "authority" / f"{name}.rs").read_text()
@@ -108,7 +109,7 @@ fn main(){
         pilot(FRESH_COUNTER + r'''
 use std::io::{self,ErrorKind};
 const DEVICE_SDK:i32=35;
-#[derive(Clone,Copy)]struct AndroidAttr{name:&'static str,id:u32}
+use crate::core::constants::android::manifest::AndroidAttr;
 enum Value{Str(String),Reference(u32),Int(i64)}
 struct Attribute{name:String,value:Value,namespace:Option<String>}
 fn attr(name:&str,value:Value)->Attribute{Attribute{name:name.into(),value,namespace:None}}
@@ -116,7 +117,7 @@ fn find(attrs:&[Attribute],key:AndroidAttr)->Option<&Value>{attrs.iter().find(|a
 fn unknown_feature_flag(attrs:&[Attribute])->bool{attrs.iter().any(|a|a.name=="featureFlag")}
 #[derive(Default)]struct Declared{permission_trees:Vec<Vec<Attribute>>,permissions:Vec<Vec<Attribute>>}
 #[derive(Default)]struct Manifest{package:String,declared:Declared}
-''' + region(src,"const NAME:", "pub(crate) struct Requested").rsplit("#[derive(",1)[0] + r'''
+''' + region(src,"use crate::core::constants::android::manifest::", "pub(crate) struct Requested").rsplit("#[derive(",1)[0] + r'''
 fn main(){
     let mut m=Manifest{package:"app".into(),..Default::default()};
     m.declared.permission_trees=vec![vec![attr("featureFlag",Value::Int(1))],
@@ -157,7 +158,7 @@ fn main(){
         wire=(PACKAGE.parent/"binder/wire.rs").read_text().split("#[cfg(test)]")[0]
         prefix=region(AUTH,"fn dispatch(&mut self","RESOLVE_CONTENT_PROVIDER =>")
         pilot(FRESH_COUNTER+"const TYPE_FD:u32=0;mod wire {\n"+wire+"\n}\nuse wire::{Reader,Writer};\n"
-              +region(AUTH,"pub(crate) const DESCRIPTOR:", "const ANSWERED:").replace("pub(super) ","") + r'''
+              +region(AUTH,"pub(crate) use crate::core::constants::android::interfaces::PACKAGE_MANAGER as DESCRIPTOR;", "const ANSWERED:").replace("pub(super) ","") + r'''
 const EX_SECURITY:i32=-1;
 #[derive(Debug)]enum Refusal{Exception(i32,String)}
 fn unanswered(text:&str)->Refusal{Refusal::Exception(-7,text.into())}

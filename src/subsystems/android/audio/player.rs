@@ -32,7 +32,7 @@ const GET_GLOBAL_SETTINGS: u32 = 4;
 const FIND_CODEC_BY_TYPE: u32 = 5;
 const FIND_CODEC_BY_NAME: u32 = 6;
 use crate::core::constants::android::binder::PERMISSION_DENIED;
-const NAME_NOT_FOUND: i32 = -2;
+use crate::core::constants::android::status::NAME_NOT_FOUND;
 const OUT_OF_RANGE: i32 = -34;
 const UNKNOWN_ERROR: i32 = i32::MIN;
 

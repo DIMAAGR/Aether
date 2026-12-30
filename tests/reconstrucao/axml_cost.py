@@ -4,7 +4,8 @@ import unittest
 
 from .allocations import FRESH_COUNTER
 from .account_choice import part
-from .selecao import PACKAGE, function, pilot
+from .selecao import PACKAGE, function
+from .constant_modules import pilot
 
 ANDROID = "http://schemas.android.com/apk/res/android"
 TOOLS = "http://schemas.android.com/tools"

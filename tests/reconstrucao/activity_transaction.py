@@ -11,7 +11,8 @@ from .allocations import FRESH_COUNTER
 from .audio_alarm import example as media_session
 from .jobs_broadcasts import BROADCASTS, base
 from .properties_area import METER
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 ANDROID = ROOT / "src/subsystems/android"
 AUTHORITY = ANDROID / "activity/authority"
@@ -23,11 +24,12 @@ def media(case):
     provider = (AUTHORITY / "provider.rs").read_text()
     arm = part(cursor, "            OPEN_FILE | OPEN_ASSET_FILE | OPEN_TYPED_ASSET_FILE => {",
                "            CHECK_URI_PERMISSION =>")
-    real = (part(front, "const ROOT:", "/// `MediaProvider.sMutableColumns`")
+    real = (part(front, "use crate::core::constants::android::storage::EMULATED_ROOT as ROOT;", "/// `MediaProvider.sMutableColumns`")
             + inventory[:inventory.index("/// `ModernMediaScanner")]
             + part(query, "impl Collection {", "impl Selection {")
             + part(inventory, "fn downloaded(", "impl Media {")
             + part(front, "fn failed(", "#[cfg(test)]"))
+    real = real.replace("use super::*;", "")
     real = counter(real, "fn target(uri: &str) -> Result<Target, Refusal> {", "PARSES")
     # Every item method of the production impl, up to the deletion of rows.
     methods = part(inventory, "impl Media {", "    /// `MediaProvider.delete`")
@@ -125,7 +127,7 @@ class ActivityTransaction(unittest.TestCase):
         acquisition = unit("authority/shared_files", "acquisition")
         opening = method(acquisition, "open_shared")
         opening = opening[:opening.index("        let (provider, handle)")]
-        pilot(SHARED + method(acquisition, "last_segment") + "\nimpl Owner{\n" + opening
+        pilot("use crate::core::constants::android::content as content_types;\n" + SHARED + method(acquisition, "last_segment") + "\nimpl Owner{\n" + opening
               + 'if authority=="app"{return Ok(SHARED_APP)}Err(io::ErrorKind::NotFound.into())}\n'
                 .replace("SHARED_APP", "app_file()")
               + method(acquisition, "receive_files_in") + r"""
@@ -154,7 +156,7 @@ fn main(){
                   + part(front, "struct Delivery", "impl Broadcasts")
                   + filters[filters.index("/// `Parcel.writeStringArray`"):]
                   ).replace("pub(super) fn ", "fn ").replace("pub(in super::super) fn ", "pub(super) fn ")
-        types = (part(source, "const REGISTER:", "const BATTERY_CHANGED:")
+        types = (part(source, "const REGISTER:", "use crate::core::constants::android::intent::ACTION_BATTERY_CHANGED as BATTERY_CHANGED;")
                  + part(source, "struct Filter {", "/// `Parcel.writeStringArray`"))
         owner = (BROADCASTS.replace("fn name(&self,_:u32)->Option<&str>{None}",
                                     'fn name(&self,pid:u32)->Option<&str>{(pid==2).then_some("aux")}')
@@ -262,7 +264,7 @@ fn main(){
         body = source[source.index("pub(crate) const FIRST_SENDER_NODE"):source.index("impl Senders {")]
         body += "impl Senders {" + method(source, "get") + "}"
         body = body.replace("pub(super)", "pub(crate)").replace("crate::android::binder::bundle::", "")
-        pilot(FRESH_COUNTER + body + SENDERS)
+        pilot("use crate::core::constants::android::version::UPSIDE_DOWN_CAKE;\n" + FRESH_COUNTER + body + SENDERS)
 
     def test_controller_frame(self):
         media_session("media_session", r"""

@@ -237,6 +237,8 @@ pub use manifest::{ActivityDeclaration, Manifest};
 pub use crate::core::constants::android::apk::{
     LIBRARY_ALIGNMENT, MAX_APK_SIZE, MAX_ENTRY_SIZE, MAX_MANIFEST_SIZE, MAX_TOTAL_EXTRACTED,
 };
+use crate::core::constants::android::apk::{MANIFEST_ENTRY, RESOURCES_ENTRY};
+use crate::core::constants::android::manifest::{ICON, LABEL};
 
 #[cfg(test)]
 mod tests {

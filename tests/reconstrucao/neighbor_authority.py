@@ -5,7 +5,8 @@ import unittest
 from .activity_owners import leaf, unit
 from .account_choice import counter, part
 from .properties_area import METER
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 from .wire_text import HARNESS
 
 
@@ -17,13 +18,13 @@ PATHS = leaf("neighbors/providers", "paths").replace("pub(in super::super::super
 
 
 def run(body):
-    pilot(METER + "\n" + body)
+    pilot(METER + "\nuse crate::core::constants::android::content as content_types;\n" + body)
 
 
 def wire(body):
     codec = (AUTH.parent.parent / "binder/wire.rs").read_text()
     codec = counter(codec, "pub(crate) fn interface(&mut self, descriptor: &str) -> &mut Self {", "BUILDS")
-    pilot(HARNESS.split("const VALUES:")[0] + "mod wire{\n" + codec + "\n}\n" + PEERS + body)
+    pilot(HARNESS.split("const VALUES:")[0] + "mod wire{\n" + codec + "\n}\n" + PEERS + "use crate::core::constants::android::content as content_types;\n" + body)
 
 
 PEERS = r"""

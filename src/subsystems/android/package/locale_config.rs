@@ -1,12 +1,12 @@
 //! On-demand base APK LocaleConfig, Android 15 r1. This reader accepts one
 //! XML file, and variants of it by SDK version only. It never guesses among configuration variants.
-use crate::core::constants::units::KIB;
-use crate::core::constants::android::apk::RESOURCES_ENTRY;
 use super::{
     DEVICE_SDK, MAX_ENTRY_SIZE,
     axml::{self, Event, Value},
     manifest,
 };
+use crate::core::constants::android::apk::RESOURCES_ENTRY;
+use crate::core::constants::units::KIB;
 use crate::shared::codecs::{binary::little_endian::u32_at, zip::ZipArchive};
 use std::{
     collections::BTreeSet,
@@ -35,10 +35,7 @@ pub(crate) fn languages(apk: &[u8], resource: i32) -> io::Result<Vec<String>> {
     parse(axml::parse(&xml).map_err(|_| InvalidData)?)
 }
 
-const DEFAULT: manifest::AndroidAttr = manifest::AndroidAttr {
-    name: "defaultLocale",
-    id: 0x0101_0688,
-};
+use crate::core::constants::android::manifest::DEFAULT;
 
 fn parse(events: Vec<Event>) -> io::Result<Vec<String>> {
     let mut events = events.into_iter();

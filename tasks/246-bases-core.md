@@ -24,6 +24,18 @@ Um cache geral confundiria versões. Desligar o novo leitor, recompor adaptadore
 
 ### Constantes compartilhadas · 30/12/2026
 
+#### Quinta rodada
+
+O Core passou de 314 para 498 constantes. O catálogo `android/manifest.rs` reúne 175 atributos com nomes e IDs distintos. A comparação com `a2786056` confirmou os 173 pares reais anteriores e os IDs de prioridade e ordem usados nos filtros. Os dois atributos desconhecidos de teste continuam nas fixtures. Os leitores conservam as regras de interpretação, validação e projeção. Os módulos de Binder, atividade, intenções, janelas e status compartilham os códigos de um mesmo contrato. Limites de formatos privados e orçamentos independentes ficam com seus donos.
+
+As provas isoladas importam os valores de produção. Em especial, os padrões de Health precisam de `PING` e `INTERFACE` em escopo para que o compilador reconheça constantes. Os controles negativos e os oráculos independentes foram preservados.
+
+Recibos locais de 30/12/2026 em `run-20261230-*` do evidence-run
+
+- `112229.RhatZf4S` para compilação dos testes com counter-audit e `112152.zxufNbk1` para rustfmt das constantes.
+- `112108.FyT5uucj` com 346 testes Rust aprovados e 4 ignorados. `112511.jB9QBH63` com 135 provas de reconstrução aprovadas.
+- A repetição avulsa `112529.F3o4SKlB` confirmou o bloqueio da quarta rodada em R247-IPT3. A regressão integral e a M00 aguardam a autorização de encerramento.
+
 #### Quarta rodada
 
 O Core passou de 140 para 314 constantes. Perfil, sessão e logs têm módulos próprios. Android separa permissões, propriedades, conteúdo, memória, Probe, ações do Settings e diagnósticos. Os consumidores reutilizam unidades e valores de contrato. Limites independentes mantêm nomes distintos mesmo quando coincidem. Fixtures preservam referências literais para detectar desvios.

@@ -3,7 +3,8 @@ import unittest
 
 from .account_choice import part
 from .properties_area import METER
-from .selecao import ROOT, pilot
+from .selecao import ROOT
+from .constant_modules import pilot
 
 
 ANDROID = ROOT / "src/subsystems/android"
@@ -59,6 +60,8 @@ mod permission_decl{
     }
 }
 use permission_decl::*;
+use crate::core::constants::android::permission as permission_names;
+use crate::core::constants::android::identity::{PER_USER_RANGE, SYSTEM_UID, PLATFORM_PACKAGE};
 """ + authority + "mod requests{\n" + requests + "}\n" + main)
 
 
@@ -102,7 +105,9 @@ impl Persistent{
 }
 fn open(_:&std::path::Path,_:&str,_:bool)->io::Result<File>{File::open("pilot.rs")}
 fn double(_:&str)->bool{unreachable!()}
+const PROPERTY_INFO_LIMIT:u64=4*crate::core::constants::units::MIB;
 mod service{
+fn note(message:std::fmt::Arguments){eprintln!("{message}")}
 use super::*;
 """ + part(SERVICE, "pub(crate) struct SessionAreas", "pub(super) fn open(root: &std::path::Path")
           + part(SERVICE, "fn legal_name(", "fn double(") + r"""

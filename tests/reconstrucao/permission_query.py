@@ -1,7 +1,8 @@
 """AET-247. Count work on the two sides of permission listing."""
 import unittest
 
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 CORE = ROOT / "src/core/app/activity/visual/permission_choices.rs"
 PKG = ROOT / "src/subsystems/android/package"
@@ -69,11 +70,13 @@ fn main(){
 use std::{io::{self, ErrorKind::InvalidData}, sync::atomic::{AtomicUsize,Ordering::Relaxed}};
 static READ:AtomicUsize=AtomicUsize::new(0);
 static DRAW:AtomicUsize=AtomicUsize::new(0);
+use crate::core::constants::android::apk::RESOURCES_ENTRY;
+use crate::core::constants::android::manifest::LABEL;
 const MAX_ENTRY_SIZE:u64=1024;
 enum Value{Reference(u32),Str(String)}
 struct Declared{application:Option<Vec<Value>>}
 struct Manifest{declared:Declared}
-struct AndroidAttr{name:&'static str,id:u32}
+use crate::core::constants::android::manifest::AndroidAttr;
 mod manifest{
     use super::*;
     pub(super) fn find(attrs:&[Value],_:AndroidAttr)->Option<&Value>{attrs.first()}

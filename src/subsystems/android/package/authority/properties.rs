@@ -6,9 +6,9 @@ use crate::android::package::{
     manifest::Manifest,
 };
 
-const NAME: u32 = 0x0101_0003;
-const VALUE: u32 = 0x0101_0024;
-const RESOURCE: u32 = 0x0101_0025;
+const NAME: u32 = crate::core::constants::android::manifest::NAME.id;
+const VALUE: u32 = crate::core::constants::android::manifest::VALUE.id;
+const RESOURCE: u32 = crate::core::constants::android::manifest::RESOURCE.id;
 /// `PackageManager.TYPE_APPLICATION`.
 const TYPE_APPLICATION: i32 = 5;
 

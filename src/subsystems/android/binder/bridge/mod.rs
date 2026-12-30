@@ -54,10 +54,10 @@ const MAX_PINS: usize = 2048;
 pub(crate) const STREAMS: usize = 2 * PAIRS + 1;
 
 const ACCEPTS_FDS: u32 = 0x100;
-const OBJECT: usize = 24;
+use crate::core::constants::android::binder::OBJECT_SIZE as OBJECT;
+use crate::core::constants::android::binder::RELEASE;
+use crate::core::constants::android::binder::RETAIN;
 use crate::core::constants::android::interfaces::CONTENT_PROVIDER as PROVIDER;
-const RETAIN: u8 = 2;
-const RELEASE: u8 = 3;
 const DEAD_OBJECT: i32 = -32;
 
 const CALL: u8 = 1;

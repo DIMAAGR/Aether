@@ -27,8 +27,8 @@ const SERVICE_MANAGER: u32 = 0;
 const CHECK_SERVICE: u32 = 2;
 const ADD_SERVICE: u32 = 3;
 // Operations over a reference, as the broker numbers them.
-const RETAIN: u8 = 2;
-const RELEASE: u8 = 3;
+use crate::core::constants::android::binder::RELEASE;
+use crate::core::constants::android::binder::RETAIN;
 const DUMP_PRIORITY_DEFAULT: i32 = 8;
 // Primary service node. Additional names on this endpoint need distinct nodes.
 pub(crate) const NODE: u64 = 1;

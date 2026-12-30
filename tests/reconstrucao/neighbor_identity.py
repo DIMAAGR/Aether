@@ -4,7 +4,8 @@ import textwrap
 import unittest
 
 from .container_source import container_source
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 
 FIXTURE = r'''
@@ -272,6 +273,7 @@ class NeighborIdentity(unittest.TestCase):
         readers = ("unverified_manifest_for_providers", "resolve_manifest_components",
                    "unverified_manifest")
         pilot(r'''
+use crate::core::constants::android::apk::RESOURCES_ENTRY;
 use std::{fs::{self,File}, io, sync::atomic::{AtomicUsize,Ordering::SeqCst}};
 static FULL:AtomicUsize=AtomicUsize::new(0);
 static HINT:AtomicUsize=AtomicUsize::new(0);

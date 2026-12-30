@@ -2,7 +2,8 @@
 import unittest
 
 from .bundle import bundle_source
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 from .wire_text import HARNESS
 
 
@@ -61,12 +62,12 @@ def exercise(main):
 
 
 def compose(android,binder,accounts,parent,host,bundle,adding,ask,methods,limit,main):
-    return (HARNESS.split("const VALUES:")[0] + limit + '\n'
+    return (HARNESS.split("const VALUES:")[0] + "use crate::core::constants::units::KIB;\n" + limit + '\n'
             + f'#[path="{binder}/wire.rs"] pub mod wire;\n'
             + f'#[path="{binder}/kept.rs"] mod kept;\n'
             + '#[allow(unfulfilled_lint_expectations)] pub mod bundle {\n' + bundle + '\n}\n'
             + f'#[path="{android}/intent/mod.rs"] mod intent;\n'
-            + "pub mod android { pub mod binder {pub use crate::{wire,bundle};}\n"
+            + "pub mod android { pub mod binder {pub use crate::{wire,bundle};pub mod refusal {pub fn note(line:std::fmt::Arguments){eprintln!(\"{line}\")}}}\n"
             + "pub mod activity { pub mod transaction {pub(crate) use crate::ActivityResult;} } }\n"
             + "mod subsystems {pub use crate::android;}\n" + FIXTURE
             + "mod accounts { use super::*;\n" + ask

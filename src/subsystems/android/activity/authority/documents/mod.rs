@@ -37,7 +37,7 @@ const TAKE_PERSISTABLE: u32 = 1;
 const RELEASE_PERSISTABLE: u32 = 2;
 const GET_PERMISSIONS: u32 = 6;
 
-const PERSISTABLE: i32 = 0x40;
+use crate::core::constants::android::intent::GRANT_PERSISTABLE_URI_PERMISSION as PERSISTABLE;
 const MAX_DOCUMENTS: usize = 128;
 
 pub(crate) type SaveGrants = Box<dyn Fn(&[u8]) -> io::Result<()> + Send>;

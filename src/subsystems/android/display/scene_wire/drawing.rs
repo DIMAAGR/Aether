@@ -1,9 +1,9 @@
 //! Android 15 r1 layer_state_t and BufferData, first CPU submission.
 //! Validate the entire transaction before retaining any reference. The broker
 //! has already matched the flattened native handle to the issued region.
-use crate::core::constants::android::window::MAX_BUFFER_EDGE;
 use super::*;
 use crate::android::graphics_allocator::{USAGES, pixel_bytes};
+use crate::core::constants::android::window::MAX_BUFFER_EDGE;
 
 #[derive(Debug)]
 pub(in crate::subsystems::android::display) struct Frame {
@@ -41,7 +41,7 @@ pub(super) fn rect(r: &mut Reader<'_>) -> io::Result<[i32; 4]> {
     Ok([r.i32()?, r.i32()?, r.i32()?, r.i32()?])
 }
 
-const DESTINATION: u64 = 1 << 32;
+use crate::core::constants::android::window::LAYER_DESTINATION as DESTINATION;
 /// Lists of callbacks in one frame.
 pub(in crate::subsystems::android::display) const MAX_LISTS: usize = 4;
 

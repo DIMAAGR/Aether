@@ -12,7 +12,7 @@ const START_WATCHING: u32 = 5;
 const STOP_WATCHING: u32 = 6;
 const SHOULD_COLLECT_NOTES: u32 = 9;
 const START_WATCHING_WITH_FLAGS: u32 = 11;
-const CHECK_PACKAGE: u32 = 15;
+use crate::core::constants::android::binder::APP_OPS_CHECK_PACKAGE as CHECK_PACKAGE;
 const START_WATCHING_ASYNC_NOTED: u32 = 45;
 const STOP_WATCHING_ASYNC_NOTED: u32 = 46;
 const CHECK_RAW: u32 = 48;

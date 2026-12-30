@@ -9,14 +9,7 @@ use super::{
 
 const SEARCHABLE: &str = "android.app.searchable";
 const DEFAULT_SEARCHABLE: &str = "android.app.default_searchable";
-const VALUE: AndroidAttr = AndroidAttr {
-    name: "value",
-    id: 0x0101_0024,
-};
-const RESOURCE: AndroidAttr = AndroidAttr {
-    name: "resource",
-    id: 0x0101_0025,
-};
+use crate::core::constants::android::manifest::{RESOURCE, VALUE};
 
 /// The parser may establish the exact key, or be unable to resolve it.
 /// Declared does not establish a valid SearchableInfo or a searchable intent.

@@ -2,7 +2,8 @@
 import unittest
 
 from .account_choice import counter, part
-from .selecao import ROOT, pilot
+from .selecao import ROOT
+from .constant_modules import pilot
 from .wire_text import HARNESS
 
 
@@ -28,7 +29,7 @@ def example(case):
     decl = (package / "permission_decl.rs").read_text()
     definition = part(decl, "pub(crate) struct Definition {", "\n}")
     described = part(decl, "pub(crate) struct Described {", "\n}")
-    body = (HARNESS.split("const VALUES:")[0] + limit + "\n"
+    body = (HARNESS.split("const VALUES:")[0] + "use crate::core::constants::units::KIB;\n" + limit + "\n"
             + "pub(crate) mod wire{\n" + wire + "}\n"
             + f'#[path="{binder}/kept.rs"] mod kept;\n'
             + f'#[allow(unfulfilled_lint_expectations)] #[path="{binder}/bundle/mod.rs"] pub(crate) mod bundle;\n'

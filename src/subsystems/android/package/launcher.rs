@@ -3,57 +3,42 @@ use super::*;
 use crate::android::package::parcel_info::{ActivityInfo, ComponentInfo};
 
 use crate::android::package::manifest::{EXPORTED, TARGET_ACTIVITY};
-const PARENT_ACTIVITY: AndroidAttr = attr("parentActivityName", 0x0101_03a7);
-const SCREEN_ORIENTATION: AndroidAttr = attr("screenOrientation", 0x0101_001e);
-const CONFIG_CHANGES: AndroidAttr = attr("configChanges", 0x0101_001f);
-const LAUNCH_MODE: AndroidAttr = attr("launchMode", 0x0101_001d);
-const SOFT_INPUT_MODE: AndroidAttr = attr("windowSoftInputMode", 0x0101_022b);
-const SHOW_ON_LOCK_SCREEN: AndroidAttr = attr("showOnLockScreen", 0x0101_03c9);
-const TURN_SCREEN_ON: AndroidAttr = attr("turnScreenOn", 0x0101_056a);
-const ALLOW_TASK_REPARENTING: AndroidAttr = attr("allowTaskReparenting", 0x0101_0204);
-const CLEAR_TASK_ON_LAUNCH: AndroidAttr = attr("clearTaskOnLaunch", 0x0101_0015);
-const EXCLUDE_FROM_RECENTS: AndroidAttr = attr("excludeFromRecents", 0x0101_0017);
-const DOCUMENT_MODE: AndroidAttr = attr("documentLaunchMode", 0x0101_0445);
-const NO_HISTORY: AndroidAttr = attr("noHistory", 0x0101_022d);
-const FINISH_ON_TASK_LAUNCH: AndroidAttr = attr("finishOnTaskLaunch", 0x0101_0014);
-pub(super) const VISIBLE_TO_INSTANT_APPS: AndroidAttr = attr("visibleToInstantApps", 0x0101_0531);
-const PICTURE_IN_PICTURE: AndroidAttr = attr("supportsPictureInPicture", 0x0101_04f7);
-const AUTO_REMOVE: AndroidAttr = attr("autoRemoveFromRecents", 0x0101_0447);
-const MAX_RECENTS: AndroidAttr = attr("maxRecents", 0x0101_0446);
-const DIRECT_BOOT_AWARE: AndroidAttr = attr("directBootAware", 0x0101_0505);
-const RECREATE_ON: AndroidAttr = attr("recreateOnConfigChanges", 0x0101_0547);
-const UI_OPTIONS: AndroidAttr = attr("uiOptions", 0x0101_0398);
-const PERSISTABLE_MODE: AndroidAttr = attr("persistableMode", 0x0101_042d);
-const COLOR_MODE: AndroidAttr = attr("colorMode", 0x0101_054a);
-const ROTATION_ANIMATION: AndroidAttr = attr("rotationAnimation", 0x0101_053a);
-const INHERIT_SHOW_WHEN_LOCKED: AndroidAttr = attr("inheritShowWhenLocked", 0x0101_059c);
-const MAX_ASPECT_RATIO: AndroidAttr = attr("maxAspectRatio", 0x0101_0560);
-const MIN_ASPECT_RATIO: AndroidAttr = attr("minAspectRatio", 0x0101_059b);
+pub(super) use crate::core::constants::android::manifest::VISIBLE_TO_INSTANT_APPS;
+use crate::core::constants::android::manifest::{
+    self as attrs, ALLOW_TASK_REPARENTING, CLEAR_TASK_ON_LAUNCH, CONFIG_CHANGES, DOCUMENT_MODE,
+    EXCLUDE_FROM_RECENTS, FINISH_ON_TASK_LAUNCH, LAUNCH_MODE, NO_HISTORY, PARENT_ACTIVITY,
+    SCREEN_ORIENTATION, SHOW_ON_LOCK_SCREEN, SOFT_INPUT_MODE, TURN_SCREEN_ON,
+};
+use crate::core::constants::android::manifest::{
+    AUTO_REMOVE, COLOR_MODE, DIRECT_BOOT_AWARE, INHERIT_SHOW_WHEN_LOCKED, MAX_ASPECT_RATIO,
+    MAX_RECENTS, MIN_ASPECT_RATIO, PERSISTABLE_MODE, PICTURE_IN_PICTURE, RECREATE_ON,
+    ROTATION_ANIMATION, UI_OPTIONS,
+};
 
 /// Attributes that are only a bit of `ActivityInfo.flags`, false by default.
 const FLAGS: [(AndroidAttr, i32); 21] = [
-    (attr("multiprocess", 0x0101_0013), 0x0001),
+    (attrs::MULTIPROCESS, 0x0001),
     (FINISH_ON_TASK_LAUNCH, 0x0002),
     (CLEAR_TASK_ON_LAUNCH, 0x0004),
-    (attr("alwaysRetainTaskState", 0x0101_0203), 0x0008),
-    (attr("stateNotNeeded", 0x0101_0016), 0x0010),
+    (attrs::ALWAYS_RETAIN_TASK_STATE, 0x0008),
+    (attrs::STATE_NOT_NEEDED, 0x0010),
     (EXCLUDE_FROM_RECENTS, 0x0020),
     (NO_HISTORY, FLAG_NO_HISTORY),
-    (attr("finishOnCloseSystemDialogs", 0x0101_02a7), 0x0100),
+    (attrs::FINISH_ON_CLOSE_SYSTEM_DIALOGS, 0x0100),
     // FLAG_SHOW_FOR_ALL_USERS, by either name.
     (SHOW_ON_LOCK_SCREEN, 0x0400),
-    (attr("showForAllUsers", 0x0101_04ef), 0x0400),
-    (attr("immersive", 0x0101_02c0), 0x0800),
-    (attr("relinquishTaskIdentity", 0x0101_0476), 0x1000),
+    (attrs::SHOW_FOR_ALL_USERS, 0x0400),
+    (attrs::IMMERSIVE, 0x0800),
+    (attrs::RELINQUISH_TASK_IDENTITY, 0x1000),
     (AUTO_REMOVE, 0x2000),
-    (attr("resumeWhilePausing", 0x0101_04b2), 0x4000),
+    (attrs::RESUME_WHILE_PAUSING, 0x4000),
     (VISIBLE_TO_INSTANT_APPS, 0x0010_0000),
     (PICTURE_IN_PICTURE, 0x0040_0000),
-    (attr("showWhenLocked", 0x0101_0569), 0x0080_0000),
+    (attrs::SHOW_WHEN_LOCKED, 0x0080_0000),
     (TURN_SCREEN_ON, 0x0100_0000),
-    (attr("preferMinimalPostProcessing", 0x0101_060c), 0x0200_0000),
-    (attr("allowUntrustedActivityEmbedding", 0x0101_0669), 0x1000_0000),
-    (attr("allowEmbedded", 0x0101_03f5), i32::MIN),
+    (attrs::PREFER_MINIMAL_POST_PROCESSING, 0x0200_0000),
+    (attrs::ALLOW_UNTRUSTED_ACTIVITY_EMBEDDING, 0x1000_0000),
+    (attrs::ALLOW_EMBEDDED, i32::MIN),
 ];
 
 /// What `project` reads of a direct activity besides `FLAGS`.
@@ -93,17 +78,17 @@ const ACTIVITY: &[AndroidAttr] = &[
 /// The rest of `AndroidManifestActivity` in r1 that changes an answer, with
 /// no model here yet.
 const ACTIVITY_REFUSED: [AndroidAttr; 11] = [
-    attr("description", 0x0101_0020),
-    attr("banner", 0x0101_03f2),
-    attr("logo", 0x0101_02be),
-    attr("systemUserOnly", 0x0101_068d),
-    attr("lockTaskMode", 0x0101_04ed),
-    attr("enableVrMode", 0x0101_0525),
-    attr("splitName", 0x0101_0549),
-    attr("forceQueryable", 0x0101_0608),
-    attr("attributionTags", 0x0101_0642),
-    attr("requiredDisplayCategory", 0x0101_0679),
-    attr("requireContentUriPermissionFromCaller", 0x0101_069b),
+    attrs::DESCRIPTION,
+    attrs::BANNER,
+    attrs::LOGO,
+    attrs::SYSTEM_USER_ONLY,
+    attrs::LOCK_TASK_MODE,
+    attrs::ENABLE_VR_MODE,
+    attrs::SPLIT_NAME,
+    attrs::FORCE_QUERYABLE,
+    attrs::ATTRIBUTION_TAGS,
+    attrs::REQUIRED_DISPLAY_CATEGORY,
+    attrs::REQUIRE_CONTENT_URI_PERMISSION_FROM_CALLER,
 ];
 /// `ActivityInfo.FLAG_NO_HISTORY`.
 pub(crate) const FLAG_NO_HISTORY: i32 = 0x0080;
@@ -118,8 +103,8 @@ const PARSER_METADATA: [&str; 5] = [
 
 #[path = "launcher/eligibility.rs"]
 mod eligibility;
-pub(super) use eligibility::{check_attributes, label};
 use eligibility::{check_activity, check_asked};
+pub(super) use eligibility::{check_attributes, label};
 
 /// What `AndroidManifestActivityAlias` has of an alias. The parser never
 /// asks for anything else there, `launchMode` among them: the target decides.
@@ -135,12 +120,12 @@ fn check_alias(element: &Element<'_>, permission: bool) -> io::Result<()> {
     ];
     // They would change an answer, and have no model here yet.
     const REFUSED: [AndroidAttr; 7] = [
-        attr("description", 0x0101_0020),
-        attr("banner", 0x0101_03f2),
-        attr("logo", 0x0101_02be),
+        attrs::DESCRIPTION,
+        attrs::BANNER,
+        attrs::LOGO,
         PARENT_ACTIVITY,
-        attr("attributionTags", 0x0101_0642),
-        attr("allowUntrustedActivityEmbedding", 0x0101_0669),
+        attrs::ATTRIBUTION_TAGS,
+        attrs::ALLOW_UNTRUSTED_ACTIVITY_EMBEDDING,
         KNOWN_EMBEDDING_CERTS,
     ];
     let (mut supported, mut refused) = (READ.to_vec(), REFUSED.to_vec());
@@ -562,10 +547,19 @@ mod tests {
         }
         assert!(check("immersive", 0x0101_02c0, 1).is_ok());
         assert!(check("immersive", 0x0101_02c0, 2).is_err());
-        assert!(check("logo", 0x0101_02be, 1).unwrap_err().contains("android:logo"));
+        assert!(
+            check("logo", 0x0101_02be, 1)
+                .unwrap_err()
+                .contains("android:logo")
+        );
         for (index, (a, _)) in FLAGS.iter().enumerate() {
             assert!(FLAGS[index + 1..].iter().all(|(b, _)| a.id != b.id));
-            assert!(ACTIVITY.iter().chain(&ACTIVITY_REFUSED).all(|b| a.id != b.id));
+            assert!(
+                ACTIVITY
+                    .iter()
+                    .chain(&ACTIVITY_REFUSED)
+                    .all(|b| a.id != b.id)
+            );
         }
         // Where the whole list of r1 is not known here, what is odd is refused.
         let odd = [bool_attr("noSuchAttr", 0x0101_ffff, true)];
@@ -639,7 +633,8 @@ mod tests {
 
         // Explicit android:exported="false" is refused even on targetSdk 30.
         app.target_sdk_version = 30;
-        manifest.declared.launcher = Some(vec![name_attr, bool_attr("exported", EXPORTED.id, false)]);
+        manifest.declared.launcher =
+            Some(vec![name_attr, bool_attr("exported", EXPORTED.id, false)]);
         assert!(launcher_info(&manifest, &app, false).is_err());
     }
 
@@ -663,10 +658,18 @@ mod tests {
         };
         let list = Some(Value::Reference(0x7f03_0004));
         assert_eq!(read(&manifest, None), Some(vec![]));
-        assert_eq!(read(&manifest, Some(Value::Str("ab12".into()))), Some(vec!["AB12".into()]));
+        assert_eq!(
+            read(&manifest, Some(Value::Str("ab12".into()))),
+            Some(vec!["AB12".into()])
+        );
         assert_eq!(read(&manifest, Some(Value::Str(String::new()))), None);
-        assert_eq!(read(&manifest, list.clone()), None, "a list that could not be read");
-        manifest.declared.embedding_certs = vec![(0x7f03_0004, vec!["cd".into(), "ab".into(), "CD".into()])];
+        assert_eq!(
+            read(&manifest, list.clone()),
+            None,
+            "a list that could not be read"
+        );
+        manifest.declared.embedding_certs =
+            vec![(0x7f03_0004, vec!["cd".into(), "ab".into(), "CD".into()])];
         assert_eq!(read(&manifest, list), Some(vec!["AB".into(), "CD".into()]));
     }
 }

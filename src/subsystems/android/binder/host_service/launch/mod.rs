@@ -1,17 +1,17 @@
 //! Shell client that opens an app through the exact Android 15 profile.
 //! No package installation, user selection, component parsing or file access.
-use crate::core::constants::android::intent as intent_keys;
-use crate::core::constants::android::identity::SHELL_PACKAGE;
 use super::*;
 use crate::android::binder::FixturePrincipal;
+use crate::core::constants::android::identity::SHELL_PACKAGE;
+use crate::core::constants::android::intent as intent_keys;
 use std::io::Write as _;
 use std::{io::Read, os::unix::net::UnixStream};
 #[cfg(feature = "counter-audit")]
 mod fault;
 mod info;
+use crate::core::constants::android::binder::INTERFACE as DESCRIPTOR;
 use crate::core::constants::android::interfaces::ACTIVITY_MANAGER as AM;
 use crate::core::constants::android::interfaces::PACKAGE_MANAGER as PM;
-use crate::core::constants::android::binder::INTERFACE as DESCRIPTOR;
 const DENIED: ErrorKind = ErrorKind::PermissionDenied;
 const BAD: ErrorKind = ErrorKind::InvalidData;
 
@@ -19,7 +19,7 @@ fn endpoint<'a>(client: &'a HostService, name: &str, expected: &str) -> io::Resu
     // The two registrations have already been queued by SystemServer.
     // This profile accepts only the immediate result of waitForService's
     // initial getService. A missing proxy aborts the launch.
-    const GET_SERVICE: u32 = 1;
+    use crate::core::constants::android::binder::GET_SERVICE;
     let handle = client.lookup_with(name, GET_SERVICE)?;
     let bytes = call(client, &handle, DESCRIPTOR, Writer::default())?;
     descriptor(&bytes, expected)?;

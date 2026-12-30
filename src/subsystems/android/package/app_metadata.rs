@@ -2,8 +2,7 @@
 use super::*;
 use crate::android::package::parcel_info::{MetaData, MetaValue};
 
-const VALUE: AndroidAttr = attr("value", 0x0101_0024);
-const RESOURCE: AndroidAttr = attr("resource", 0x0101_0025);
+use crate::core::constants::android::manifest::{RESOURCE, VALUE};
 
 /// The Bundle of the declared `<meta-data>`, `None` without declarations.
 /// A resource wins over a value, and a repeated key keeps its last value.

@@ -5,7 +5,8 @@ import zlib
 
 from .account_choice import part
 from .allocations import FRESH_COUNTER
-from .selecao import PACKAGE, ROOT, function, pilot
+from .selecao import PACKAGE, ROOT, function
+from .constant_modules import pilot
 
 
 def source(name):
@@ -29,8 +30,8 @@ use std::sync::Arc;
            "#[derive(Clone, Debug)]\npub(super) enum Event") + r"""
 }
 use axml::{Attribute,Value};
-""" + next(s for s in manifest.splitlines() if s.startswith("const ANDROID_NS:")) + r"""
-#[derive(Clone,Copy)]struct AndroidAttr{name:&'static str,id:u32}
+""" + "use crate::core::constants::android::resources::ANDROID_NS;" + r"""
+use crate::core::constants::android::manifest::AndroidAttr;
 const fn attr(name:&'static str,id:u32)->AndroidAttr{AndroidAttr{name,id}}
 const NAME:AndroidAttr=attr("name",0x01010003);
 fn input(id:u32,value:Value)->Attribute{
@@ -150,7 +151,7 @@ mod android{pub mod binder{pub mod bundle{pub const MAX_ENTRIES:i32=512;}}}
 #[derive(Debug,PartialEq)]enum MetaValue{Integer(i32),String(String),Boolean(bool),Float(u32)}
 type MetaData=Option<Box<[(String,MetaValue)]>>;
 mod metadata{use super::*;
-""" + "const VALUE:" + source("app_metadata").split("const VALUE:",1)[1] + r"""
+""" + "use crate::core::constants::android::manifest::" + source("app_metadata").split("use crate::core::constants::android::manifest::",1)[1] + r"""
 }
 fn main(){
  let row=|n:&str,id:u32|vec![input(NAME.id,Value::Str(n.into())),input(0x01010025,Value::Reference(id)),input(0x01010024,Value::Other)];
@@ -288,7 +289,7 @@ fn main(){
 
     def test_filters(self):
         body=source("intent_filter")
-        pilot(attributes() + "\nmod filters{use super::*;\n"+body[body.index("const MIME_TYPE:"):] + r"""
+        pilot(attributes() + "\nmod filters{use super::*;use crate::core::constants::android::intent::CATEGORY_DEFAULT;\n"+body[body.index("use crate::core::constants::android::manifest::"):] + r"""
 }
 fn main(){
  use filters::{Wanted,ActivityFilter};

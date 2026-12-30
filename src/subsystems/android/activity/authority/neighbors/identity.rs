@@ -3,8 +3,8 @@
 use super::*;
 use crate::android::facades::{APP_OPS_NODE, PERMISSION_CHECKER, PERMISSION_CHECKER_NODE};
 
+use crate::core::constants::android::binder::APP_OPS_CHECK_PACKAGE as CHECK_PACKAGE;
 use crate::core::constants::android::interfaces::APP_OPS;
-const CHECK_PACKAGE: u32 = 15;
 const CHECK_PERMISSION: u32 = 1;
 /// `PermissionChecker.PERMISSION_GRANTED` and `PERMISSION_HARD_DENIED`.
 const GRANTED: i32 = 0;

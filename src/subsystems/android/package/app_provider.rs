@@ -9,17 +9,23 @@ use crate::android::package::{
     manifest::{EXPORTED, ProviderDeclaration},
 };
 
-const AUTHORITIES: AndroidAttr = attr("authorities", 0x0101_0018);
-const GRANT_URI_PERMISSIONS: AndroidAttr = attr("grantUriPermissions", 0x0101_001b);
-const READ_PERMISSION: AndroidAttr = attr("readPermission", 0x0101_0007);
-const WRITE_PERMISSION: AndroidAttr = attr("writePermission", 0x0101_0008);
-const MULTIPROCESS: AndroidAttr = attr("multiprocess", 0x0101_0013);
-const SYNCABLE: AndroidAttr = attr("syncable", 0x0101_0019);
-const INIT_ORDER: AndroidAttr = attr("initOrder", 0x0101_001a);
+use crate::core::constants::android::manifest::{
+    AUTHORITIES, GRANT_URI_PERMISSIONS, INIT_ORDER, MULTIPROCESS, READ_PERMISSION, SYNCABLE,
+    WRITE_PERMISSION,
+};
 const PATHS: [(AndroidAttr, i32); 3] = [
-    (attr("path", 0x0101_002a), PathPattern::LITERAL),
-    (attr("pathPrefix", 0x0101_002b), PathPattern::PREFIX),
-    (attr("pathPattern", 0x0101_002c), PathPattern::SIMPLE_GLOB),
+    (
+        crate::core::constants::android::manifest::PATH,
+        PathPattern::LITERAL,
+    ),
+    (
+        crate::core::constants::android::manifest::PATH_PREFIX,
+        PathPattern::PREFIX,
+    ),
+    (
+        crate::core::constants::android::manifest::PATH_PATTERN,
+        PathPattern::SIMPLE_GLOB,
+    ),
 ];
 pub(crate) const GET_URI_PERMISSION_PATTERNS: i64 = 0x800;
 
@@ -29,15 +35,13 @@ pub(crate) fn provider_info(
     class: &str,
     flags: i64,
 ) -> io::Result<Option<ProviderInfo>> {
-    let mut matches = declarations(manifest)?
-        .iter()
-        .filter(|declaration| {
-            let provider = Element {
-                tag: "provider",
-                attributes: &declaration.attributes,
-            };
-            matches!(provider.is_class(&manifest.package, class), Ok(true))
-        });
+    let mut matches = declarations(manifest)?.iter().filter(|declaration| {
+        let provider = Element {
+            tag: "provider",
+            attributes: &declaration.attributes,
+        };
+        matches!(provider.is_class(&manifest.package, class), Ok(true))
+    });
     match (matches.next(), matches.next()) {
         (Some(declaration), None) => project(manifest, app, declaration, flags),
         _ => Err(unsupported("provider absent or declared twice")),

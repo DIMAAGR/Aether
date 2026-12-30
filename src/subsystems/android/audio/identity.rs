@@ -10,7 +10,7 @@ pub(super) const ALLOCATE: u32 = 35;
 pub(super) const ACQUIRE: u32 = 36;
 pub(super) const RELEASE: u32 = 37;
 use crate::core::constants::android::binder::PERMISSION_DENIED;
-const BAD_VALUE: i32 = -22;
+use crate::core::constants::android::status::BAD_VALUE;
 const ID_STRIDE: u32 = 8;
 const RESERVED_BASE: u32 = !(ID_STRIDE - 1);
 

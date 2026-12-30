@@ -13,3 +13,7 @@ pub(crate) const INTERFACE_HASH: u32 = 0x00ff_fffe;
 
 /// Status nativo retornado pelos serviços Binder.
 pub(crate) const PERMISSION_DENIED: i32 = -1;
+pub(crate) const RETAIN: u8 = 2;
+pub(crate) const RELEASE: u8 = 3;
+pub(crate) const GET_SERVICE: u32 = 1;
+pub(crate) const APP_OPS_CHECK_PACKAGE: u32 = 15;

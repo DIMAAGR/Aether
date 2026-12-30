@@ -1,17 +1,16 @@
 //! `PackageInfoUtils.generateServiceInfo` for a service of the caller's own
 //! package, and the `ActivityInfo` of a receiver. Nothing runs from here.
-use crate::core::constants::android::intent as intent_keys;
 use super::super::manifest::{ServiceDeclaration, ServiceFilter};
 use super::super::parcel_info::{ActivityInfo, ComponentInfo, MetaValue, ServiceInfo};
 use super::launcher::{VISIBLE_TO_INSTANT_APPS, check_attributes, label};
 use super::*;
+use crate::core::constants::android::intent as intent_keys;
 use std::cmp::Reverse;
 
 use crate::android::package::manifest::EXPORTED;
-const FOREGROUND_SERVICE_TYPE: AndroidAttr = attr("foregroundServiceType", 0x0101_0599);
-const STOP_WITH_TASK: AndroidAttr = attr("stopWithTask", 0x0101_036a);
-pub(super) const DIRECT_BOOT_AWARE: AndroidAttr = attr("directBootAware", 0x0101_0505);
-const SINGLE_USER: AndroidAttr = attr("singleUser", 0x0101_03bf);
+pub(super) use crate::core::constants::android::manifest::DIRECT_BOOT_AWARE;
+use crate::core::constants::android::manifest::SINGLE_USER;
+use crate::core::constants::android::manifest::{FOREGROUND_SERVICE_TYPE, STOP_WITH_TASK};
 /// `ServiceInfo.FLAG_STOP_WITH_TASK`.
 const FLAG_STOP_WITH_TASK: i32 = 1;
 /// The same bits in `ActivityInfo`, for a receiver, and in `ServiceInfo`.
@@ -235,18 +234,16 @@ pub(crate) fn offered_with_libraries(
     class: &str,
     libraries: Option<&AbsentOptionalLibraries>,
 ) -> io::Result<Option<Offer>> {
-    Ok(
-        service_info(
-            manifest,
-            foreign_with_libraries(manifest, 10_000, libraries)?,
-            class,
-            0,
-        )?
-        .map(|info| Offer {
-            exported: info.component.exported,
-            permission: info.permission,
-        }),
-    )
+    Ok(service_info(
+        manifest,
+        foreign_with_libraries(manifest, 10_000, libraries)?,
+        class,
+        0,
+    )?
+    .map(|info| Offer {
+        exported: info.component.exported,
+        permission: info.permission,
+    }))
 }
 
 /// The same for an Activity that this manifest declares once and enabled.
@@ -291,8 +288,8 @@ fn accepting<'a>(
             tag,
             attributes: &declaration.attributes,
         };
-        let class = class_name(package, element.string(NAME)?)
-            .ok_or_else(|| invalid("component name"))?;
+        let class =
+            class_name(package, element.string(NAME)?).ok_or_else(|| invalid("component name"))?;
         let order = declaration.filters.iter().map(|f| f.order).max();
         found.push((order.unwrap_or(0).max(0), class, filter));
     }
@@ -302,7 +299,9 @@ fn accepting<'a>(
     found.sort_by_key(|(order, _, filter)| {
         (Reverse(filter.priority), !default(filter), Reverse(*order))
     });
-    Ok((found.into_iter()).map(|(_, class, filter)| (class, filter)).collect())
+    Ok((found.into_iter())
+        .map(|(_, class, filter)| (class, filter))
+        .collect())
 }
 
 pub(in super::super) fn matching_services<'a>(
@@ -320,7 +319,13 @@ pub(in super::super) fn matching_receivers<'a>(
     categories: &[String],
 ) -> io::Result<Vec<(String, &'a ServiceFilter)>> {
     let declared = &manifest.declared.private_receivers;
-    accepting(&manifest.package, "receiver", declared, Some(action), categories)
+    accepting(
+        &manifest.package,
+        "receiver",
+        declared,
+        Some(action),
+        categories,
+    )
 }
 
 /// The classes of [`matching_services`].
@@ -347,7 +352,10 @@ pub(crate) fn accepting_receivers(
 
 /// The enabled services that answer the action `name` and point to a resource
 /// with metadata of that same name, as `RegisteredServicesCache` looks for them.
-pub(crate) fn described_services(manifest: &Manifest, name: &str) -> io::Result<Vec<(String, u32)>> {
+pub(crate) fn described_services(
+    manifest: &Manifest,
+    name: &str,
+) -> io::Result<Vec<(String, u32)>> {
     let mut found = Vec::new();
     for declaration in &manifest.declared.private_services {
         if !declaration.accepts(Some(name), &[]) {

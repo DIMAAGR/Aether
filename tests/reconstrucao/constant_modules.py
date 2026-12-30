@@ -6,7 +6,7 @@ CONSTANTS = ROOT / "src/core/constants/mod.rs"
 CORE = f'mod core {{ #[path="{CONSTANTS}"] pub mod constants; }}\n'
 
 
-def pilot(body, setup=lambda directory: None):
+def pilot(body, setup=lambda directory: None, *, features=()):
     imports = CORE
     for alias, module in (
         ("probe_ids", "android::probe"),
@@ -21,4 +21,4 @@ def pilot(body, setup=lambda directory: None):
     ):
         if alias + "::" in body and f" as {alias};" not in body:
             imports += f"use crate::core::constants::{module} as {alias};\n"
-    compile_pilot(imports + body, setup, features=("keystore",))
+    compile_pilot(imports + body, setup, features=("keystore", *features))

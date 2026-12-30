@@ -4,7 +4,8 @@ import unittest
 from .account_choice import part
 from .package_calls import source
 from .allocations import FRESH_COUNTER
-from .selecao import PACKAGE, ROOT, function, pilot
+from .selecao import PACKAGE, ROOT, function
+from .constant_modules import pilot
 
 
 def region(text, start, stop):
@@ -26,8 +27,8 @@ use std::sync::Arc;
            "#[derive(Clone, Debug)]\npub(super) enum Event") + r"""
 }
 use axml::{Attribute,Value};
-""" + next(s for s in manifest.splitlines() if s.startswith("const ANDROID_NS:")) + r"""
-#[derive(Clone,Copy)]struct AndroidAttr{name:&'static str,id:u32}
+""" + "use crate::core::constants::android::resources::ANDROID_NS;" + r"""
+use crate::core::constants::android::manifest::AndroidAttr;
 const fn attr(name:&'static str,id:u32)->AndroidAttr{AndroidAttr{name,id}}
 const NAME:AndroidAttr=attr("name",0x01010003);
 fn invalid(msg:impl Into<String>)->io::Error{io::Error::new(io::ErrorKind::InvalidData,msg.into())}
@@ -63,8 +64,7 @@ fn make(names:&[(&str,&str)])->Manifest{
 
 def providers():
     code = source("app_provider")
-    consts = "\n".join(l for l in code.splitlines()
-                       if l.startswith(("const AUTHORITIES:", "const SYNCABLE:")))
+    consts = "use crate::core::constants::android::manifest::{AUTHORITIES, SYNCABLE};"
     methods = part(code, "impl Manifest {", "\n}") + "\n}\n" if "\nimpl Manifest {" in code else ""
     return elements() + consts + PROVIDERS + methods + "\n".join(function(code, n) for n in (
         "provider_info", "provider_classes", "provider_class", "shares", "declarations", "declared_name"))

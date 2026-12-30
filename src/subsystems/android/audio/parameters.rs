@@ -14,7 +14,7 @@ pub(super) const SET_MIC_MUTE: u32 = 18;
 pub(super) const GET_MIC_MUTE: u32 = 19;
 pub(super) const SET_PARAMETERS: u32 = 21;
 use crate::core::constants::android::binder::PERMISSION_DENIED;
-const BAD_VALUE: i32 = -22;
+use crate::core::constants::android::status::BAD_VALUE;
 const NO_INIT: i32 = -19;
 
 // AudioFlingerServerAdapter uses Status::fromStatusT. Errors are sent as

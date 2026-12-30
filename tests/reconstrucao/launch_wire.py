@@ -3,7 +3,8 @@ import struct
 import unittest
 
 from .allocations import FRESH_COUNTER
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 BINDER = ROOT / "src/subsystems/android/binder"
 HERE = BINDER / "host_service/launch"
@@ -44,8 +45,10 @@ mod wire {
 """ + w + r"""
 }
 use wire::{Reader,Writer};
+use crate::core::constants::android::identity::SHELL_PACKAGE;
+use crate::core::constants::android::intent as intent_keys;
 use std::{io::{self,Read,Write as _,ErrorKind}, time::Instant};
-""" + s[s.index("const PM:"):s.index("fn endpoint")]
+""" + s[s.index("use crate::core::constants::android::binder::INTERFACE as DESCRIPTOR;"):s.index("fn endpoint")]
 
 
 class LaunchWire(unittest.TestCase):
@@ -123,7 +126,7 @@ pub fn exercise(){
 }
 }
 fn main(){fault::exercise()}
-""")
+""", features=("counter-audit",))
 
     # Protect successful release and error propagation from a broken sink.
     def test_diagnostic(self):

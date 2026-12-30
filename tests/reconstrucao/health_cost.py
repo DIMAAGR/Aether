@@ -1,7 +1,8 @@
 """R165-09 local operation counts. No wall clock, host power or live journal."""
 import unittest
 
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 
 def insert_after(source, anchor, line):
@@ -17,7 +18,6 @@ def instrument(extra):
     fixture = (android / "health/reconstrucao_health.rs").read_text()
     power = (ROOT / "src/platforms/macos/power_source.rs").read_text()
     trace = (ROOT / "src/core/app/activity/gate_trace.rs").read_text()
-    parcel = (android / "binder/parcel/mod.rs").read_text()
 
     # Omit only process setup and registration. Both paths use the real
     # Service implementations, including death handling, dispatch and trim.
@@ -37,7 +37,7 @@ def instrument(extra):
         "mod platforms { pub mod power_source {\n"
         + power[power.index("#[derive(Clone, Debug, Default, PartialEq)]"):power.index("impl PowerSource")]
         + "}}\nmod subsystems { pub mod android { pub mod binder {\n"
-        + next(s for s in parcel.splitlines() if "const TYPE_FD:" in s)
+        + "pub(crate) use crate::core::constants::android::binder::TYPE_FD;"
         + "\npub mod wire {\n" + (android / "binder/wire.rs").read_text()
         + "\n}}}}\nmod info {\n" + (android / "health/info.rs").read_text()
         + "\n}\nmod inspection {\n" + observer + "\n}\n"
@@ -51,6 +51,8 @@ use platforms::power_source::PowerSource;
 use subsystems::android::binder::wire::{Reader,Writer};
 use inspection::{Observation,Observed};
 use info::write_info;
+use crate::core::constants::android::binder::{INTERFACE, PING};
+use crate::core::constants::android::parcel::{EX_BAD_PARCELABLE, EX_ILLEGAL_ARGUMENT, EX_SECURITY, EX_SERVICE_SPECIFIC, EX_UNSUPPORTED_OPERATION};
 
 struct Call<'a> {
     node:u64, pid:i32, security_context:&'a [u8], code:u32, uid:u32,

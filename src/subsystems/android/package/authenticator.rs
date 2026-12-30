@@ -10,7 +10,7 @@ use super::{
     DEVICE_SDK, Manifest, app_info,
     axml::{self, Event, Value},
     locale_config,
-    manifest::{AndroidAttr, find},
+    manifest::find,
     resource_table,
 };
 use std::io::{self, ErrorKind::InvalidData};
@@ -20,15 +20,9 @@ const ROOT: &str = "account-authenticator";
 
 const MAX_XML: u64 = 64 * KIB;
 
-const fn attr(name: &'static str, id: u32) -> AndroidAttr {
-    AndroidAttr { name, id }
-}
-const LABEL: AndroidAttr = attr("label", 0x0101_0001);
-const ICON: AndroidAttr = attr("icon", 0x0101_0002);
-const ACCOUNT_TYPE: AndroidAttr = attr("accountType", 0x0101_028f);
-const SMALL_ICON: AndroidAttr = attr("smallIcon", 0x0101_029e);
-const PREFERENCES: AndroidAttr = attr("accountPreferences", 0x0101_029f);
-const CUSTOM_TOKENS: AndroidAttr = attr("customTokens", 0x0101_033b);
+use crate::core::constants::android::manifest::{
+    ACCOUNT_TYPE, CUSTOM_TOKENS, ICON, LABEL, PREFERENCES, SMALL_ICON,
+};
 
 /// `AuthenticatorDescription`, and the service that answers for it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -129,6 +123,7 @@ const _: () = assert!(DEVICE_SDK == 35, "the attributes are those of r1");
 mod tests {
     use super::*;
     use crate::android::package::axml::Attribute;
+    use crate::core::constants::android::manifest::AndroidAttr;
 
     fn root(values: &[(AndroidAttr, Value)]) -> Vec<Event> {
         let attributes = (values.iter())

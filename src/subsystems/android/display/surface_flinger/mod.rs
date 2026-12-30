@@ -80,7 +80,7 @@ const MAX_LISTENERS: usize = 32;
 const PRODUCER_DEATH: u64 = 2 << 32;
 const TUNNEL_DEATH: u64 = 1 << 32;
 
-const NAME_NOT_FOUND: i32 = -2;
+use crate::core::constants::android::status::NAME_NOT_FOUND;
 
 enum WindowSlot<'a> {
     Reserved {

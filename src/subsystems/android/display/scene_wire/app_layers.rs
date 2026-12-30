@@ -10,7 +10,7 @@ const BUFFER_TRANSFORM: u64 = 1 << 18;
 const INVERSE_TRANSFORM: u64 = 1 << 19;
 const BUFFER: u64 = 1 << 21;
 const API: u64 = 1 << 26;
-const DESTINATION: u64 = 1 << 32;
+use crate::core::constants::android::window::LAYER_DESTINATION as DESTINATION;
 const AUTO_REFRESH: u64 = 1 << 44;
 /// Hints that change no pixel on one fixed-rate SDR display: transparent
 /// region, dataspace, HDR metadata, damage, frame rates, transform hint,

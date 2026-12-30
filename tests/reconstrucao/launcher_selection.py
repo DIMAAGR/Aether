@@ -3,13 +3,14 @@ import re
 import unittest
 
 from .package_snapshots import app_types, part, source
-from .selecao import function, pilot
+from .selecao import function
+from .constant_modules import pilot
 
 
 def assembly():
     launcher = source("launcher")
-    attrs = part(launcher, "const PARENT_ACTIVITY:", "/// Keys that change")
-    attrs = re.sub("^const (ALLOW_TASK_REPARENTING|UI_OPTIONS):.*$", "", attrs, flags=re.M)
+    attrs = part(launcher, "pub(super) use crate::core::constants::android::manifest::", "/// Keys that change")
+    attrs = attrs.replace("ALLOW_TASK_REPARENTING,", "", 1).replace("UI_OPTIONS,", "", 1)
     eligibility = source("launcher/eligibility").replace("pub(super) fn ", "fn ")
     checks = eligibility[eligibility.index("fn check_activity("):]
     return (app_types() + attrs.replace("pub(super) ", "")

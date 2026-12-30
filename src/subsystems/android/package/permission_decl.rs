@@ -10,65 +10,23 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
-use crate::core::constants::android::permission as permission_names;
 use super::{
     DEVICE_SDK, Manifest,
     axml::{Attribute, Value},
     manifest::{AndroidAttr, find, unknown_feature_flag},
     system_config::{SplitPermission, SystemFeatures},
 };
+use crate::core::constants::android::permission as permission_names;
 use std::io::{self, ErrorKind};
 
-const NAME: AndroidAttr = AndroidAttr {
-    name: "name",
-    id: 0x0101_0003,
-};
-const PROTECTION_LEVEL: AndroidAttr = AndroidAttr {
-    name: "protectionLevel",
-    id: 0x0101_0009,
-};
-const MIN_SDK: AndroidAttr = AndroidAttr {
-    name: "minSdkVersion",
-    id: 0x0101_020c,
-};
-const MAX_SDK: AndroidAttr = AndroidAttr {
-    name: "maxSdkVersion",
-    id: 0x0101_0271,
-};
-const REQUIRED_FEATURE: AndroidAttr = AndroidAttr {
-    name: "requiredFeature",
-    id: 0x0101_0554,
-};
-const REQUIRED_NOT_FEATURE: AndroidAttr = AndroidAttr {
-    name: "requiredNotFeature",
-    id: 0x0101_0555,
-};
-const USES_PERMISSION_FLAGS: AndroidAttr = AndroidAttr {
-    name: "usesPermissionFlags",
-    id: 0x0101_0644,
+use crate::core::constants::android::manifest::{
+    MAX_SDK, MIN_SDK, NAME, PROTECTION_LEVEL, REQUIRED_FEATURE, REQUIRED_NOT_FEATURE,
+    USES_PERMISSION_FLAGS,
 };
 
-const LABEL: AndroidAttr = AndroidAttr {
-    name: "label",
-    id: 0x0101_0001,
-};
-const DESCRIPTION: AndroidAttr = AndroidAttr {
-    name: "description",
-    id: 0x0101_0020,
-};
-const GROUP: AndroidAttr = AndroidAttr {
-    name: "permissionGroup",
-    id: 0x0101_000a,
-};
-const FLAGS: AndroidAttr = AndroidAttr {
-    name: "permissionFlags",
-    id: 0x0101_03c7,
-};
 /// Not public: only the package of the platform uses it.
-const BACKGROUND: AndroidAttr = AndroidAttr {
-    name: "backgroundPermission",
-    id: 0x0112_0019,
-};
+use crate::core::constants::android::manifest::BACKGROUND;
+use crate::core::constants::android::manifest::{DESCRIPTION, FLAGS, GROUP, LABEL};
 /// What a permission may have besides its name and level. The rest of the
 /// styleable, all pictures and `request`, nobody here has declared.
 const MODELLED: [&str; 10] = [
@@ -414,10 +372,16 @@ pub(crate) fn test_private_provider(manifest: &mut Manifest, authority: &str) {
         value: Value::Str(value.into()),
     };
     manifest.providers += 1;
-    manifest.declared.private_providers.push(super::manifest::ProviderDeclaration {
-        attributes: vec![attr("name", ".PrivateProvider"), attr("authorities", authority)],
-        ..Default::default()
-    });
+    manifest
+        .declared
+        .private_providers
+        .push(super::manifest::ProviderDeclaration {
+            attributes: vec![
+                attr("name", ".PrivateProvider"),
+                attr("authorities", authority),
+            ],
+            ..Default::default()
+        });
 }
 
 /// A provider for other apps or with URI grants, in the process it names.
@@ -738,12 +702,21 @@ mod tests {
             definitions(&m).unwrap().remove(0).described
         };
         let system = read("android", &whole);
-        assert_eq!((system.label_res, system.description_res), (0x0104_0001, 0x0104_0002));
+        assert_eq!(
+            (system.label_res, system.description_res),
+            (0x0104_0001, 0x0104_0002)
+        );
         assert_eq!(system.group.as_deref(), Some("a.G"));
-        assert_eq!((system.background.as_deref(), system.flags), (Some("a.B"), 0b0110));
+        assert_eq!(
+            (system.background.as_deref(), system.flags),
+            (Some("a.B"), 0b0110)
+        );
         // Neither a background permission nor a restriction is for an app.
         let app = read("dev.app", &whole);
-        assert_eq!((app.background, app.flags, app.unknown), (None, 0b0010, None));
+        assert_eq!(
+            (app.background, app.flags, app.unknown),
+            (None, 0b0010, None)
+        );
         let mut literal = vec![named("a.P"), attribute("label", Value::Str("Text".into()))];
         assert_eq!(read("dev.app", &literal).label.as_deref(), Some("Text"));
         let mut mistaken = attribute("android.label", Value::Str("Text".into()));
@@ -751,7 +724,10 @@ mod tests {
         literal.push(mistaken);
         assert_eq!(read("dev.app", &literal).unknown, None);
         literal.push(attribute("request", Value::Reference(1)));
-        assert_eq!(read("dev.app", &literal).unknown.as_deref(), Some("request"));
+        assert_eq!(
+            read("dev.app", &literal).unknown.as_deref(),
+            Some("request")
+        );
     }
 
     #[test]

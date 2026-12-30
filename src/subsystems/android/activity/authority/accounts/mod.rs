@@ -68,7 +68,7 @@ const ERROR_CODE: &str = "errorCode";
 const ERROR_MESSAGE: &str = "errorMessage";
 const LAST_AUTHENTICATED: &str = "lastAuthenticatedTime";
 
-const BIND_AUTO_CREATE: i64 = 1;
+use crate::core::constants::android::activity::BIND_AUTO_CREATE;
 
 /// What an app asked of an authenticator.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
