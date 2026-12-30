@@ -229,7 +229,7 @@ fn publish_inventory(
 pub(super) fn install_properties(
     logs: &Path,
 ) -> io::Result<crate::android::properties::PropertyReader> {
-    let root = files::open_directory(&package_cache::directory(logs)?, b"session")?;
+    let root = package_cache::session(logs)?;
     let mut manifest =
         files::open_for_append(&root, session_files::MANIFEST_NAME.as_bytes(), true)?;
     build_properties(&root, &mut manifest)?;
@@ -237,7 +237,7 @@ pub(super) fn install_properties(
 }
 
 pub(super) fn direct(logs: &Path) -> io::Result<()> {
-    let root = files::open_directory(&package_cache::directory(logs)?, b"session")?;
+    let root = package_cache::session(logs)?;
     let mut manifest =
         files::open_for_append(&root, session_files::MANIFEST_NAME.as_bytes(), true)?;
     build_properties(&root, &mut manifest)?;
@@ -290,7 +290,7 @@ fn managed_framework() -> io::Result<String> {
 }
 
 pub(super) fn stage(logs: &Path, phase: &Phase) -> io::Result<File> {
-    let root = files::open_directory(&package_cache::directory(logs)?, b"session")?;
+    let root = package_cache::session(logs)?;
     let mut manifest =
         files::open_for_append(&root, session_files::MANIFEST_NAME.as_bytes(), true)?;
     properties(&root, &mut manifest, !matches!(phase, Phase::Install))?;

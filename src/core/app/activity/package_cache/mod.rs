@@ -244,7 +244,8 @@ pub(super) struct Pending {
     packages: Vec<Package>,
 }
 
-fn session(logs: &Path) -> io::Result<File> {
+/// Open the system snapshot relative to the pinned log directory.
+pub(super) fn session(logs: &Path) -> io::Result<File> {
     private_files::open_directory(&directory(logs)?, b"session")
 }
 

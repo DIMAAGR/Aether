@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+30/12/2026 · Plano Core 333–338. Na preparação do produto, consolidar cinco aberturas idênticas em `package_cache::session` (boot_files, snapshot e system_profile/staging). Manter o descritor pai e a abertura relativa sem seguir links. R241-SESSION1 exige seleção de session em vez de app-session, rejeição de links no pai e no filho e estabilidade do descritor após troca do nome. Preservar caminhos com pai já aberto, scratch e contratos distintos de provisionamento. Reverter as chamadas e a visibilidade juntas se houver divergência.
+
 30/12/2026 · [Segunda onda, Core 329–332](../docs/research/reconstrucao/core_onda2.md#candidata-230-e-instalação-pendente). Quatro métodos revistos, seleção de diretórios e validação de nome compartilhadas. Próximo método `install_visual`.
 
 30/12 · [Core 319–328](../docs/research/reconstrucao/core_onda2.md#abertura-visual-e-presença-de-registros). Digest emprestado e consulta compartilhada de presença em 2b67a380. QuickCore exibiu o primeiro quadro de org.fossify.math na release local recompilada na árvore principal.
