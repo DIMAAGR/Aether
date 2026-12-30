@@ -29,7 +29,8 @@ pub(super) fn answers(code: u32) -> bool {
 /// What an app may take: r1 keeps `getStorageLowBytes` free, 5% of the volume
 /// and at most 500 MiB. Without quota there is no cache to clear.
 fn allocatable(space: &private_files::Space) -> u64 {
-    let low = (space.blocks.saturating_mul(space.block) / 20).min(500 << 20);
+    let low = (space.blocks.saturating_mul(space.block) / 20)
+        .min(500 * crate::core::constants::units::MIB);
     (space.available.saturating_mul(space.block)).saturating_sub(low)
 }
 

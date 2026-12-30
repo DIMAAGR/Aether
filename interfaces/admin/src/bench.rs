@@ -14,7 +14,7 @@ use std::{
 
 pub const STORE: &str = "target/dashboard/bench";
 const HEADER: &str = "# aether-studio bench ";
-const SIZE: u64 = 8 << 20;
+const SIZE: u64 = 8 * crate::units::MIB;
 
 /// Printed names of the phases, in order, and the ones interfaces show.
 pub const PHASES: [(&str, &str); 9] = [
@@ -158,7 +158,7 @@ fn process(l: &str) -> Option<(String, u64)> {
     let idle = w.nth(2)?;
     let (_, name) = l.rsplit_once("  ")?;
     let mib: f64 = idle.parse().ok()?;
-    Some((clean(name.trim()), (mib * 1_048_576.) as u64))
+    Some((clean(name.trim()), (mib * crate::units::MIB as f64) as u64))
 }
 
 fn refusal(l: &str) -> bool {

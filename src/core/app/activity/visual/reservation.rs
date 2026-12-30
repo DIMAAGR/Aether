@@ -201,7 +201,11 @@ pub(super) fn open_with_preverified(
 /// QuickCore prepares a volume without the settings only SystemServer writes.
 /// Refuse it here, before any process, and leave the data as it is.
 pub(super) fn android_state(user: &File) -> io::Result<()> {
-    match private_files::read_object(user, storage_paths::SYSTEM_SETTINGS.as_bytes(), 1 << 20) {
+    match private_files::read_object(
+        user,
+        storage_paths::SYSTEM_SETTINGS.as_bytes(),
+        storage_paths::MAX_SETTINGS_XML,
+    ) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "os dados deste app foram preparados pelo QuickCore. Abra com --regime quickcore, ou use --ephemeral para testar outro regime",

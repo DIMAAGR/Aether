@@ -7,7 +7,7 @@ use std::{
     path::Path,
 };
 
-pub const MAX_INPUT: u64 = 64 << 20;
+pub const MAX_INPUT: u64 = 64 * crate::units::MIB;
 const ROW_LIMIT: usize = 65_536;
 const INVALID: io::ErrorKind = io::ErrorKind::InvalidData;
 

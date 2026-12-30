@@ -40,7 +40,7 @@ const MAX_ENTRY_SIZE:u64=64<<20;
 const MAX_MANIFEST_SIZE:u64=4<<20;
 static READS:AtomicUsize=AtomicUsize::new(0);
 static LOOKUPS:AtomicUsize=AtomicUsize::new(0);
-use crate::core::constants::android::apk::{MANIFEST_ENTRY, RESOURCES_ENTRY};
+use crate::core::constants::android::apk::{self as apk_limits, MANIFEST_ENTRY, RESOURCES_ENTRY};
 use crate::core::constants::android::manifest::{ICON, LABEL};
 mod shared { pub mod codecs {
     pub mod binary {pub mod little_endian{

@@ -318,7 +318,7 @@ fn paths(source: &Source<'_>, events: &[Event], svg: &mut String) -> io::Result<
             Event::End { name } if matches!(name.as_str(), "path" | "vector") => {}
             _ => return Err(InvalidData.into()),
         }
-        if svg.len() - start > 256 << 10 {
+        if svg.len() - start > super::super::apk_limits::MAX_VECTOR_SVG {
             return Err(InvalidData.into());
         }
     }

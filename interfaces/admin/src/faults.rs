@@ -14,7 +14,7 @@ use std::{
 };
 
 /// Bytes read from the start of each log. The first failure is the useful one.
-const LIMIT: u64 = 16 << 20;
+const LIMIT: u64 = 16 * crate::units::MIB;
 /// Records kept per session and kind of failure.
 const EACH: usize = 64;
 

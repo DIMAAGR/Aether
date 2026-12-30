@@ -9,3 +9,7 @@ pub(crate) const PREVIEW_STDERR: &str = "preview.stderr";
 pub(crate) const PREVIEW_STDOUT: &str = "preview.stdout";
 pub(crate) const REGIME: &str = "regime.json";
 pub(crate) const STARTUP: &str = "startup.txt";
+
+/// A leitura termina quando uma linha atinge o limite, incluindo o delimitador.
+pub(crate) const LINE_LIMIT: usize = super::units::MIB as usize;
+pub(crate) const GUEST_READ_LIMIT: u64 = 32 * super::units::MIB;

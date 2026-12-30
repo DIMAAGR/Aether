@@ -1,11 +1,13 @@
 //! Readable units. Interfaces share these so a value reads the same in both.
+use crate::units::{GIB, KIB, MIB};
+
 pub fn bytes(n: u64) -> String {
     let v = n as f64;
     match n {
-        0..1_024 => format!("{n} B"),
-        1_024..1_048_576 => format!("{:.0} KB", v / 1024.),
-        1_048_576..1_073_741_824 => format!("{:.0} MB", v / 1_048_576.),
-        _ => format!("{:.1} GB", v / 1_073_741_824.),
+        0..KIB => format!("{n} B"),
+        KIB..MIB => format!("{:.0} KB", v / KIB as f64),
+        MIB..GIB => format!("{:.0} MB", v / MIB as f64),
+        _ => format!("{:.1} GB", v / GIB as f64),
     }
 }
 pub fn millis(ms: f64) -> String {
@@ -81,6 +83,20 @@ pub fn date(at: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn byte_labels_change_at_binary_boundaries() {
+        for (n, label) in [
+            (1_023, "1023 B"),
+            (1_024, "1 KB"),
+            (1_048_575, "1024 KB"),
+            (1_048_576, "1 MB"),
+            (1_073_741_823, "1024 MB"),
+            (1_073_741_824, "1.0 GB"),
+        ] {
+            assert_eq!(bytes(n), label);
+        }
+    }
     #[test]
     fn units() {
         assert_eq!(bytes(512), "512 B");

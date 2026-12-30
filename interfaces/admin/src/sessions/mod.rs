@@ -144,7 +144,7 @@ pub(crate) const BROKER_LOGS: [&str; 2] = ["authority.stderr", "manager.stderr"]
 
 impl FileVersion {
     fn eligible(meta: &fs::Metadata) -> bool {
-        meta.is_file() && meta.len() <= 8 << 20
+        meta.is_file() && meta.len() <= 8 * crate::units::MIB
     }
 
     fn journal(meta: &fs::Metadata) -> Option<Self> {
@@ -452,7 +452,7 @@ impl Details {
             return Some(value);
         }
         self.broker
-            .prefix(dir.join("authority.stderr"), 1 << 20, |bytes| {
+            .prefix(dir.join("authority.stderr"), crate::units::MIB, |bytes| {
                 role(&String::from_utf8_lossy(bytes))
             })
     }
@@ -1015,7 +1015,7 @@ pub fn logs(session: &Session, limit: usize) -> Vec<Line> {
 }
 
 /// Bytes of a file that can hold the lines an interface keeps.
-const WINDOW: u64 = 1 << 20;
+const WINDOW: u64 = crate::units::MIB;
 
 /// Last `limit` lines that are not empty, with their number in the file.
 pub fn tail(file: &Path, source: &str, limit: usize) -> Vec<Line> {

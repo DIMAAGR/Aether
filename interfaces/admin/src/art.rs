@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const LIMIT: u64 = 16 << 20;
+const LIMIT: u64 = 16 * crate::units::MIB;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Runtime {
@@ -147,9 +147,9 @@ fn cycle(text: &str) -> Option<(u64, u64, u64, f64, f64)> {
 fn bytes(text: &str) -> Option<u64> {
     let digits = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
     let unit = match &text[digits.len()..] {
-        "GB" => 1 << 30,
-        "MB" => 1 << 20,
-        "KB" => 1 << 10,
+        "GB" => crate::units::GIB,
+        "MB" => crate::units::MIB,
+        "KB" => crate::units::KIB,
         "B" => 1,
         _ => return None,
     };

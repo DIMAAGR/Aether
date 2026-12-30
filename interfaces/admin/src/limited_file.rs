@@ -7,7 +7,7 @@ use std::{
     path::Path,
 };
 
-pub(crate) const LIMIT: u64 = 32 << 20;
+pub(crate) const LIMIT: u64 = 32 * crate::units::MIB;
 
 // A rename can preserve both length and modification time. Device and
 // inode detect replacement, while change time also covers in-place edits.

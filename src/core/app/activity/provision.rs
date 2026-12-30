@@ -24,7 +24,12 @@ pub(super) fn settings_snapshot(
     if (current.dev(), current.ino()) != (pinned.dev(), pinned.ino()) {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    Ok(private_files::read_object(user, storage_paths::SECURE_SETTINGS.as_bytes(), 1 << 20)?.0)
+    Ok(private_files::read_object(
+        user,
+        storage_paths::SECURE_SETTINGS.as_bytes(),
+        storage_paths::MAX_SETTINGS_XML,
+    )?
+    .0)
 }
 
 pub(super) fn provision(

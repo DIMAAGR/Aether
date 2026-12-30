@@ -29,10 +29,15 @@ pub(super) fn check_ended(mut input: impl BufRead, preview: bool, end: End) -> i
     let mut number = 0u64;
     loop {
         line.clear();
-        if input.by_ref().take(1 << 20).read_until(b'\n', &mut line)? == 0 {
+        if input
+            .by_ref()
+            .take(log_files::LINE_LIMIT as u64)
+            .read_until(b'\n', &mut line)?
+            == 0
+        {
             break;
         }
-        if line.len() == 1 << 20 || revoked {
+        if line.len() == log_files::LINE_LIMIT || revoked {
             return Err(io::ErrorKind::InvalidData.into());
         }
         number += 1;

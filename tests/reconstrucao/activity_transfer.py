@@ -6,7 +6,8 @@ import subprocess
 import tempfile
 import unittest
 
-from .selecao import ROOT, pilot
+from .selecao import ROOT
+from .constant_modules import pilot
 
 
 ACT = ROOT / "src/core/app/activity"

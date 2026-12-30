@@ -398,7 +398,10 @@ pub fn lifecycle(session: &Session) -> Vec<(String, String)> {
 /// must retain the failure and retry instead of publishing a partial result.
 pub(crate) fn lifecycle_file(f: File) -> (Vec<(String, String)>, io::Result<()>) {
     let mut bytes = Vec::new();
-    let status = f.take(4 << 20).read_to_end(&mut bytes).map(|_| ());
+    let status = f
+        .take(4 * crate::units::MIB)
+        .read_to_end(&mut bytes)
+        .map(|_| ());
     (steps(&String::from_utf8_lossy(&bytes)), status)
 }
 fn steps(text: &str) -> Vec<(String, String)> {

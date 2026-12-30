@@ -26,8 +26,7 @@ fn checked_key(m: &std::fs::Metadata) -> io::Result<(u64, u64)> {
     Ok((m.dev(), m.ino()))
 }
 
-const GLOBAL_SETTINGS: &str = "settings_global.xml";
-const CONFIG_SETTINGS: &str = "settings_config.xml";
+use storage_paths::{CONFIG_SETTINGS, GLOBAL_SETTINGS};
 
 /// All four table names have the same length. A longer future name or
 /// suffix fails the bounded write before the filesystem sees a partial path.
@@ -193,7 +192,11 @@ impl Lease {
                     Ok(_) => Err(io::ErrorKind::Unsupported.into()),
                 }
             })?;
-            match private_files::read_versioned_object(&user, name.as_bytes(), 1 << 20) {
+            match private_files::read_versioned_object(
+                &user,
+                name.as_bytes(),
+                storage_paths::MAX_SETTINGS_XML,
+            ) {
                 Ok((bytes, version)) => {
                     versions.push((name, version));
                     Store::read(&bytes)

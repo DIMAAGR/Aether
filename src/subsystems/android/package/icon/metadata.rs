@@ -76,7 +76,7 @@ pub(in super::super) fn launcher_fields(
             return Err(InvalidData.into());
         }
         if path.ends_with(".png") {
-            let bytes = read(&path, 4 << 20)?;
+            let bytes = read(&path, super::super::apk_limits::MAX_ICON_PNG)?;
             check_png(&bytes)?;
             return Ok(bytes.into_owned());
         }
@@ -84,7 +84,8 @@ pub(in super::super) fn launcher_fields(
             if !path.starts_with("res/") || !path.ends_with(".xml") {
                 return Err(io::Error::from(InvalidData));
             }
-            axml::drawable(&read(path, 128 << 10)?).map_err(|_| io::Error::from(InvalidData))
+            axml::drawable(&read(path, super::super::apk_limits::MAX_DRAWABLE_XML)?)
+                .map_err(|_| io::Error::from(InvalidData))
         };
         let events = drawable(&path)?;
         let mut background = None;
@@ -106,7 +107,7 @@ pub(in super::super) fn launcher_fields(
                 match resolved {
                     Value::Color(color) => Ok(Layer::Color(color)),
                     Value::Str(path) if path.starts_with("res/") && path.ends_with(".png") => {
-                        let bytes = read(&path, 1 << 20)?;
+                        let bytes = read(&path, super::super::apk_limits::MAX_ICON_LAYER)?;
                         check_png(&bytes)?;
                         Ok(Layer::Bitmap(bytes.into_owned()))
                     }

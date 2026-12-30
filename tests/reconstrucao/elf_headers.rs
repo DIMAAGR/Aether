@@ -4,7 +4,7 @@
 
 #[path = "../../src/shared/codecs/binary/little_endian.rs"]
 pub(crate) mod little_endian;
-#[path = "../../src/core/constants/units.rs"]
+#[path = "../../src/core/constants/units/bytes.rs"]
 pub(crate) mod units;
 mod core {
     pub mod constants {

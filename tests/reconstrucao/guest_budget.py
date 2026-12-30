@@ -1,12 +1,19 @@
 """AET-248 VIEW6. Exercise GuestLog against deterministic appends on a real file."""
 import unittest
 
+from .constant_modules import CONSTANTS
 from .volume_roots import SOURCE, extract, run_harness
 
 
 GUEST = SOURCE.parents[3] / "core/app/activity/diagnostics/guest.rs"
 
-PILOT = r"""
+PILOT = f'''
+mod core {{ pub mod constants {{
+    #[path="{CONSTANTS.parent}/units/mod.rs"] pub mod units;
+    #[path="{CONSTANTS.parent}/logs.rs"] pub mod logs;
+}} }}
+''' + r"""
+use crate::core::constants::logs as log_files;
 use std::{cell::Cell, fs, io::{self, Read, Seek, SeekFrom, Write}, path::Path};
 
 const BLOCK: usize = 16 << 10;

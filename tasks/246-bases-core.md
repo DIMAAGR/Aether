@@ -24,6 +24,16 @@ Um cache geral confundiria versões. Desligar o novo leitor, recompor adaptadore
 
 ### Constantes compartilhadas · 30/12/2026
 
+#### Oitava rodada
+
+O Core reúne 550 constantes. O runtime e o modelo administrativo compilam o mesmo arquivo de unidades binárias em `units/bytes.rs`. As interfaces não dependem da implementação do runtime. O teste de formatação verifica os dois lados de cada transição entre B, KB, MB e GB. As seis leituras dos XML de configurações usam o mesmo teto. Os limites de linha dos diagnósticos, leitura de logs e extração de ícones conservam seus valores próprios.
+
+Recibos locais de 30/12/2026 em `run-20261230-*` do evidence-run
+
+- Teste das transições antes da mudança em `121657.8NEJZP66`. Depois, 81 testes administrativos em `121758.fOL0Nzsj`, incluindo a leitura de Traces.
+- Compilação offline com counter-audit em `122019.WD45Mu4e`, 46 testes Rust em `122114.U4zGCsUH`, 37 provas de reconstrução em `122353.ZE2spF2W` e dois testes avulsos de cabeçalhos ELF em `122221.xXbrYLIR` e `122221.26OuDEVf`. Todos passaram. A prova de perfil usa a abertura relativa da sessão e verifica também as três funções de teste de sobreposição da imagem.
+- Rustfmt das constantes passou em `122306.rXbQ3Kvl`. As 33 linhas removidas ou acrescentadas pelo verificador de formato administrativo em `122328.47nkwlFf` coincidem com as de `41aceefd` em `122306.ZSB2HlO6`. Há também diferenças de formatação em consumidores Rust do runtime. Pendem a validação de encerramento e a regularização do catálogo das outras tarefas.
+
 #### Sétima rodada
 
 O Core reúne 541 constantes. O serviço de propriedades e o cliente de inicialização compartilham o comando SETPROP2 e as respostas de erro. Os consumidores de Activity usam os mesmos bits de lançamento, incluindo o bit compartilhado por NEW_DOCUMENT e CLEAR_WHEN_TASK_RESET. A seleção e a verificação de APK importam o teto de inspeção. O nome do atributo estendido de inode tem uma definição em `android/storage.rs`. O Linux o acessa pela fachada Android de inode, preservando a direção das dependências.

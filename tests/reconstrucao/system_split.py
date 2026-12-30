@@ -3,7 +3,8 @@ from hashlib import sha256
 import re
 import unittest
 
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 APP = ROOT / "src/core/app/activity"
 PROFILE = APP / "system_profile"
@@ -19,7 +20,7 @@ CONTENTS = {
                     visit_reviewed_manifests resolve_optional_libraries_with_names
                     library_rules resolve_staged""",
     "image": """registry permission_source platform_manifest platform_package platform_apk
-                core_defaults settings_provider""",
+                core_defaults settings_provider measure serial parallel""",
     "staging": "geometry clone_verified stage visit_reviewed_packages installation_image",
 }
 
@@ -160,6 +161,7 @@ mod package_cache {
     pub const PRODUCT:&str="prod";
     pub const PINS:&str="system/app/p.apk cd";
     pub fn directory(path:&Path)->io::Result<File>{Ok(path.to_string_lossy().into_owned())}
+    pub fn session(logs:&Path)->io::Result<File>{private_files::open_directory(&directory(logs)?,b"session")}
     // The Store and the image moved to the owner of their directories.
     pub fn image(name:&str)->io::Result<File>{directory(Path::new(name))}
     pub fn store()->io::Result<File>{directory(Path::new("store"))}

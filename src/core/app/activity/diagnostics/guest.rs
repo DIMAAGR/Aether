@@ -74,7 +74,7 @@ impl GuestLog {
         // reads rather than full buffers: a busy writer can append one byte
         // at a time. Four reads cover up to 64 KiB before taking a snapshot.
         const SNAPSHOT_AFTER: u64 = 4;
-        let mut buffer = [0; 16 << 10];
+        let mut buffer = [0; 16 * crate::core::constants::units::KIB as usize];
         let mut input = (&mut self.file).take(u64::MAX);
         let mut reads = 0;
         loop {
@@ -190,15 +190,18 @@ fn trace_class(line: &str) -> Option<&str> {
 // Report only the first failure in the current worker. Messages may contain
 // user data. Preserve exception types and Java frames, not arbitrary log text.
 pub(super) fn stack_trace(input: impl BufRead) -> io::Result<Vec<String>> {
-    let mut lines = input.take(32 << 20);
+    let mut lines = input.take(log_files::GUEST_READ_LIMIT);
     let mut trace = Vec::new();
     let mut raw = Vec::new();
     let mut frames = 0;
     let mut headless = false;
     while trace.len() < 64 {
         raw.clear();
-        let n = lines.by_ref().take(1 << 20).read_until(b'\n', &mut raw)?;
-        if n == 0 || n >= 1 << 20 {
+        let n = lines
+            .by_ref()
+            .take(log_files::LINE_LIMIT as u64)
+            .read_until(b'\n', &mut raw)?;
+        if n == 0 || n >= log_files::LINE_LIMIT {
             break;
         }
         let text = String::from_utf8_lossy(&raw);

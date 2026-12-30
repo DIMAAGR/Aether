@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 30 Dec 2026 · [AET-246 binary units and read limits](../../tasks/246-bases-core.md#oitava-rodada) · All 81 admin tests, 46 focused runtime tests, 37 reconstruction cases and two standalone ELF header tests passed. Admin formatting still reports the same five files as the baseline.
+
 [Core 387–393](../research/reconstrucao/core_onda2.md#core-387-a-393). A full valid 1 MiB capture kept its allocation. All 24 focused tests passed serially and in parallel after an initial transient profiling failure.
 
 - 2026-12-30 · [Aether Traces local viewer](../research/reconstrucao/core_onda2.md#aether-traces-local). Rust reader passed 3/3. Installed app 0.23.73 (231) passed strict signature and capture checks in `1sLk9FBY` and `vRklLyUT`. Viewer showed 22 stages in one real session. No live collection or overhead claim.

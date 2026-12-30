@@ -24,7 +24,7 @@ def exercise(case):
             dest = directory / "elf" / path.relative_to(elf)
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(body)
-        (directory / "units.rs").write_text((src / "core/constants/units.rs").read_text())
+        (directory / "units.rs").write_text((src / "core/constants/units/bytes.rs").read_text())
         (directory / "protection_display.rs").write_text((src / "shared/protection_display.rs").read_text())
         (directory / "le.rs").write_text((src / "shared/codecs/binary/little_endian.rs").read_text())
 

@@ -300,7 +300,7 @@ impl Session {
             &private_files::read_object(
                 &directory,
                 storage_paths::SYSTEM_SETTINGS.as_bytes(),
-                1 << 20,
+                storage_paths::MAX_SETTINGS_XML,
             )?
             .0,
         )?;
@@ -308,7 +308,7 @@ impl Session {
             private_files::read_object(
                 &directory,
                 storage_paths::SECURE_SETTINGS.as_bytes(),
-                1 << 20,
+                storage_paths::MAX_SETTINGS_XML,
             )?
             .0,
         )?;
@@ -330,7 +330,7 @@ impl Settings {
         let bytes = private_files::read_object(
             &self.directory,
             storage_paths::SECURE_SETTINGS.as_bytes(),
-            1 << 20,
+            storage_paths::MAX_SETTINGS_XML,
         )?
         .0;
         let trace = fs::read(self.logs.join(log_files::MANAGED_STDERR))?;

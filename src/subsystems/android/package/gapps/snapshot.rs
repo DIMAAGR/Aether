@@ -88,7 +88,7 @@ impl Distribution {
 
     fn sha256(&self) -> Result<String, GappsError> {
         let (mut hash, mut at) = (Sha256::new(), 0);
-        let mut buffer = vec![0; 1 << 20];
+        let mut buffer = vec![0; crate::core::constants::units::MIB as usize];
         while at < self.stamp.size {
             match self.file.read_at(&mut buffer, at)? {
                 0 => break,
