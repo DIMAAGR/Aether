@@ -1,5 +1,33 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Recuperação de diretórios temporários
+
+30/12 · Sobre 722fc880. A abertura visual chama environment::recover em dois ramos de launch_request. O grafo não mostrou essa ligação, conferida na fonte. GitNexus apontou 38 alcançados por entries antes da mudança. O contrato geral continua devolvendo todas as entradas exceto ponto e ponto duplo. A seleção específica de recuperação acontece durante a leitura, antes de alocar o nome. A enumeração termina antes de visitar ou remover diretórios.
+
+| Posição | Revisão individual e decisão |
+|---|---|
+| Core 291 recover | Uma tentativa de limpeza por ramo aplicável. Falha produz aviso, sem decidir o resultado da abertura. Preservar os cinco segundos de estabilização. |
+| Core 292 leftovers | Somente nomes temporary e activity com nonce válido. Sob posse exclusiva, conferir idade, manter a posse dos volumes até a remoção e contar apenas uma remoção efetiva. Relógio futuro continua com idade zero. |
+| Arquivos 35 reclaim | Limpeza simples de preparações, launchers e pastas em remoção. Recusar erro depois da aquisição, inclusive desaparecimento. Não importar o tratamento de erros específico da sessão. |
+| Arquivos 36 staged | Conferência de prefixo, sufixo e 32 dígitos hexadecimais emprestados. Não aplicar a arquivos comuns ou links. |
+| Arquivos 38 entries | Uma descrição de arquivo independente por leitura. entries_matching só copia entradas escolhidas. O nome emprestado não atravessa readdir. O guardião local fecha o stream em saída normal, erro ou desenrolamento. fdopendir só toma posse em sucesso. |
+| Core 277 recover, revisita | A reserva continua comparando a nota do diretório mantido sob posse antes de remover. Uma entrada sem nota correspondente não é removida. |
+
+| Dimensão | Evidência |
+|---|---|
+| Revisão individual | Cinco posições adicionais, 103 distintas na sequência registrada. Core 277 já contado. Preservadas as oito filas originais. |
+| Otimização | Evitar a cópia dos nomes descartados na recuperação e a classificação de arquivos como possíveis pastas. No piloto, duas consultas ao predicado para arquivo comum caíram para zero em dois percursos. Não estimar RSS ou tempo de abertura. |
+| Duplicação | Removidos dois laços locais de enumeração, abertura e aquisição exclusiva. A política de tratamento de erros após aquisição permanece específica. |
+| Reconstrução | O mecanismo de posse por descritor pertence a platforms/macos/private_files/directory.rs. A decisão de elegibilidade para remoção continua no Core. Não mover reservas para pool. |
+| QGK | Uma posse por vez, liberada inclusive após erro. Abertura ou aquisição com WouldBlock e NotFound avança ao próximo candidato. As demais falhas chegam ao chamador. |
+| Consumidores | reclaim, environment::leftovers e transaction::recover usam visit_staged. O piloto da transação passa a usar o gerador de nonce do Core. |
+| Observabilidade | Contadores de chamadas e verificação de posse nas fixtures. Nenhum rótulo de produção adicional. |
+| Validação | 28 testes focais mtQVaPJJ, nove casos nativos exatos com oito threads em Y1L6naPQ e 9QowENYv. Checks keystore com e sem telemetry pZ4HOvMh e NyHR9qpa. Catálogo de 1.667 casos. |
+
+RCV1 teve erro de tipo na fixture i1TcwXyi, corrigido antes do vermelho oRasPQSR. Verde pdSGylKG. RCV2 usou diretório temporário privado, arquivo, link, diretório ocupado e erro após aquisição. Oito nativos passaram em AlYZ1RmT. A repetição 9SAUNzWB encontrou AlreadyExists em duas fixtures. RCV3 reproduziu a colisão em hNUOh7o0 com quatro threads iniciadas por barreira. Usar o nome aleatório existente em vez do relógio. Verificar 32 caminhos distintos e a remoção das próprias pastas sem serializar os testes.
+
+O hash de container_owners verifica separadamente o trecho de recuperação, o helper da fixture com RCV3 e todos os demais bytes de transaction.rs. A terceira região coincide com 722fc880, inclusive os quatro controles originais. Rustfmt lLsDJEkD verde em directory e transaction após correção da quebra da asserção. As diferenças anteriores de environment persistem. Reversão conjunta dos consumidores e da seleção por descritor. A correção de concorrência da fixture é independente. Sem diferencial Android, regressão integral, alteração configurável ou mudança de contrato público.
+
 ## Raiz de ambientes
 
 30/12 · Sobre 847f913d. GitNexus classificou a raiz de Applications como crítica. A fonte confirma a ligação de environments à CLI e ao contexto de inicialização. A verificação de Applications continua obrigatória com os mesmos modos de leitura e criação. O diretório pai de Applications também contém Environments. Transferir o descritor já validado evita resolver esse pai pelo caminho absoluto uma segunda vez. O caminho textual devolvido continua o mesmo.

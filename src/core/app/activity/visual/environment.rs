@@ -236,26 +236,25 @@ pub(super) fn recover(workspace: &Path) {
 
 fn leftovers(root: &File, settling: std::time::Duration) -> io::Result<usize> {
     let mut removed = 0;
-    for (name, directory) in files::entries(root)? {
-        let temporary = files::staged(&name, "temporary-", "");
-        if !directory || !(temporary || files::staged(&name, "activity-", ".scratch")) {
-            continue;
-        }
+    let mine = |name: &[u8]| {
+        files::staged(name, "temporary-", "") || files::staged(name, "activity-", ".scratch")
+    };
+    files::visit_staged(root, mine, |name, held| {
         let attempt = (|| {
-            let held = Held::exclusive(files::open_directory(root, &name)?)?;
             let age = held.0.metadata()?.modified()?.elapsed().unwrap_or_default();
             if age < settling {
-                return Err(ErrorKind::WouldBlock.into());
+                return Ok(());
             }
             let _volume = hold_app(&held.0)?;
-            files::remove_tree(root, &name, &held.0)
+            files::remove_tree(root, name, &held.0)?;
+            removed += 1;
+            Ok::<_, io::Error>(())
         })();
         match attempt {
-            Ok(()) => removed += 1,
-            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::NotFound) => (),
-            Err(e) => return Err(e),
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::NotFound) => Ok(()),
+            other => other,
         }
-    }
+    })?;
     Ok(removed)
 }
 

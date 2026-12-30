@@ -371,10 +371,24 @@ pub(crate) fn remove_tree(parent: &File, name: &[u8], directory: &File) -> io::R
 #[cfg(feature = "keystore")]
 pub(crate) fn reclaim(parent: &File, mine: impl Fn(&[u8]) -> bool) -> io::Result<usize> {
     let mut removed = 0;
-    for (name, is_directory) in entries(parent)? {
-        if !is_directory || !mine(&name) {
-            continue;
-        }
+    visit_staged(parent, mine, |name, held| {
+        remove_tree(parent, name, &held.0)?;
+        removed += 1;
+        Ok(())
+    })?;
+    Ok(removed)
+}
+
+/// Snapshot only names owned by this operation. Finish enumeration before
+/// mutating the directory. The caller decides what to do under each lock.
+#[cfg(feature = "keystore")]
+pub(crate) fn visit_staged(
+    parent: &File,
+    mine: impl Fn(&[u8]) -> bool,
+    mut visit: impl FnMut(&[u8], &Held) -> io::Result<()>,
+) -> io::Result<()> {
+    let selected = entries_matching(parent, |name, directory| directory && mine(name))?;
+    for (name, _) in selected {
         let held = match open_directory(parent, &name).and_then(Held::exclusive) {
             Ok(held) => held,
             Err(e)
@@ -387,10 +401,9 @@ pub(crate) fn reclaim(parent: &File, mine: impl Fn(&[u8]) -> bool) -> io::Result
             }
             Err(e) => return Err(e),
         };
-        remove_tree(parent, &name, &held.0)?;
-        removed += 1;
+        visit(&name, &held)?;
     }
-    Ok(removed)
+    Ok(())
 }
 
 /// `prefix`, 32 hexadecimal digits and `suffix`: the names given to work in
@@ -413,6 +426,22 @@ pub(crate) fn remove_directory(dir: &File, name: &[u8]) -> io::Result<()> {
 
 /// Names inside a directory, and whether each one is itself a directory.
 pub(crate) fn entries(dir: &File) -> io::Result<Vec<(Vec<u8>, bool)>> {
+    entries_matching(dir, |_, _| true)
+}
+
+fn entries_matching(
+    dir: &File,
+    select: impl Fn(&[u8], bool) -> bool,
+) -> io::Result<Vec<(Vec<u8>, bool)>> {
+    struct Stream(*mut libc::DIR);
+    impl Drop for Stream {
+        fn drop(&mut self) {
+            // SAFETY: fdopendir succeeded. This guard alone owns the stream
+            // and its descriptor, including during unwinding in select.
+            unsafe { libc::closedir(self.0) };
+        }
+    }
+
     // A new open file description: the caller's directory offset does not move.
     let file = directory_at(dir, c".")?;
     // SAFETY: fdopendir takes ownership of the descriptor only on success.
@@ -421,13 +450,15 @@ pub(crate) fn entries(dir: &File) -> io::Result<Vec<(Vec<u8>, bool)>> {
         return Err(io::Error::last_os_error());
     }
     std::mem::forget(file);
+    let stream = Stream(stream);
     let mut found = Vec::new();
-    let result = loop {
+    loop {
         // SAFETY: errno is thread local. The stream is live and used by this
-        // thread alone; each entry is copied before the next readdir.
-        unsafe {
+        // thread alone. The borrowed name expires at the next readdir and
+        // cannot escape the predicate. Copy selected names before advancing.
+        let (name, directory) = unsafe {
             *libc::__error() = 0;
-            let entry = libc::readdir(stream);
+            let entry = libc::readdir(stream.0);
             if entry.is_null() {
                 break match *libc::__error() {
                     0 => Ok(found),
@@ -435,14 +466,12 @@ pub(crate) fn entries(dir: &File) -> io::Result<Vec<(Vec<u8>, bool)>> {
                 };
             }
             let name = CStr::from_ptr((*entry).d_name.as_ptr()).to_bytes();
-            if !matches!(name, b"." | b"..") {
-                found.push((name.to_vec(), (*entry).d_type == libc::DT_DIR));
-            }
+            (name, (*entry).d_type == libc::DT_DIR)
+        };
+        if !matches!(name, b"." | b"..") && select(name, directory) {
+            found.push((name.to_vec(), directory));
         }
-    };
-    // SAFETY: closes the stream and its descriptor exactly once.
-    unsafe { libc::closedir(stream) };
-    result
+    }
 }
 
 /// A name inside a directory as the volume has it, never through a link.
@@ -476,6 +505,62 @@ mod reconstrucao_diretorios {
     use super::*;
     use std::fs;
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, symlink};
+
+    #[cfg(feature = "keystore")]
+    #[test]
+    fn staged_scan_releases_each_lock() -> io::Result<()> {
+        let mut nonce = [0; 8];
+        crate::platforms::process::entropy(&mut nonce)?;
+        let root = std::env::temp_dir().join(format!(
+            "aether-stage-scan-{:016x}",
+            u64::from_ne_bytes(nonce)
+        ));
+        fs::DirBuilder::new().mode(0o700).create(&root)?;
+        let parent = File::open(&root)?;
+        for name in ["stage-a", "stage-b", "keep"] {
+            fs::create_dir(root.join(name))?;
+        }
+        fs::write(root.join("stage-file"), b"keep")?;
+        symlink("keep", root.join("stage-link"))?;
+        let busy = Held::exclusive(open_directory(&parent, b"stage-b")?)?;
+        let seen = std::cell::Cell::new(0);
+        let mut visited = 0;
+        visit_staged(
+            &parent,
+            |name| {
+                seen.set(seen.get() + 1);
+                name.starts_with(b"stage-")
+            },
+            |name, held| {
+                assert_eq!(seen.get(), 3);
+                assert_eq!(name, b"stage-a");
+                assert_eq!(
+                    held.0.metadata()?.ino(),
+                    fs::metadata(root.join("stage-a"))?.ino()
+                );
+                let lock = Held::exclusive(open_directory(&parent, name)?);
+                assert!(matches!(lock, Err(e) if e.kind() == io::ErrorKind::WouldBlock));
+                visited += 1;
+                Ok(())
+            },
+        )?;
+        assert_eq!(visited, 1);
+        let error = visit_staged(
+            &parent,
+            |name| name == b"stage-a",
+            |_, _| Err(io::ErrorKind::NotFound.into()),
+        )
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert_eq!(reclaim(&parent, |n| n.starts_with(b"stage-"))?, 1);
+        assert!(root.join("stage-b").is_dir());
+        drop(busy);
+        assert_eq!(reclaim(&parent, |n| n.starts_with(b"stage-"))?, 1);
+        assert!(root.join("keep").is_dir());
+        assert!(root.join("stage-link").is_symlink());
+        assert_eq!(fs::read(root.join("stage-file"))?, b"keep");
+        fs::remove_dir_all(root)
+    }
 
     #[test]
     fn creation_keeps_directory_checks() {

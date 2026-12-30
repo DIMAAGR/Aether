@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+30/12 · [AET-241 e AET-247](../docs/research/reconstrucao/core_onda2.md#recuperação-de-diretórios-temporários). Recuperação de ambientes, reservas e limpeza simples compartilham enumeração e aquisição exclusiva. Corrigida a colisão de nomes temporários em testes simultâneos.
+
 30/12 · [AET-241 e AET-247](../docs/research/reconstrucao/core_onda2.md#raiz-de-ambientes). Ambientes reutilizam o descritor do diretório pai e validam nomes na listagem sem alocar diagnósticos descartados.
 
 30/12 · [AET-241 e AET-247](../docs/research/reconstrucao/core_onda2.md#criação-na-recuperação-e-no-cache). Dez pontos de criação idempotente migrados. APX9 e REC4 reconciliados por origem e comportamento.

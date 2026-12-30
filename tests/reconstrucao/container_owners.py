@@ -16,8 +16,22 @@ class ContainerOwners(unittest.TestCase):
                          "ebd3c71e43a7063ea67157427ffda34638082d6373e70c9cd1777c389d11141b")
         self.assertEqual(sha256(control.encode()).hexdigest(),
                          "fcf238d11ef7f17df7c8171d53e9a48b17de7f58a6078d89d6dff8b5e6bca56c")
-        self.assertEqual(sha256((BASE / "transaction.rs").read_bytes()).hexdigest(),
-                         "7191a4324f8b93095f8c241c1794610be0d13cbcb99ea59299d15c6f9e42bed0")
+        # RCV1-2 changed recovery. RCV3 isolates concurrent fixture roots.
+        # All other bytes, including the four original staging tests, stay
+        # pinned to the corresponding regions of 722fc880.
+        transaction = (BASE / "transaction.rs").read_bytes()
+        start = transaction.index(b"pub(super) fn recover(")
+        end = transaction.index(b"\n}", start) + 2
+        fixture = transaction.index(b"    fn fixture(")
+        probe = transaction.index(b"    fn concurrent_fixtures_have_distinct_roots(")
+        resume = transaction.index(b"\n    }", probe) + 6
+        kept = transaction[:start] + transaction[end:fixture] + transaction[resume:]
+        self.assertEqual(sha256(kept).hexdigest(),
+                         "356cc0c83c1603a3b7c11537934053107d535d3e3ac91b9d6bf74aff68dd5d4a")
+        self.assertEqual(sha256(transaction[fixture:resume]).hexdigest(),
+                         "9ca60681b7a1ddbe6c590887fa0248e05d3dfd22e4e3a27c0cfef821f1d32504")
+        self.assertEqual(sha256(transaction[start:end]).hexdigest(),
+                         "9092dfa7b94446a485485719179b32375d102eb19773aace6de068377d20f0f1")
         for fn in ("install_received", "install_confirmed", "install_with_options"):
             self.assertEqual(parent.count(f"fn {fn}("), 1)
         for module in ("approval", "publication", "removal", "location", "inventory", "transaction"):

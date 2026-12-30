@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+30/12 · [Core 291 e 292, Arquivos 35, 36 e 38](../docs/research/reconstrucao/core_onda2.md#recuperação-de-diretórios-temporários). Cinco posições adicionais. Três consumidores de visit_staged e controle concorrente de isolamento das fixtures.
+
 30/12 · [Raiz e listagem de ambientes](../docs/research/reconstrucao/core_onda2.md#raiz-de-ambientes). 12 posições adicionais. O proprietário da hierarquia confere UID e modo para os dois caminhos. Sem nova divisão.
 
 30/12 · [Revisão de recuperação e cache](../docs/research/reconstrucao/core_onda2.md#criação-na-recuperação-e-no-cache). Duas posições novas. Dez consumidores na migração de diretórios, com as reservas exclusivas preservadas.

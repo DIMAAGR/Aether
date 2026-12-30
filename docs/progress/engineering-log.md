@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+2026-12-30 · [AET-247 / R247-RCV1–3](../research/reconstrucao/core_onda2.md#recuperação-de-diretórios-temporários). Shared staging traversal now filters entries before copying names and closes the directory stream before acquiring locks. A concurrent fixture reproduced AlreadyExists with PID and time based paths. Using the existing random name source fixed the collision. All 28 focused Python cases and two runs of the same nine native tests with eight threads passed. Both locked offline checks passed with 24 and 14 warnings.
+
 2026-12-30 · [AET-247 / R247-ENV1–2](../research/reconstrucao/core_onda2.md#raiz-de-ambientes). Reused the checked parent descriptor for named environments. Filtering 64 synthetic staging names went from 192 fresh allocations to zero. All 27 focused tests passed. Locked offline checks passed with 24 warnings for keystore with telemetry and 14 for keystore alone. No new formatting differences.
 
 2026-12-30 · [AET-247 / R247-DIR3–4](../research/reconstrucao/core_onda2.md#criação-na-recuperação-e-no-cache). All 30 focused Python cases and two exact macOS library tests passed after migrating recovery and signature cache directory creation. The two stale ownership checks were reconciled against their historical source groups. Both offline checks passed with 24 and 14 warnings respectively. No full regression or Android differential run.

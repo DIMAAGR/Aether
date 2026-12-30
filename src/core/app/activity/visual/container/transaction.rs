@@ -155,23 +155,15 @@ pub(super) fn discard(parent: &File, stage: &str, held: &Held) -> io::Result<()>
 /// Old staging folders have no proof. Leave those and any incomplete
 /// acquisition for inspection, regardless of how plausible the name looks.
 pub(super) fn recover(parent: &File) -> io::Result<()> {
-    for (name, directory) in files::entries(parent)? {
-        if !directory
-            || !(files::staged(&name, INSTALLING, "") || files::staged(&name, REMOVING, ""))
-        {
-            continue;
+    let mine =
+        |name: &[u8]| files::staged(name, INSTALLING, "") || files::staged(name, REMOVING, "");
+    files::visit_staged(parent, mine, |name, held| {
+        let leaf = std::str::from_utf8(name).map_err(|_| denied())?;
+        if Reservation::for_directory(parent, leaf, held)?.matches()? {
+            files::remove_tree(parent, name, &held.0)?;
         }
-        let held = match files::open_directory(parent, &name).and_then(Held::exclusive) {
-            Ok(held) => held,
-            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::NotFound) => continue,
-            Err(e) => return Err(e),
-        };
-        let leaf = std::str::from_utf8(&name).map_err(|_| denied())?;
-        if Reservation::for_directory(parent, leaf, &held)?.matches()? {
-            files::remove_tree(parent, &name, &held.0)?;
-        }
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 #[cfg(test)]
@@ -190,19 +182,39 @@ mod reconstrucao_staging {
     const APP: &str = "org.fixture.aet";
 
     fn fixture(test: impl FnOnce(&Path, &File) -> io::Result<()>) -> io::Result<()> {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap();
-        let path = std::env::temp_dir().join(format!(
-            "aet-reservation-{}-{}",
-            std::process::id(),
-            stamp.as_nanos()
-        ));
+        let nonce = super::super::random()?;
+        let path = std::env::temp_dir().join(format!("aet-reservation-{nonce:032x}"));
         fs::DirBuilder::new().mode(0o700).create(&path)?;
         let parent = File::open(&path)?;
         let result = test(&path, &parent);
         fs::remove_dir_all(&path)?;
         result
+    }
+
+    #[test]
+    fn concurrent_fixtures_have_distinct_roots() {
+        use std::collections::HashSet;
+        use std::sync::{Barrier, Mutex};
+
+        let paths = Mutex::new(HashSet::new());
+        let start = Barrier::new(4);
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    start.wait();
+                    for _ in 0..8 {
+                        fixture(|path, _| {
+                            assert!(paths.lock().unwrap().insert(path.to_owned()));
+                            Ok(())
+                        })
+                        .unwrap();
+                    }
+                });
+            }
+        });
+        let paths = paths.into_inner().unwrap();
+        assert_eq!(paths.len(), 32);
+        assert!(paths.iter().all(|path| !path.exists()));
     }
 
     fn foreign(path: &Path) -> io::Result<()> {

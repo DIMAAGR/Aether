@@ -1,5 +1,7 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+30/12 · [R247-RCV1–3](../docs/research/reconstrucao/core_onda2.md#recuperação-de-diretórios-temporários). Seleção antes da cópia e uma aquisição por candidato. Oito threads de teste, duas execuções dos nove casos nativos aprovadas. Manteve-se a exigência de nota de reserva.
+
 30/12 · [R247-ENV1 e ENV2](../docs/research/reconstrucao/core_onda2.md#raiz-de-ambientes). Mantida a conferência de Applications antes de Environments. Seleção na listagem não constrói erros.
 
 30/12 · [R247-DIR3–4](../docs/research/reconstrucao/core_onda2.md#criação-na-recuperação-e-no-cache). Testadas as decisões de commit do runtime e o cache privado em HOME temporário. Controles APX9 e REC4 reconciliados.
