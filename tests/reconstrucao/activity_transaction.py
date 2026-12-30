@@ -219,8 +219,10 @@ fn main(){
         methods = "\n".join(method(permissions, name) for name in ("requested",)
                             + (("refresh_requested",) if "fn refresh_requested" in permissions else ()))
         transport = unit("authority", "transport")
-        call = part(transport, "                        // A grant can change in the session.",
-                    "                        return packages.answer(&local);")
+        # Exercise the entire update after the store decision. PackageChoices
+        # separately runs the enclosing branch for every transaction code.
+        call = part(transport, "// A grant can change in the session.",
+                    "\n                        }")
         pilot(METER + r"""
 use std::collections::{BTreeMap,BTreeSet};
 const REQUESTED_GRANTED:i32=2;

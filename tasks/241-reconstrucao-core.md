@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+29/12/2026 · [AET-241 e AET-249 · escolhas por transação](../docs/research/reconstrucao/tdd_package_choices.md). Sete controles focais aprovados nas duas árvores. Onda 2 em curso.
+
 29/12/2026 · AET-241, fase 3 · [QuickCore e reconciliação da onda 2](../docs/research/reconstrucao/quickcore_auxiliares.md). Notes exibiu 25 frames com os auxiliares do mesmo build. Seguem abertas a revisão das alterações locais e a consolidação de Pacotes.
 
 Em implementação desde 28/12/2026. A evolução funcional do M07.5 fica suspensa em marco/m07.5. [Inventário incremental, achados e continuidade](../docs/research/reconstrucao/README.md). Relacionar a [AET-130](130-consolidacao-qgk.md), [AET-206](206-recuperacao-desempenho.md), [AET-237](237-tempos-por-etapa.md), [Settings](182-configuracoes-android.md) e [operações da AET-169](../docs/roadmap/decomposicao-169.md). Os números de desempenho são objetivos do mantenedor, ainda sem calibração nesta revisão.

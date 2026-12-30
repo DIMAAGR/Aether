@@ -1570,3 +1570,5 @@ R245-SEL11	python	tests.reconstrucao.profile_selection.Reader.test_real_export	-
 R245-SEL12	python	tests.reconstrucao.profile_selection.Sites.test_catalogue	-
 R245-SEL13	bin:aether	interfaces::cli::profile::opening::reconstrucao_opening::selections_reach_the_core	keystore,telemetry
 R244-CAT11	tool:architecture	sites::tests::verdict_entry	-
+R249-PKG1	python	tests.reconstrucao.package_choices.PackageChoices.test_reads_by_code	-
+R249-PKG2	python	tests.reconstrucao.package_choices.PackageChoices.test_only_these_readers	-

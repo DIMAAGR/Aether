@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+29/12/2026 · [AET-241 e AET-249 · escolhas por transação](reconstrucao/tdd_package_choices.md). Sete controles focais aprovados nas duas árvores. Onda 2 em curso. Próxima unidade em Pacotes, cruzar os 16 apontamentos com os corpos e cinco pilotos, sem reaplicar o patch de roteamento. O encaminhamento 1 tem prova focal. Manter as filas de origem e preservar alterações locais. Após reiniciar o Codex, verificar o servidor gitnexus, SHOW_INDEXES e o símbolo install_packages_allowed. A sincronização incremental perdeu símbolos nesta sessão. A reconstrução forçada os recuperou. Seguir a nova ordem em AGENTS.md.
+
 29/12/2026 · AET-241, fase 3 · [QuickCore e reconciliação da onda 2](reconstrucao/quickcore_auxiliares.md). Notes exibiu 25 frames com os auxiliares do mesmo build. Seguem abertas a revisão das alterações locais e a consolidação de Pacotes.
 
 29/12/2026 · [AET-241](../../tasks/241-reconstrucao-core.md), fase 3, branch `marco/m07.5`. Mantenedor integrou [AET-165](../../tasks/165-contrato-gates.md) à reconstrução e pediu ondas de subagentes por dependência. A coordenação distribui arquivos exclusivos, integra os índices e serializa os builds no Mac de 8 GiB. A revisão de um método inclui os chamadores indiretos, laços, condições e a distinção entre contagem de texto e execução. Continuam suspensas funcionalidades do M07.5. Suíte nova integral só após a implementação, legado após aprovação da nova suíte, integração e M00 com aprovação específica.

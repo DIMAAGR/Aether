@@ -91,6 +91,14 @@ const GET_PROPERTY: u32 = 208;
 const QUERY_PROPERTY: u32 = 209;
 const PING: u32 = 0x5f50_4e47;
 const INTERFACE: u32 = 0x5f4e_5446;
+/// Replies that read caller grants, store visibility or installation permission.
+pub(crate) const CHOICE_READERS: [u32; 5] = [
+    CAN_REQUEST_PACKAGE_INSTALLS,
+    GET_PACKAGE_INFO,
+    GET_APPLICATION_INFO,
+    GET_INSTALLED_PACKAGES,
+    GET_INSTALLED_APPLICATIONS,
+];
 const ANSWERED: [u32; 25] = [
     GET_PROPERTY,
     QUERY_INTENT_RECEIVERS,

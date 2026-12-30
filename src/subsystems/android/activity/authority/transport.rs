@@ -415,19 +415,21 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                         reply.i32(0).i32(1);
                         return Parcel::new(reply.bytes, Vec::new());
                     }
-                    if self.start.packages.is_some() {
+                    if self.start.packages.is_some()
+                        && crate::android::package::authority::CHOICE_READERS.contains(&call.code)
+                    {
                         let can_install = self.install_packages_allowed();
                         if let Some(packages) = &mut self.start.packages {
                             packages.can_install_packages = can_install;
                             packages.store = self.start.permissions.store(self.start.uid);
+                            // A grant can change in the session.
+                            (self.start.permissions)
+                                .refresh_requested(self.start.uid, &mut packages.requested);
                         }
                     }
                 }
                 match (call.node, &mut self.start.packages, &mut self.display) {
                     (PACKAGE_NODE, Some(packages), _) => {
-                        // A grant can change in the session.
-                        (self.start.permissions)
-                            .refresh_requested(self.start.uid, &mut packages.requested);
                         return packages.answer(&local);
                     }
                     (DISPLAY_NODE, _, Some(display)) => return display.answer(&local),

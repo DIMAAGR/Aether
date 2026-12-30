@@ -40,6 +40,15 @@ Confirme as operações disponíveis e prefira chamadas diretas aos servidores M
 
 #### Fluxo por unidade de trabalho
 
+**Ordem permanente de preferência, inclusive na retomada e para subagentes**
+
+1. Pesquise, leia e analise código e evidências pelo Context Mode MCP. Agrupe investigações relacionadas em `ctx_batch` (ou `ctx_batch_execute`), processe arquivos e saídas extensas em `ctx_execute` com `file` (ou `ctx_execute_file`) e recupere recortes indexados com `ctx_search`. Limite o retorno a dados necessários à decisão.
+2. Investigue símbolos, chamadas, dependências e impacto pelo GitNexus MCP. Confira o catálogo da sessão. Se o Codex precisar reiniciar para carregar o servidor registrado, preserve o checkpoint, informe o mantenedor e reutilize uma conexão MCP local persistente quando disponível. Após reindexar, valide um símbolo conhecido e a busca textual.
+3. Use RTK nos comandos de terminal compatíveis. Confirme a reescrita efetiva antes de dispensar `daily`. Incluir o diretório das ferramentas no PATH não comprova uso.
+4. Reserve o terminal direto para compilar, testar, alterar arquivos ou executar operações que exijam fidelidade ou acesso direto. Preserve evidência bruta conforme as regras acima. Evite sequências de leituras no terminal quando o MCP puder agregá-las. Justifique exceções e separe economia da sessão, histórico do projeto e créditos efetivamente medidos.
+
+#### Verificações durante o fluxo
+
 1. **Context Mode MCP.** Use `ctx_resume` ao iniciar ou retomar e `ctx_search` antes de leituras e pesquisas diretas. Recupere decisões, trabalho anterior de Codex e Claude, testes, evidências e pendências. Confira a validade para a árvore atual. Reinvestigue somente o que mudou e suas dependências. Limite leituras diretas à edição precisa, conferência de exatidão ou lacuna técnica.
 2. **GitNexus.** Confira a revisão indexada e as mudanças locais, inclusive arquivos novos. Antes de alterar métodos, estruturas, contratos ou módulos, investigue chamadores diretos e indiretos, consumidores, dependências, fluxos, responsabilidades, duplicações e impacto com `query`, `context`, `impact` ou `cypher` conforme necessário. Complemente o grafo na fonte, sobretudo em macros, despacho dinâmico, FFI e geração de código. A ausência de arestas não comprova desuso.
 3. **RTK.** Use nos comandos compatíveis, inclusive Git, listagens, buscas, diagnósticos e consultas complementares. Use `~/.local/share/aether-context-tools/bin/daily` quando faltar o hook de reescrita. Preserve builds, testes, CI, benchmarks, auditorias e resultados exatos em bruto com `evidence-run`, sem RTK, conforme o item 4 acima.
