@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241 · [Admin e declarações Android](../docs/research/reconstrucao/core_onda2.md#agrupamento-no-admin-e-declarações-android) · agrupamento de condições e seleção de permissões com provas focais.
+
 AET-241 · [Core 116–121](../docs/research/reconstrucao/core_onda2.md#core-116-a-121-e-packages-list) · validação de packages.list sem alocar campos esperados.
 
 AET-241 · [Core 106–115](../docs/research/reconstrucao/core_onda2.md#core-106-a-115-e-estado-instalado) · leitura de estado consolidada. Validação por pasta em andamento.

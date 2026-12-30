@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Grupos do admin e declarações Android](../docs/research/reconstrucao/core_onda2.md#agrupamento-no-admin-e-declarações-android) · controle de ordem e alocação selecionado individualmente. Cobertura do Core sem incremento.
+
 [Core 116–121](../docs/research/reconstrucao/core_onda2.md#core-116-a-121-e-packages-list) · recuperação e conferência de packages.list. Contrato de recibos confirmado no grafo atualizado.
 
 [Core 106–115](../docs/research/reconstrucao/core_onda2.md#core-106-a-115-e-estado-instalado) · Integração de leitores e atualização do mapa de contratos. Linux e Execution com reconciliação das filas, revisão independente pendente.

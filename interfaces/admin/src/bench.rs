@@ -387,31 +387,37 @@ impl Group {
 /// Samples taken under the same app, regime, build, pressure and power.
 pub fn groups(reports: &[Report]) -> Vec<Group> {
     let mut all: Vec<Group> = Vec::new();
+    // Borrow the reports' strings for lookup. Keep first appearance order in
+    // the vector because the stable timestamp sort uses it to resolve ties.
+    let mut positions = BTreeMap::new();
     for r in reports {
         // A refused sample prints no conditions. The request still knows them.
         let known = r.samples.iter().find(|s| s.result.is_ok());
         for s in &r.samples {
             let from = if s.version.is_empty() { known } else { Some(s) };
-            let key = Key {
-                app: r.app.clone(),
-                regime: s.regime.or(r.regime),
-                version: from.map(|s| s.version.clone()).unwrap_or_default(),
-                pressure: from.map(|s| s.pressure.clone()).unwrap_or_default(),
-                power: from.map(|s| s.power.clone()).unwrap_or_default(),
-            };
-            let at = match all.iter().position(|g| g.key == key) {
-                Some(n) => n,
-                None => {
+            let regime = s.regime.or(r.regime);
+            let (version, pressure, power) = from
+                .map(|s| (s.version.as_str(), s.pressure.as_str(), s.power.as_str()))
+                .unwrap_or_default();
+            let app = r.app.as_str();
+            let at = positions
+                .entry((app, regime, version, pressure, power))
+                .or_insert_with(|| {
                     all.push(Group {
-                        key,
+                        key: Key {
+                            app: app.into(),
+                            regime,
+                            version: version.into(),
+                            pressure: pressure.into(),
+                            power: power.into(),
+                        },
                         at: r.at,
                         launches: vec![],
                         invalid: BTreeMap::new(),
                     });
                     all.len() - 1
-                }
-            };
-            let g = &mut all[at];
+                });
+            let g = &mut all[*at];
             g.at = g.at.max(r.at);
             match &s.result {
                 Ok(l) => g.launches.push(l.clone()),
@@ -539,6 +545,31 @@ pub(crate) mod tests {
         assert_eq!(g[0].key.build(), Some(92));
         assert_eq!(g[0].startup().unwrap().median, 46.);
     }
+    #[cfg(test)]
+    mod reconstrucao {
+        use super::*;
+
+        #[test]
+        fn groups_keep_first_seen_order_on_ties_and_latest_timestamp() {
+            let report = |app: &str, at, preparation| Report {
+                file: "a".into(),
+                at,
+                app: app.into(),
+                regime: None,
+                samples: parse(&output("quickcore", preparation)),
+            };
+            let groups = groups(&[
+                report("z", 1, 1),
+                report("a", 3, 2),
+                report("b", 2, 3),
+                report("z", 3, 4),
+            ]);
+            let order: Vec<_> = groups.iter().map(|g| (g.key.app.as_str(), g.at)).collect();
+            assert_eq!(order, [("z", 3), ("a", 3), ("b", 2)]);
+            assert_eq!(groups[0].values(|l| l.startup_ns as f64), [45e6, 48e6]);
+        }
+    }
+
     #[test]
     fn regimes_and_conditions_are_never_mixed() {
         let report = |regime: &str, power: &str| Report {

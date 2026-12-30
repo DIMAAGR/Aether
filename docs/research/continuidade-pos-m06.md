@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241 · [Admin e declarações Android](reconstrucao/core_onda2.md#agrupamento-no-admin-e-declarações-android) sobre 4ad4996e. Core em revisão de companions 122–124. Android registrou até 605 em pacotes. Manter fila environment separada.
+
 AET-241 · [Core 116–121](reconstrucao/core_onda2.md#core-116-a-121-e-packages-list) sobre 0ff4ee7a. Retomar na posição 122 em processes/companions.rs. Android registrou até 440, mantendo as filas e as sobreposições.
 
 AET-241/247 · [Estado instalado](reconstrucao/core_onda2.md#core-106-a-115-e-estado-instalado) sobre a5babdc4. Próxima posição 116 em package_cache/recovery.rs. Conferir histórico e suplementos de Linux e Execution. Android segue após 366.

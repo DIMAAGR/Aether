@@ -9,6 +9,15 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class Trace(unittest.TestCase):
     def test_isolated_inspector_target(self):
+        for target, name, case in [
+            ("lib:admin", "bench::tests::reconstrucao::groups_keep_first_seen_order_on_ties_and_latest_timestamp", "R241-GROUP1"),
+            ("test:admin_bench", "repeated_conditions_are_copied_once_per_group", "R241-GROUP2"),
+        ]:
+            self.assertTrue(valid_name(target, name, "-"))
+            self.assertFalse(valid_name(target, name + "_other", "-"))
+            self.assertFalse(valid_name(target, name, "keystore"))
+            self.assertFalse(valid_name(target, "tests::legacy", "-"))
+            self.assertEqual(select(ROOT / "tests/reconstrucao/cases.tsv", case), (target, name, "-"))
         target = "test:admin"
         self.assertTrue(valid_name(target, "owner_reports_dormancy_use_release_and_reacquisition", "-"))
         self.assertFalse(valid_name(target, "tests::legacy", "-"))

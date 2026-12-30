@@ -1723,3 +1723,7 @@ R241-PAGE2	lib	subsystems::execution::elf::aligned::reconstrucao::rejects_overfl
 R247-CATX7	python	tests.reconstrucao.catalog_calls.CatalogCalls.test_component_buffer	-
 R247-ABI4	python	tests.reconstrucao.outline_abis.OutlineAbis.test_distinct_names	-
 R247-LIBS4	python	tests.reconstrucao.manifest_libraries.ManifestLibraries.test_names_and_flags	-
+R247-PERM6	python	tests.reconstrucao.requested_permissions.RequestedPermissions.test_selection	-
+R249-PV11	python	tests.reconstrucao.package_visibility.PackageVisibility.test_repeated_query_field	-
+R241-GROUP1	lib:admin	bench::tests::reconstrucao::groups_keep_first_seen_order_on_ties_and_latest_timestamp	-
+R241-GROUP2	test:admin_bench	repeated_conditions_are_copied_once_per_group	-

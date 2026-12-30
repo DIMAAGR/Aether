@@ -849,3 +849,224 @@ Validar cada tipo na mesma ordem e usar literal até a inclusão efetiva.
 Medir nomes repetidos e exclusão por SDK. Cobrir feature existente,
 ausente, inventário não fornecido, flags conflitantes e permissão implícita
 de split. Não alterar concessões, chamadores ou consultas de autorização.
+
+### Pacotes 441–471 · declaração, busca e registros
+
+| Posição e método | Consumidor, custo e condição |
+|---|---|
+| 441 unsupported | Literais e números não modelados conservam Unsupported. Mensagem criada no erro. |
+| 442 invalid | Falha estrutural das definições, árvores e pedidos conserva InvalidData. |
+| 443 string | 451 pede nome próprio. 452 pode usar empréstimo antes de aceitar a declaração. |
+| 444 literal | 443, 450 e agora 452 consultam texto sem conversão implícita de referências. |
+| 445 int | 446, 451 e 452 exigem valor inteiro para campos numéricos. |
+| 446 Described::read | 451 distingue atributo literal, referência e contexto de plataforma, inclusive flags de permissões perigosas. |
+| 447 base | Extrai a parte base do nível de proteção sem remover os bits necessários à representação original. |
+| 448 fix_protection_level | 451 normaliza a forma legada e elimina privilégio de fornecedor sem o bit exigido. |
+| 449 permission_trees | Registro materializa árvore validada sem conceder permissão. |
+| 450 visit_trees | 449 e 451 validam todas as árvores. Callback evita criar coleção quando só há validação. |
+| 451 definitions | Admissão, registro e projeção observam árvores antes de definições. Conservar erro por declaração malformada. |
+| 452 requested | Filtra por SDK e features, verifica flags divergentes e acrescenta compatibilidade e splits na ordem. Resultado abaixo. |
+| 453 unique | 455 lê até detectar segunda ocorrência, sem materializar lista de atributos. |
+| 454 empty | Parser cria estado inicial por atividade. Não compartilhar com o fallback da aplicação. |
+| 455 observe | parse_as lê metadata de busca distinguindo valor local, ausência e informação ambígua. |
+| 456 activity_index | 457 exige componente único e alvo direto, anterior e único para alias. Busca linear, no máximo mais um percurso para o alvo. |
+| 457 lookup | Resolve metadado local antes do padrão e preserva a distinção entre componente ausente e resultado desconhecido. |
+| 458 state_hash | 459 combina identificador, nome e autoVerify segundo ordem de publicação. |
+| 459 add | document rejeita colisões por nome, hash e ID. Percurso linear por inclusão. Avaliar cardinalidade real antes de propor índices adicionais. |
+| 460 write | document publica ativos e legados na ordem estabelecida. APEX não entra na coleção legada. |
+| 461 emit | 463 e 464 emitem tipo e tamanho aplicável, continuando no mesmo documento. |
+| 462 start_package | 498 cruza resultado do scan, identidade, caminho e ABI antes de emitir a entrada do aplicativo. |
+| 463 write_header | Preservar timestamps, caminho, UID de aplicação e campos específicos do sistema na ordem esperada. |
+| 464 permissions | 498 organiza definições e árvores em mapas ordenados, recusa colisões em vez de sobrescrever sem aviso. |
+| 465 framework_time | Extrai registros de pacote e exige caminho do framework. Ausência não equivale a formato inválido. |
+| 466 core_shell | 469 confronta UID e identidade compartilhada de shell nas duas tabelas. |
+| 467 recorded | Lê versão e SDK tipados, delega vínculo da instalação a 469. |
+| 468 validate_code_path | 469 valida bucket, pacote e dois segmentos com padding. Não confundir com o teste de prefixo da projeção. |
+| 469 from_records | 467 e 471 conferem UID, código e dados do aplicativo mantendo empréstimo dos registros de entrada. |
+| 470 PackageRecords::read | 495 constrói índice de registros uma vez e passa a 471. |
+| 471 from_rows | Reaproveita linhas já disponíveis e valida a identidade antes de expor a projeção. |
+
+Resultado 452. O [leitor isolado](../../../tests/reconstrucao/requested_permissions.py)
+viu 32 alocações para 32 linhas filtradas e 65 para 32 repetições de
+nome e feature em `H0GBsGoQ`. Com empréstimo até a inserção houve
+respectivamente zero e duas, sem realocações.
+`evidence-run python3 -B -m unittest tests.reconstrucao.requested_permissions tests.reconstrucao.package_visibility tests.reconstrucao.parcel_info`
+passou 13/13 em `xV7KPBZv` e rustfmt em `s0VYgA9G`. A fixture simula
+atributos e presença de recurso. Não comprova concessão no Android.
+
+### Pacotes 472–501 · publicação inicial
+
+| Posição e método | Consumidor, custo e condição |
+|---|---|
+| 472 certificate_metadata | Vinculação e recibos leem metadados de assinatura no ZIP. Não tratar como verificação de autenticidade. |
+| 473 check_external_certificate | 474 confronta certificado externo com os já presentes na imagem. |
+| 474 new | Exige correspondência do pacote e inventário admitido antes de 476. |
+| 475 authenticated | Verifica se o inventário pertence aos bytes já autenticados antes de consumir o resultado. |
+| 476 with_signing | Entradas de instalação compartilham geração dos dois identificadores de caminho. Não reutilizar identificadores entre instalações. |
+| 477 ImageApk::parse | Diferencia recurso do framework e APK de imagem. Recusa autoVerify não suportado. |
+| 478 provided_java_library_names | Encaminha a 383 sem novo parser. |
+| 479 name | Empréstimo do nome do manifesto, usado na publicação e indexação. |
+| 480 image_entry | 483 valida caminho, versão, SDK e relação entre UID compartilhado e plataforma antes de montar campos. |
+| 481 allocate | 483 exige android primeiro e nomes únicos, aloca IDs segundo pacote e UID compartilhado. |
+| 482 image_permissions | 483 vincula o registro à aplicação, imagem e splits. Preservar chamada única à origem de splits. |
+| 483 scan | 495 e 496 sequenciam alocação, permissões e análise de cada entrada na ordem da imagem. |
+| 484 guest_abi | 488 diferencia ausência de código, presença ARM64 e ABI não suportada. |
+| 485 select_libraries | 491 e testes separam extração, entrada armazenada e cópia por alinhamento. Não alterar restrições do host. |
+| 486 with_splits | Exige sequência exata de splits admitidos antes de associar referências. |
+| 487 splits | Empréstimo da fatia já vinculada, sem recriar inventário. |
+| 488 abi | 491 percorre biblioteca base e splits sem concatenar listas. |
+| 489 inventory | Devolve a referência ao inventário associado. |
+| 490 apk | Devolve os bytes associados, sem abrir caminho novamente. |
+| 491 extracted_libraries | Sem ABI evita scan adicional. Quando há bibliotecas, segue flags da aplicação e 485. |
+| 492 code_path | Reutiliza o caminho da identidade já criada. |
+| 493 stamp | 498 distingue aplicação e imagem. Na atualização consulta os registros anteriores antes de preservar ou alterar tempos. |
+| 494 restrictions | 495 valida presença da plataforma, unicidade de nomes e inodes CE/DE e grava a aplicação inicialmente parada. |
+| 495 files | Valida cardinalidade da resposta de criação de dados antes de associar pares, cruza registros e restrições antes da lista. |
+| 496 updated | Reanalisa imagem e recupera registros e domínios anteriores. Não reaplicar caminho de instalação limpa. |
+| 497 fresh_document | Encaminha o estado inicial a 498 sem depender de registros anteriores. |
+| 498 document | Ordena entradas, controla colisões, coordena horários e tabelas de assinatura por documento. Não manter estado entre publicações. |
+| 499 list | Confronta versão, SDK, UID, caminho e regras da aplicação. Recusa colisão na ordenação e confere o inventário da imagem. |
+| 500 system_se_info | 495 e 501 formam o contexto da imagem a partir do mesmo contrato. |
+| 501 system_row | 499 valida campos tipados, diferencia linha da aplicação, exige pacote de sistema e campos sem espaços antes da emissão. |
+
+Nenhum novo serviço, opção administrativa ou interface de IPC neste
+recorte. Despacho entre módulos e estruturas geradas exigem a conferência
+incremental dos consumidores após atualização do grafo.
+
+Retorno do coordenador. O filtro package::permission_decl passou 5/5 em
+`W9sswxRU`. A seleção e o registro foram confirmados em `r0pVpOIK`.
+
+### Plano 583 · consulta repetida
+
+once recebe ação, tipo e esquema. Uma repetição idêntica é permitida,
+mas substitui a String pelo mesmo texto. Verificar uma sequência de 32
+valores e uma divergência. Reter o primeiro valor sem alterar a recusa
+nem a representação das consultas. Reversão local em visibility.rs.
+
+### Pacotes 502–563 · restrições, assinaturas e cache
+
+Consulta de relações e impacto por método. Sem mudança nos contratos
+de assinatura, verificador, autenticação ou autorização. As leituras
+estáticas abaixo não comprovam validação de APK.
+
+| Posição e método | Consumidor, custo e condição |
+|---|---|
+| 502 on_component_use | commit_component_use altera apenas stopped e nl do pacote consultado, preservando os demais bytes. |
+| 503 data_inodes | 505 valida o par CE/DE positivo e distinto, sem aceitar par parcial. |
+| 504 package_state | Leitura e recuperação montam o registro de instalação antes da projeção de usuário. |
+| 505 state | Cruza pacote, usuário, instalador e inodes. Não decidir somente pela presença de uma linha. |
+| 506 time | 508 exige tipo de timestamp e milissegundos positivos. |
+| 507 shell_installed | 505 confronta a presença de shell nos dados de usuário com a imagem. |
+| 508 user_state | 502 e 505 compartilham leitura de primeiro uso e estado parado. |
+| 509 info | Projeta certificado, esquema e histórico para saída própria. Distinguir custo de projeção de verificação. |
+| 510 check | Compara resultados autenticados com metadados, inclusive a ordem do histórico. |
+| 511 admitted | Entrada para bytes de artefato conhecido encaminha a 512. |
+| 512 admitted_with_digest | 511 e 513 verificam tamanho, identidade e assinatura admitida antes de devolver metadados. |
+| 513 signing_info_with_digest | prepare projeta informação de pacote admitido sem promover origem desconhecida. |
+| 514 platform_signing_info | platform_package lê metadados da imagem própria, preservando origem distinta. |
+| 515 verified_signing_info_with_digest | Usa a verificação externa e os mesmos bytes para construir a resposta. |
+| 516 verified_signing_info_from_file | Arquivo com tamanho limitado, confirma identidade antes de expor a projeção. |
+| 517 authenticated | 475 associa o inventário à verificação de bytes e delega a 518. |
+| 518 authenticated_with_digest | Confronta digest e dados de assinatura por 510. Não dispensar a correspondência. |
+| 519 install | Tabela por documento valida e deduplica chaves públicas. Busca linear por identidade. |
+| 520 package | Resolve o índice da chave e encaminha a sequência de certificados. |
+| 521 signatures | 520 escreve atual e histórico com permissões associadas. |
+| 522 certificate | 521 valida comprimento e emite bytes só na primeira ocorrência do índice. |
+| 523 finish | Conclui tabelas de chaves do documento. Nunca reutilizar índices entre documentos. |
+| 524 take | Retira campo fixo com falha por truncamento. |
+| 525 word | Lê inteiro do campo já delimitado. |
+| 526 prefix | Separa fatia e restante apenas dentro do limite. |
+| 527 field | Combina tamanho e prefixo sem copiar a carga. |
+| 528 metadata | Identifica blocos e distingue versões sem equivaler a autenticação. |
+| 529 single | Caminho de registro único encaminha à leitura delimitada. |
+| 530 for_device | Escolhe o registro aplicável ao dispositivo, preservando validações de formato. |
+| 531 one | Leitura de dados de um assinante e metadados associados. |
+| 532 proof_of_rotation | 531 interpreta histórico em ordem para confronto posterior. |
+| 533 start | Documento usa propriedades e identificação de build, recusa caracteres que alteram a estrutura. |
+| 534 settings_provider | Exige imagem esperada e único provider antes de 535. |
+| 535 derive | Confere pacote, UID compartilhado, classe, perfil e autoridade antes de montar a resposta. |
+| 536 cache_dir | Resolve raiz absoluta de HOME. Cache ausente não equivale a verificação anterior. |
+| 537 open_cache_dir | Percorre componentes, proprietário e modo privado, criando apenas sob pedido. |
+| 538 format_cache_entry | Registra versão do verificador, identidade e tipo de resultado. |
+| 539 read_cached | Valida objeto privado e distingue prova para armazenamento de verificação integral. |
+| 540 write_cached | Publicação local do resultado tipado, sem alterar o retorno do verificador. |
+| 541 from | Traduz status do processo para estado do verificador. |
+| 542 installed | Projeta os assinantes da instalação para comparação. |
+| 543 fmt | Diagnóstico textual de estado, sem novo acesso ao arquivo. |
+| 544 same | Ordenação das listas próprias conserva multiplicidade. Comparação O(n log n) e cópias, sem alterar o contrato. |
+| 545 has | Considera assinante atual e permissões históricas conforme pedido. |
+| 546 allow | Compartilhado por atualização e atendimento. Manter direção da comparação. |
+| 547 may_update | Avalia atualização e rollback separadamente. |
+| 548 shares | Distingue caso de múltiplos assinantes e relação histórica. |
+| 549 serves | Confronta provedor e cliente preservando as permissões solicitadas. |
+| 550 who | Projeção por empréstimo do resultado verificado. |
+| 551 fmt | Formata erro do verificador no destino. |
+| 552 from | Traduz erro de entrada e saída sem simular sucesso. |
+| 553 drop | Remove a área privada pertencente ao verificador. Não compartilhar diretório entre chamadas. |
+| 554 verifier | Seleciona verificador compatível com o perfil e confere o artefato local antes de usá-lo. |
+| 555 diagnose_file | CLI observa estado do arquivo, distinto da admissão de bytes. |
+| 556 verify_bytes | Entrada direta encaminha a 557. |
+| 557 verify_bytes_with_digest | Usa o digest conhecido na verificação integral. |
+| 558 verify_file_with_digest | Origem por descritor, mesma autoridade de verificação. |
+| 559 verify_for_storage | Entrada para armazenamento encaminha a 560. |
+| 560 verify_for_storage_with_digest | Mantém escopo do resultado de armazenamento ao chamar 561. |
+| 561 verify_snapshot_cached | Coordena consulta de cache e chamada externa conforme a origem. Não alterar distinção de modos. |
+| 562 hex_digest | Símbolo local ausente. Alias de admission::hex vindo de core/foundation/identity.rs, confirmado no grafo com impacto 10. |
+| 563 parse_verified | 539 e 561 validam resultado ligado ao identificador esperado. |
+
+### Pacotes 564–605 · configuração do sistema e visibilidade
+
+| Posição e método | Consumidor, custo e condição |
+|---|---|
+| 564 unsupported | 568 produz erro de configuração não modelada. |
+| 565 check | 177 liga bibliotecas à requisição exata do manifesto. |
+| 566 resolved | Retorna empréstimo da resolução já autorizada. |
+| 567 resolve_absent_optional_libraries | 568 sem lista de JARs preparados não promete suporte a biblioteca presente. |
+| 568 resolve_java_libraries | Cruza configuração, imagem e JARs preparados. Distingue ausência opcional de obrigatória ou inventário incompleto. |
+| 569 new | Collector recebe política de pouca memória por leitura. |
+| 570 add | Acumula versão de recurso por nome. Evitar estado compartilhado entre perfis. |
+| 571 read | Percorre tokens com raiz, limites de profundidade, partição e flags. Coleta bibliotecas, permissões e recursos. |
+| 572 splits | Empresta a lista para consulta sem movê-la. |
+| 573 take_splits | 495 e 496 transferem conteúdo na construção do registro. |
+| 574 package_list_gids | 499 valida grupos apenas quando a projeção depende deles. |
+| 575 finish | Consolida recursos com estado do dispositivo e exclusões. |
+| 576 has | 452 usa versão mínima por nome. |
+| 577 iter | Projeta recursos sem construir segunda lista. |
+| 578 invalid | Erros de XML são explícitos e locais à configuração. |
+| 579 unescape | 581 decodifica entidades válidas e recusa formato desconhecido. |
+| 580 is_name | 581 valida identificadores de tag e atributos. |
+| 581 tag | Lê atributos e detecta repetição, com conjunto auxiliar acima do limite local. |
+| 582 tokens | 571 e 235 compartilham a tokenização, sem unificar semântica das raízes. |
+| 583 once | read e 585 preservam a primeira ação, tipo e esquema. Resultado abaixo. |
+| 584 text | Distingue nome literal, valor ausente e referência em consulta. |
+| 585 add_data | Reconstitui subtipo aberto, registra restrições não modeladas e delega unicidade a 583. |
+| 586 has_data | 588 detecta esquema ou MIME sem materializar cópia. |
+| 587 reaches | 588 avalia ação e categorias antes do teste de dados. |
+| 588 matches | Mantém correspondência, ausência e incerteza distintas quando o inventário não cobre o filtro. |
+| 589 in_sight | owner_of e visible_packages só recebem lista explícita quando suficiente. |
+| 590 offers | 592 só trata como prova uma autoridade de provider exportado e modelado. |
+| 591 seen_by_all | 592 observa política aplicável e estado do provedor, sem ampliar escopo do chamador. |
+| 592 sees | Combina pedido, destino e filtros. Incerteza não concede acesso. |
+| 593 shown | Diagnóstico limita formato e tamanho do nome da configuração. |
+| 594 refused | Informa o campo sem registrar valor privado. |
+| 595 changed_names | Compara imagens secure e ordena nomes para diagnóstico. |
+| 596 field | Acesso por chave ao registro tipado sem serialização. |
+| 597 audio | Valida perfis previstos de volume e presença de volume_music. |
+| 598 secure | Exige registro android_id antes da comparação. |
+| 599 validate_default | Confere origem, tipo e valor padrão, incluindo campos adicionais admitidos. |
+| 600 provision | Valida remoções, valores e evidência da programação durante configuração. |
+| 601 capture | Mantém bytes originais para verificação de reabertura. |
+| 602 verify | Distingue primeira configuração e reabertura. Não aceitar identidade regenerada nem equivalência parcial. |
+| 603 random_v4 | Formata uma identidade por pedido a 604. |
+| 604 random_bytes | Entropia vem da plataforma. Preservar versão e variante antes do retorno. |
+| 605 label | Emite hexadecimal e separadores em vetor fixo de 36 bytes. |
+
+Resultado 583. Antes da mudança, o [piloto](../../../tests/reconstrucao/package_visibility.py)
+observou 32 alocações em 32 ações idênticas em `tDkZWA5S`. A versão atual
+aloca uma vez em cada sequência de ações, tipos ou esquemas. A entrada
+divergente continua falhando sem substituir o valor anterior.
+`evidence-run python3 -B -m unittest tests.reconstrucao.package_visibility`
+passou 8/8 em `ocKDv0kn` e rustfmt em `49RUZemP`. O contador isola once,
+não a formatação prévia do subtipo aberto em 585.
+
+Posições 606–625 preservadas para environment conforme frentes_onda2.tsv.

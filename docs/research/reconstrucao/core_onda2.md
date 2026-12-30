@@ -1,5 +1,14 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Agrupamento no admin e declarações Android
+
+Base 4ad4996e. Revisão de interfaces e [Android](rodada_android.md), sem mudança de política do runtime, Settings, migração de Core ou QGK neste recorte.
+
+- interfaces/admin/src/bench.rs, groups. O Studio consome os agrupamentos de amostras. Antes, cada amostra copiava quatro strings e varria os grupos até achar uma chave. Agora BTreeMap indexa referências aos relatórios, com seleção O(log G) por amostra e memória adicional O(G). A lista de saída preserva a ordem de primeira ocorrência nos empates. Somente a criação de grupo copia os quatro campos. Nenhuma estimativa de tempo.
+- Controle funcional de desempate e atualização tardia, mais binário de teste isolado para contar alocações. g315VYdj demonstrou a necessidade de mudança no piloto inicial. O controle de alocação substituiu a inspeção textual provisória. 8uE8MNWH passou sete testes, bmmeX0cf verificou quatro cópias para 128 amostras em um grupo.
+- R241-GROUP1 e R241-GROUP2. bqgjKBLM reproduziu a falta de seleção. O executor focal permite somente os dois nomes correspondentes aos novos destinos, sem features adicionais. YpyCeBHS e lZ3KszYY executaram um caso aprovado cada. O conjunto anterior do inspetor continua separado.
+- Android. requested descarta entradas antes de copiar os nomes e consulta features por referência. once conserva a primeira declaração e rejeita conflitos como antes. U9ccGQNK passou 12 testes nativos. BPlDTB88 passou dez pilotos e controles de seleção. No recorte de 32 declarações filtradas, nenhuma alocação nova, e duas para a repetição com feature. Provas de custo isoladas, sem ativação de logs por item. Integração e M00 pendentes.
+
 ## Core 116 a 121 e packages list
 
 Fila original core sobre 0ff4ee7a. GitNexus atualizado em 5Q170GBo. O grafo confirma registration no emissor e no leitor, receipt em create e verify, e page_segments em aligned_copy e finalize_compat_4k_protections. Complementar a chamada de receipt em event_source com a fonte.

@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+2026-12-30 · [AET-241](../research/reconstrucao/core_onda2.md#agrupamento-no-admin-e-declarações-android). Admin grouped 128 rejected samples with four copies of the tracked fields. Two exact selectors each ran one test. Twelve native permission and visibility tests passed.
+
 2026-12-30 · [AET-247](../research/reconstrucao/core_onda2.md#core-116-a-121-e-packages-list). The package-list pilot used one allocation for a single row and eight for 257 rows, down from four and eleven. 32 native tests and 25 pilots passed.
 
 2026-12-30 · [AET-247](../research/reconstrucao/core_onda2.md#core-106-a-115-e-estado-instalado). Package-state tests and 31 pilots passed. Two original ELF images were compared against the new page selection. The 97-library ABI fixture used 5 allocations instead of 98, the single-library fixture used 3 instead of 2.

@@ -276,7 +276,7 @@ pub(crate) fn requested(
         if unknown_feature_flag(attributes) {
             continue;
         }
-        let Some(name) = string(attributes, NAME, tag)? else {
+        let Some(name) = literal(attributes, NAME, tag)? else {
             continue;
         };
         let min = int(attributes, MIN_SDK, tag)?.unwrap_or(i32::MIN);
@@ -284,13 +284,13 @@ pub(crate) fn requested(
         if DEVICE_SDK < min || DEVICE_SDK > max {
             continue;
         }
-        if let Some(feature) = string(attributes, REQUIRED_FEATURE, tag)? {
-            if !has(&feature)? {
+        if let Some(feature) = literal(attributes, REQUIRED_FEATURE, tag)? {
+            if !has(feature)? {
                 continue;
             }
         }
-        if let Some(feature) = string(attributes, REQUIRED_NOT_FEATURE, tag)? {
-            if has(&feature)? {
+        if let Some(feature) = literal(attributes, REQUIRED_NOT_FEATURE, tag)? {
+            if has(feature)? {
                 continue;
             }
         }
@@ -303,7 +303,7 @@ pub(crate) fn requested(
             }
             Some(_) => {}
             None => out.push(Requested {
-                name,
+                name: name.to_owned(),
                 flags,
                 implicit: false,
             }),

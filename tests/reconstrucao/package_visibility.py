@@ -25,6 +25,22 @@ def projection():
 
 
 class PackageVisibility(unittest.TestCase):
+    def test_repeated_query_field(self):
+        source = (PACKAGE / "visibility.rs").read_text()
+        pilot(FRESH_COUNTER + function(source, "once") + r"""
+fn main() {
+    for text in ["android.intent.action.SEND", "image/*", "content"] {
+        let mut field = None;
+        FRESH.store(0, Relaxed);
+        for _ in 0..32 { once(&mut field, text).unwrap(); }
+        let cost = FRESH.load(Relaxed);
+        assert!(once(&mut field, "different").is_err());
+        assert_eq!(field.as_deref(), Some(text));
+        assert_eq!(cost, 1);
+    }
+}
+""")
+
     def test_providers(self):
         src = (PACKAGE/"app_provider.rs").read_text()
         pilot(FRESH_COUNTER + function(src,"shares") + r'''

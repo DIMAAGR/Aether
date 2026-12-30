@@ -39,10 +39,13 @@ struct QueryIntent {
 
 /// One optional value of an `<intent>`, which r1 allows once.
 fn once(slot: &mut Option<String>, text: &str) -> Result<(), String> {
-    if slot.as_deref().is_some_and(|known| known != text) {
-        return Err("<queries>/<intent> com mais de uma ação, tipo ou esquema".into());
+    match slot.as_deref() {
+        Some(known) if known != text => {
+            return Err("<queries>/<intent> com mais de uma ação, tipo ou esquema".into());
+        }
+        Some(_) => {}
+        None => *slot = Some(text.into()),
     }
-    *slot = Some(text.into());
     Ok(())
 }
 

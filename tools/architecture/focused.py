@@ -27,12 +27,16 @@ TOOL_PREFIXES = (
     "inventory_calls::tests::",
     "layers::resolution::tests::reconstrucao_resolucao::",
 )
+ADMIN = ["--offline", "--locked", "--manifest-path", "interfaces/admin/Cargo.toml", "--target-dir", "target"]
+ADMIN_BENCH_CASES = {
+    "lib:admin": "bench::tests::reconstrucao::groups_keep_first_seen_order_on_ties_and_latest_timestamp",
+    "test:admin_bench": "repeated_conditions_are_copied_once_per_group",
+}
 TARGETS = {
     "lib": ["--locked", "--lib"],
-    "test:admin": [
-        "--offline", "--locked", "--manifest-path", "interfaces/admin/Cargo.toml",
-        "--target-dir", "target", "--test", "reconstrucao_gates",
-    ],
+    "lib:admin": [*ADMIN, "--lib"],
+    "test:admin_bench": [*ADMIN, "--test", "reconstrucao_bench"],
+    "test:admin": [*ADMIN, "--test", "reconstrucao_gates"],
     "bin:aether": ["--locked", "--bin", "aether"],
     "test:reconstrucao": ["--locked", "--test", "reconstrucao"],
     "tool:architecture": [
@@ -54,6 +58,8 @@ FATAL = re.compile(
 
 def valid_name(target, name, features):
     """The new namespace keeps legacy unit tests out even on a shared target."""
+    if target in ADMIN_BENCH_CASES:
+        return features == "-" and name == ADMIN_BENCH_CASES[target]
     if target == "test:admin":
         # Standalone integration binary. No library cases or arbitrary filters.
         return features == "-" and bool(re.fullmatch(r"(?:owner_[a-z0-9_]+|worker_events_never_lease_or_free_notifications)", name))
