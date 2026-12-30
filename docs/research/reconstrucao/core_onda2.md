@@ -1,5 +1,15 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Reservas e recuperação
+
+Posições 266–277 em `container/transaction.rs`. A transação pertence à composição do aplicativo. O hospedeiro fornece a operação exclusiva de arquivo. A decisão de quais notas permitem publicar ou retirar uma instalação depende do protocolo do container.
+
+- 266–269. `denied` uniformiza a recusa, inclusive em `for_directory`. `same` compara o diretório reaberto com a identidade fixada. `for_directory` vincula a nota ao nome e aos metadados da reserva. `create` grava a nota antes da transição.
+- 270–273. `matches` trata nota ausente ou inválida como divergência e propaga outros erros. `require` exige correspondência. `move_exclusive` confere também a origem antes da renomeação. `release` revalida antes de apagar a nota. Essas consultas protegem momentos distintos da operação.
+- 274–277. `install` prepara e publica sob reserva. `hide` reserva a origem retirada e libera a própria nota se a transição falhar. `discard` exige posse antes de descartar a árvore. `recover` restringe a limpeza às folhas reconhecidas e confirmadas.
+
+A revisão de Shared confirmou 29 posições de publicação, retirada e transação. Corrigidos os consumidores de `publish_silent` e `denied`. A evidência QjK1OMcy cobre troca e perda de reserva entre 53 testes de grupos distintos. Não há prova nominal para cada método. Nenhuma alteração de QGK, instrumentação ou desempenho neste recorte.
+
 ## Publicação e armazenamento
 
 Posições 252–265. O agente de Subsystems confirmou a API pública existente de environment, Shared confirmou a regra do componente de volume e Interfaces identificou parser de links em Settings sem vínculo com a crate. Coordenação decidiu reutilizar environment::container_package no Core. O teto já é parte do manifesto do container. Mover a regra de volta ao Core inverteria a dependência de environment. A gramática Android continua em admission. O protocolo entre sessões verifica texto UTF-8 não vazio com limite próprio e não foi convertido em validador de pacote.

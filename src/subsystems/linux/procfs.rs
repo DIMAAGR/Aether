@@ -222,18 +222,12 @@ CONFIG_ARM64_16K_PAGES=y\nCONFIG_IKCONFIG=y\nCONFIG_IKCONFIG_PROC=y\n\
 /// zlib's gzread accepts without a compressor on the host.
 fn gzip_stored(data: &[u8]) -> Vec<u8> {
     let len = u16::try_from(data.len()).expect("configuração do kernel cabe em um bloco");
-    let mut crc = !0u32;
-    for &byte in data {
-        crc ^= u32::from(byte);
-        for _ in 0..8 {
-            crc = (crc >> 1) ^ (0xedb8_8320 & (crc & 1).wrapping_neg());
-        }
-    }
+    let crc = crate::shared::algorithms::checksum::crc32(data);
     let mut out = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3, 1];
     out.extend_from_slice(&len.to_le_bytes());
     out.extend_from_slice(&(!len).to_le_bytes());
     out.extend_from_slice(data);
-    out.extend_from_slice(&(!crc).to_le_bytes());
+    out.extend_from_slice(&crc.to_le_bytes());
     out.extend_from_slice(&(data.len() as u32).to_le_bytes());
     out
 }

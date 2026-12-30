@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241 · [Core até 277](../docs/research/reconstrucao/core_onda2.md#reservas-e-recuperação). CRC32 compartilhado em procfs com R241-GZ1. Revisão individual e reconciliação em andamento.
+
 AET-241 · [Contrato de nomes de container e palavras Linux](../docs/research/reconstrucao/core_onda2.md#publicação-e-armazenamento). Fila do Core até 265. Mantida a ordem de diagnóstico na admissão.
 
 AET-241 · [Prévia e inventário de containers](../docs/research/reconstrucao/core_onda2.md#prévia-e-inventário-de-containers). Fila do Core até 251, governança por identidade em andamento.

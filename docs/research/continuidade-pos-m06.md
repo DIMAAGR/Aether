@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241 · [Reservas e recuperação](reconstrucao/core_onda2.md#reservas-e-recuperação). Retomar em 278. Shared revisou 29 decisões adicionais do Core. Subsystems migrou o CRC32 de procfs. Interfaces e Platforms verificaram o despacho da janela macOS. Prosseguir com reconciliação e revisão cruzada antes de otimizar.
+
 AET-241 · [Core 252–265](reconstrucao/core_onda2.md#publicação-e-armazenamento). Próximo 266, transaction::denied. Atualizar posições das áreas modificadas pelo recibo completo. Não contar read_u64 e u64_at como duas migrações.
 
 AET-241 · [Core até 251](reconstrucao/core_onda2.md#prévia-e-inventário-de-containers). Próximo 252, publication::matches_set. Preservar o piloto de memória adiado. Reconciliar os demais métodos revisados anteriormente sem somar revisitas.

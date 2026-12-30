@@ -17,13 +17,14 @@ método com [revisoes.tsv](indices/revisoes.tsv), sem somar revisitas.
 | Caminho | Originais | Mesma posição | Outras revisões registradas | Pareceres da onda | Pareceres fora da onda |
 |---|---:|---:|---:|---:|---:|
 | src/interfaces | 139 | 103 | 26 | 138 | 26 |
-| src/platforms | 722 | 686 | 159 | 129 | 6 |
+| src/platforms | 722 | 686 | 159 | 365 | 67 |
 
 Os 861 originais têm referência histórica. Dos 72 deslocados, 64 têm nome
 único no arquivo. Em `macos/iosurface_hub/mod.rs` os dois conjuntos de
 `drop`, `id`, `try_wait` e `wait` estão 13 linhas abaixo das posições
-273/318/322/326 e 369/381/384/387. Conferir o receptor antes de aceitar a
-decisão. A fila [interfaces da segunda onda](frentes_onda2.md) também cobre
+273/318/322/326 e 369/381/384/387. Conferidos os receptores em
+`HubState`, `SpawnedProc` e `WaitChild for SpawnedProc`. A fila
+[interfaces da segunda onda](frentes_onda2.md) também cobre
 entradas fora de `src/interfaces`, sob coordenação geral.
 
 | Subpasta de origem | Posições | Pareceres |
@@ -37,15 +38,15 @@ entradas fora de `src/interfaces`, sob coordenação geral.
 | cli/profile | 1 | 1 |
 | platforms/macos | 275 | 5 |
 | macos/app_launcher | 1 | 1 |
-| macos/iosurface_hub | 35 | 0 |
-| macos/memory | 73 | 0 |
-| macos/metal | 32 | 0 |
+| macos/iosurface_hub | 35 | 35 |
+| macos/memory | 73 | 73 |
+| macos/metal | 32 | 32 |
 | macos/private_files | 49 | 49 |
 | macos/process | 49 | 49 |
 | macos/signals | 25 | 25 |
 | macos/thread_pointer | 87 | 0 |
-| macos/window | 80 | 0 |
-| macos/window/state | 16 | 0 |
+| macos/window | 80 | 80 |
+| macos/window/state | 16 | 16 |
 
 O perímetro físico inclui 39 arquivos Rust e um Java na CLI. No hospedeiro
 há 82 Rust, 12 Swift, seis fontes assembler, um cabeçalho e um shader Metal.
@@ -65,6 +66,62 @@ para essas quatro filas.
 
 ## Fronteiras examinadas
 
+* `macos/window` cobre 80 originais e 13 revisões do leitor de pacotes.
+  O comentário em `window/mod.rs:1–7` ainda dizia que só testes chamavam
+  a janela. Corrigido em sete linhas, mantendo idêntico o restante do
+  arquivo de 18 linhas. Em `Cargo.toml:79–80`, `rust-window` inclui
+  `zephyr-core`. Swift é o padrão. `core/app/graphics.rs:29–44` permite
+  selecionar Rust quando compilado. `direct/presenter/command.rs:25,57,65–67`
+  escolhe o auxiliar selado com `__window`. A cadeia passa por
+  `main.rs:18–23`, `lib.rs:30–35`, `platforms/mod.rs:10–11` e
+  `platforms/macos/mod.rs:51–54` até `window/shell.rs::run`.
+  `read_frames` apresenta memória, ignora preparação e vídeo e recusa
+  painéis e outras fontes. Os vetores de teclado não comprovam despacho
+  AppKit. A leitura estática não substitui execução do apresentador.
+  A amostra de Shared ampliou os chamadores de `state::code` com
+  `step:315` e `withdraw:366`, além de `close:384` e `request_size:439`.
+
+* `window/state` contém 16 originais e 30 revisões anteriores. O
+  consumidor `shell::turn` informa tempo e visibilidade e executa as
+  ações. AET-211 admite fechar uma janela nunca exibida, trata a falta de
+  drawable como descarte e observa uma tela apagada como ocultação.
+  `FIRST_FRAME` de 60 s, `CLOSE` de 12 s e `WAKING` de 2 s limitam
+  a apresentação. Core, Shared e Subsystems concordam em preservar essa
+  máquina no host, independente do prazo da sessão e do repouso da
+  composição em Zephyr. A fonte confirmou consumidores de `reads` e
+  `touchable` em testes. Antes de qualquer redução de superfície pública,
+  conferir também a montagem do apresentador e código gerado.
+
+* `macos/iosurface_hub` apresenta 35 originais e uma revisão anterior
+  de `publish`. A consulta nominal de `id`, `try_wait` e `wait` no
+  grafo resolve os métodos inerentes. A fonte comprova a delegação
+  em `mod.rs:393–403` para `WaitChild`. A prova estática de propriedade
+  distingue as superfícies nomeadas por `resolve` no envio de Android
+  das superfícies internas de composição de `publish`, que ficam fora
+  do registro pesquisável pelo convidado.
+
+* `macos/memory` cobre 73 originais e 14 revisões fora da onda.
+  `regions.rs:89,120` define dois `published_jit` mutuamente exclusivos.
+  O grafo retornou uma única definição. A fonte confirma a variante
+  que retorna falso sem a opção experimental. Preservar a distinção
+  entre proteção observada e efetiva, entre granularidade real e
+  compatibilidade ELF e entre bloqueio de volume e de inode.
+  A escolha de compatibilidade de página continua no carregador.
+* Shared reviu por amostragem `summary`, `default_launch_regime`,
+  `supersede`, `apps::run`, `check_hold_seconds`, `edit_distance`,
+  `icon::write`, `ready_to_fork`, `sealed`, `inherit_adapter_endpoint`,
+  `inherit_private_fd`, `snapshot` e `shared_bytes`. Sem divergência de
+  dono. A contagem de `sealed` foi esclarecida no TSV.
+
+* `macos/metal` reúne 32 originais e três revisões de `submit`, `screen`
+  e `present`. Os dois destruidores foram conferidos pelos UIDs de
+  `Resource.drop` e `Gpu.drop`. O primeiro reduz o orçamento depois
+  do último uso. O segundo, em timeout no encerramento, conserva recursos
+  nativos em vez de liberar referências que o dispositivo ainda utiliza.
+  Essa retenção deliberada merece medição posterior, sem atribuir ganho
+  a uma mudança de tempo de vida. Os callbacks de apresentação da janela
+  diferem da espera síncrona de leitura dos testes.
+
 * `macos/private_files` soma 49 originais mais `entry` e `remove_tree`.
   O par de operações sobre atributos no descritor aberto e na entrada sem
   abertura converge em `read_attribute`. Abrir e fechar o arquivo regular
@@ -81,7 +138,8 @@ para essas quatro filas.
   para `inherit_private_fd`, sem registrar `sealed`, `adopt_broker_fds`
   e `inherit_adapter_endpoint`. Context Mode confirmou as três declarações
   em `process/mod.rs:407,456,491`. A busca qualificada por `process::sealed`
-  retornou 56 nomes de chamadores distintos, incluindo testes. Essa
+  retornou 66 linhas de 33 arquivos, 59 pares de arquivo e nome e 56 nomes
+  de função distintos, incluindo testes. Essa
   contagem não prova cobertura total. Revalidar o recibo de relações antes
   de qualquer substituição. A coleta nativa via `WaitChild` atende tanto
   `std::process::Child` como `iosurface_hub::SpawnedProc`. A classificação

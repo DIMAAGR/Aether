@@ -1,0 +1,110 @@
+# AET-241 · Revisão independente das fronteiras de Shared
+
+Base de produção `9543d343`, conferência de registros até `be65d091`. GitNexus em `fefb1b58`. O grafo anterior à consolidação de Binder ainda contém seu conversor local. A revisão cruzou relações CALLS com as fontes e os diffs exatos das migrações. A conexão local stdio do Context Mode recuperou as filas, os recortes e os recibos. O primeiro pedido de retomada usou uma sequência de outra sessão e o novo diário estava vazio. A continuidade veio dos registros versionados.
+
+As referências a testes distinguem recibos anteriores, leitura de controles e casos pendentes. Esta revisão não executou baterias e não libera a etapa de desempenho.
+
+## Consolidações de Subsystems
+
+### Manifesto e identidade
+
+**Correção documental confirmada.** Em `48a2c7d1` o antigo `environment/manifest.rs#71:4#hex` recebia comprimento variável, exigia o tamanho exato em bytes e aceitava apenas dígitos ASCII ou a–f minúsculos. O destino que preserva a assinatura é [identity.rs 14](../../../src/core/foundation/identity.rs#L14), `hex_text`. A linha 22 fornece o adaptador `hex` que fixa 64. O registro de Subsystems passou a apontar para a linha 14 após a revisão.
+
+[admission/digest.rs 49](../../../src/subsystems/android/admission/digest.rs#L49) reexporta ambos. O [manifesto](../../../src/subsystems/environment/manifest.rs) importa pela admissão na linha 7, usa 64 caracteres para o resumo, os signatários, a linhagem e as divisões nas linhas 166, 349, 370 e 427, e 32 na linha 332. As referências como callback não aparecem entre os consumidores diretos de `hex` no grafo consultado. A validação textual de identidade pertence a Core. O emissor de dígitos em Shared produz saída e não admite identidades.
+
+**Limite da prova.** [manifest_cost.py](../../../tests/reconstrucao/manifest_cost.py) linhas 11, 32 e 76 usa os validadores reais e entradas de 32 e 64 caracteres. R247-MAN1 e R247-MAN2 são controles positivos pertinentes. A primeira leitura da linha de migração tinha o campo de testes vazio. Solicitei ao dono a referência de prova. Sem recibo específico, não considero demonstradas as recusas de comprimento incorreto, texto maiúsculo ou caracteres externos ao alfabeto.
+
+### Zephyr
+
+**Acordo com os dois registros de origem.** Em `fb786bdd` as operações ANGLE e Software convergiram para [runtime.rs 82](../../../src/subsystems/zephyr/runtime.rs#L82). O grafo e as linhas 123 e 189 confirmam a construção da sessão e a atualização após pressão de memória. Manter no domínio gráfico. O limite do buffer usa o menor entre orçamento da sessão e teto do backend. O código antigo aplicava somente o teto padrão. Essa correção de limite deve permanecer visível no histórico, pois não é mera renomeação. O cache de shaders é zero em Software e segue o orçamento em ANGLE.
+
+No [teste de capacidade](../../../src/subsystems/zephyr/runtime.rs#L202), quatro limites, dois backends e três níveis de pressão formam 24 combinações. O teste confere os valores esperados separadamente da comparação com a função de projeção. Os recibos de [Zephyr](rodada_zephyr.md) confirmam E0425 em `Vxfu8zXk`, dez testes aprovados no piloto isolado `JEBrM5GA` e sete testes Python em `k6UxXPsi`. R250-ZEP1 identifica o controle nativo. O nome do módulo no piloto histórico difere da seleção atual. O piloto não constitui uma execução posterior do seletor nativo.
+
+### Binder e emissão hexadecimal
+
+**Acordo com a consolidação em Shared.** Em `9543d343` [reference_capture.rs](../../../src/subsystems/android/binder/reference_capture.rs) passou a importar `digest_hex` na linha 10 e a chamá-lo nas linhas 106 e 119. O antigo laço convertia cada byte em dois dígitos minúsculos, preservando zeros. [digest.rs 36–49](../../../src/shared/algorithms/digest.rs#L36) conserva a ordem e a representação para entradas arbitrárias. O nome antigo permanece disponível para o teste, sem segunda implementação produtiva. A captura continua responsável pela escolha de bytes, limites e formato do registro. Nenhuma regra de captura passou a Shared.
+
+O [piloto Binder](../../../tests/reconstrucao/binder_capture.py) usa os dois auxiliares reais e confere todos os valores de byte e a entrada vazia. Os outros dois pilotos continuam verificando o orçamento e a saída. Nos [recibos do dono](subsystems_arquitetura.md), `8S9LbKlM` registra E0425 e `NrMK9QLE` confirma nove casos aprovados nas famílias R249-CAP, R245-BCC e R245-RCLG. Isso sustenta a equivalência dos bytes. Não há medição nova do tempo da captura.
+
+### Leitura de palavras Linux
+
+**Consolidação adicional após os quatro casos iniciais.** Na árvore de trabalho sobre `be65d091`, [sockets/mod.rs 8](../../../src/subsystems/linux/sockets/mod.rs#L8) importa o leitor [u64_at](../../../src/shared/codecs/binary/little_endian.rs#L12) sob o nome local. [binder/mod.rs 68](../../../src/subsystems/linux/binder/mod.rs#L68) mantém o adaptador que converte índice de campo em deslocamento de bytes. A leitura little-endian é genérica. A posição e o contrato de tamanho continuam no protocolo.
+
+O grafo anterior aponta sete consumidores e a fonte os confirma. Os dois métodos `message` estão em sockets/mod.rs e sockets/packets.rs. Junto de `message_of` em inet/messages.rs usam cabeçalhos de 56 bytes. `set_option` em inet/options.rs usa 16 bytes nos dois campos. `decode` em rights.rs restringe a entrada com `get(..HEADER)` antes da leitura. Em Binder, `write_read` usa cabeçalho de 48 bytes e `submit_parcel` prepara uma transação de 64 bytes.
+
+O [controle R241-LW1](../../../tests/reconstrucao/linux_words.py) confere os campos 0, 1 e 7, a posição desalinhada 9 e os últimos oito bytes. O recibo `BtVZoDIF` registra a primeira execução. Em `vFcvs053` a montagem INET não incluía o módulo Core e quatro casos falharam com E0433. Após a correção da montagem, `3dVBjUkV` registrou dez casos aprovados em 6,115 s. Concordo com a separação das responsabilidades. Não há conclusão de desempenho.
+
+## Dois impedimentos de Linux
+
+**Conservar pendências distintas.** [ashmem.rs](../../../src/subsystems/linux/ashmem.rs) chama diretamente `core::foundation::identity::uuid_text` em 45 e 71. A [política](../../../tools/architecture/policy.tsv) permite a Linux os contratos de Core e não contém essa aresta para foundation. O reconhecimento canônico da forma 8–4–4–4–12 pertence à identidade. Levar a regra para Shared exclusivamente para contornar a política não resolve a propriedade do contrato.
+
+* `device_path` 41 recebe o identificador de inicialização e retira um único LF terminal antes de validar e concatenar o prefixo do dispositivo. GitNexus aponta `grant_shared_memory`. Não exigir a versão de UUID usada em Settings neste caminho.
+* `settings_array` 69 exige o tamanho específico e confere versão quatro e variante após a validação dos 36 bytes. GitNexus identifica `view`, `settings_reader` e `received_settings`. Preservar a ordem das verificações antes do acesso às posições 14 e 19.
+
+Uma decisão de dependência precisa do coordenador e dos donos de Core e Linux. Requer controles de comprimento, maiúsculas, LF extra, versão, variante e tamanho de Settings. A marca gráfica de ashmem alterada depois do grafo é independente dessas duas chamadas.
+
+## Interfaces
+
+**Amostra de seis decisões e uma fronteira em aberto.** O dono de Interfaces confirmou as distinções abaixo. Não extrapolar esta amostra para a totalidade da fila.
+
+| Operação | Conferência independente |
+|---|---|
+| [bench.rs 564](../../../src/interfaces/cli/bench.rs#L564) | `summary` ordena o vetor próprio de i64, rejeita entrada vazia, escala, calcula média e mediana e usa o índice de p95 por teto. GitNexus aponta print, repeat e stats. Admin filtra f64 finitos e calcula desvio absoluto mediano. A fórmula do percentil por si só não justifica unificação. |
+| [launch.rs 345](../../../src/interfaces/cli/launch.rs#L345) | `default_launch_regime` adapta o padrão da distribuição. O binário empacotado escolhe QuickCore e o restante usa Regime::default. Não há decisão de disponibilidade ou de admissão do convidado. O recibo `XtEF7OBQ` confirma um teste em 3,303 s. [R241-DIST1](../../../tests/reconstrucao/cli_distribution.py) cobre duas compilações e os argumentos explícitos. |
+| [apps.rs 96](../../../src/interfaces/cli/apps.rs#L96) | `supersede` usa busca binária no resultado de container_states. [inventory.rs 94–95](../../../src/core/app/activity/visual/container/inventory.rs#L94) ordena por pacote, prioriza o diretório canônico e deduplica. A abertura preserva o nome antes da publicação em 172. A pré-condição da busca está atendida. |
+| [apps.rs 104](../../../src/interfaces/cli/apps.rs#L104) | `run` reúne três listas temporárias. A filtragem e o preenchimento de ausências afetam a apresentação. A fonte não altera o registro no disco nem a autoridade do pacote. R241-CW1 é a referência do catálogo. |
+| [validation.rs 10](../../../src/interfaces/cli/natural/validation.rs#L10) | `check_hold_seconds` converte para u16 e valida 1–300 segundos. As três rotas naturais e os parsers explícitos usam a mesma faixa. Manter os diagnósticos de sintaxe na CLI. Referência R241-CL4. |
+| [suggestions.rs 7](../../../src/interfaces/cli/natural/suggestions.rs#L7) | `edit_distance` admite transposição adjacente para closest. A inspeção de Shared não encontrou outra operação com o mesmo contrato. Referência R241-CLI1. |
+
+**Pendente fora das seis decisões.** A faixa `PACKAGE_SOURCES` de 0 a 5 aparece em validation.rs 8 e 52, launch.rs 389 e manifest.rs 461. A validação do domínio não é equivalente à produção de mensagens da CLI, nem à recusa de opção repetida. Interfaces confirmou o impedimento de propriedade e de política antes de introduzir API. Verificar 0, 5, −1, 6 e repetição nas duas sintaxes. Não confundir com limites numéricos iguais de outros domínios.
+
+## Platforms e uso por Shared
+
+Sete operações conferidas na fonte e no registro de Platforms. O dono confirmou a distinção de métricas de consumidores. As 66 linhas com `process::sealed(` em 33 arquivos são referências textuais. O levantamento de Platforms separou 59 pares de arquivo e nome e 56 nomes distintos, incluindo testes. A consulta CALLS em `fefb1b58` não retornou um chamador para `sealed` e a fonte confirma o uso direto em [testing.rs 40](../../../src/shared/testing.rs#L40).
+
+* [process/mod.rs](../../../src/platforms/macos/process/mod.rs) 392 e 407. `ready_to_fork` prepara libnotify antes do fork. `sealed` reserva o buffer no pai, enumera descritores no filho e exige o fechamento em exec dos descritores acima dos três convencionais. A preparação do comando e os erros de enumeração pertencem à plataforma. A consulta nominal de testes não altera o contrato do host.
+* Linhas 491 e 500. `inherit_adapter_endpoint` comunica o número no argumento e `inherit_private_fd` mantém o objeto vivo para o callback do processo filho. A concessão explícita depende da ordem de preparação do comando. A seleção do endpoint continua a cargo do adaptador.
+* [session_usage.rs](../../../src/platforms/macos/process/session_usage.rs) 150 e 195. `snapshot` não repete um PID já encontrado na árvore. `shared_bytes` limita a leitura a dois segundos e reconfere a identidade do processo. É estimativa por objetos de memória. A escolha do instante de repouso e a composição dos picos pertencem ao [observador de Core](../../../src/core/app/activity/startup/memory.rs) nas linhas 69, 70 e 143.
+* [app_launcher/icon.rs 10](../../../src/platforms/macos/app_launcher/icon.rs#L10). `write` prepara o recurso ic10 específico do bundle e usa criação exclusiva. A conversão de imagem é parte da construção do launcher. Nenhum consumidor genérico em Shared foi demonstrado.
+
+Conferi separadamente os dois arquivos protegidos de isolamento. `src/shared/testing.rs` e `tests/common/mod.rs` conservam os hashes de [base.tsv](base.tsv). O teste de integração recebe nome completo e usa Command::new. O unitário deriva o nome do módulo e delega ao comando selado. A diferença de ambiente de lançamento impede substituir o unitário pelo análogo de integração sem nova prova. A [pendência 157–158](shared_continuo.md#isolamento) continua aberta.
+
+## Amostra de Core
+
+A revisão independente dos 16 registros iniciais de Core ocorreu após a entrega `084b6875`. A [fila 196–201, 214–216, 218–219 e 235–239](core_onda2.md) e as fontes conferem quanto a proprietário e posição. Os pontos abaixo explicitam chamadas que exigiram complementar o grafo.
+
+| Recorte | Evidência |
+|---|---|
+| startup/memory.rs, seis métodos | dispatch.rs 103 e window.rs 238 chamam idle. startup/mod.rs 137 e 208 consomem finish e launch. memory.rs 143 chama add por iteração. observe só troca a amostra para um pico estritamente superior. O envio termina antes do join nas linhas 153–155. |
+| startup/receipt.rs, um método | startup/mod.rs 101 chama parse importado localmente. O teste de apresentação confere identidade e retirada. |
+| system_fonts.rs, dois métodos | direct.rs 341 chama map. share valida o arquivo aberto e compartilha os bytes confirmados, sem segunda leitura. A primitiva do host não escolhe o digest esperado. |
+| trace_match.rs, dois métodos | readiness.rs 72 prepara Marker sob demanda. O scanner reaproveita os deslocamentos para busca em bytes opacos. |
+| visual/binding_check.rs, cinco métodos | A verificação de launcher inclui identidade do componente e UID. A imagem de instalação é descartada na linha 103 antes do segundo registro. A comparação verifica permissões sem concedê-las e o diagnóstico agrega erros independentes. |
+
+Os recibos anteriores confirmam sete testes aprovados em `vAsphF0z`, 15 em `XJOrRgnI`, 16 aprovados e oito ignorados em `S8vHFv5x` e cinco aprovados em `XBM9WqCI`, dois deles de binding_check. Na primeira leitura, a seção de 235–239 não citava o último recibo. O coordenador incluiu a referência, conferida na revisão seguinte. As provas exercitam contratos por grupo e não demonstram isoladamente cada ramo de idle ou launch.
+
+## Ampliação para os 44 registros seguintes de Core
+
+O cruzamento sobre a árvore de `be65d091` verificou o arquivo, a posição e a função em cada linha. As responsabilidades declaradas correspondem à composição observada. A exceção documental é distinguir o chamador imediato de um consumidor indireto. A coordenação recebeu os casos abaixo.
+
+* **Startup, 12 funções.** O relógio de entrada de main.rs 28 chega à medição de bench.rs 36 e 74. O registro emprestado de [Window::record](../../../src/core/app/activity/startup/mod.rs#L20) só existe em Measure. O campo de consumidores inicialmente citava Phase::Preview. Também há chamadas em binder_domain/direct/presenter nos métodos command, present e show, em quickcore/mod.rs 101, 105 e 127 e em quickcore/binding.rs 286. A coleta de recibos aparece em quickcore/mod.rs 128 e session/collection.rs 105. A supervisão confere o par de arquivos após a retirada, antes de usar seus marcos. Os caminhos interativo e em segundo plano não recebem tempo de medição por inferência.
+* **Administração, 15 funções.** A [consulta](../../../src/core/app/activity/visual/administration.rs) distingue ausência de erros de permissão e mantém a ordem das aplicações. A medição de uso percorre descritores e consulta a estrutura anterior apenas quando os dados atuais estão ausentes. A limpeza conserva exclusividade e volumes. O recibo `y6ejNAn3` cobre três testes de reset, incluindo espera por todos os empréstimos e recuperação após interrupção. As demais decisões estão sustentadas aqui pela leitura de código.
+* **Aprovação, seis funções.** [Received::read](../../../src/core/app/activity/visual/container/approval.rs#L5) liga os arquivos verificados à proposta. Além da prévia e da atualização silenciosa, install_with_options chama a função em container/mod.rs 175. install_received confere o resumo esperado em 188 e a completude em 195. As informações da prévia servem para apresentação. A atualização silenciosa exige registro e origem compatíveis, autorização de atualização pelos signatários e controle de versão.
+* **Inventário, 11 funções.** Em [inventory.rs](../../../src/core/app/activity/visual/container/inventory.rs), verify_admitted e check_stored mantêm ordens diferentes de leitura de partes e base. A primeira verifica partes na abertura. A segunda libera a base antes das partes na instalação. Os chamadores imediatos de check_stored são publish_silent, update_in_place, write_update e publish_with_options em [publication.rs](../../../src/core/app/activity/visual/container/publication.rs) 179, 199, 275, 311 e 344. A atribuição inicial a install_received era indireta. list_containers tem três reexportações públicas. A busca textual em src, interfaces e tests não encontrou chamada interna. Isso não autoriza retirar essa API.
+
+O recibo `nK9RA6b8` confirma 12 pilotos das famílias approval_cost, container_owners, apk_set, preview_identity e native_admission. Esses pilotos apoiam a revisão de conjunto. Nenhum recibo de grupo equivale a cobertura por ramo.
+
+## Revisão da publicação a3ed6689
+
+A publicação inclui a leitura de palavras Linux descrita acima e a consolidação do limite de nomes de container. A fonte de [environment/manifest.rs 75](../../../src/subsystems/environment/manifest.rs#L75) já reunia tamanho de até 230 bytes e gramática Android. A fachada de environment exportava o predicado e o limite. Não há regra correspondente em Shared. A direção de dependência Core/app para environment já constava da política.
+
+No diff, nove verificações compostas passaram a chamar `container_package`. A verificação isolada do teto em install_rules conserva o erro específico por meio de `PACKAGE_LIMIT`. A publicação continua conferindo a identidade do APK após o predicado. O contrato do inventário que apenas filtra nomes de candidatos não foi ampliado por analogia. O [piloto R247-IDT3](../../../tests/reconstrucao/identity_text.py) cobre a fronteira. Os recibos `19u3yNTX` e `QjK1OMcy` confirmam, respectivamente, 43 testes Python e 53 testes nativos aprovados. Estes números pertencem aos grupos de validação.
+
+## Novas fronteiras em Linux e na janela
+
+* **Publicação de diretório.** [opening.rs 226](../../../src/subsystems/linux/descriptors/volume/opening.rs#L226) exige dois níveis sob o prefixo de instalação, com campos de 24 bytes terminados em dois sinais de igualdade. [publication.rs 106 e 110](../../../src/subsystems/linux/descriptors/volume/publication.rs#L106) aplica o reconhecedor ao diretório ou ao pai do arquivo publicado. Em [neighbors/code.rs 137](../../../src/core/app/activity/visual/neighbors/code.rs#L137), a consulta requer o arquivo base.apk, valida a parte de pacote e não exige aqueles dois comprimentos. A coincidência do prefixo não permite substituir uma política pela outra. Recomendei ao dono controles de comprimento 23, 24 e 25 e presença ou ausência do arquivo final.
+* **Máquina de janela.** [State::step e code](../../../src/platforms/macos/window/state/mod.rs#L273) preservam transições e estrutura da palavra de controle no apresentador. O shell executa as ações devolvidas por step. O helper de teste eventually não tem o mesmo contrato temporal. O grafo e as linhas 315, 366, 384 e 439 confirmam quatro consumidores de code. A primeira leitura do registro de Platforms citava somente close e request_size. Encaminhei step e withdraw ao dono.
+
+## Continuidade
+
+Em uma leitura de posições locais foram confrontados 468 registros de Subsystems, 164 de Interfaces e 170 de Platforms. Cada posição apontava para o nome indicado no arquivo e coluna registrados. É uma conferência de localização. A revisão semântica desta unidade limita-se às decisões descritas acima. Cada fila evolui separadamente. Conferir a revisão e o recibo incremental antes de resolver os impedimentos ou aceitar novas migrações.

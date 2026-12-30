@@ -165,4 +165,5 @@ tools/architecture/test_requirements.py	AET-242	Controles do verificador increme
 tools/architecture/test_review.py	AET-242	Análise estrutural e oráculos imutáveis da campanha
 tools/profile/concurrency.py	AET-241	Medição da concorrência de inicialização
 tools/profile/observe.c	AET-241	Observação de processos no perfil de inicialização
+tests/reconstrucao/procfs_gzip.py	AET-241	Enquadramento gzip de procfs e delegação do CRC32 compartilhado
 tools/profile/openings.py	AET-244	Leitura e comparação de aberturas perfiladas

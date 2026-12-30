@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Core 266–277](../docs/research/reconstrucao/core_onda2.md#reservas-e-recuperação). Mantido o protocolo de reserva no container. Linux conserva o enquadramento gzip e delega o CRC32 ao Shared. R241-GZ1 e seis testes nativos passaram. Revisão cruzada em andamento.
+
 [Resultado 252–265](../docs/research/reconstrucao/core_onda2.md#publicação-e-armazenamento). Contrato do ambiente reutilizado em dez pontos. R241-LW1 consolidou leituras little endian de Linux em Shared mantendo índice de campo no Binder. BtVZoDIF vermelho, vFcvs053 revelou falta de UNIT_CONTRACT no piloto e 3dVBjUkV passou dez testes. O alias de sockets não duplica o algoritmo.
 
 **Plano 252–265.** Reutilizar environment::container_package nas nove fronteiras que já combinam gramática e teto. Em install_rules preservar a precedência da gramática e a mensagem de comprimento por PACKAGE_LIMIT. Provar 230/231 bytes, gramática inválida e reserva de instalação com R247-IDT3. Preservar ordem de I/O e decisões de localização. Reversão conjunta de importações e chamadas.

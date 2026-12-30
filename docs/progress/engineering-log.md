@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**AET-241 · [Container reservations and procfs](../research/reconstrucao/core_onda2.md#reservas-e-recuperação).** Shared reviewed 29 Core decisions. Linux now uses the shared CRC32 while retaining gzip framing. R241-GZ1 failed on the missing delegation (VovltBlu), then passed (Rjab6GTj), including the one-block boundary and oversized input rejection. Six native tests passed (XIQcMHAP) and the isolated inspector check passed (gaPzz8px). No integrated run.
+
 - [AET-241 · Container names and Linux words](../research/reconstrucao/core_onda2.md#publicação-e-armazenamento) · 53 native cases passed. The container group passed 43 focused tests and the Linux group passed ten. No integrated run.
 
 - [AET-241 · Container preview](../research/reconstrucao/core_onda2.md#prévia-e-inventário-de-containers) · 12 focused pilots passed across APK sets, admission, preview and ownership. No integrated Android run.
