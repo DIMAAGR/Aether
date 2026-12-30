@@ -84,7 +84,7 @@ class SessionTransfer(unittest.TestCase):
         collection = (S / "collection.rs").read_text()
         self.assertIn("ObservedChild<3>", collection)
         self.assertEqual(collection.count("worker.observe("), 3)
-        service = (ROOT / "src/core/services/observation.rs").read_text()
+        service = (ROOT / "src/core/services/concurrency/observation.rs").read_text()
         self.assertIn("[Option<JoinHandle<io::Result<()>>>; N]", service)
         pilot(FRESH_COUNTER + CHANNELS.replace("ENDPOINTS", function(text, "endpoints")))
 

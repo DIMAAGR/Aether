@@ -204,7 +204,13 @@ fn main(){
         impls = self.participant_source("broker.rs").split("impl Drop for Broker {", 1)[1]
         # The probe is a binary crate without the two enclosing modules.
         impls = impls.replace("pub(in super::super) fn supervise", "fn supervise")
-        pilot(MONITOR + "\nimpl Drop for Broker {" + impls + MONITOR_CASES)
+        service = (ROOT / "src/core/services/concurrency/mod.rs").read_text()
+        service = service[service.index("pub(in crate::core) fn collect_scoped"):]
+        service = service.replace("pub(in crate::core)", "pub(crate)")
+        service = service.replace("std::thread::ScopedJoinHandle<'scope, io::Result<()>>",
+                                  "crate::std::thread::Job")
+        pilot(MONITOR + "\nmod core {pub mod services {pub mod concurrency {use crate::io;\n"
+              + service + "\n}}}\nimpl Drop for Broker {" + impls + MONITOR_CASES)
 
     def test_direct(self):
         source = self.participant_source("direct/participants.rs")
@@ -336,6 +342,14 @@ mod std {
   pub struct Scope;
   pub fn scope<T>(f:impl FnOnce(&Scope)->T)->T{f(&Scope)}
   pub struct Job(io::Result<()>,usize);
+  pub struct Builder;
+  impl Builder {
+   pub fn new()->Self{Self}
+   pub fn spawn_scoped(self,s:&Scope,f:impl FnOnce()->io::Result<()>)->io::Result<Job>{
+    if SCENARIO.get()==5+trace().len(){return Err(io::ErrorKind::WouldBlock.into())}
+    Ok(s.spawn(f))
+   }
+  }
   impl Scope{
    pub fn spawn(&self,f:impl FnOnce()->io::Result<()>)->Job{
     let value=f(); Job(value,*trace().last().unwrap())
@@ -344,7 +358,7 @@ mod std {
   impl Job{
    pub fn join(self)->Result<io::Result<()>,()>{
     mark(self.1+10);
-    if self.1==3 && SCENARIO.get()==4{Err(())}else{Ok(self.0)}
+    if (self.1==3 && SCENARIO.get()==4) || SCENARIO.get()==8 {Err(())}else{Ok(self.0)}
    }
   }
  }
@@ -416,6 +430,13 @@ fn main(){
  assert_eq!(exercise(3).unwrap_err().to_string(),"monitor");
  assert_eq!(trace(),vec![1,2,3,24,51,52,53,90,13,12,11]);
  assert_eq!(exercise(4).unwrap_err().to_string(),"artd supervisor failed");
- assert_eq!(trace(),vec![1,2,3,24,51,52,53,90,13]);
+ assert_eq!(trace(),vec![1,2,3,24,51,52,53,90,13,12,11]);
+ for (id,events) in [(5,vec![51,52,53,90]),(6,vec![1,51,52,53,90,11]),
+                     (7,vec![1,2,51,52,53,90,12,11])]{
+   assert_eq!(exercise(id).unwrap_err().kind(),io::ErrorKind::WouldBlock);
+   assert_eq!(trace(),events);
+ }
+ assert_eq!(exercise(8).unwrap_err().to_string(),"artd supervisor failed");
+ assert_eq!(trace(),vec![1,2,3,24,43,53,42,52,41,51,60,90,13,12,11]);
 }
 '''

@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+30/12 · [AET-248, supervisores com escopo](248-ciclo-sessao.md). Duas rotas migradas para services/concurrency. Fase 3 em curso.
+
 30/12 · [AET-241 e AET-248](../docs/research/reconstrucao/core_onda2.md). Propriedade do adaptador e coleta dos monitores migradas para core/services. Provas focais, sem encerramento.
 
 30/12 · [AET-241](241-reconstrucao-core.md). Onda 2 consolidada em f6258dee, 42 casos adicionados ao catálogo e três falhas corrigidas. Sem aceite de marco.

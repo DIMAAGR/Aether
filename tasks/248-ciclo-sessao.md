@@ -1,5 +1,7 @@
 # AET-248 · Supervisão, eventos e IPC de sessão
 
+30/12 · [BDM4 e OBS4](../docs/research/reconstrucao/core_onda2.md#coordenação-de-monitores-por-operação). Avaliador e broker consomem collect_scoped. Recusa parcial e pânicos múltiplos verificados.
+
 30/12 · [R248-OBS1–3](../docs/research/reconstrucao/core_onda2.md). O adaptador usa a guarda compartilhada do Core desde o spawn. Falha de instalação, espera, EOF e coleta verificados. Prazos e falhas secundárias seguem abertos.
 
 Em andamento desde 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Composição e supervisão. Dependências — AET-246, AET-247.

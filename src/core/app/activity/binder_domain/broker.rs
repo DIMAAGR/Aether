@@ -19,23 +19,29 @@ impl Broker {
         };
         let installer = self.installer.take().ok_or(io::ErrorKind::InvalidData)?;
         let server = self.managed.take().ok_or(io::ErrorKind::InvalidData)?;
-        std::thread::scope(|scope| {
-            let managed = scope.spawn(move || server.serve());
-            let shell = scope.spawn(move || installer.serve());
-            let worker = scope.spawn(move || compiler.serve());
-            // monitor consumes the broker guard, closing the compiler channel
-            // even when the adapter disconnects early.
-            let result = self.monitor();
-            let compiled = worker
-                .join()
-                .map_err(|_| io::Error::other("artd supervisor failed"))?;
-            let installed = shell
-                .join()
-                .map_err(|_| io::Error::other("installer supervisor failed"))?;
-            let served = managed
-                .join()
-                .map_err(|_| io::Error::other("server supervisor failed"))?;
-            result.and(compiled).and(installed).and(served)
+        std::thread::scope(move |scope| {
+            let mut monitors = [None, None, None];
+            // The closure owns the broker. Even a partial start must drop
+            // its channels before waiting for the readers that did start.
+            let result = (|| {
+                monitors[2] = Some((
+                    "server supervisor failed",
+                    std::thread::Builder::new().spawn_scoped(scope, move || server.serve())?,
+                ));
+                monitors[1] = Some((
+                    "installer supervisor failed",
+                    std::thread::Builder::new().spawn_scoped(scope, move || installer.serve())?,
+                ));
+                monitors[0] = Some((
+                    "artd supervisor failed",
+                    std::thread::Builder::new().spawn_scoped(scope, move || compiler.serve())?,
+                ));
+                self.monitor()
+            })();
+            crate::core::services::concurrency::collect_scoped(
+                result,
+                monitors.into_iter().flatten(),
+            )
         })
     }
 

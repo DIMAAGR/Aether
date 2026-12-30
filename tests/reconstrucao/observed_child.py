@@ -8,11 +8,11 @@ def services_source():
     services = ROOT / "src/core/services"
     guard = (services / "supervision.rs").read_text().replace(
         "use std::{io, process::Child};", "use std::io; use crate::Child;")
-    observed = (services / "observation.rs").read_text()
+    observed = (services / "concurrency/observation.rs").read_text()
     observed = observed.replace("std::process::ExitStatus", "crate::Status")
     observed = observed.replace("std::process::Child", "crate::Child")
     return ("mod core {pub mod services {pub mod supervision {\n" + guard
-            + "\n} pub mod observation {\n" + observed + "\n}}\n")
+            + "\n} pub mod concurrency {\n" + observed + "\n}}\n")
 
 
 class ObservedChild(unittest.TestCase):
@@ -28,17 +28,47 @@ class ObservedChild(unittest.TestCase):
         pilot(PEERS + core + CASES + "\n}\nfn main(){core::check()}")
 
     def test_native_eof_and_explicit_exit(self):
+        self.native(NATIVE)
+
+    def test_scoped_failures(self):
+        self.native(SCOPED)
+
+    def native(self, case):
         services = ROOT / "src/core/services"
         pilot(f'''mod core {{
             pub mod services {{
                 #[path="{services}/supervision.rs"] pub mod supervision;
-                #[path="{services}/observation.rs"] pub mod observation;
+                #[path="{services}/concurrency/mod.rs"] pub mod concurrency;
             }}
-        ''' + NATIVE + "\n}\nfn main(){core::check().unwrap()}")
+        ''' + case + "\n}\nfn main(){core::check().unwrap()}")
+
+
+SCOPED = r"""
+use services::concurrency::collect_scoped;
+use std::{io,thread,sync::atomic::{AtomicUsize,Ordering}};
+pub fn check()->io::Result<()> {
+    let completed=AtomicUsize::new(0);
+    for panic in [false,true] {
+        let error=thread::scope(|scope| {
+            let launch=||thread::Builder::new().spawn_scoped(scope,|| {
+                completed.fetch_add(1,Ordering::Relaxed);
+                if panic {panic!("declared scoped supervisor failure")}
+                Err(io::ErrorKind::UnexpectedEof.into())
+            }).unwrap();
+            collect_scoped(Err(io::ErrorKind::BrokenPipe.into()),
+                [("first",launch()),("second",launch())])
+        }).unwrap_err();
+        if panic {assert_eq!(error.to_string(),"first")}
+        else {assert_eq!(error.kind(),io::ErrorKind::BrokenPipe)}
+    }
+    assert_eq!(completed.load(Ordering::Relaxed),4);
+    Ok(())
+}
+"""
 
 
 NATIVE = r"""
-use services::observation::ObservedChild;
+use services::concurrency::ObservedChild;
 use std::{io::{self,Read},process::{Command,Stdio},sync::mpsc};
 pub fn check()->io::Result<()> {
     let mut child=Command::new("/bin/sleep").env_clear().arg("8")
@@ -96,7 +126,7 @@ impl Builder {
 
 CASES = r"""
 use super::*;
-use services::observation::ObservedChild;
+use services::concurrency::ObservedChild;
 pub fn check(){
     for (slots,fail,abandon) in [(0,false,false),(1,false,false),(2,false,false),
                                 (3,true,false),(3,false,true),(3,false,false)] {

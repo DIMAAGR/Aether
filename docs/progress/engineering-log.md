@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+30 Dec 2026 · [AET-248 scoped supervisors](../research/reconstrucao/core_onda2.md#coordenação-de-monitores-por-operação). Six broker and stop controls passed, as did 14 adapter controls and the additional native scoped thread test. Formatting and both keystore checks passed with 24 and 14 compiler warnings.
+
 30 Dec 2026 · [AET-248 adapter supervision](../research/reconstrucao/core_onda2.md). Thirteen focused cases passed and a native child test confirmed EOF on cleanup and preservation of exit status 17. Formatting passed. Offline checks with keystore and with added telemetry passed with 14 and 24 warnings respectively.
 
 30 Dec 2026 · [AET-241 wave 2](../research/continuidade-pos-m06.md). Of 42 previously uncatalogued focused cases, 39 passed on the first run. The three failures and five service controls passed after the fixes. Cargo check passed with 24 warnings. Hook replay in a disposable copy verified seven denials and 16 exceptions.

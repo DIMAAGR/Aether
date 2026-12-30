@@ -55,7 +55,7 @@ fn collect(hosted:bool,logging:LaunchLogs,phase:Phase,wait_error:bool,
     let regime=Regime;
     let session_logs=Path::new(".");
     let authorized:io::Result<()>=if refused {Err(ErrorKind::InvalidData.into())}else{Ok(())};
-    let mut running=core::services::observation::ObservedChild::<3>::new(Worker(wait_error));
+    let mut running=core::services::concurrency::ObservedChild::<3>::new(Worker(wait_error));
     for index in 0..3 {
         running.observe(move || match (bad_monitor,index) {
             (true,0)=>Err(ErrorKind::BrokenPipe.into()),

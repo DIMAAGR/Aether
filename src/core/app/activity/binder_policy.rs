@@ -158,9 +158,10 @@ impl Evaluator {
             let monitor =
                 std::thread::Builder::new().spawn_scoped(scope, move || broker.supervise())?;
             let observed = readiness::serve(control);
-            monitor
-                .join()
-                .map_err(|_| io::Error::other("broker monitor failed"))??;
+            crate::core::services::concurrency::collect_scoped(
+                Ok(()),
+                [("broker monitor failed", monitor)],
+            )?;
             observed?;
             child.finish(Duration::from_secs(3))
         })

@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+30/12 · [Concorrência por operação](../docs/research/reconstrucao/core_onda2.md#coordenação-de-monitores-por-operação). Sem divisão adicional no Core. Preservados os oito inventários da onda 2.
+
 30/12 · [Confronto com o plano e segunda onda](../docs/research/reconstrucao/core_onda2.md). 76 origens do Core, 134 destinos previstos e 11 endereços de método rastreados neste recorte. A guarda do adaptador passou ao Core. Indicadores independentes.
 
 30/12 · [Onda 2](../docs/research/continuidade-pos-m06.md). 42 seletores recuperados. Fase 3, supervisão concreta do adaptador em AET-248 antes da integração.

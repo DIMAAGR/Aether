@@ -1,7 +1,7 @@
 //! Configure adapter observation and publish session evidence after collection.
 //! Drop the command before admission so the parent keeps no remote endpoints.
 use super::*;
-use crate::core::services::observation::ObservedChild;
+use crate::core::services::concurrency::ObservedChild;
 
 pub(super) fn spawn(
     session: &Session<'_>,

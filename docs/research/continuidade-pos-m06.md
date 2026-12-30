@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12 · [Coordenação dos monitores](reconstrucao/core_onda2.md#coordenação-de-monitores-por-operação) sobre 3769395d. Coleta comum do broker e avaliador. Prosseguir com Direct::supervise, ligação do trace e falha de criação. Manter ordem e propriedade dos canais.
+
 30/12 · Fase 3 sobre 37c27d02. [Core, mapa e filas da onda 2](reconstrucao/core_onda2.md). ObservedChild integra a guarda desde spawn. Preservadas as oito filas originais. Próxima revisão em Broker::supervise e seus monitores, sem antecipar bateria. Investigar falha parcial, ordem de coleta e precedência de recusa. Permanecem pendentes prazos e erros secundários.
 
 30/12 · f6258dee. Onda 2 consolidada, 165 arquivos e 42 seletores recuperados. Xxtbtt4s e VcqSjbzS passaram com 24 avisos. UWQP0n5v detectou dois imports ausentes em fixtures (refusal e OwnedFd) e duas resoluções no bind imediato. links.rs entrega a resolução autorizada para bind_resolved e service_record. A fila adiada continua resolvendo ao atender. gGSdH2pa aprovou os três afetados e cinco controles de serviços. O grafo estimou impacto crítico para o conjunto acumulado. Não é aceite integrado. Replay yoMClijZ em cópia do roteador local, 7 recusas e 16 exceções. Entrega no cliente não comprovada. Sem ativação. O runner Node tentou npx e foi interrompido. Usar o gitnexus local, como em 1Z6VsYwy.

@@ -1,6 +1,6 @@
 //! A child and the threads whose readers reach EOF when that child exits.
 //! The caller closes its copies of the writing endpoints before observing.
-use super::supervision::Running;
+use crate::core::services::supervision::Running;
 use std::{io, thread::JoinHandle};
 
 pub(in crate::core) struct ObservedChild<const N: usize> {
