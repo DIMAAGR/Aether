@@ -106,7 +106,8 @@ impl App for HostService {
 
 impl DrainedActivity {
     pub(crate) fn matches(&self, pid: u32, sequence: u64) -> bool {
-        self.pid == pid && self.sequence > 0 && u64::try_from(self.sequence) == Ok(sequence)
+        self.pid == pid
+            && crate::core::contracts::activity::start_sequence(sequence) == Some(self.sequence)
     }
 }
 

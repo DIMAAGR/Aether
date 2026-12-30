@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+[AET-241 activity start identity](../research/reconstrucao/core_onda2.md#sequência-de-início-da-activity) · 163 native tests passed, one ignored, 32 pilots and one separate managed worker test passed. No-default-features check passed.
+
 [AET-241 direct launch review](../research/reconstrucao/core_onda2.md#abertura-direta-e-supervisão) · Nine jobs pilots and one exact native scheduled job test passed. The initial filter matched no tests.
 
 [AET-241 private channels](../research/reconstrucao/core_onda2.md#canais-privados-e-produtores) · 221 native tests passed, one ignored, 40 pilots passed. Settings and Studio passed offline cargo check.

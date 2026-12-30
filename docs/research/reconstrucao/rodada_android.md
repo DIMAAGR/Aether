@@ -1469,3 +1469,329 @@ com sete agregações ASCII em cada projeção calculada de `select`.
 Comparar por empréstimo e validar maiúsculas, espaços, texto não ASCII,
 nome longo e ausência de parêntese com zero alocações de normalização.
 Manter o SQL e o erro prévio à consulta. Reversão local ao predicado.
+
+### Activity 313–359 · mídia
+
+- 313–315. `row` reserva pelas colunas e preenche ausências, `read_columns`
+  confere quantidade e limite, `answer` distingue operações por chamada.
+  A projeção usa a janela da autoridade. Não transportar estado entre UIDs.
+- 316–321. `sees` restringe por tipo. `folder`, `uri` e `media_type`
+  projetam metadados por item. `scan` parte da raiz, `visit` ordena,
+  trata diretórios ocultos e limita profundidade e linhas. Ordenar por
+  diretório custa até O(n log n), além da E/S. Erro parcial de leitura
+  tem aviso próprio. Cache exigiria demonstrar invalidação e isolamento.
+- 322–329. `downloaded` distingue a pasta, `items` restringe o inventário,
+  `item` localiza o alvo, `parent` preserva a raiz. `open_named` e
+  `open_item` validam arquivo na abertura. `update` limita colunas
+  mutáveis e `scanned` resolve caminho para resultado visível. Preservar
+  diferenças entre tentativa parcial e ausência de linha.
+- 330–336. `failed` gera diagnóstico e `missing` distingue ausência.
+  `expand` emite endereços por coleção. `difference` compara por id em
+  mapa temporário e preserva ordem das remoções. `new` inicia observação,
+  `signal` expõe o aviso, `news` consome mudanças antes da nova leitura.
+  O custo do mapa acompanha o inventário anterior, não cada consulta.
+- 337–344. `holds` avalia coleção, `kind` classifica, `extras` fornece
+  colunas, `target` interpreta caminho. `read` transforma argumentos,
+  `sql` dimensiona a projeção, `declared` verifica nomes e agregações
+  antes de `select` montar linhas. O grafo confirma o chamador direto
+  de 343. O piloto precisava do import de EMULATED_ROOT (`HCPWoetJ`) e
+  da remoção do import de pai só na fixture plana (`WZeYL3DK`).
+  `test_projection` falhou com quatro alocações em `1J26MBUT`.
+  `evidence-run python3 -B -m unittest tests.reconstrucao.activity_media`
+  passou 6/6 em `t2NvG3cV` com zero alocações nos cinco predicados.
+  Rustfmt pediu quebra em `YchF3eNL`, passou em `eVKdDOAw`. Nova
+  execução de projeção em `4bjRoxEQ`.
+- 345–355. Helpers de prova `new`, `with`, `media` e `drop` preparam
+  e descartam árvores sintéticas. `names`, `id`, `chosen` selecionam
+  linhas. `code`, `call`, `text` e `window` conferem resposta e
+  offsets incluindo paginação. Não contar a leitura como execução.
+- 356–359. `change_activity`, `change_language`, `change_size` e `ask`
+  são pontos de integração de implementadores da autoridade. Reavaliar
+  junto aos concretos de configuração e janela. Arestas incompletas
+  em métodos de trait não justificam remoção.
+
+### Activity 360–540 · aplicativos vizinhos
+
+Eventos de conexão, chegada, morte, resposta e retorno de tela são
+serializados na autoridade. O outro processo pode terminar entre dois
+eventos. Varreduras abaixo são proporcionais aos vínculos relevantes,
+sem contagem temporal inferida do grafo. Há homônimos nos testes.
+
+- 360–366. `ask_other_authenticator` reserva a solicitação,
+  `send_account` envia ao dono e `account_asked` limita as antecipadas.
+  `answer_other_account` devolve objetos ao solicitante, `account_done`
+  busca id e vizinho, `forget_adding` e `forget_asked` removem pedidos
+  por razão de saída. Preservar tratamento de falha de envio.
+- 367–378. No catálogo, `activity`, `sees`, `occupied`, `web_provider`
+  e `visible_packages` dão respostas conservadoras sem implementação.
+  `silent_update` mantém a ação humana. `changed_packages` e
+  `packages_signal` separam conteúdo e notificação. `has_apk`,
+  `authenticators`, `uid_of_any` e `shares_signature` têm escopos
+  distintos. Não substituir visibilidade por existência no catálogo.
+- 379–389. `announce` notifica visita, `visited` limita e evita repetição.
+  `tell_if_it_stays` e `told_if_it_stays` trocam estado de permanência.
+  `ends` e `take_leave` encerram a visita. `owns` e `find_observed`
+  conferem autoridade, `tell_neighbors` evita repetir UID entre grupos,
+  `tell_change` envia e `told_of_change` restringe o que aceita.
+  A deduplicação linear acumula comparações por aviso, limitada pelos
+  grupos. Medir cardinalidade antes de manter outro índice de visitantes.
+- 390–393. `chain` examina atribuição, `identity_call` escolhe a consulta,
+  `find_packages` resolve visíveis e `package_of_another` distingue
+  o outro UID. Não propagar nomes indiscriminadamente entre chamadores.
+- 394–402. `close` drena registros, `neighbor` localiza ou cria até o
+  limite, `bind_other` verifica visibilidade e conta links,
+  `reach` estabelece contato, `lost` registra perda e `ask` envia
+  bind. `unbind_other`, `drop_links` e `leave_neighbor` removem vínculos
+  e observação. Manter liberação por conexão e avisos de falha.
+- 403–412. `neighbor_call` despacha mensagens, `forget_early` limpa
+  antecipadas e `arrived` instala observação e encaminha pendências.
+  `bind_for_other` recebe o pedido, `admit_neighbors` libera a fila,
+  `neighbor_died` limpa por morte e `attend_neighbors` avança eventos.
+  `leave_when_unused` e `leave_if_idle` distinguem intenção e ausência
+  de uso. `other_package` extrai destino alheio por empréstimo.
+- 413–420. `other_provider` agrega interessados sob limite,
+  `ask_provider` envia consulta e `provided` correlaciona por UID e id.
+  `published` acorda threads, `leave_provider` e `lose_providers`
+  liberam referências. `provider_died` retira as do objeto perdido,
+  `provide` recebe a solicitação. Não unificar espera e posse ativa.
+- 421–430. `provide_now` tenta publicação, `settle_provider` consolida,
+  `unprovide` encerra ou cancela espera, `count` conta vínculos e
+  `write` projeta a resposta. `provider_call` e `link` resolvem a
+  conexão. `nullable_uri` preserva ausência, `answers` e `is_link`
+  restringem códigos e nós.
+- 431–440. `authority_of` separa autoridade, `may_open` avalia o modo e
+  regras de caminho, `path_of` extrai caminho, `names` aceita aliases.
+  `covers`, `matches_uri` e `lets_in` distinguem padrões e escopo.
+  `grant` atualiza ou admite até o limite, `revoke` retira direitos,
+  `granted` observa a lista atual. Preservar prioridade e reavaliação
+  por operação. Sem cache de autorizações.
+- 441–451. `is_empty`, `over`, `of` e `forget` consultam e retiram
+  telas por token ou sessão. `open_other` e `open_for_adding` convergem
+  em `open_there` com destinatários distintos. `ask_screen` envia,
+  `screen_opened` confirma, `lose_screens` cancela e `screen_done`
+  correlaciona o retorno. Manter o limite total antes de reservar.
+- 452–466. `screen_left` entrega o resultado, `screen_asked` e
+  `asked_screen` verificam o que chega. `show_screens`, `tell_open`,
+  `waiting_screen` e `waiting_screen_opens` controlam abertura seriada.
+  `close_late_window` e `show_first` tratam janela tardia e inicial.
+  `leave_screens`, `end_screen`, `screen_finished` e `tell_screen`
+  retiram e avisam. `screen_is_root` e `screen_caller` consultam vínculo.
+- 467–498. Na prova, `watch`, `forget`, `send`, `codes` registram
+  observação e chamadas. `authenticators`, `uid`, `service`, primeiro
+  `provider`, `installed`, `changed_packages`, `sees`, `occupied`,
+  `web_provider` e `package` modelam o catálogo. `reach`, `activity`,
+  `ready`, `admits`, `session`, `intent`, `ask`, `bind`, `link` e
+  `arrive` montam os eventos. Segundo `provider`, `request`, `raw`,
+  `get`, `notice`, `answer_provider`, `offers` e `asks_provider`
+  conduzem chamadas e observam respostas.
+- 499–528. Prova de contas. `drop`, `scratch`, `world` e `open`
+  isolam estado. `call`, `options`, `text`, `get_token`, `publish`,
+  `answer`, `heard`, `pair` e `put_account` compõem e observam a troca.
+  `screen_of`, `start`, `put_three`, `windowed`, `shown`, `chosen`,
+  `chooser`, `carried`, `received`, `stays`, `needs_screen` e
+  `unanswered` distinguem os caminhos de tela. `adds`, `told`,
+  `result_of`, `put_new` e `caller_node` correlacionam adição e retorno.
+- 529–540. Prova de telas. `asker`, `holder`, `exported` e `carried`
+  definem as partes. `request` e `request_again` distinguem repetição.
+  `items`, `told`, `answer`, `results` e `resting` inspecionam eventos
+  e término. Em web, `call` encapsula o Parcel de teste. Custos de
+  fixtures separados da execução real. Sem novo resultado nativo inferido.
+
+Plano 680. `send_arguments` drena itens pendentes para o histórico de
+entrega e repete o enquadramento de lista. GitNexus aponta `bring_up`
+e quatro impactos a montante. Comparar 64 itens com e sem reserva
+prévia do histórico, verificando bytes do bloco, ordem, redelivery e
+retenção. Reservar a quantidade conhecida, escrever via `inline_list`
+e manter o retorno antecipado sem itens. Reversão local ao envio.
+
+### Activity 541–685 · abertura, instalação e serviços
+
+- 541–548. `prepare`, `check` e `configuration` estabelecem o início
+  e a configuração, `reserve` impede duas reservas, `check_visual` e
+  `visual` conferem a solicitação. `host_principal` distingue o
+  principal admitido e `check_window_start` a abertura de janela.
+  Validação da sequência sob coordenação do Core.
+- 549–556. `bind_windows` liga janelas, `check_display` confere o
+  display, `wait_for_compositor` depende da recepção única integrada
+  pelo coordenador. `serve_visual` atende o ciclo, `register` instala
+  serviços, `holds`, `valid_target` e `valid_application` restringem
+  identidade. Custo por início. Não relaxar admissão no modo headless.
+- 557–562. `intent` determina extras de alteração, `attend_packages`
+  acompanha sinal e anuncia. `stage_empty` consulta arquivos, `quiet`
+  verifica prontidão e `finish_installs` concilia o catálogo antes de
+  concluir ou cancelar. `silent_update_eligible` conjuga os requisitos
+  de atualização. Um sinal isolado não prova sucesso da instalação.
+- 563–574. `package_installer_call` controla sessões e callbacks
+  limitados, `answer_installer` entrega resposta. `status_fill_intent`
+  e `question_fill_intent` distinguem estado final de confirmação.
+  Primeiro `read`, `no_gainmap`, `skip_bitmap` e
+  `read_preapproval_details` tratam opcionais e avanços verificados.
+  Segundo `read` e `write` tratam o outro formato, `read_string_list`
+  limita itens e `write_nullable_string` preserva ausência.
+- 575–583. `session_id_for_node` converte nó por subtração verificada,
+  `notify` envia uma mensagem por callback e `write_session_slice`
+  projeta sessões. Falha de envio não propaga em notify. Avaliar
+  diagnóstico agregado com uma prova de desconexão antes de gerar log
+  por destinatário. `belongs_to`, `unknown`, `owned`, `own_session`
+  e `own_session_mut` preservam titular e distinção entre acesso e
+  mutação. `abandon_session` retira a entrada e entrega limpeza ao dono.
+- 584–588. `validate_split_name` restringe nomes,
+  `is_zip_archive` lê o cabeçalho sem mover cursor. Preservar as duas
+  variantes de `split_signers` por configuração de build e a verificação
+  já estabelecida. `write_source_metadata` registra procedência por
+  instalação. Não inferir cobertura de ambas as variantes do grafo.
+- 589–599. `known`, `web_call` e `web_update` despacham chamadas,
+  `web_package` resolve provedor e `web_attach` anexa o cliente.
+  `web_message` valida mensagens e `attend_pages` entrega os fragmentos
+  em ordem. `end_pages` toma o canal uma vez, `web_app_died` observa
+  morte, `has_web_feature` consulta disponibilidade e `message`
+  serializa fragmento. Conservar diagnóstico de recusa e falha parcial.
+- 600–613. `answers`, `write_state` e `process_call` projetam processo.
+  `mime` usa buffer local para extensão, `open_mode` limita modos,
+  `read_uri` interpreta endereço, `skip_attribution` verifica tamanho,
+  `read_projection` limita a 64, `typed` confere o tipo e `opened`
+  transfere descritor. `greet` e `known` classificam protocolo.
+  `type_question` identifica retorno, `type_answer` materializa UTF-16
+  para o Bundle. Uma API comum exigiria confirmar custo em outros tipos.
+- 614–624. `published_providers` verifica lista, offsets e unicidade
+  de handles, com busca linear por entrada. `mime_type` responde ao
+  callback, `content_provider` resolve autoridade, `publish_providers`
+  consolida publicação. `tell_mac` comunica interface, `malformed`,
+  `unanswered` e `out_of_order` separam recusas. `finish` cobra o fim
+  do pedido, `activity` e `dispatch` roteiam por código. Cruzar
+  homônimos com os despachos concretos, sobretudo em tráfego Binder.
+- 625–638. `wake_or_rest`, `asleep`, `bound` e `wake` controlam
+  suspensão. `hold` limita retenção a 256 e `rested` retoma em ordem.
+  `illegal` distingue erro, `owns` verifica vivo, `cancel` retira,
+  `describe` consulta e `issued` distingue intervalo emitido.
+  `send_sender`, `notice_answered` e `send_pending` diferenciam
+  origem e redirecionamento. Varredura até 512 remetentes.
+- 639–650. `request_binding` agenda e `connected` notifica.
+  `bind_own` conta conexões, procura filtro e mantém referência,
+  `bind_service` decide encaminhamento e `publish_service` associa o
+  objeto. `unbind_service`, `after_disconnect` e `discard_idle`
+  separam saída e descarte. `locate` busca vínculo, `unbind` solicita,
+  `unbind_finished` confirma e `service_binder_died` limpa por morte.
+  Limites de 64 serviços e 512 conexões. Preservar primeira e última
+  referência mesmo quando há várias conexões do mesmo titular.
+- 651–661. `service_call` e `service_caller` distinguem despacho e
+  origem, `own_name` e `own_user` conferem escopo. `service_token`,
+  `service_name`, `intent` e `service_intent` decodificam argumentos
+  de formatos distintos. `post_service` gerencia aviso, `end_service`
+  evita retirar aviso compartilhado e `service_done` decide retenção e
+  reinício conforme a última entrega.
+- 662–674. `answers` e `denied` definem códigos e negativa.
+  `same_filter` compara categorias por inclusão, potencial quadrático.
+  `put_intent` e `put_intent_with_objects` preservam referências.
+  `find` e `in_use` consultam registro, `hold` e `hold_connection`
+  adquirem, `release_connection` e `release` baixam contagem, `close`
+  encerra e `retrieve` procura antes de criar. Não duplicar contagens
+  em outro registro.
+- 675–685. `start_own_service` cria pedido, `process_of` resolve nome,
+  `reach_process` garante destino, `start_service` inicia,
+  `bring_up` agenda e `send_arguments` transfere os pendentes.
+  `stop_token` considera último id, `bring_down_if_unused` considera
+  vínculos, `process_ended` trata perda, `drop_service` limpa,
+  `restart_services` observa prazo e limites de reentrega.
+
+Em 680 a fixture precisou das constantes reais e de KIB (`2rsiOard`).
+Em `WRt9BFeo`, 64 itens sem Intent exigiram 4 alocações e 12 realocações
+contra 3 e 8 com reserva externa. O histórico agora reserva apenas
+quando há pendentes. `evidence-run python3 -B -m unittest tests.reconstrucao.authority_services`
+passou 6/6 em `XGfl1lIN` com 4 e 8 contra 3 e 8. A reserva externa não
+entra no contador. Conferidos bytes, offsets, ordem e número de entregas.
+Aviso de visibilidade de Record no piloto. Rustfmt `odimiSoa`.
+
+### Activity 686–849 · sessão, arquivos e transações
+
+- 686–695. `change_activity`, `change_language`, `change_size`
+  encaminham configuração. `watch`, `forget`, `send` e `ask`
+  adaptam o transporte, com observação e liberação pareadas.
+  `matches` verifica correlação da drenagem, sob revisão do coordenador.
+  `request` solicita saída e `run_until_destroyed` dirige o ciclo.
+- 696–704. `publish_window` oferece uma janela, `new` cria estado
+  local e `arm_finish` arma a espera uma vez. `own_process`,
+  `session_client` e `session_notification` distinguem principal,
+  auxiliares e avisos. `release_thread` toma a referência, `ends_app`
+  avalia fim e `drained` entrega estado de drenagem.
+- 705–712. Segundo `send` exige thread pronta. `set_process_state`
+  comunica estado e `schedule` agenda itens. `token` identifica alvo,
+  `let_go` libera vínculos. `finish`, `pause` e `pause_for` distinguem
+  saída, suspensão e motivo. Decisões por evento, com falha de envio
+  observável por código. Não armazenar handles após liberação.
+- 713–725. `last_segment` decodifica nome, `visible` filtra e limita
+  preservando fronteiras UTF-8. `open_request` e `asks_reading`
+  distinguem pedido e direito. `receive_files` limita quantidade e soma
+  de bytes, verifica provedor e destinatário. `create` abre área local,
+  `add`, `add_buffered` e `add_apk` copiam com limites próprios.
+  `path` empresta o caminho, `read_only` fixa acesso, `keep` transfere
+  retenção e `drop` limpa em falhas. Não compartilhar diretório entre
+  pedidos para economizar criação.
+- 726–734. Na prova, `watch`, `forget`, `send` e `ask` registram as
+  interações. `scratch`, `question`, `verdict`, `descriptor` e
+  `owner` preparam origem e resposta. Manter controles de negação,
+  excesso de arquivos e nome longo separados.
+- 735–743. `read` limita faixas, `filter` testa cruzamento e
+  `changes` busca token. `size_buckets` substitui limites,
+  `window_sized` recebe aviso e `apply_size` agrupa solicitações.
+  `with_process` intercala configuração, `process` retém a desejada
+  e `change_size` incrementa sequência verificada. O estado entre
+  eventos evita repetir configuração idêntica.
+- 744–758. `answers` classifica armazenamento, `allocatable` e
+  `allocatable_bytes` distinguem valor e consulta. `storage_call`
+  despacha, `own_directory` valida todos os segmentos e `make_all`
+  materializa. Em estatísticas, `write` e `write_cause` separam valor
+  e causa, `answers` e `storage_stats_call` restringem volume e código,
+  `no_statistics` preserva indisponibilidade. `occupied_by` resolve
+  pacote, `check_user` restringe escopo, `rounded` e `total` projetam
+  capacidade. Não reaproveitar medição entre pacotes ou volumes.
+- 759–774. Gravador de teste. `change_activity`, `change_language`
+  e `change_size` capturam transições. `watch`, `forget` e `send`
+  registram interação. `field`, `hex` e `objects` leem campos da
+  captura. `conversation` correlaciona respostas por id e pode varrer a
+  captura por pedido. `received`, `received_for` e `node` selecionam
+  destino. `captured_start`, `start` e `start_without_font_map`
+  constroem inícios de referência. Custo isolado da fixture.
+- 775–784. `shift` ajusta posições, `refused_before_watch` verifica
+  ordem da recusa. `captured_settings`, `captured_drain` e
+  `calculator_plan` modelam sessões. `control`, `manage`, `result`,
+  `given` e `without_token` exercitam controle, retorno e ausência de
+  token. Não promover as capturas a teste diferencial executado.
+- 785–798. `report_failure` considera a drenagem. `notice`,
+  `service_reply`, `tell_media_observers` e `fire_alarms` encaminham
+  eventos. `event_source` reúne fontes e menor prazo, `active` verifica
+  atividade e `died` encaminha perda ao titular. `answer`, `oneway` e
+  `reply_flags` separam resposta e entrega sem retorno. Em modo visual,
+  `known`, `answer_ui_mode` e `ui_mode` verificam código e modo.
+- 799–803. `long_array` escreve tamanho e valores, `common_services`
+  confere nomes e duplicatas por serviço. `parcel` e `write`
+  serializam o bind e offsets por anexação. `read` na prova confere
+  ordem e nulidade. Medir cardinalidade antes de criar índice por bind.
+- 804–815. `bad` sinaliza dados inválidos, `put_float` escreve bits,
+  `read` e os dois primeiros `write` tratam geometria e janela.
+  `locale_overlay` reserva texto, `for_app` restringe UID,
+  `low_ram` projeta perfil e `apply_locales` valida idioma e região.
+  `apply_visual_policy` aplica a política recebida e os dois últimos
+  `write` distinguem configuração e compatibilidade.
+- 816–825. `inherit_reset` e `launcher` constroem intenções,
+  `schedule` enquadra a lista de itens. Na codificação, `write` de
+  token, `flag`, `write_rect` e `class` são primitivas distintas.
+  Os três `write` seguintes representam item, abertura e informação de
+  janela. Preservar ordem dos objetos por transação.
+- 826–837. `is_session_write` identifica escrita, `now_millis` marca
+  tempo, `create` prepara estágio e `staged_path` seleciona arquivos.
+  `delivery` projeta resultado e `write_info` serializa sessão.
+  `read_only` fixa acesso, `drop` limpa e `report` registra falha.
+  `owns`, `known` e `awaited` delimitam nós, códigos e estágios em espera.
+- 838–849. `answer_session` valida operação. `commit_session` e
+  `reject_commit` separam admissão de recusa, `install_staged` consome
+  o estágio. `confirmation_of`, `confirm_install` e `source_answered`
+  distinguem intenção, escolha e autorização de origem.
+  `hand_to_installer` transfere a instalação, `end_session` finaliza,
+  `deliver_question` e `deliver_status` convergem em `send_status`.
+  Não reduzir a espera por escrita a uma consulta ao catálogo.
+
+Checkpoint de 848 posições preservadas de Activity. Ainda reconciliar
+os métodos atuais fora da fila, inclusive `offer_display`, `app_metadata`,
+`seal`, `open_write`, `write_descriptor` e `validate_split_set`. Integrar
+os comprovantes do coordenador e o relatório incremental antes do aceite.

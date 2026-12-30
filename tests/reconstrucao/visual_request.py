@@ -1,11 +1,12 @@
 """Bound split FD lifetime without changing dispatch ownership or hash order."""
 import unittest
 
+from .constant_modules import ACTIVITY_CONTRACT
 from .selecao import ROOT, function, pilot
 
 SOURCE = ROOT / "src/core/app/activity/visual_request"
 LAUNCH_SLOT = f'''
-mod core {{ pub mod foundation {{
+mod core {{ pub mod contracts {{ {ACTIVITY_CONTRACT} }} pub mod foundation {{
     #[path = r#"{ROOT / "src/core/foundation/synchronization.rs"}"#]
     pub mod synchronization;
 }} }}

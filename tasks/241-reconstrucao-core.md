@@ -1,5 +1,9 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Core 138–145](../docs/research/reconstrucao/core_onda2.md#sequência-de-início-da-activity) · Validação única da sequência do processo e recusa de zero mesmo com valores coincidentes. Os prazos e erros ficam com os consumidores.
+
+Plano 138–142 · Consolidar em core/contracts/activity.rs o domínio positivo de start_seq, comum ao despacho da abertura, ao worker, a Start::visual e ao reconhecimento de drenagem. Conservar erros locais e a precedência das verificações de identidade, sem guardar decisões de autorização. Ensaiar 0, 1, i64::MAX, sucessor e u64::MAX, PID divergente e sequência diferente. Verificar os pilotos que incluem os consumidores e a compilação sem features. Reversão pelos predicados e conversões originais.
+
 [Core 133–137](../docs/research/reconstrucao/core_onda2.md#abertura-direta-e-supervisão) · Dependências de inicialização e encerramento preservadas. Revisão de Interfaces entregue para conferência independente.
 
 [Core 125–132](../docs/research/reconstrucao/core_onda2.md#canais-privados-e-produtores) · grant_channel consolidado. Recepção, entrega e fechamento preservados.

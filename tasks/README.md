@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241 · [Contrato da sequência de início](../docs/research/reconstrucao/core_onda2.md#sequência-de-início-da-activity) em cinco consumidores. Revisão de Activity até 849 na fila Android.
+
 AET-241 · [Abertura direta](../docs/research/reconstrucao/core_onda2.md#abertura-direta-e-supervisão) e controle de custo de jobs. Sem bateria integrada.
 
 AET-241 · [Canais privados e produtores](../docs/research/reconstrucao/core_onda2.md#canais-privados-e-produtores). Duas concessões migradas e 40 pilotos aprovados.

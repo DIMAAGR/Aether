@@ -2,12 +2,13 @@
 import unittest
 from textwrap import dedent
 
+from .constant_modules import ACTIVITY_CONTRACT
 from .selecao import ROOT, pilot
 from .cancel import poll_impl
 
 SOURCE = ROOT / "src/core/app/activity/app_worker.rs"
 
-FIXTURE = r"""
+FIXTURE = f"mod core {{ pub mod contracts {{ {ACTIVITY_CONTRACT} }} }}" + r"""
 use std::{
     fs::File,
     io::{self, Read, Write, ErrorKind},
@@ -116,6 +117,16 @@ fn main()->io::Result<()> {
     def test_visual_handoff(self):
         run(r"""
 fn main()->io::Result<()> {
+    for (wire, signed) in [(0,0), (u64::MAX,-1), (3,2)] {
+        let (mut worker,mut peer)=channel()?;
+        worker.sequence=wire;
+        let mut start=launch(false);
+        start.start_seq=signed;
+        let error=worker.serve(start,AdmittedApp,|| panic!("unexpected host"),WAIT,
+            WAIT,|_,_,_|panic!("unexpected handoff")).unwrap_err();
+        assert_eq!(error.kind(),ErrorKind::PermissionDenied);
+        assert!(received(&mut peer)?.is_empty());
+    }
     for background in [false,true] {
         let (worker,mut peer)=channel()?;
         let mut writer=None;

@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241 · [Core 138–145](reconstrucao/core_onda2.md#sequência-de-início-da-activity). Próximo 146, start_millis. Conferir grafo e relatório incremental. Abertura da build 232 preservada.
+
 AET-241 · [Core 133–137](reconstrucao/core_onda2.md#abertura-direta-e-supervisão). Fila segue em 138, InitialActivity::prepare. Conferir processos e espaço antes de novas provas.
 
 AET-241 · [Core 125–132](reconstrucao/core_onda2.md#canais-privados-e-produtores). Próximo 133, start_service. Pendentes revisão cruzada, inventário e integração.

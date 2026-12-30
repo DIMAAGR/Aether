@@ -93,13 +93,13 @@ impl<A: App> ActivityAuthority<'_, A> {
         w.interface(bind::DESCRIPTOR);
         push_binder(&mut w, &mut objects, record.token);
         // ParceledListSlice<ServiceStartArgs>.
-        w.i32(1).i32(record.pending.len() as i32).string(START_ARGS);
-        for mut item in record.pending.drain(..) {
+        record.delivered.reserve(record.pending.len());
+        w.inline_list(START_ARGS, record.pending.drain(..), |w, mut item| {
             // Service.START_FLAG_REDELIVERY.
-            w.i32(1).i32(0).i32(item.id);
+            w.i32(0).i32(item.id);
             w.i32(i32::from(item.deliveries > 0));
             match &item.intent {
-                Some(intent) => put_intent_with_objects(&mut w, &mut objects, intent, |node| {
+                Some(intent) => put_intent_with_objects(w, &mut objects, intent, |node| {
                     self.senders.issued(node)
                 }),
                 None => {
@@ -108,7 +108,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
             item.deliveries += 1;
             record.delivered.push(item);
-        }
+        });
         self.send_in(
             &process,
             SCHEDULE_SERVICE_ARGS,

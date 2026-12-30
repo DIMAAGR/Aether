@@ -82,6 +82,7 @@ src/core/constants/profile.rs	AET-246	Caminhos e bibliotecas do perfil Android
 src/core/constants/session.rs	AET-246	Arquivos da sessão, snapshot e volume
 src/core/constants/telemetry/mod.rs	AET-246	Orçamentos de captura de eventos
 src/core/constants/telemetry/wire.rs	AET-246	Limite de tamanho do arquivo de telemetria
+src/core/contracts/activity.rs	AET-248	Sequência positiva compartilhada entre despacho, lançamento e drenagem da Activity
 src/core/contracts/bytes.rs	AET-246	Conversões de limites de transferência em bytes
 src/core/contracts/gate_snapshot.rs	AET-248	Estados e razões dos snapshots QGK de saúde e suspensão no runtime e no leitor administrativo
 src/core/contracts/install_receipt.rs	AET-247	Representação dos recibos ICE1, APP1 e OPN1 entre installd e o supervisor de atividade

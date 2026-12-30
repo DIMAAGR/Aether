@@ -147,7 +147,10 @@ impl Worker {
         ready: impl FnOnce(u32, FinishRequest, File) -> io::Result<()>,
     ) -> io::Result<()> {
         let pid = self.child.0.id();
-        if pid != start.pid || i64::try_from(self.sequence).ok() != Some(start.start_seq) {
+        if pid != start.pid
+            || crate::core::contracts::activity::start_sequence(self.sequence)
+                != Some(start.start_seq)
+        {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         self.require_live()?;

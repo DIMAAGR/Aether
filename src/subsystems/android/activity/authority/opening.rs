@@ -96,8 +96,9 @@ impl Start {
         settings: (ProviderInfo, SettingsAuthority),
         permissions: Permissions,
     ) -> io::Result<Self> {
-        let start_seq = i64::try_from(sequence).map_err(|_| io::ErrorKind::InvalidInput)?;
-        if start_seq == 0 || pid == 0 {
+        let start_seq = crate::core::contracts::activity::start_sequence(sequence)
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        if pid == 0 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         Self::check_visual(app, &bind, &launch, &settings.0, &permissions)?;

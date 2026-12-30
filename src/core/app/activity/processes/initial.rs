@@ -164,7 +164,7 @@ impl InitialActivity {
     ) -> io::Result<(Worker, Start)> {
         let app = prepared.app;
         self.check_worker(app)?;
-        if !(1..1 << 63).contains(&prepared.sequence) {
+        if crate::core::contracts::activity::start_sequence(prepared.sequence).is_none() {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         prepared.command.env(WAIT_FOR_ACTIVITY, "1");

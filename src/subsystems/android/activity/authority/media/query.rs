@@ -189,7 +189,10 @@ fn declared(column: &str, columns: &[(&str, Kind)]) -> bool {
     const AGGREGATES: [&str; 7] = ["avg", "count", "max", "min", "sum", "total", "group_concat"];
     columns.iter().any(|(name, _)| *name == column)
         || column.split_once('(').is_some_and(|(name, _)| {
-            AGGREGATES.contains(&name.trim_ascii().to_ascii_lowercase().as_str())
+            let name = name.trim_ascii();
+            AGGREGATES
+                .iter()
+                .any(|item| name.eq_ignore_ascii_case(item))
         })
 }
 

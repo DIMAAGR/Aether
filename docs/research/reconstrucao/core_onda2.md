@@ -1,5 +1,26 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Sequência de início da Activity
+
+### Fila individual do Core
+
+- 138, `InitialActivity::prepare`. A chamada em app_worker.rs recebe um pacote por abertura. Verifica UID, instalação e sequências da configuração antes de projetar idioma, disposição, compatibilidade e provedores. Os nomes pertencem ao bind e o manifesto permanece em packages. As sequências de configuração são distintas da sequência do processo.
+- 139, `log_plan`. Por plano, publica dimensões, densidade e contagem, mantendo privados os valores de configuração.
+- 140, `check_worker`. Encaminha ao mesmo Start::check_visual desde a construção e imediatamente antes da criação do processo. São fases distintas de admissão.
+- 141, `may_use_network`. Consulta INTERNET com o UID validado para a projeção de raízes e para a entrega do canal ao processo. A decisão anterior não fica em cache.
+- 142, `spawn_observed`. Valida aplicação e sequência antes das concessões opcionais, aguarda criação e confirma vida antes de montar Start. O adaptador spawn só existe em testes.
+- 143, `ManagedWorker::start`. Em dispatch.rs recebe os endpoints em ordem, prepara o cliente e publica o PID após spawn. Timeout de escrita de 5 s apenas no controle.
+- 144, `id`. Leitura do PID antes de mover o worker para a thread de supervisão. Sem cópia de contexto.
+- 145, `supervise`. Cada operação consome um byte. Mantém entrega única de stdin, consulta não bloqueante e encerramento com confirmação. A thread já é concorrente com supervise_finish no caminho interativo. Não transferir seu canal para um pool global.
+
+### Indicadores independentes
+
+- Reconstrução e duplicações. O novo contrato `core/contracts/activity.rs::start_sequence` converte a sequência sem sinal para o domínio positivo de i64. Remove duas verificações de intervalo e unifica as conversões em três outras fronteiras. A comparação local de Worker::serve agora recusa também zero coincidente.
+- Migração. VisualRequest::check_storage, InitialActivity::spawn_observed e Worker::serve preservam a recusa de permissão. Start::visual mantém InvalidInput. DrainedActivity::matches conserva o vínculo com o PID e devolve falso para sequência inválida. O método serve da fila posterior recebeu apenas a migração, sem crédito de revisão antecipado.
+- Custo. [Android](rodada_android.md) removeu a normalização alocada dos predicados de mídia e reutilizou inline_list para argumentos de serviços. Sem alegação de ganho de tempo para a conversão.
+- QGK e observabilidade. Nenhuma migração de política ou evento novo. Mantidos open.worker_spawn e o registro de supervisão. Nenhuma configuração no Settings.
+- Validação. R248-SEQ1 vermelho `UPK5SD0J` por ausência da função. `49eGDcw1` passou 163 com um ignorado, incluindo 0, 1, máximo e valores superiores. `Sg6Htoep` compilou sem features padrão. `g6vcxdYB` expôs nome de teste fora do namespace exigido. Corrigido no módulo e no registro, sem alterar o seletor. `RfAc1sHo` e `UsS8v695` passaram (32 pilotos com controles de drenagem e de entrega). `Tg3pnZdj` passou o caso de atividade e parada do worker gerenciado. Mídia `lvSDaxjE` com nove aprovados e um ignorado, já incluídos no filtro amplo. Consumidores `zBVh7Vp8` passaram, mapa `n2DFXpzn` passou em `dYM1Qqsr` após inclusão no Git. Inventário `MyPZBNur` preserva as 16 divergências de `BM9ThFIZ`. Sem integração completa ou M00.
+
 ## Abertura direta e supervisão
 
 ### Revisão individual

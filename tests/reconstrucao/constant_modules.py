@@ -3,10 +3,13 @@ from .selecao import ROOT, pilot as compile_pilot
 
 
 CONSTANTS = ROOT / "src/core/constants/mod.rs"
+ACTIVITY_CONTRACT = f'#[path="{ROOT}/src/core/contracts/activity.rs"] pub mod activity;'
+
 CORE = f"""
 mod core {{
     #[path="{CONSTANTS}"] pub mod constants;
     pub mod contracts {{
+        {ACTIVITY_CONTRACT}
         #[path="{ROOT}/src/core/contracts/install_receipt.rs"] pub mod install_receipt;
         #[path="{ROOT}/src/core/contracts/gate_snapshot.rs"] pub mod gate_snapshot;
     }}

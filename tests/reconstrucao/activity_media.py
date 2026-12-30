@@ -4,7 +4,8 @@ import unittest
 from .activity_owners import leaf, unit
 from .account_choice import counter, part
 from .properties_area import METER
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 from .wire_text import HARNESS
 
 
@@ -17,8 +18,8 @@ def media(case, observe=False):
     inv, query, cursor = (leaf("media", name) for name in ("inventory", "query", "cursor"))
     h = function((ANDROID / "binder/bundle/validation.rs").read_text(), "java_hash")
     h = counter(h, "fn java_hash(key: &str) -> i32 {", "HASHES")
-    real = (part(front, "const ROOT:", "/// `MediaProvider.sMutableColumns`")
-            + inv[:inv.index("/// `ModernMediaScanner")]
+    real = (part(front, "use crate::core::constants::android::storage::EMULATED_ROOT", "/// `MediaProvider.sMutableColumns`")
+            + inv[:inv.index("/// `ModernMediaScanner")].removeprefix("use super::*;")
             + part(query, "impl Collection {", "impl Selection {")
             + part(inv, "fn downloaded(", "impl Media {")
             + part(cursor, "fn row(", "/// `ContentValues` reduced")
@@ -151,6 +152,16 @@ class ActivityMedia(unittest.TestCase):
     m.select(&target,&["width".into(),"Count(_id)".into()],&Selection::default()).unwrap();
     SQL.with(|s|assert_eq!(*s.borrow(),"SELECT width, Count(_id) FROM files"));
     assert_eq!(CHECKS.load(Relaxed),checks+3);
+    let long="A".repeat(4096)+"(";
+    let (accepted,calls)=measured(||[
+        declared(" Count (_id)",&[]),
+        declared("GROUP_Concat(name)",&[]),
+        declared("coünt(_id)",&[]),
+        declared("count",&[]),
+        declared(&long,&[]),
+    ]);
+    assert_eq!(accepted,[true,true,false,false,false]);
+    assert_eq!(calls,(0,0));
     println!("default {cost:?}, checks {checks}");assert_eq!(checks,0);assert!(cost.0<=3);
 """)
 

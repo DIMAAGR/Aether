@@ -127,6 +127,9 @@ fn main(){
     let app=app(vec![]);let mut o=Owner::new(&app);o.thread=None;
     let d=o.drained().unwrap();
     assert!(d.matches(42,17));assert!(!d.matches(41,17));assert!(!d.matches(42,18));
+    assert!(!DrainedActivity{pid:42,sequence:0}.matches(42,0));
+    assert!(!DrainedActivity{pid:42,sequence:-1}.matches(42,u64::MAX));
+    assert!(DrainedActivity{pid:42,sequence:i64::MAX}.matches(42,i64::MAX as u64));
     assert!(app.forgot.borrow().is_empty());
     println!("attempts {attempts:?}");
     for seen in attempts{assert_eq!(seen,[(21,false),(22,false),(23,false),(10,false)]);}

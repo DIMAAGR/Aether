@@ -43,7 +43,7 @@ impl VisualRequest {
         let [seq, tag, apk, ce, de] = std::array::from_fn(|_| fields.next().unwrap());
         let pinned = self.code.installed.metadata()?;
         if proof[..16] != self.generation
-            || !(1..1 << 63).contains(&seq)
+            || crate::core::contracts::activity::start_sequence(seq).is_none()
             || tag != self.code.app.tag()
             || apk != pinned.ino()
             || pinned.nlink() != 1

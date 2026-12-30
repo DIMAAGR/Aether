@@ -2,7 +2,8 @@
 import unittest
 
 from .account_choice import part
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 from .wire_text import HARNESS
 
 
@@ -23,7 +24,7 @@ def exercise(main):
               + start[start.index("    /// `killServicesLocked`"):])
     host = (binder / "host_service/contract.rs").read_text()
     limit = next(l for l in (binder / "parcel/mod.rs").read_text().splitlines() if "const MAX_PARCEL:" in l)
-    pilot(HARNESS.split("const VALUES:")[0] + limit + '\n'
+    pilot(HARNESS.split("const VALUES:")[0] + "use crate::core::constants::units::KIB;\n" + limit + '\n'
           + f'#[path="{binder}/wire.rs"] pub mod wire;\n'
           + f'#[path="{binder}/kept.rs"] mod kept;\n'
           + '#[allow(unfulfilled_lint_expectations)]\n'
@@ -54,12 +55,12 @@ mod bind {pub const DESCRIPTOR:&str="android.app.IApplicationThread";}
 #[derive(Debug)]
 pub(super) enum Refusal {Exception(i32,String)}
 fn unanswered(message:impl Into<String>)->Refusal {Refusal::Exception(-99,message.into())}
-pub(super) struct Parcel;
+pub(super) struct Parcel(Vec<u8>,Vec<u64>);
 impl Parcel {
     fn new(data:Vec<u8>,offsets:Vec<u64>)->Self {
         assert!(!data.is_empty());
         assert!(offsets.iter().all(|&at| (at as usize)<data.len()));
-        Self
+        Self(data,offsets)
     }
 }
 pub(super) trait App {
@@ -98,11 +99,11 @@ struct Start {bind:Bind}
 struct Bind {process_name:String,package_name:String,compat:Hooks}
 struct ActivityAuthority<'a,A:App> {
     app:&'a A,start:Start,services:Services,accounts:&'a Client,jobs:&'a Client,
-    senders:Hooks,broadcasts:Hooks,codes:Vec<u32>,ensured:usize,
+    senders:Hooks,broadcasts:Hooks,codes:Vec<u32>,ensured:usize,last:Option<Parcel>,
 }
 fn owner(c:&Client)->ActivityAuthority<'_,Client>{
     ActivityAuthority {app:c,services:Services::default(),accounts:c,jobs:c,senders:Hooks,
-        broadcasts:Hooks,codes:vec![],ensured:0,
+        broadcasts:Hooks,codes:vec![],ensured:0,last:None,
         start:Start{bind:Bind{process_name:"main".into(),package_name:"demo".into(),compat:Hooks}}}
 }
 fn intent(class:&str)->Intent {
@@ -114,7 +115,8 @@ impl<A:App> ActivityAuthority<'_,A>{
             component:Component{process_name:(class=="Remote").then(|| "remote".into())}})))
     }
     fn ensure_process(&mut self,_:&str)->Result<(),Refusal>{self.ensured+=1;Ok(())}
-    fn send_in(&mut self,p:&str,code:u32,_:Parcel)->Result<(),Refusal>{
+    fn send_in(&mut self,p:&str,code:u32,parcel:Parcel)->Result<(),Refusal>{
+        self.last=Some(parcel);
         assert!(matches!(p,"main"|"remote"));self.codes.push(code);Ok(())
     }
     fn end_service(&mut self,at:usize,_:bool){assert_eq!(self.services.live[at].notice,0);}
@@ -123,6 +125,43 @@ impl<A:App> ActivityAuthority<'_,A>{
 
 
 class AuthorityServices(unittest.TestCase):
+    def test_arguments(self):
+        exercise(r"""
+pub fn run(){
+    let batch=|preallocate:bool|{
+        let c=Client::default();
+        let mut a=owner(&c);
+        a.bind_own(intent("Remote"),Holder::App(1),1).unwrap();
+        let record=&mut a.services.live[0];
+        if preallocate {record.delivered.reserve(64);}
+        for id in 0..64 {
+            record.pending.push_back(StartItem{id,intent:None,deliveries:(id%2) as u8});
+        }
+        let (_,cost)=measured(||a.send_arguments(0).unwrap());
+        let record=&a.services.live[0];
+        assert!(record.pending.is_empty());
+        assert_eq!(record.delivered.len(),64);
+        let Parcel(bytes,objects)=a.last.unwrap();
+        let mut expected=Writer::default();
+        let mut offsets=Vec::new();
+        expected.interface(bind::DESCRIPTOR);
+        push_binder(&mut expected,&mut offsets,record.token);
+        expected.i32(1).i32(64).string(START_ARGS);
+        for id in 0..64 {
+            let item=&record.delivered[id as usize];
+            assert_eq!((item.id,item.deliveries),(id,(id%2+1) as u8));
+            expected.i32(1).i32(0).i32(id).i32(id%2).i32(0);
+        }
+        assert_eq!((bytes,objects),(expected.bytes,offsets));
+        cost
+    };
+    let normal=batch(false);
+    let reserved=batch(true);
+    println!("arguments {normal:?} reserved {reserved:?}");
+    assert_eq!(normal.1,reserved.1);
+}
+""")
+
     def test_schedule(self):
         exercise(r"""
 pub fn run(){
