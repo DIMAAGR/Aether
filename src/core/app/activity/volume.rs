@@ -142,15 +142,11 @@ impl Lease {
             "settings_config.xml",
         ] {
             for suffix in ["", ".bak", ".new", ".fallback"] {
-                match private_files::entry(&user, format!("{name}{suffix}").as_bytes()) {
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-                    Err(e) => return Err(e),
-                    Ok(_) => {
-                        return Err(io::Error::new(
-                            io::ErrorKind::Unsupported,
-                            "origem nativa de Settings com tabela ou recuperação concorrente",
-                        ));
-                    }
+                if private_files::entry_exists(&user, format!("{name}{suffix}").as_bytes())? {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        "origem nativa de Settings com tabela ou recuperação concorrente",
+                    ));
                 }
             }
         }

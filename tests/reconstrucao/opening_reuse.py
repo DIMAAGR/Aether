@@ -222,7 +222,12 @@ fn sha256_hex(_:&[u8])->String{"file".into()}
 trait Pinned{fn digest(self)->&'static str;}
 impl Pinned for u8{fn digest(self)->&'static str{"pinned"}}
 fn subject(target:&str)->io::Result<(io::Result<u8>,Vec<u8>)>{
-""" + part + r"""    Ok((app,bytes))
+""" + part + r"""
+    match app.as_ref() {
+        Ok(selected) => assert_eq!(digest.as_ptr(), selected.digest().as_ptr(), "copied pinned digest"),
+        Err(_) => assert_eq!(&*digest,"file"),
+    }
+    Ok((app,bytes))
 }
 fn main(){
     let run=|target|{READS.set(0);let r=subject(target).map(|(a,b)|(a.ok(),b)).map_err(|e|e.kind());(r,READS.get())};

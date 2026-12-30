@@ -164,6 +164,16 @@ pub(crate) struct Entry {
     pub(crate) metadata: std::fs::Metadata,
 }
 
+/// Probe the entry itself, including dangling links. Only NotFound means
+/// absence. Keep the spelling checks of entry on case-folding volumes.
+pub(crate) fn entry_exists(dir: &File, name: &[u8]) -> io::Result<bool> {
+    match entry(dir, name) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 pub(crate) fn entry(dir: &File, name: &[u8]) -> io::Result<Entry> {
     use std::os::unix::ffi::OsStrExt;
     // This lookup passes only the complete path to Darwin. Avoid creating
@@ -505,6 +515,35 @@ mod reconstrucao_diretorios {
     use super::*;
     use std::fs;
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, symlink};
+
+    #[test]
+    fn presence_distinguishes_missing_links_and_errors() -> io::Result<()> {
+        let mut nonce = [0; 8];
+        crate::platforms::process::entropy(&mut nonce)?;
+        let root = std::env::temp_dir().join(format!(
+            "aether-presence-{:016x}",
+            u64::from_ne_bytes(nonce)
+        ));
+        fs::DirBuilder::new().mode(0o700).create(&root)?;
+        let parent = File::open(&root)?;
+        assert!(!entry_exists(&parent, b"marker")?);
+        symlink("missing", root.join("marker"))?;
+        assert!(entry_exists(&parent, b"marker")?);
+        assert!(entry_exists(&parent, b"../marker").is_err());
+        assert!(entry_exists(&parent, b"bad\0name").is_err());
+        fs::remove_file(root.join("marker"))?;
+        fs::write(root.join("marker"), b"")?;
+        assert!(entry_exists(&parent, b"marker")?);
+        let alias = entry(&parent, b"MARKER").err().unwrap().kind();
+        match alias {
+            io::ErrorKind::NotFound => assert!(!entry_exists(&parent, b"MARKER")?),
+            io::ErrorKind::AlreadyExists => {
+                assert_eq!(entry_exists(&parent, b"MARKER").unwrap_err().kind(), alias)
+            }
+            other => panic!("unexpected lookup error {other:?}"),
+        }
+        fs::remove_dir_all(root)
+    }
 
     #[cfg(feature = "keystore")]
     #[test]

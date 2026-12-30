@@ -19,19 +19,17 @@ fn read_source_copy(directory: &File, app: &PendingApp) -> io::Result<Vec<u8>> {
 
 /// Even a later compiled row cannot implicitly migrate a pending volume.
 pub(super) fn reject_pending(directory: &File) -> io::Result<()> {
-    match private_files::entry(directory, RECEIPT) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
-        Ok(_) => Err(io::Error::new(DENIED, "admissão de execução pendente")),
+    if private_files::entry_exists(directory, RECEIPT)? {
+        return Err(io::Error::new(DENIED, "admissão de execução pendente"));
     }
+    Ok(())
 }
 
 fn reject_launcher(directory: &File) -> io::Result<()> {
-    match private_files::entry(directory, b"launcher-v1") {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
-        Ok(_) => Err(DENIED.into()),
+    if private_files::entry_exists(directory, b"launcher-v1")? {
+        return Err(DENIED.into());
     }
+    Ok(())
 }
 
 struct VerifiedInstallation {
@@ -237,10 +235,8 @@ pub(super) fn install(bytes: &[u8]) -> io::Result<bool> {
     let root = laboratory();
     let workspace_dir = package_cache::directory(&root)?;
     let name = format!("installed-{}", app.package);
-    match private_files::entry(&workspace_dir, name.as_bytes()) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-        Err(e) => return Err(e),
-        Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
+    if private_files::entry_exists(&workspace_dir, name.as_bytes())? {
+        return Err(io::ErrorKind::AlreadyExists.into());
     }
     // Resolve against the same pinned image used to write the package state.
     // Reject unsupported declarations before reserving a volume.

@@ -115,16 +115,20 @@ fn subject(
     mode: Mode,
 ) -> io::Result<(AdmittedApp, Vec<u8>)> {
     let (app, digest, bytes) = match selection_with_data(target)? {
-        Some((app, Some((bytes, _)))) => (Ok(app), app.digest().to_owned(), bytes.to_vec()),
+        Some((app, Some((bytes, _)))) => (
+            Ok(app),
+            std::borrow::Cow::Borrowed(app.digest()),
+            bytes.to_vec(),
+        ),
         Some((app, None)) => (
             Ok(app),
-            app.digest().to_owned(),
+            std::borrow::Cow::Borrowed(app.digest()),
             container::admitted_bytes(app)?,
         ),
         None => {
             let bytes = read_source(Path::new(target))?;
             let digest = sha256_hex(&bytes);
-            (admitted(&bytes, &digest), digest, bytes)
+            (admitted(&bytes, &digest), digest.into(), bytes)
         }
     };
     authorize(&app, &bytes, &digest, Operation::Run, environment, mode)?;

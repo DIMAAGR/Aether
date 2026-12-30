@@ -108,6 +108,8 @@ class ApprovalCost(unittest.TestCase):
         """A base and two splits: one digest each, and no manifest read to repeat an answer."""
         source = (VISUAL / "splits.rs").read_text()
         owner = cut(source, "fn refused(", "/// What the volume of an app gets")
+        apk = (ROOT / "src/core/constants/android/apk.rs").read_text()
+        owner = next(line for line in apk.splitlines() if "const ARM64_ABI:" in line) + "\n" + owner
         approval = container_source("approval")
         methods = cut(approval, "    fn read(path", "    fn digest(") + cut(
             approval, "    /// Only an installation asks", "pub fn preview_install")
