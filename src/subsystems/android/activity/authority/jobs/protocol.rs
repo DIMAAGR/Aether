@@ -119,14 +119,10 @@ fn write_optional(w: &mut Writer, text: Option<&str>) {
 }
 
 /// A `ParceledListSlice<JobInfo>`, whole.
-fn write_jobs(w: &mut Writer, jobs: &[&Job]) {
-    w.i32(1).i32(jobs.len() as i32);
-    if !jobs.is_empty() {
-        w.string(JOB_INFO);
-    }
-    for job in jobs {
-        w.i32(1).bytes.extend_from_slice(&job.asked.parcel);
-    }
+fn write_jobs<'a>(w: &mut Writer, jobs: impl Iterator<Item = &'a Job>) {
+    w.inline_list(JOB_INFO, jobs, |w, job| {
+        w.bytes.extend_from_slice(&job.asked.parcel);
+    });
 }
 
 impl<A: App> ActivityAuthority<'_, A> {
@@ -185,23 +181,16 @@ impl<A: App> ActivityAuthority<'_, A> {
                     }
                 }
                 reply.i32(spaces.len() as i32);
-                // Keep first-seen namespace order and reuse one scratch list
-                // of borrowed jobs across all slices of the same reply.
-                let mut group = Vec::new();
+                // Keep first-seen namespace order and stream each list in place.
                 for space in spaces {
                     write_optional(reply, space);
-                    group.clear();
                     let inside = |job: &&Job| job.namespace.as_deref() == space;
-                    group.extend(self.jobs.pending().filter(inside));
-                    write_jobs(reply, &group);
+                    write_jobs(reply, self.jobs.pending().filter(inside));
                 }
             }
             GET_ALL_PENDING_IN_NAMESPACE => {
                 let inside = |job: &&Job| job.namespace.as_deref() == namespace;
-                write_jobs(
-                    reply,
-                    &self.jobs.pending().filter(inside).collect::<Vec<_>>(),
-                );
+                write_jobs(reply, self.jobs.pending().filter(inside));
             }
             GET_PENDING => match self.jobs.pending().find(|job| job.is(namespace, id)) {
                 Some(job) => reply.i32(1).bytes.extend_from_slice(&job.asked.parcel),

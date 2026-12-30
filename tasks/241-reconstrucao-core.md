@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Core 133–137](../docs/research/reconstrucao/core_onda2.md#abertura-direta-e-supervisão) · Dependências de inicialização e encerramento preservadas. Revisão de Interfaces entregue para conferência independente.
+
 [Core 125–132](../docs/research/reconstrucao/core_onda2.md#canais-privados-e-produtores) · grant_channel consolidado. Recepção, entrega e fechamento preservados.
 
 Plano 125–132 · Verificar em DirectLaunch os acessores de apresentação, admissão e reserva. Em arrivals, testar as quatro combinações de produtores e contar clones do emissor. Mover o emissor único para o destino quando só houver um. Preservar detecção dos processos declarados, ausência de canal sem produtores, fechamento e entrega em ambos os destinos. Reversão no método.

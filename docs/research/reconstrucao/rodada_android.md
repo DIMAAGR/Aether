@@ -1382,3 +1382,90 @@ comprimento antes do conteúdo. GitNexus liga o primeiro ao segundo e a
 mantendo a primeira ocorrência de cada namespace, ordens internas, lista
 vazia e exclusão de cancelados. Medir com o piloto `test_pending`.
 Reverter apenas a projeção de listas se o Parcel divergir.
+
+### Activity 199–312 · pilha, jobs e configuração
+
+As buscas na pilha são por evento do ciclo de vida. As filas de
+transições dependem de confirmações da aplicação. As de jobs recebem
+avisos de conexão além da passagem periódica da autoridade. Nenhuma
+migração a gerenciador QGK adicional ou cache persistente.
+
+- 199–205. `finish_covered` evita duplicar token em encerramento,
+  `sweep` retira pendências pela fase, `finish_activity` valida objetos
+  e destino. `below` busca ancestral, `finish_with` decide resultado,
+  `finish_affinity` avalia a afinidade e `finish_token` marca um alvo.
+  Varreduras lineares se compõem ao encerrar vários, com profundidade
+  condicionada pelas janelas. Preservar o resultado antes de retirar.
+- 206–216. `leave`, `destroy_last`, `finish_paused` e `stop_covered`
+  emitem transições em fases distintas. `stopped` observa retorno,
+  `deliver_queued` encaminha pendentes e `pop_activity` restaura a
+  pilha. `paused` e `resumed` progridem conforme confirmação.
+  `restore_caller` recupera o chamador e `destroyed` encerra vínculo.
+  Não colapsar chamadas que separam envio de confirmação.
+- 217–221. `name`, `node`, `root` e `class` projetam identidade
+  e token para transições. `denied` distingue recusa pela regra, sem
+  serializar o Intent no diagnóstico.
+- 222–231. `elsewhere` encaminha ações externas. `start_activity`
+  verifica posições e separa objetos carregados. `launch_caller`,
+  `open_pending` e `chooser_sender` discriminam quem pode abrir.
+  `keep_extras` e `strange_extras` tratam posse e quantidade de objetos.
+  `destination`, `find_destination` e `matching_activity` resolvem
+  alvo por consulta. Evitar memorizar resolução além da instalação.
+- 232–240. `open` limita adiamentos. `live` itera sem os encerrados,
+  `reuse` procura classe, `opened` trata abertura. `deliver_to_top` e
+  `deliver_below` distinguem entrega direta e fila. `settled`,
+  `takes_another` e `arriving` consultam transição. A busca inversa
+  precisa conservar a preferência pelo alvo mais próximo.
+- 241–250. `own_screen_launch` define abertura própria,
+  `leave_undrawn` abandona tela sem desenho, `visit` resolve antes de
+  `visit_resolved`. `push_above` preserva o pai, `settle` consolida
+  fase. `lives`, `issued`, `leaves` e `covered` distinguem vida,
+  emissão, saída e cobertura. Não inferir vida só pela emissão.
+- 251–264. `closing`, `window_leaves` e `leaves_no_history` observam
+  saída. `free_token` verifica reutilização. `top_leaves`,
+  `task_member` e `live_activity` consultam posição ou token.
+  `request_orientation` e `requested_orientation` distinguem comando
+  e consulta. `is_root`, `moves_to_back`, `back_pressed`,
+  `will_be_visible` e `result_caller` dependem de estado transitório.
+- 265–274. `replace_without_window` evita janela dispensável,
+  `transfer` muda o topo, `next_takes_over` e `covering` avaliam o
+  sucessor. `push_change` e `push_activity` constroem mudanças a partir
+  dos tokens vivos. `close_if_asked`, `in_between`, `cover` e
+  `cover_now` separam saída solicitada, intervalo e cobertura efetiva.
+  O vetor de tokens sobrevive à mutação da pilha.
+- 275–282. `reasons` calcula impedimentos por observação, `new`
+  inicializa prazos, `is` distingue namespace e id. `cancelled`,
+  `expired` e `waits` separam decisões temporais. `retry` calcula
+  recuo e `next_period` novo intervalo. Custo aritmético local.
+- 283–290. `cancel_jobs` retira inativos e solicita parada dos ativos,
+  `stop_job` envia a solicitação. `end_job` e `end_running_job`
+  distinguem remoção e reagendamento. `job_callback` trata o retorno,
+  `attend_jobs` avalia rede e expiração antes de novas admissões.
+  `bind_job` e `start_bound_jobs` dependem da conexão. Varreduras
+  repetidas até 16 ativos, 150 pedidos pendentes. Manter diagnóstico
+  de timeout separado de erro de desvinculação.
+- 291–297. `owns` e `known` classificam nó e código. `tell` enfileira
+  o aviso. `pending` exclui cancelados, `running` procura execução.
+  `denied` identifica recusa e `elapsed` calcula tempo do agendador.
+- 298–304. `read` valida limites e guarda o Parcel próprio.
+  `parameters` compõe a execução e `write_optional` mantém nulos.
+  `write_jobs` agora escreve diretamente os emprestados. `job_call`
+  molda a exceção, `job_request` mantém o vetor de namespaces por ordem
+  e ainda percorre pendentes por grupo. `schedule_job` distingue
+  substituição de admissão. A nova escrita não altera o pior caso da
+  busca dos grupos. `test_pending` falhou em `VVfXkMis` com 3 alocações
+  e 13 realocações. `evidence-run python3 -B -m unittest tests.reconstrucao.jobs_broadcasts`
+  passou 9/9 em `4xrU3Uqs` com 2 e 13 para 33 namespaces. Aviso sobre
+  visibilidade de App na fixture. Rustfmt `7r7PVrH4`.
+- 305–312. `changes` detecta alterações, `answer_locales` enquadra
+  a resposta e `locales` atende a consulta. `choose_locales` escolhe a
+  primeira opção conhecida. `apply_language` e `change_language`
+  distinguem salvar e aplicar. `deliver_configuration` e `reconfigure`
+  propagam cópias por alvo. Preservar a nova configuração para a
+  próxima abertura se a aplicação imediata falhar.
+
+Plano 343. `declared` normaliza o prefixo inteiro antes de comparar
+com sete agregações ASCII em cada projeção calculada de `select`.
+Comparar por empréstimo e validar maiúsculas, espaços, texto não ASCII,
+nome longo e ausência de parêntese com zero alocações de normalização.
+Manter o SQL e o erro prévio à consulta. Reversão local ao predicado.

@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241 · [Core 133–137](reconstrucao/core_onda2.md#abertura-direta-e-supervisão). Fila segue em 138, InitialActivity::prepare. Conferir processos e espaço antes de novas provas.
+
 AET-241 · [Core 125–132](reconstrucao/core_onda2.md#canais-privados-e-produtores). Próximo 133, start_service. Pendentes revisão cruzada, inventário e integração.
 
 AET-241 · [Core 122–124](reconstrucao/core_onda2.md#espera-por-sinal-único). Quatro consumidores migrados. Retomar 125 e a extração local das concessões.

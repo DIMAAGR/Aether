@@ -210,7 +210,8 @@ pub fn run(){
         let mut r=Reader::new(&p.bytes);
         assert_eq!(r.i32().unwrap(),0);expect(&mut r,ids);assert!(r.is_empty());
     }
-    assert!(cost.0<=3,"{} allocations for a single grouped response",cost.0);
+    println!("grouped pending jobs {cost:?}");
+    assert!(cost.0<=2,"{} allocations for a single grouped response",cost.0);
 }
 """)
 

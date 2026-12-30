@@ -1,5 +1,7 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+[Aplicação admitida](../docs/research/reconstrucao/core_onda2.md#abertura-direta-e-supervisão) · Mantidas verificações de titular, vínculo e recibo antes do despacho.
+
 [Abertura direta](../docs/research/reconstrucao/core_onda2.md#canais-privados-e-produtores) · O lançamento mantém a identidade e a ordem de reserva. Sem alteração na admissão.
 
 [Pacotes Android](../docs/research/reconstrucao/core_onda2.md#espera-por-sinal-único) · Comparação de classes reutilizada em app_service e validação de nomes sem cópias.

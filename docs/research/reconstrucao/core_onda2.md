@@ -1,5 +1,22 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Abertura direta e supervisão
+
+### Revisão individual
+
+- 133, `start_service`. Por processo auxiliar, abre saídas separadas e consome Command, liberando as cópias de endpoints do pai. O grafo encontrou seis chamadores diretos incluindo alocador e abertura. É o ponto comum existente para a criação desses processos.
+- 134, `ReservedLaunch::open`. Por abertura, inicia installd, entrega as rotinas de inicialização de vold e dos endpoints à sequência de start. A parada de installd após a última inspeção e antes do alocador limita a vida da autoridade do instalador.
+- 135, `installd`. Confere o alvo e prepara o comando selado, ambiente limpo, diretório e endpoints da sessão. O recibo é de uso único e pertence à abertura.
+- 136, `start`. Reserva de janelas, vínculo e disponibilidade do host são revalidados em torno do registro, da projeção e do repasse de endpoints. Uma janela pode desaparecer e o canal de armazenamento pode mudar entre etapas. Não acumular resultados desses controles. A clonagem da instalação só ocorre com acompanhante. A geração da projeção depende do código admitido.
+- 137, `RunningActivity::serve`. Por sessão, `activity.serve` foi localizado na fonte apesar da ausência da aresta no grafo. Delega prontidão e drenagem ao worker. Só registra reaped após a espera. O encerramento tenta parar alocador e vold mesmo se a primeira operação falhar.
+
+### Indicadores independentes
+
+- Core, duplicações e consumidores. Nenhuma extração adicional neste trecho. O grafo de 20c50f0f confirmou os dois chamadores de grant_channel. Publicar endpoints antecipadamente mudaria o protocolo. Não há medição de ganho de tempo ou RAM para paralelização.
+- QGK e observabilidade. Sem alteração de política ou de eventos. Permanecem open.installd_spawn, open.app_projection, spawn e reaped.
+- Custo Android. [Jobs](rodada_android.md) reutiliza inline_list e passa de três para duas alocações com 33 namespaces, mantendo 13 realocações. [Interfaces](rodada_interfaces.md) registra o delta das 55 funções dos arquivos de ordenação.
+- Validação. `RZhTQan2` selecionou zero casos. Lista `8kEGMop3`, seletor exato `subsystems::android::activity::authority::tests::a_scheduled_job_runs_with_the_app_open_and_ends_as_the_app_says` aprovado em `5Hmz1nhk`. Nove pilotos de jobs em `XyukeucJ`. Sem nova prova integrada de abertura.
+
 ## Canais privados e produtores
 
 ### Revisão individual de DirectLaunch

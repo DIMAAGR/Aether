@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241 · [Abertura direta](../docs/research/reconstrucao/core_onda2.md#abertura-direta-e-supervisão) e controle de custo de jobs. Sem bateria integrada.
+
 AET-241 · [Canais privados e produtores](../docs/research/reconstrucao/core_onda2.md#canais-privados-e-produtores). Duas concessões migradas e 40 pilotos aprovados.
 
 AET-241 · [Espera por sinal único](../docs/research/reconstrucao/core_onda2.md#espera-por-sinal-único) em quatro consumidores. Revisão e validação integrada seguem abertas.
