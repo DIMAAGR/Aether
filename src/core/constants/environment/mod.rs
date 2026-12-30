@@ -10,7 +10,10 @@ mod session;
 #[cfg(any(feature = "keystore", feature = "counter-audit"))]
 pub(crate) use session::*;
 
-pub(crate) const TEST_ACTIVATION_TRACE: &str = "AETHER_TEST_ACTIVATION_TRACE";
+pub const LAUNCHER_CONTROL: &str = "AETHER_LAUNCHER_CONTROL";
+pub const LAUNCHER_PACKAGE: &str = "AETHER_LAUNCHER_PACKAGE";
+pub const TEST_ARTIFACT_IO: &str = "AETHER_TEST_ARTIFACT_IO";
+pub const TEST_ACTIVATION_TRACE: &str = "AETHER_TEST_ACTIVATION_TRACE";
 pub(crate) const TEST_BINDER_CAPTURE: &str = "AETHER_TEST_BINDER_CAPTURE";
 pub(crate) const TEST_BINDER_COUNT: &str = "AETHER_TEST_BINDER_COUNT";
 pub(crate) const TEST_FIRST_USE: &str = "AETHER_TEST_FIRST_USE";

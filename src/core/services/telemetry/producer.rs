@@ -3,7 +3,9 @@
 //! recebe um escritor, um descritor de arquivo ou acesso ao exportador.
 
 use super::Batch;
-use crate::core::contracts::telemetry::{Context, Event, Loss, Metrics, Outcome, Site, StartError};
+use crate::core::contracts::telemetry::{
+    Context, Event, Loss, MAX_EVENTS, Metrics, Outcome, Site, StartError,
+};
 use std::cell::Cell;
 use std::marker::PhantomData;
 use std::rc::Rc;
@@ -12,7 +14,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 
 const MAX_DEPTH: u8 = 64;
-const MAX_EVENTS: usize = (128 * 32 * 1024) / size_of::<Event>();
 
 #[derive(Default)]
 struct Counters {

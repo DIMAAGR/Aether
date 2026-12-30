@@ -3,7 +3,9 @@
 
 use super::activation::Mode;
 use super::{Collector, Producer, Session};
-use crate::core::contracts::telemetry::{Context, Loss};
+use crate::core::contracts::telemetry::{
+    Context, DEFAULT_REPORT_BYTES, Loss, MAX_DURATION, MAX_EXPORT, MAX_RETAINED, TRACE_REPORT_BYTES,
+};
 use std::io;
 use std::time::Duration;
 
@@ -26,7 +28,7 @@ impl Limits {
             Mode::Trace => Self {
                 queue: 4096,
                 events: MAX_RETAINED,
-                bytes: 20 * 1024 * 1024,
+                bytes: TRACE_REPORT_BYTES,
                 ..Self::default()
             },
             Mode::Aggregate | Mode::Detailed => Self::default(),
@@ -39,8 +41,8 @@ impl Default for Limits {
         Self {
             queue: 1024,
             events: 8192,
-            bytes: 4 * 1024 * 1024,
-            duration: Duration::from_secs(600),
+            bytes: DEFAULT_REPORT_BYTES,
+            duration: MAX_DURATION,
             minimum_ns: None,
         }
     }
@@ -65,8 +67,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 const DRAIN: Duration = Duration::from_millis(250);
-const MAX_DURATION: Duration = Duration::from_secs(600);
-const MAX_RETAINED: usize = (2 * 1024 * 1024) / size_of::<Event>();
 
 /// A captura pode ser compartilhada pelos donos que criam um produtor local
 /// por thread. Só finish toma posse da resposta. Ao abandonar a captura os
@@ -103,7 +103,7 @@ impl Capture {
         if limits.duration.is_zero()
             || limits.duration > MAX_DURATION
             || !(1..=MAX_RETAINED).contains(&limits.events)
-            || !(1..=super::export::MAX_EXPORT).contains(&limits.bytes)
+            || !(1..=MAX_EXPORT).contains(&limits.bytes)
         {
             return Err(io::ErrorKind::InvalidInput.into());
         }

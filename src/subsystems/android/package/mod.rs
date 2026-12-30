@@ -236,6 +236,7 @@ pub use dex::DexHeader;
 pub(crate) use manifest::{ACTION_MAIN, CATEGORY_INFO, CATEGORY_LAUNCHER};
 pub use manifest::{ActivityDeclaration, Manifest};
 
+#[cfg(feature = "keystore")]
 use crate::core::constants::android::apk::{self as apk_limits, MANIFEST_ENTRY, RESOURCES_ENTRY};
 pub use crate::core::constants::android::apk::{
     LIBRARY_ALIGNMENT, MAX_APK_SIZE, MAX_ENTRY_SIZE, MAX_MANIFEST_SIZE, MAX_TOTAL_EXTRACTED,

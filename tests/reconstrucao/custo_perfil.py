@@ -9,7 +9,12 @@ class Cost(unittest.TestCase):
     def test_detail_numbers_in_place(self):
         # This standalone process has no competing exporter, test runner or TLS.
         pilot(FRESH_COUNTER + r'''
-mod core { pub mod contracts {
+mod core {
+    pub mod constants {
+        #[path="@ROOT@/src/core/constants/units/mod.rs"] pub mod units;
+        #[path="@ROOT@/src/core/constants/telemetry/mod.rs"] pub mod telemetry;
+    }
+ pub mod contracts {
     #[path = "@ROOT@/src/core/contracts/telemetry.rs"] pub mod telemetry;
 } }
 use core::contracts::telemetry::*;

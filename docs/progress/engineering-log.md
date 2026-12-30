@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 30 Dec 2026 · [AET-246 telemetry and launch keys](../../tasks/246-bases-core.md#nona-rodada) · The exporter and Traces reader share the 64 MiB ceiling. All 43 focused runtime tests, 81 admin tests and 72 reconstruction cases passed.
+
 [QuickCore overlap](../research/reconstrucao/paralelismo_quickcore.md). Across 12 release samples per mode the median for two image reads fell from 64.96 to 35.31 ms. Median peak process RSS rose from 10.80 to 10.91 MiB. Five worker artifact tests passed (kQeZEpGi).
 
 - 30 Dec 2026 · [AET-246 binary units and read limits](../../tasks/246-bases-core.md#oitava-rodada) · All 81 admin tests, 46 focused runtime tests, 37 reconstruction cases and two standalone ELF header tests passed. Admin formatting still reports the same five files as the baseline.

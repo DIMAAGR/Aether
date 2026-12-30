@@ -10,7 +10,12 @@ from .selecao import ROOT
 
 MODEL = r"""
 #![allow(dead_code, unused_imports)]
-mod core { pub mod contracts {
+mod core {
+    pub mod constants {
+        #[path="@ROOT@/src/core/constants/units/mod.rs"] pub mod units;
+        #[path="@ROOT@/src/core/constants/telemetry/mod.rs"] pub mod telemetry;
+    }
+ pub mod contracts {
     #[path="@ROOT@/src/core/contracts/telemetry.rs"] pub mod telemetry;
 } }
 mod activation { @MODE@ }

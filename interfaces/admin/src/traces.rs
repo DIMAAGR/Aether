@@ -7,7 +7,7 @@ use std::{
     path::Path,
 };
 
-pub const MAX_INPUT: u64 = 64 * crate::units::MIB;
+pub const MAX_INPUT: u64 = crate::trace_wire::MAX_TRACE_BYTES;
 const ROW_LIMIT: usize = 65_536;
 const INVALID: io::ErrorKind = io::ErrorKind::InvalidData;
 

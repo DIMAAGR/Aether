@@ -13,6 +13,14 @@ pub mod units {
     pub use crate::core::constants::units::MIB;
 }
 
+/// Chaves de ambiente compartilhadas pelo executável e pelos processos do Core.
+#[doc(hidden)]
+pub mod launch_keys {
+    pub use crate::core::constants::environment::{
+        LAUNCHER_CONTROL, LAUNCHER_PACKAGE, TEST_ACTIVATION_TRACE, TEST_ARTIFACT_IO,
+    };
+}
+
 mod platforms;
 mod shared;
 mod subsystems;

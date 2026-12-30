@@ -301,7 +301,7 @@ impl Volume {
         let metadata = file.metadata().map_err(host)?;
         let key = (metadata.dev(), metadata.ino());
         let id = Identity::of(file).map_err(host)?;
-        if std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").is_some() {
+        if std::env::var_os(crate::core::contracts::TEST_ACTIVATION_TRACE).is_some() {
             eprintln!(
                 "recovery-index: bytes={} links={} mode={:o} owner={} label={} binding={}",
                 metadata.len(),
@@ -587,7 +587,7 @@ impl Descriptors {
         number: i32,
     ) -> Option<MappingSource> {
         let descriptor = self.opened.get(&number)?;
-        if descriptor.name == PATH && std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").is_some() {
+        if descriptor.name == PATH && std::env::var_os(crate::core::contracts::TEST_ACTIVATION_TRACE).is_some() {
             eprintln!(
                 "recovery-index: descriptor flags={:x} granted={}",
                 descriptor.status_flags,
@@ -621,7 +621,7 @@ impl Descriptors {
             volume.index_lease(&descriptor.name, resource)
         }
         .inspect_err(|errno| {
-            if std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").is_some() {
+            if std::env::var_os(crate::core::contracts::TEST_ACTIVATION_TRACE).is_some() {
                 eprintln!("recovery-index: rejected errno={errno}");
             }
         })

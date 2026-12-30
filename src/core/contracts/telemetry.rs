@@ -1,6 +1,15 @@
 //! Identificadores opacos fornecidos pelo dono da sessão. Nunca autorizam
 //! operações. Apenas metadados estáticos do produto entram no catálogo.
 
+use crate::core::constants::telemetry as budget;
+pub(crate) use crate::core::constants::telemetry::{
+    DEFAULT_REPORT_BYTES, MAX_DURATION, TRACE_REPORT_BYTES,
+};
+
+pub(crate) const MAX_EXPORT: usize = budget::MAX_TRACE_BYTES as usize;
+pub(crate) const MAX_EVENTS: usize = budget::QUEUE_BYTES / size_of::<Event>();
+pub(crate) const MAX_RETAINED: usize = budget::RETAINED_BYTES / size_of::<Event>();
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Context {
     pub session: u64,

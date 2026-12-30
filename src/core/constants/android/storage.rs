@@ -28,7 +28,10 @@ pub(crate) const ACCOUNTS_INDEX: &str = "index.tsv";
 /// Atributo estendido que guarda a identidade Android de um inode da sessão.
 pub(crate) const INODE_ATTRIBUTE: &std::ffi::CStr = c"aether.android.inode";
 
+#[cfg(feature = "keystore")]
 pub(crate) const GLOBAL_SETTINGS: &str = "settings_global.xml";
+#[cfg(feature = "keystore")]
 pub(crate) const CONFIG_SETTINGS: &str = "settings_config.xml";
 /// Limite por arquivo XML de configurações do usuário.
+#[cfg(feature = "keystore")]
 pub(crate) const MAX_SETTINGS_XML: usize = crate::core::constants::units::MIB as usize;

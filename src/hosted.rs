@@ -32,7 +32,7 @@ fn publish_session_snapshot(
     mutable: &[&str],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let counts = bionic_resources::publish_selected(directory, mutable, session_file)?;
-    if ["AETHER_TEST_ACTIVATION_TRACE", "AETHER_TEST_ARTIFACT_IO"]
+    if [aether::launch_keys::TEST_ACTIVATION_TRACE, aether::launch_keys::TEST_ARTIFACT_IO]
         .iter()
         .any(|key| std::env::var_os(key).as_deref() == Some("1".as_ref()))
     {
@@ -70,7 +70,7 @@ fn publish_native_snapshot(
     directory: &Path,
     mutable: &[&str],
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let sample = std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").as_deref() == Some("1".as_ref());
+    let sample = std::env::var_os(aether::launch_keys::TEST_ACTIVATION_TRACE).as_deref() == Some("1".as_ref());
     let start = sample.then(std::time::Instant::now);
     let counts = bionic_resources::publish_selected(directory, mutable, native_file)?;
     if let Some(start) = start {

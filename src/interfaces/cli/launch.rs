@@ -5,10 +5,10 @@ use super::{bench, exit, installer, profile, release, usage_error};
 pub(super) fn visual(action: &str, args: &[String], entry: std::io::Result<i64>, translated: bool) -> i32 {
     const HELP: &str = "aether resolve <nome|pacote|pasta.aet>, aether run <nome|pacote|pasta.aet|caminho.apk> [--env <nome> | --ephemeral] [--automation] [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold segundos | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore], aether open <nome|pacote|pasta.aet> [-l] [--hold segundos] [--regime systemserver|hybrid|quickcore] ou aether install [--yes | --check | --preflight | --prepare-stopped] <caminho.apk> ou aether install --verify <pacote>";
     let from_launcher = action == "open"
-        && std::env::var("AETHER_LAUNCHER_CONTROL").as_deref() == Ok("1")
+        && std::env::var(aether::launch_keys::LAUNCHER_CONTROL).as_deref() == Ok("1")
         && args
             .first()
-            .is_some_and(|target| std::env::var("AETHER_LAUNCHER_PACKAGE").as_ref() == Ok(target));
+            .is_some_and(|target| std::env::var(aether::launch_keys::LAUNCHER_PACKAGE).as_ref() == Ok(target));
     if from_launcher {
         println!("AETHER_BUILD {}", release::label(env!("CARGO_PKG_VERSION")));
     }

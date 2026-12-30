@@ -12,6 +12,12 @@ from .trace_decision import source
 COMMON = r"""
 #![allow(dead_code, unused_imports, unused_macros)]
 mod core {
+    pub mod constants {
+        #[path="@SRC@/core/constants/environment/mod.rs"] pub mod environment;
+        #[path="@SRC@/core/constants/units/mod.rs"] pub mod units;
+        #[path="@SRC@/core/constants/telemetry/mod.rs"] pub mod telemetry;
+    }
+
     pub mod contracts {
         #[path="@SRC@/core/contracts/profile_storage.rs"] pub mod profile_storage;
         #[path="@SRC@/core/contracts/telemetry.rs"] pub mod telemetry;
@@ -80,6 +86,7 @@ mod gate_trace {
     }
 }
 fn grant(_: &mut Command, _: File) { GRANTS.fetch_add(1,Relaxed); }
+use crate::core::constants::environment as env_keys;
 mod broker {
     use super::*;
     mod process {

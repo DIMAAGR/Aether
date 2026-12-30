@@ -23,7 +23,11 @@ pub const LIBRARY_ALIGNMENT: u64 = 16 * KIB;
 pub(crate) const STAGED_APK: &str = "package.apk";
 
 /// Tetos distintos para o PNG principal e as camadas de um ícone adaptativo.
+#[cfg(feature = "keystore")]
 pub(crate) const MAX_ICON_PNG: u64 = 4 * MIB;
+#[cfg(feature = "keystore")]
 pub(crate) const MAX_ICON_LAYER: u64 = MIB;
+#[cfg(feature = "keystore")]
 pub(crate) const MAX_DRAWABLE_XML: u64 = 128 * KIB;
+#[cfg(feature = "keystore")]
 pub(crate) const MAX_VECTOR_SVG: usize = 256 * KIB as usize;

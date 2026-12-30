@@ -24,6 +24,15 @@ Um cache geral confundiria versões. Desligar o novo leitor, recompor adaptadore
 
 ### Constantes compartilhadas · 30/12/2026
 
+#### Nona rodada
+
+As 556 constantes incluem o teto de 64 MiB do arquivo de telemetria, compartilhado pelo exportador e pelo leitor do Traces. A capacidade de filas e a retenção continuam calculadas pelo tamanho de Event no contrato. O relatório padrão e a fila têm orçamentos independentes. O executável acessa quatro chaves de lançamento pela fachada da biblioteca. O Linux consome a chave de observação pelo contrato, preservando as verificações de presença e de valor em cada ponto.
+
+Recibos do evidence-run de 30/12/2026 em `run-20261230-*`
+
+- Compilação da biblioteca padrão em `123047.i1VVCdCB`, testes com telemetry e counter-audit em `122930.VNXDDS1o` e rustfmt das constantes em `123055.3SXZNBAB`.
+- 43 testes Rust em `123035.pflDZGT5`, 81 administrativos em `123116.7BhO7WBa` e 72 provas de reconstrução em `123048.rzeBRYk9` passaram. O leitor verifica explicitamente o teto numérico. A seleção focal exclui o caso de catálogo bloqueado.
+
 #### Oitava rodada
 
 O Core reúne 550 constantes. O runtime e o modelo administrativo compilam o mesmo arquivo de unidades binárias em `units/bytes.rs`. As interfaces não dependem da implementação do runtime. O teste de formatação verifica os dois lados de cada transição entre B, KB, MB e GB. As seis leituras dos XML de configurações usam o mesmo teto. Os limites de linha dos diagnósticos, leitura de logs e extração de ícones conservam seus valores próprios.

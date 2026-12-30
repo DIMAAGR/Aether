@@ -14,7 +14,12 @@ def run(case):
     pilot(counter + r'''
 static REQUESTED: AtomicUsize = AtomicUsize::new(0);
 static GROWS: AtomicUsize = AtomicUsize::new(0);
-mod core { pub mod contracts {
+mod core {
+    pub mod constants {
+        #[path="@ROOT@/src/core/constants/units/mod.rs"] pub mod units;
+        #[path="@ROOT@/src/core/constants/telemetry/mod.rs"] pub mod telemetry;
+    }
+ pub mod contracts {
     #[path="@ROOT@/src/core/contracts/telemetry.rs"] pub mod telemetry;
 } }
 use core::contracts::telemetry::*;

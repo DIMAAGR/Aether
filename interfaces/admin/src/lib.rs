@@ -7,6 +7,8 @@
 //! Paths are relative to the workspace, which is the current directory of the
 //! process. An interface selects it once with [`workspace::enter`].
 
+#[path = "../../../src/core/constants/telemetry/wire.rs"]
+mod trace_wire;
 #[path = "../../../src/core/constants/units/bytes.rs"]
 mod units;
 

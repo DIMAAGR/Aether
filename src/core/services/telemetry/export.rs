@@ -4,10 +4,9 @@
 use super::Batch;
 use super::activation::Mode;
 use super::aggregate::{Groups, Totals};
+use crate::core::contracts::telemetry::MAX_EXPORT;
 use std::fmt;
 use std::io::{self, Write};
-
-pub(super) const MAX_EXPORT: usize = 64 * 1024 * 1024;
 
 /// JSON v2 preserva inteiros de 64 bits como texto decimal e ausência como
 /// null. Formatar no destino evita seis Strings temporárias por evento.

@@ -231,7 +231,7 @@ impl Descriptors {
         if resource.private_mode.is_some() {
             let source = self.recovery_mapping(number);
             if source.is_none()
-                && std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").is_some()
+                && std::env::var_os(crate::core::contracts::TEST_ACTIVATION_TRACE).is_some()
                 && let Some(path) = descriptor
                     .name
                     .strip_prefix(b"/data/system_ce/0/appsearch/icing/")

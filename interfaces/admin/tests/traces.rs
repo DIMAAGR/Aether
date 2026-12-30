@@ -68,6 +68,7 @@ fn details_and_aggregates_retain_only_known_fields() {
 
 #[test]
 fn invalid_inputs_fail_closed() {
+    assert_eq!(MAX_INPUT, 67_108_864);
     let fixture = Fixture::new("invalid");
     for value in [
         "",

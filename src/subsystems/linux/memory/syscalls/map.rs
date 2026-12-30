@@ -154,7 +154,7 @@ impl AddressSpace {
                         )
                     }
                     .map_err(host)?;
-                    if std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").is_some() {
+                    if std::env::var_os(crate::core::contracts::TEST_ACTIVATION_TRACE).is_some() {
                         let mode = if private { "private" } else { "shared" };
                         eprintln!("recovery-index: mapped {mode} bytes={len}");
                     }
