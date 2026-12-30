@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12/2026 · [Core 367–386](reconstrucao/core_onda2.md#volumes-e-entrada-única-do-apk) em `d8426918` e `8f241db4`. Próximo 387 em `core/app/profile.rs::module`. GitNexus atualizado em 8f241db4. Governança incremental com 32 requisitos sem prova.
+
 30/12/2026 · [Core 356–366](reconstrucao/core_onda2.md#transferência-única-por-geração) em `6a69bbf9`, `6d832550` e `cae88e5f`. Próximo 367 em `activity/volume.rs::settings`. Aether Traces em frente paralela a pedido do mantenedor.
 
 30/12/2026 · [Candidata local 231](reconstrucao/core_onda2.md#candidata-local-231) em `target/release/aether`. Duas aberturas do Fossify Math no QuickCore com HOME privado em target. Investigar separadamente falhas em /tmp. Próximo Core 356.

@@ -1,5 +1,47 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Aether Traces local
+
+30/12/2026 · AET-244/245 · `5a843ab3` e `e4461683`. Leitor em interfaces/admin/src/traces.rs, binário aether-traces-reader e testes em interfaces/admin/tests/traces.rs. Interface SwiftUI, script de bundle e verificador em [interfaces/traces](../../../interfaces/traces/README.md). Instalação solicitada em `/Applications/Aether Traces.app`, sem versão anterior. macOS 27.0, Swift 6.4, arm64, alvo macOS 14+. Versão 0.23.73 (231), dev.aether.traces, assinatura ad hoc local.
+
+Leitor vermelho `luyubkm8`, verde 3/3 `v31NbnFi`, leitura real `yCFDJypC`. Bundle final `SPH2TWfG`, verificação instalada `1sLk9FBY` e `vRklLyUT`, abertura `UKSGuXRE`. Sessão 4eae06d5 com 22 etapas em 639057000 ns, zero falhas indicadas. Casos sintéticos de evento e método v2 exibiram uma falha cada como previsto e versão desconhecida foi rejeitada. Observação da janela pelo subagente com dez sessões, busca quickcore selecionando 7 de 22 etapas e detalhe session.apex de 188,70 ms. O app lê capturas disponíveis e não ativa coleta. Sem notarização, coleta ao vivo, medição de overhead ou aprovação de marco.
+
+## Volumes e entrada única do APK
+
+30/12/2026 · Segunda onda em `d8426918` e `8f241db4`. Revisão dos métodos da fila original, com chamadas verificadas no GitNexus e no Context Mode.
+
+| Core | Frequência, contrato e decisão |
+| --- | --- |
+| 367 volume::Lease::settings | Por abertura de Settings. Conferir .bak e .new antes de ler cada uma das quatro tabelas, config opcional. Preservar releituras de versões, diretório e vínculo dos dados. Mesma composição de nomes que native_fresh_settings, que exige ausência de todos os 16 nomes. |
+| 368 acquire | Por aquisição de volume em preparo ou lançamento. Criar somente no caminho solicitado. Manter abertura relativa ao pai antes da trava. |
+| 369 existing | Quando o consumidor já selecionou o diretório. Transferir o descritor exato para lock_root sem reabrir o nome. |
+| 370 lock_root | Identificar a raiz e manter o bloqueio exclusivo nela. Criar anchor, objects e data apenas no volume novo. Manter data disponível ao escritor independente. |
+| 371 inherit | Um descritor duplicado por adaptador. Preservar a mesma descrição aberta até o último dono encerrar. Não desbloquear antecipadamente nem transferir o descritor de dados no lugar da raiz. |
+| 372 display::PreferenceError::fmt | Em erro de preferência. Manter a descrição de InvalidData no adaptador. |
+| 373 source | Preservar a origem apenas quando há erro de codificação. A política de ausência permanece distinta. |
+| 374 doctor::check | Diagnóstico da CLI por APK. Descartar o inventário ao terminar a análise e marcar assinatura e execução como indeterminadas. |
+| 375 inspect_file | Entrada da CLI de inventário, mapeamento com o leitor comum. |
+| 376 with_apk_bytes | Transferido de doctor para apk_input. Arquivos regulares mapeados desde zero. Fluxos não regulares passam ao leitor limitado do pacote sem fechar e reabrir. |
+| 377 check_bytes | Entrada sem digest prévio. Não supor que o chamador verificou o conteúdo. |
+| 378 check_bytes_with_digest | Inspeção de alto impacto usada também na admissão. Manter inventário, avaliação ELF, DEX e classificação por ABI. Não alterar a origem do digest opcional. |
+| 379 policy::RefusedDeclaration::fmt | Mensagem de permissão da declaração local, sem expor conteúdo. |
+| 380 source | Preservar o erro de I/O para diagnóstico. |
+| 381 from | Converter recusa de domínio em PermissionDenied apenas na fronteira de aplicação. |
+| 382 Declaration::read | Ler objeto privado limitado. Somente ausência admite default. A gramática permanece no serviço de configuração. |
+| 383 probe::ProbeError::class | Manter distinção entre entrada recusada e erro do runner. |
+| 384 fmt | Preservar a etapa no diagnóstico. |
+| 385 probe | Uma seleção por formato. Ler quatro bytes completos. Entrada curta continua com formato desconhecido. Entregar o descritor selecionado ao caminho APK. ELF conserva o contrato do runner. |
+| 386 probe_apk | Consumir o arquivo selecionado, validar inventário e biblioteca antes de entregar a imagem ao runner. Preservar ordem das mensagens. |
+
+- Revisão de vinte métodos. Próximo 387 em profile.rs. A fila permanece a original.
+- Custo de montagem de 16 nomes no piloto de origem fresca passou de 28 alocações ou realocações a zero. O piloto não mede o consumo de I/O real. Uma segunda abertura eliminada na detecção de APK e no fallback de fluxo.
+- Duplicações removidas na composição dos caminhos e na verificação do tamanho máximo. Não há cache global das versões. Sem paralelizar confirmação e leitura do mesmo objeto.
+- Arquitetura do Core com novo dono em `core/app/apk_input.rs`. A plataforma mantém ReadOnlyMap. O subsistema de pacote conserva leitura limitada, limite e conversão de erro. O nome da tabela usa espaço de pilha com escrita limitada antes de consultar o sistema de arquivos.
+- QGK sem novo contrato ou executor. Migração de doctor e Native Probe para a entrada comum e dos dois caminhos de Settings para probe_settings_files.
+- Instrumentação por contador do piloto de alocação, sem mudança nos eventos do runtime.
+- Validação R248-VOL1 com baseline `OpLZ43ad`, vermelho `MtPWPcUh`, verde 8/8 `wRKmsUCU`, 6/6 nativos `tHL9df8i` e formatação `CIKtvleK`. R247-INPUT1/2/3 em `8zV8ULEo` (vermelho), `2Dn6a7oR` (11/11), `6fsX97dx` (12/12, 16 avisos). Casos de fluxo por socket, renomeação, prefixo divergente, truncado, vazio e limites. O piloto native_admission ainda buscava a antiga declaração de MIB em `41R2I6JK`. Com as constantes do Core, `HUbRC1ML` passou 8/8. Formatação `jKG5MI8u` mostrou diferenças herdadas em doctor.rs. Comparação com HEAD sem novas linhas divergentes nesse arquivo. Demais arquivos aprovados em `zYfoPvcn`.
+- Governança incremental `xuCFL0Ce` sobre 5f0c7b4c até 8f241db4. Grafo `GHUdVN8c` consultado para 44 arquivos de código, 287 pares dirigidos distintos. Arestas inferidas exigem conferência na fonte. 56 arquivos alterados, 240 métodos em escopo, 143 realocações e 138 vizinhos indicados para revisão. A02a e A06a comprovados. Nenhuma violação registrada, 32 requisitos sem prova, saída 1. Sem extrapolar para conclusão ou M00.
+
 ## Transferência única por geração
 
 30/12/2026 · AET-241/248 · `6a69bbf9`, `6d832550` e `cae88e5f`. Segunda onda em visual_request. GitNexus atualizado em `TvKYzvNI` para recuperar métodos ausentes do índice anterior. A fonte complementou as referências indiretas.

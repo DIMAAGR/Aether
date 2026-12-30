@@ -1,5 +1,7 @@
 # AET-244 · Coleta hierárquica sob demanda
 
+30/12/2026 · [Aether Traces local](../docs/research/reconstrucao/core_onda2.md#aether-traces-local). Leitura de etapas reais e de eventos e agregados sintéticos v2. O app não liga o produtor. Ativação e custo de coleta ainda dependem de prova.
+
 Em andamento desde 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Serviço de telemetria do Core. Dependências — AET-242.
 
 ## Fronteira e execução

@@ -1,5 +1,7 @@
 # AET-248 · Supervisão, eventos e IPC de sessão
 
+30/12/2026 · [Volumes 367–371](../docs/research/reconstrucao/core_onda2.md#volumes-e-entrada-única-do-apk). R248-VOL1 aprovado com as duas origens de Settings e com a trava de volume preservada.
+
 30/12/2026 · Plano Core 367–371. Reutilizar o espaço de composição dos nomes de Settings nos dois caminhos da Lease. Pilotar as 16 consultas da origem nativa, recusar competidores, repetir conferência do volume e limitar alocações do caminho válido. Preservar global, secure, system e config, o caráter opcional de config, as provas de versão e a retenção da trava pelos descritores. Sem cache entre aberturas.
 
 30/12/2026 · [R248-ROOT1/2 e R248-SLOT1/2](../docs/research/reconstrucao/core_onda2.md#transferência-única-por-geração). Revalidação nos dois regimes e entrega única do recurso durante toda a geração. Os consumidores continuam responsáveis pela E/S.
