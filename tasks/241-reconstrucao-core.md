@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Distribuição da segunda onda](../docs/research/reconstrucao/frentes_onda2.md) · 40 blocos, 5.471 métodos originais, 679 arquivos. Atribuição por arquivo, sem alteração de cobertura.
+
 [Seletor de casos](../docs/research/reconstrucao/core_onda2.md#seletor-da-segunda-onda-após-1f1dd986) · namespace corrigido, preservados IDs e cobertura. Não somar como métodos revisados.
 
 [Mapa após 2f965ade](../docs/research/reconstrucao/core_onda2.md#mapa-de-destinos-após-2f965ade) · 83 itens suplementares reconciliados e duas origens redirecionadas. Sem alteração na cobertura por método.

@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241 · [Frentes por pasta](reconstrucao/frentes_onda2.md). Partição validada em 372f016a. Fila Core na linha 65. Interfaces, Android/installd, Linux/ashmem e environment em rodadas com três vagas.
+
 AET-242 · [Seletor focal restaurado](reconstrucao/core_onda2.md#seletor-da-segunda-onda-após-1f1dd986). Retomar Core 65–68. Inventário legado ainda aponta 16 caminhos após corrigir o destino de container.
 
 AET-241/242 · [Reconciliação do mapa](reconstrucao/core_onda2.md#mapa-de-destinos-após-2f965ade) concluída. Retomar Core 65 sem contar vínculos como revisão. Inventário legado de 17 caminhos pendente.

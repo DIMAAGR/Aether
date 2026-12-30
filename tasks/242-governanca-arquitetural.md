@@ -1,5 +1,7 @@
 # AET-242 · Governança do código e inventário das provas
 
+[Partição por frente](../docs/research/reconstrucao/frentes_onda2.md) · verificados hashes das oito filas, unicidade de arquivo por bloco e cobertura integral dos pares fila e linha.
+
 [Correção do catálogo focal](../docs/research/reconstrucao/core_onda2.md#seletor-da-segunda-onda-após-1f1dd986) · 84 nomes de biblioteca localizados, 17 casos movidos. Regras e inventário congelado preservados.
 
 Plano de correção do seletor focal após `8gqN7c3M`. Reconciliar os 17 testes da campanha listados pelo Rust em `WUMsImuk` fora do namespace exigido. Manter IDs, features, corpos, controles negativos e nomes legados. Verificar o catálogo inteiro, a listagem de biblioteca e a execução exata desses 17 casos. Não alterar focused.py nem congelar nova baseline.
