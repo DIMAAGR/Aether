@@ -1,5 +1,30 @@
 # AET-247 · Abertura e criação de dados
 
+## Identidade e remoção
+
+30/12/2026, fase 3 sobre e58fb2fc. Em app_data/creation.rs, create_locked → preparação CE ou DE → cache e code_cache → confirmação do diretório → relabel. O xattr inicial de um diretório existente ou a identidade usada para criá-lo alimenta a confirmação de uid, gid, modo e label. Identity::verify em android/inode.rs lê outro xattr e compara o texto por empréstimo. A leitura ainda aloca bytes. Reutilizar a primeira leitura sem confirmar permitia alterar o dono no intervalo. O flock de activity/volume.rs sobre a raiz do store e o de linux/descriptors/volume/mod.rs sobre dados não demonstram exclusão entre esses participantes.
+
+Na remoção, delete → REMOVE_NAME e RMDIR → reconferência das identidades de pai e filho → remove_pinned → comparação de dispositivo e inode → rename exclusivo → finish_removal → conferência sem seguir links → percurso por descritores → conferência antes de rmdir. Se outro objeto chegou ao nome temporário, tenta devolvê-lo com RENAME_EXCL. Se o nome original já estiver ocupado, falha preservando o temporário para recuperação. Não há garantia de atomicidade entre a última consulta e a operação seguinte. A migração ainda precisa comprovar a estabilidade da origem antes de descartar o destino. Nenhuma thread, política configurável, mudança no Settings ou alteração no contrato Android.
+
+### Evidências focais
+
+Recibos locais em ~/.local/share/aether-context-tools/logs/run-* pelo sufixo. macOS 27.0 arm64, rustc 1.100.1. Só diretórios privados.
+
+- R247-IPT2 rejeita a troca de cada campo ao abrir code_cache, em CE e DE, com nova tentativa limpa. Vermelhos 9ehrdJy3 e usLT2bbD. R247-IPT4 usa outro descritor Darwin, atributo ausente e restauração (2NGMc0iD → qikwOTCN).
+- R247-IPT5 e R247-IPT6 reproduziram remoção do substituto e aceitação de rótulos trocados durante autorização (SpBJy9mN, SudrKh4V). R247-IPT7 constrói o estado após rename com origem livre e reocupada (SMpmNOgH sem o método). GgaSqK4p passou 11 testes nativos filtrados com keystore. Os testes modelam intercalações determinísticas, sem provar frequência ou escalonamento real.
+- Atualizados os recortes e resumos de corpos revisados. 0RldlLW9 e HJSgMfxC expuseram dependência de comentário removido na fixture da raiz. Delimitação por cfg(test) corrigida. 22 controles em cada árvore passaram (xSXf2AIL ativa, b9qpFqpo projeção do índice). Catálogo com 1.595 IDs e seletores distintos. Rustfmt dos quatro arquivos lsF5lCYh e cargo check --locked --offline --features keystore,telemetry -j 2 na projeção 2hNkTOQ5 passaram com 22 avisos do Cargo.
+
+### Custo observado
+
+home_measure.py na pasta privada da campanha injeta measured_private_data_ops só na projeção. Compilação de teste com keystore sem otimização de release, base T8hV5MQu e versão final GOpCdfPH. Quatro pares alternando ordem, processos separados, 13 séries por processo, três descartadas. Cada série mede a média de 100 create_app_data no mesmo par CE/DE com inodes estáveis e de 40 delete de diretório vazio excluindo a criação. fUzToiui confirmou oito execuções e 40 médias por versão. Em µs por chamada, mediana e p95 por posto.
+
+| Operação | Base | Alterada | Variação da mediana |
+|---|---:|---:|---:|
+| Preparar CE e DE | 405,65 / 433,20 | 426,27 / 439,28 | +5,1% |
+| Remover | 214,87 / 232,80 | 227,53 / 244,29 | +5,9% |
+
+Antes da extração de finish_removal, udg7GgQy mediu 387,56 → 405,12 e 204,74 → 208,88 µs. O custo aumentou nos quatro pares finais. Manter as verificações para proteger a identidade. Medir a contribuição em T0→T8 antes de otimizar. Sem inferência sobre o caminho crítico, diferencial Android ou regressão integral.
+
 Onda 2 sobre cb439cd7. Caminhos relativos a src/subsystems/android/installd.
 
 | Corpo | Trabalho e dependência |

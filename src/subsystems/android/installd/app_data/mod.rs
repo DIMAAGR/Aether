@@ -4,16 +4,16 @@ mod creation;
 mod migration;
 mod paths;
 
-pub(super) use paths::{check_user, valid_package};
-use paths::{
-    cache_gid, ce_path, check_package, check_volume, de_path, home_mode, open_optional,
-    sandbox_paths, shared_gid, subdirectories, uid,
-};
 use super::{EINVAL, ENOENT, ENOSYS, EPERM, Failure, seapp::SeappContexts, storage::Directory};
 use crate::android::{
     admission::AdmittedApp, binder::FixturePrincipal, package::app_info::default_se_info,
 };
 use crate::subsystems::android::inode::{Identity, is_deleted_name};
+use paths::{
+    cache_gid, ce_path, check_package, check_volume, de_path, home_mode, open_optional,
+    sandbox_paths, shared_gid, subdirectories, uid,
+};
+pub(super) use paths::{check_user, valid_package};
 use std::{ffi::CStr, io};
 
 pub(super) const STORAGE_DE: i32 = 1;
@@ -106,6 +106,67 @@ mod tests {
             contexts: SeappContexts::parse(seapp::tests::REFERENCE).unwrap(),
             authorize: Box::new(|_, _, _| Ok(())),
         }
+    }
+
+    #[test]
+    fn deletion_rechecks_both_labels_after_authorization() -> io::Result<()> {
+        let sandbox = Sandbox::new();
+        let mut service = app_data(&sandbox);
+        let parent = service.data.walk("data")?;
+        let name = "dev.fixture";
+        let held = parent.create(name, &parent.identity()?)?;
+        for change_parent in [true, false] {
+            let home = service.data.walk("data")?;
+            let writer = if change_parent {
+                home
+            } else {
+                home.open(name)?
+            };
+            let original = writer.identity()?;
+            service.authorize = Box::new(move |_, _, bits| {
+                if bits == RMDIR {
+                    let mut identity = writer.identity()?;
+                    identity.label = "u:object_r:changed:s0".into();
+                    writer.set_identity(&identity)?;
+                }
+                Ok(())
+            });
+            assert!(service.delete(&parent, name, &held).is_err());
+            assert_eq!(parent.open(name)?.inode()?, held.inode()?);
+            (if change_parent { &parent } else { &held }).set_identity(&original)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn deletion_cannot_follow_a_replacement_after_authorization() -> io::Result<()> {
+        let sandbox = Sandbox::new();
+        let mut service = app_data(&sandbox);
+        let parent = service.data.walk("data")?;
+        let name = "dev.fixture";
+        let held = parent.create(name, &parent.identity()?)?;
+        let base = sandbox.0.join("data/data");
+        let original = base.join(name);
+        fs::write(original.join("old"), b"original")?;
+        let root = base.clone();
+        service.authorize = Box::new(move |_, _, bits| {
+            if bits == RMDIR {
+                let home = root.join(name);
+                fs::rename(&home, root.join("held"))?;
+                fs::create_dir(&home)?;
+                fs::write(home.join("new"), b"replacement")?;
+            }
+            Ok(())
+        });
+        let result = service.delete(&parent, name, &held);
+        assert_eq!(fs::read(base.join("held/old"))?, b"original");
+        assert!(result.is_err(), "removed a different directory");
+        assert_eq!(fs::read(original.join("new"))?, b"replacement");
+        service.authorize = Box::new(|_, _, _| Ok(()));
+        service.delete(&parent, "held", &held)?;
+        assert!(!base.join("held").try_exists()?);
+        assert_eq!(fs::read(original.join("new"))?, b"replacement");
+        Ok(())
     }
 
     #[test]

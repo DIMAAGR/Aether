@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+30/12 · [Pacotes e concorrência](../docs/research/reconstrucao/tdd_installd_paths.md#identidade-e-remoção). Intercalações de autorização reproduzidas e corrigidas em installd. Custo local adicional medido. A relação com T0→T8 permanece aberta.
+
 30/12 · [Relatório Core v2](../docs/research/reconstrucao/concorrencia_abertura.md#instrumentação-e-reprodução) com eventos por thread, transferência, métricas opcionais e indicação de perdas. A verificação de APEX com um auxiliar foi medida em cópias temporárias. AET-247 corrigiu a troca de nome de cache CE reproduzida durante o preparo.
 
 30/12/2026 · [Pacotes e concorrência na abertura](../docs/research/reconstrucao/concorrencia_abertura.md). A revisão de cada método inclui frequência observada, posse e espera, causalidade, paralelismo efetivo e custo no caminho crítico. O aceite exige timelines por processo, thread e núcleo, instrumentação sob demanda, correlação de IPC, locks, alocação, I/O e tempos de inicialização, regime e saída. Comparar com e sem instrumentação. A primeira coleta separa amostras da árvore e ocupação global. Atribuição por núcleo, contenção e causalidade completa seguem abertas.

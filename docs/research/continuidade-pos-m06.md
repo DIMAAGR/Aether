@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12 · Fase 3 sobre e58fb2fc. [R247-IPT2 e 4–7](reconstrucao/tdd_installd_paths.md#identidade-e-remoção) passaram na projeção com 11 testes nativos, 22 controles em cada árvore e check com 22 avisos. Rustfmt dos quatro arquivos passou. O custo local aumentou. Próximo passo em app_data/migration.rs é verificar origem, destino e autorizações antes da remoção. Manter aberta a auditoria T0→T8, sem antecipar baterias.
+
 30/12 · Verificação HFSrnPMY passou com 22 avisos. Rustfmt acusou também a assinatura de delete em creation.rs já presente em cb439cd7 e coberta pelo congelamento. Preservada até revisão desse método. A documentação oficial de hooks do Codex associa exec_command a Bash. O replay local não comprova que esta sessão carregou a definição confiável. Não ativar o candidato sem validar a entrega e as exceções no cliente.
 
 30/12/2026 · Sobre 48a2c7d1, [Traces v2 e decomposição APEX](reconstrucao/concorrencia_abertura.md) e [troca de cache CE](reconstrucao/tdd_installd_paths.md#troca-durante-a-preparação). 1.591 seletores. O piloto original mascarava a troca de nome durante o preparo. Falha reproduzida e corrigida. Próximos controles para label e posse entre processos. Em APEX, validar isolamento e contadores por thread antes de considerar 2+2. O piloto com cópias quentes não autoriza mudança na ordem de publicação. Permanecem em aberto a atribuição de bloqueios por IPC e a aquisição das filas da onda. Sem validação integral.

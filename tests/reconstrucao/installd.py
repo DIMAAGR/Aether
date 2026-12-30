@@ -171,6 +171,9 @@ impl Directory{
     fn identity(&self)->io::Result<Identity>{
         Ok(Identity{uid:if self.state==2{222}else{10042},gid:10042,mode:0o700,label:"home".into()})
     }
+    fn verify_identity(&self,expected:&Identity)->io::Result<()>{
+        assert_eq!(self.identity()?,*expected);Ok(())
+    }
     fn create(&self,name:&str,id:&Identity)->io::Result<Self>{
         assert_eq!(AUTH.load(Relaxed),2*CREATES.load(Relaxed)+2);
         if matches!(name,"cache"|"code_cache"){assert_eq!((id.mode,id.gid),(0o2771,20042));}

@@ -1590,3 +1590,7 @@ R241-TRC2	python	tests.reconstrucao.core_timeline.CoreTimeline.test_invalid	-
 R241-TRC3	python	tests.reconstrucao.core_timeline.CoreTimeline.test_chart	-
 R241-TRC4	python	tests.reconstrucao.core_timeline.CoreTimeline.test_core_export	-
 R247-IPT3	lib	subsystems::android::installd::storage::tests::cache_must_still_name_the_pinned_directory	keystore
+R247-IPT4	lib	subsystems::android::installd::storage::tests::home_identity_must_survive_cache_preparation	keystore
+R247-IPT5	lib	subsystems::android::installd::app_data::tests::deletion_cannot_follow_a_replacement_after_authorization	keystore
+R247-IPT6	lib	subsystems::android::installd::app_data::tests::deletion_rechecks_both_labels_after_authorization	keystore
+R247-IPT7	lib	subsystems::android::installd::storage::tests::retirement_preserves_a_replacement_and_an_occupied_source	keystore

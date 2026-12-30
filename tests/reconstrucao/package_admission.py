@@ -75,8 +75,8 @@ fn main(){
             "paths": ("valid_package", "check_user", "uid", "sandbox_paths", "subdirectories"),
             "creation": ("installed_inodes", "create_locked", "prepare_profiles", "remove_stage", "destroy"),
             "migration": ("migrate", "cleanup_invalid_package_dirs", "fixup_group"),
-        }, 33, "e422ab03135dbb4a97965d5dd0d1a0969001f8ce6707c001fc7fcf393cad3bd1",
-           "cf6a6ce81800de9a2c2f2d2e7811a0b2eb309eda10cb4581fd070d07fa182f58",
+        }, 33, "fac4d20a155b41867f1fd377b32cbbc0be64ad37258bf67e3f1fb09dacd98221",
+           "5b0e386e7995438cdf174a256ee60e4177de3f054962f3cecba134a6974ba760",
            revised=("cleanup_invalid_package_dirs", "create_locked"))
 
     def test_migration(self):

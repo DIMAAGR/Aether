@@ -41,17 +41,22 @@ impl Identity {
     }
 
     pub(crate) fn decode(bytes: &[u8]) -> Option<Self> {
-        let mut words = std::str::from_utf8(bytes).ok()?.split(' ');
-        let uid = words.next()?.parse().ok()?;
-        let gid = words.next()?.parse().ok()?;
-        let mode = u32::from_str_radix(words.next()?, 8).ok()?;
-        let label = words.next()?;
-        words.next().is_none().then(|| Self {
+        let (uid, gid, mode, label) = Self::fields(bytes)?;
+        Some(Self {
             uid,
             gid,
             mode,
             label: label.to_owned(),
         })
+    }
+
+    fn fields(bytes: &[u8]) -> Option<(u32, u32, u32, &str)> {
+        let mut words = std::str::from_utf8(bytes).ok()?.split(' ');
+        let uid = words.next()?.parse().ok()?;
+        let gid = words.next()?.parse().ok()?;
+        let mode = u32::from_str_radix(words.next()?, 8).ok()?;
+        let label = words.next()?;
+        words.next().is_none().then_some((uid, gid, mode, label))
     }
 
     fn recorded(value: Option<Vec<u8>>) -> io::Result<Self> {
@@ -62,6 +67,19 @@ impl Identity {
 
     pub(crate) fn of(file: &File) -> io::Result<Self> {
         Self::recorded(private_files::attribute(file, ATTRIBUTE)?)
+    }
+
+    /// Recheck the pinned object without retaining a second copy of its label.
+    pub(crate) fn verify(&self, file: &File) -> io::Result<()> {
+        let bytes = private_files::attribute(file, ATTRIBUTE)?;
+        let current = bytes
+            .as_deref()
+            .and_then(Self::fields)
+            .ok_or(io::ErrorKind::InvalidData)?;
+        if current != (self.uid, self.gid, self.mode, self.label.as_str()) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(())
     }
 
     pub(crate) fn of_entry(entry: &Entry) -> io::Result<Self> {

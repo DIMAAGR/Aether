@@ -72,6 +72,10 @@ impl Directory {
         Identity::of(&self.0)
     }
 
+    pub(super) fn verify_identity(&self, expected: &Identity) -> io::Result<()> {
+        expected.verify(&self.0)
+    }
+
     pub(super) fn set_identity(&self, identity: &Identity) -> io::Result<()> {
         identity.record(&self.0)
     }
@@ -81,9 +85,9 @@ impl Directory {
     }
 
     /// The open handle survives a rename. Check the current name without
-    /// following links before publishing the inode on its parent.
-    pub(super) fn cache_inode(&self, name: &std::ffi::CStr, cache: &Self) -> io::Result<u64> {
-        let pinned = cache.0.metadata()?;
+    /// following links before publishing a cache inode or removing a tree.
+    pub(super) fn named_inode(&self, name: &std::ffi::CStr, child: &Self) -> io::Result<u64> {
+        let pinned = child.0.metadata()?;
         let current = private_files::status_of_component(&self.0, name)?;
         if !pinned.is_dir()
             || current.st_dev as u64 != pinned.dev()
@@ -162,26 +166,52 @@ impl Directory {
             .collect()
     }
 
-    /// Take the directory out of its name at once, then delete the contents.
+    #[cfg(test)]
     pub(super) fn remove(&self, name: &str) -> io::Result<()> {
-        self.open(name)?;
+        self.remove_pinned(name, &self.open(name)?)
+    }
+
+    /// Only the directory checked by the policy may be retired. Preserve
+    /// the exact-spelling check even on case-insensitive volumes.
+    pub(super) fn remove_pinned(&self, name: &str, held: &Self) -> io::Result<()> {
+        let expected = held.0.metadata()?;
+        let current = self.open(name)?.0.metadata()?;
+        if (current.dev(), current.ino()) != (expected.dev(), expected.ino()) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         let staging = deleted_name()?;
         private_files::rename(&self.0, name.as_bytes(), &self.0, staging.as_bytes(), false)?;
-        remove_tree(&self.0, staging.as_bytes())
+        self.finish_removal(name, &staging, held)
     }
-}
 
-/// Links are removed, never followed.
-fn remove_tree(parent: &File, name: &[u8]) -> io::Result<()> {
-    let directory = private_files::open_directory(parent, name)?;
-    for (name, is_directory) in private_files::entries(&directory)? {
-        if is_directory {
-            remove_tree(&directory, &name)?;
-        } else {
-            private_files::remove(&directory, &name)?;
+    fn finish_removal(&self, name: &str, staging: &str, held: &Self) -> io::Result<()> {
+        // The source name could have changed just before rename. Never
+        // traverse a replacement or overwrite a newly occupied source.
+        if let Err(error) = self.check_retired(staging.as_bytes(), held) {
+            private_files::rename(&self.0, staging.as_bytes(), &self.0, name.as_bytes(), false)?;
+            return Err(error);
         }
+        self.remove_tree(staging.as_bytes(), held)
     }
-    private_files::remove_directory(parent, name)
+
+    fn check_retired(&self, name: &[u8], held: &Self) -> io::Result<()> {
+        let component = std::ffi::CString::new(name)?;
+        self.named_inode(&component, held).map(drop)
+    }
+
+    /// Walk only pinned directories. Links are removed, never followed.
+    fn remove_tree(&self, name: &[u8], directory: &Self) -> io::Result<()> {
+        for (child, is_directory) in private_files::entries(&directory.0)? {
+            if is_directory {
+                let opened = Self(private_files::open_directory(&directory.0, &child)?);
+                directory.remove_tree(&child, &opened)?;
+            } else {
+                private_files::remove(&directory.0, &child)?;
+            }
+        }
+        self.check_retired(name, directory)?;
+        private_files::remove_directory(&self.0, name)
+    }
 }
 
 #[cfg(test)]
@@ -225,6 +255,45 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn retirement_preserves_a_replacement_and_an_occupied_source() {
+        for occupied in [false, true] {
+            let sandbox = Sandbox::new();
+            let parent = Directory(sandbox.open());
+            let data = sandbox.0.join("data");
+            let create = |name: &str, marker: &[u8]| {
+                fs::DirBuilder::new()
+                    .mode(0o700)
+                    .create(data.join(name))
+                    .unwrap();
+                fs::write(data.join(name).join("marker"), marker).unwrap();
+            };
+            create("source", b"authorized");
+            let held = parent.open("source").unwrap();
+            fs::rename(data.join("source"), data.join("held")).unwrap();
+            create("source", b"replacement");
+            fs::rename(data.join("source"), data.join("staging")).unwrap();
+            if occupied {
+                create("source", b"new");
+            }
+            assert!(parent.finish_removal("source", "staging", &held).is_err());
+            assert_eq!(fs::read(data.join("held/marker")).unwrap(), b"authorized");
+            if occupied {
+                assert_eq!(fs::read(data.join("source/marker")).unwrap(), b"new");
+                assert_eq!(
+                    fs::read(data.join("staging/marker")).unwrap(),
+                    b"replacement"
+                );
+            } else {
+                assert_eq!(
+                    fs::read(data.join("source/marker")).unwrap(),
+                    b"replacement"
+                );
+                assert!(!data.join("staging").exists());
+            }
+        }
+    }
+
+    #[test]
     fn cache_must_still_name_the_pinned_directory() {
         let sandbox = Sandbox::new();
         let parent = Directory(sandbox.open());
@@ -232,16 +301,16 @@ pub(super) mod tests {
         fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
         let cache = parent.open("cache").unwrap();
         let held = cache.inode().unwrap();
-        assert_eq!(parent.cache_inode(c"cache", &cache).unwrap(), held);
+        assert_eq!(parent.named_inode(c"cache", &cache).unwrap(), held);
         fs::rename(&path, sandbox.0.join("data/old")).unwrap();
-        assert!(parent.cache_inode(c"cache", &cache).is_err());
+        assert!(parent.named_inode(c"cache", &cache).is_err());
         symlink("old", &path).unwrap();
-        assert!(parent.cache_inode(c"cache", &cache).is_err());
+        assert!(parent.named_inode(c"cache", &cache).is_err());
         fs::remove_file(&path).unwrap();
         fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
-        assert!(parent.cache_inode(c"cache", &cache).is_err());
+        assert!(parent.named_inode(c"cache", &cache).is_err());
         let replacement = parent.open("cache").unwrap();
-        assert_ne!(parent.cache_inode(c"cache", &replacement).unwrap(), held);
+        assert_ne!(parent.named_inode(c"cache", &replacement).unwrap(), held);
     }
 
     fn identity() -> Identity {
@@ -250,6 +319,43 @@ pub(super) mod tests {
             gid: 1000,
             mode: 0o2771,
             label: "u:object_r:system_data_file:s0:c512,c768".into(),
+        }
+    }
+
+    #[test]
+    fn home_identity_must_survive_cache_preparation() {
+        let sandbox = Sandbox::new();
+        let home = Directory(sandbox.open());
+        let expected = identity();
+        assert!(home.verify_identity(&expected).is_err());
+        home.set_identity(&expected).unwrap();
+        let other_writer = Directory(sandbox.open());
+        for changed in [
+            Identity {
+                uid: 1001,
+                ..expected.clone()
+            },
+            Identity {
+                gid: 1001,
+                ..expected.clone()
+            },
+            Identity {
+                mode: 0o700,
+                ..expected.clone()
+            },
+            Identity {
+                label: "u:object_r:other:s0".into(),
+                ..expected.clone()
+            },
+        ] {
+            home.verify_identity(&expected).unwrap();
+            other_writer.set_identity(&changed).unwrap();
+            assert_eq!(
+                home.verify_identity(&expected).unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied
+            );
+            assert_eq!(home.identity().unwrap(), changed);
+            other_writer.set_identity(&expected).unwrap();
         }
     }
 

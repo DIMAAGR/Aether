@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+30/12/2026 · [AET-241 e AET-247 em andamento](../docs/research/reconstrucao/tdd_installd_paths.md#identidade-e-remoção). Identidade e remoção em installd verificadas em testes focais.
+
 29/12/2026 · [AET-241 e AET-249 · escolhas por transação](../docs/research/reconstrucao/tdd_package_choices.md). Sete controles focais aprovados nas duas árvores. Onda 2 em curso.
 
 29/12/2026 · AET-241, fase 3 · [QuickCore e reconciliação da onda 2](../docs/research/reconstrucao/quickcore_auxiliares.md). Notes exibiu 25 frames com os auxiliares do mesmo build. Seguem abertas a revisão das alterações locais e a consolidação de Pacotes.

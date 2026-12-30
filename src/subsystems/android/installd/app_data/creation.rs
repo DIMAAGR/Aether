@@ -124,7 +124,7 @@ impl AppData<'_> {
                     // Caches can then be found while names are encrypted.
                     let names = [(c"cache", INODE_CACHE), (c"code_cache", INODE_CODE_CACHE)];
                     for (cache, (name, attribute)) in caches.iter().zip(names) {
-                        let inode = directory.cache_inode(name, cache)?;
+                        let inode = directory.named_inode(name, cache)?;
                         if directory.noted_inode(attribute)? != Some(inode) {
                             directory.note_inode(attribute, inode)?;
                         }
@@ -182,7 +182,8 @@ impl AppData<'_> {
         let parent = self.data.walk(parent)?;
         let label = self.contexts.data_label(uid, &args.seinfo, &args.package)?;
         let mode = home_mode(args.target_sdk);
-        let (directory, existing) = self.prepare(&parent, &args.package, mode, uid, uid)?;
+        let (directory, expected, created) =
+            self.prepare(&parent, &args.package, mode, uid, uid)?;
         // Each cache with whether this call created it.
         let cache = |name: &str| -> io::Result<(Directory, bool)> {
             if let Some(cache) = open_optional(&directory, name)? {
@@ -190,11 +191,14 @@ impl AppData<'_> {
                 return Ok((cache, false));
             }
             self.create_directory(&directory, name, CACHE_MODE, uid, cache_gid(uid))
-                .map(|cache| (cache, true))
+                .map(|(cache, _)| (cache, true))
         };
         let caches = [cache("cache")?, cache("code_cache")?];
+        // Cache repair can walk descendants. The handle pins the home, but
+        // its Android identity can change independently of the inode.
+        directory.verify_identity(&expected)?;
         // Only a changed label costs a walk over the contents.
-        if existing.is_none_or(|identity| identity.label != label) {
+        if created || expected.label != label {
             self.relabel_tree(&directory, &label)?;
         } else {
             for (cache, _) in caches.iter().filter(|(_, fresh)| *fresh) {
@@ -204,8 +208,8 @@ impl AppData<'_> {
         Ok((directory, caches.map(|(cache, _)| cache)))
     }
 
-    /// `fs_prepare_dir_strict`: return the pinned directory and, when it
-    /// already existed, its identity. A new one needs a full relabel pass.
+    /// `fs_prepare_dir_strict`: the pinned directory, identity and whether
+    /// this operation created it. A new one needs a full relabel pass.
     pub(super) fn prepare(
         &self,
         parent: &Directory,
@@ -213,15 +217,16 @@ impl AppData<'_> {
         mode: u32,
         uid: u32,
         gid: u32,
-    ) -> io::Result<(Directory, Option<Identity>)> {
+    ) -> io::Result<(Directory, Identity, bool)> {
         if let Some(existing) = open_optional(parent, name)? {
             let found = existing.identity()?;
             if (found.uid, found.gid) != (uid, gid) {
                 return Err(io::Error::from_raw_os_error(EPERM));
             }
-            return Ok((existing, Some(found)));
+            return Ok((existing, found, false));
         }
-        Ok((self.create_directory(parent, name, mode, uid, gid)?, None))
+        let (directory, identity) = self.create_directory(parent, name, mode, uid, gid)?;
+        Ok((directory, identity, true))
     }
 
     /// Called after an absent lookup. The exclusive rename still refuses
@@ -233,20 +238,18 @@ impl AppData<'_> {
         mode: u32,
         uid: u32,
         gid: u32,
-    ) -> io::Result<Directory> {
+    ) -> io::Result<(Directory, Identity)> {
         // A new directory takes the label of its parent.
         let label = parent.identity()?.label;
         self.require(&label, ADD_NAME)?;
         self.require(&label, CREATE)?;
-        parent.create(
-            name,
-            &Identity {
-                uid,
-                gid,
-                mode,
-                label,
-            },
-        )
+        let identity = Identity {
+            uid,
+            gid,
+            mode,
+            label,
+        };
+        Ok((parent.create(name, &identity)?, identity))
     }
 
     /// `prepare_app_cache_dir` for a cache that already exists.
@@ -303,7 +306,7 @@ impl AppData<'_> {
         };
         let uid = uid(user, app);
         let current = self.data.walk(&format!("misc/profiles/cur/{user}"))?;
-        let (current, _) = self.prepare(&current, package, 0o700, uid, uid)?;
+        let (current, ..) = self.prepare(&current, package, 0o700, uid, uid)?;
         self.relabel(&current, PROFILE_LABEL)?;
 
         // The reference profile is repaired rather than refused.
@@ -334,9 +337,19 @@ impl AppData<'_> {
         }
     }
 
-    pub(super) fn delete(&self, parent: &Directory, name: &str, directory: &Directory) -> io::Result<()> {
-        self.require(&parent.identity()?.label, REMOVE_NAME)?;
-        self.require(&directory.identity()?.label, RMDIR)?;
-        parent.remove(name)
+    pub(super) fn delete(
+        &self,
+        parent: &Directory,
+        name: &str,
+        directory: &Directory,
+    ) -> io::Result<()> {
+        let from = parent.identity()?;
+        self.require(&from.label, REMOVE_NAME)?;
+        let target = directory.identity()?;
+        self.require(&target.label, RMDIR)?;
+        // Both policy calls may have waited on another process.
+        parent.verify_identity(&from)?;
+        directory.verify_identity(&target)?;
+        parent.remove_pinned(name, directory)
     }
 }

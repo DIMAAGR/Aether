@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+30 Dec 2026 · [AET-247 directory identity](../research/reconstrucao/tdd_installd_paths.md#identidade-e-remoção). Eleven native tests and 22 focused controls passed, the latter in both trees. Formatting passed and Cargo check emitted 22 warnings. Median CE/DE preparation rose from 405.65 to 426.27 µs and empty directory deletion from 214.87 to 227.53 µs in a local test build. Startup impact remains unmeasured.
+
 30 Dec 2026 · [AET-247](../tasks/247-admissao-identidade.md) · Isolated keystore and telemetry checks AqAwTu49 and HFSrnPMY passed with 22 warnings. Rustfmt Jf1hSIpR flagged dispatch and the unchanged delete signature in creation.rs from cb439cd7. Formatted dispatch, six service checks passed in JfmI9Lpv. Storage and dispatch passed abYrQcuS. The pre-existing frozen signature remains a formatting difference.
 
 30 Dec 2026 · [Core traces and APEX](../research/reconstrucao/concorrencia_abertura.md) · Keystore and telemetry check passed with 22 warnings. Seventeen focused checks passed. One helper reduced median verification time on warmed APEX copies from 75.435 to 42.754 ms in the lab. [Cache replacement](../research/reconstrucao/tdd_installd_paths.md) reproduced and rejected. One Darwin test and 21 adjacent checks passed in isolation. No runtime parallelism added.

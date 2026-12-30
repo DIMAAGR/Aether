@@ -10,6 +10,8 @@ mod storage{
 use super::*;
 #[derive(Default)]pub struct Tree{
     pub replace_on_stat:Option<String>,
+    pub change_home:Option<(String,Identity)>,
+    pub confirmations:Vec<String>,
     pub nodes:BTreeMap<String,(Identity,u64)>,pub noted:BTreeMap<(String,&'static str),u64>,
     pub opens:Vec<String>,pub reads:Vec<String>,pub writes:Vec<String>,next:u64,
 }
@@ -27,6 +29,10 @@ impl Directory{
     pub fn open(&self,name:&str)->io::Result<Self>{
         let path=self.child(name);let mut tree=self.tree.borrow_mut();
         tree.opens.push(path.clone());
+        if name=="code_cache" && tree.change_home.as_ref().is_some_and(|(home,_)|home==&self.path){
+            let (_,replacement)=tree.change_home.take().unwrap();
+            tree.nodes.get_mut(&self.path).unwrap().0=replacement;
+        }
         if !tree.nodes.contains_key(&path){return Err(io::ErrorKind::NotFound.into())}
         Ok(Self{path,tree:self.tree.clone()})
     }
@@ -43,6 +49,12 @@ impl Directory{
         let mut tree=self.tree.borrow_mut();tree.reads.push(self.path.clone());
         Ok(tree.nodes[&self.path].0.clone())
     }
+    pub fn verify_identity(&self,expected:&Identity)->io::Result<()>{
+        let mut tree=self.tree.borrow_mut();
+        tree.confirmations.push(self.path.clone());
+        if &tree.nodes[&self.path].0!=expected{return Err(io::ErrorKind::PermissionDenied.into())}
+        Ok(())
+    }
     pub fn set_identity(&self,identity:&Identity)->io::Result<()>{
         let mut tree=self.tree.borrow_mut();tree.writes.push(self.path.clone());
         tree.nodes.get_mut(&self.path).unwrap().0=identity.clone();Ok(())
@@ -56,7 +68,7 @@ impl Directory{
         }
         Ok(pinned)
     }
-    pub fn cache_inode(&self,name:&CStr,cache:&Self)->io::Result<u64>{
+    pub fn named_inode(&self,name:&CStr,cache:&Self)->io::Result<u64>{
         let held=cache.inode()?;
         let path=self.child(name.to_str().unwrap());
         if held!=self.tree.borrow().nodes[&path].1{return Err(io::ErrorKind::PermissionDenied.into())}
@@ -76,7 +88,7 @@ impl Directory{
     pub fn private(file:Self)->io::Result<Self>{Ok(file)}
     pub fn root(file:Self,_:&Identity)->io::Result<Self>{Ok(file)}
     pub fn require_empty(&self)->io::Result<()>{Ok(())}
-    pub fn remove(&self,_:&str)->io::Result<()>{panic!("removal")}
+    pub fn remove_pinned(&self,_:&str,_:&Self)->io::Result<()>{panic!("removal")}
     pub fn single_file(&self,_:&str)->io::Result<(Identity,u64)>{panic!()}
     pub fn remove_stage(&self,_:&str,_:&Self,_:Option<u64>)->io::Result<()>{panic!()}
 }}
@@ -194,9 +206,10 @@ fn main(){
             "replaced"=>{data.tree.borrow_mut().nodes.remove("data/dev.fixture/cache");}
             _=>{}
         }
-        {let mut t=data.tree.borrow_mut();t.opens.clear();t.reads.clear();t.writes.clear();}
+        {let mut t=data.tree.borrow_mut();t.opens.clear();t.reads.clear();t.writes.clear();t.confirmations.clear();}
         let made=app.create_app_data(&args);
         assert_eq!(made.status,Ok(()));
+        assert_eq!(data.tree.borrow().confirmations,homes);
         assert_eq!((made.ce_inode as u64,made.de_inode as u64),(inode(homes[0]),inode(homes[1])));
         for name in ["cache","code_cache"]{
             let path=format!("data/dev.fixture/{name}");
@@ -230,6 +243,35 @@ fn main(){
         assert!(changed.status.is_err(),"accepted a detached {name}");
         assert_eq!(changed.ce_inode,-1);
         assert_eq!(app.create_app_data(&args).status,Ok(()));
+    }
+    // A writer changes the home after the owner check and before cache repair completes.
+    for home in homes {
+        let before=data.tree.borrow().nodes[home].0.clone();
+        for field in 0..4 {
+            let mut changed=before.clone();
+            match field {
+                0=>changed.label="another_domain".into(),
+                1=>changed.uid+=1,
+                2=>changed.gid+=1,
+                _=>changed.mode^=1,
+            }
+            data.tree.borrow_mut().change_home=Some((home.into(),changed.clone()));
+            let result=app.create_app_data(&args);
+            assert!(data.tree.borrow().change_home.is_none());
+            assert!(result.status.is_err(),"accepted changed home {home} field {field}");
+            assert_eq!(data.tree.borrow().nodes[home].0,changed);
+            data.tree.borrow_mut().nodes.get_mut(home).unwrap().0=before.clone();
+            assert_eq!(app.create_app_data(&args).status,Ok(()));
+        }
+        data.tree.borrow_mut().nodes.retain(|path,_|!path.starts_with(home));
+        let mut foreign=before.clone();
+        foreign.uid+=1;
+        data.tree.borrow_mut().change_home=Some((home.into(),foreign.clone()));
+        let result=app.create_app_data(&args);
+        assert!(data.tree.borrow().change_home.is_none());
+        assert!(result.status.is_err(),"accepted new home with foreign owner {home}");
+        assert_eq!(data.tree.borrow().nodes[home].0,foreign);
+        data.tree.borrow_mut().nodes.get_mut(home).unwrap().0=before;
     }
 }
 """)

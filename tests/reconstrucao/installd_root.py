@@ -60,7 +60,7 @@ mod private_files {
 mod storage {
 use super::*;
 """ + STORAGE_ROOT + part(STORAGE, "    pub(super) fn set_identity(", "    pub(super) fn inode(")
-              + part(STORAGE, "    pub(super) fn entries(", "    /// Take the directory") + r"""
+            + part(STORAGE, "    pub(super) fn entries(", "    #[cfg(test)]") + r"""
     pub(super) fn create(&self,_:&str,_:&Identity)->io::Result<Self>{self.0.try_clone().map(Self)}
     pub(super) fn walk(&self,_:&str)->io::Result<Self>{self.0.try_clone().map(Self)}
 }}

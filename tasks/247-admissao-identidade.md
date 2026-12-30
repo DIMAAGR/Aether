@@ -1,5 +1,7 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+30/12 · [R247-IPT4–7](../docs/research/reconstrucao/tdd_installd_paths.md#identidade-e-remoção) cobrem a identidade de CE/DE e a recuperação de troca durante remoção. A origem da migração segue em análise.
+
 30/12 · [Inode de cache após renomeação](../docs/research/reconstrucao/tdd_installd_paths.md#troca-durante-a-preparação). O controle de substituição durante o preparo reprovou antes da correção. Conferência por nome sem seguir symlinks aprovada em Darwin. [Experiência APEX](../docs/research/reconstrucao/concorrencia_abertura.md#o-custo-da-projeção-apex) restrita ao laboratório.
 
 30/12/2026 · [Pacotes e concorrência na abertura](../docs/research/reconstrucao/concorrencia_abertura.md). Cinco pilotos recuperados e 16 controles vizinhos aprovados. Reavaliar posse e mudanças de identidade durante preparo antes do aceite concorrente.

@@ -73,7 +73,7 @@ impl Directory {
         Ok(Self(self.0))
     }
     fn inode(&self)->io::Result<u64>{Ok(match self.0 {"cache"=>11,"data"=>12,"user_de/0"=>13,_=>panic!()})}
-    fn cache_inode(&self,_:&CStr,cache:&Self)->io::Result<u64>{cache.inode()}
+    fn named_inode(&self,_:&CStr,cache:&Self)->io::Result<u64>{cache.inode()}
     fn noted_inode(&self,_:&CStr)->io::Result<Option<u64>>{ Ok(Some(11)) }
     fn note_inode(&self,_:&CStr,_:u64)->io::Result<()> { panic!() }
 }
