@@ -28,6 +28,7 @@ pub mod series;
 pub mod services;
 pub mod sessions;
 pub mod timeline;
+pub mod traces;
 pub mod watch;
 pub mod windows;
 pub mod workspace;
