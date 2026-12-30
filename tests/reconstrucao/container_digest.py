@@ -86,6 +86,7 @@ fn main(){
 class ContainerDigest(unittest.TestCase):
     def test_one_digest_per_apk(self):
         admission = production(PACKAGE.parent / "admission/digest.rs")
+        admission += "\n" + production(SRC / "core/foundation/identity.rs")
         rules = "\n".join(function(admission, n) for n in (
             "java_name", "package_name", "split_name", "split_file", "hex_text", "hex"))
         pilot(HOST + production(SRC / "shared/codecs/json.rs").replace(

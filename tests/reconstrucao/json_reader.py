@@ -9,6 +9,7 @@ from .wire_text import HARNESS
 def run(check):
     json = (ROOT / "src/shared/codecs/json.rs").read_text().split("#[cfg(test)]\nmod tests")[0]
     policy = (ROOT / "src/core/services/configuration.rs").read_text()
+    identity = (ROOT / "src/core/foundation/identity.rs").read_text()
     # Count the actual equality and ordering operations, including the adjacent
     # check after sorting. Fail closed if the probe no longer sees a comparison.
     json = json.replace("*known == name", "{ crate::tick(); *known == name }")
@@ -31,7 +32,11 @@ fn reset() -> usize { COUNT.swap(0, Relaxed) }
 mod shared { pub mod codecs { pub mod json {
 """ + json + """
 }}}
-mod core { pub mod services { pub mod configuration {
+mod core {
+pub mod foundation { pub mod identity {
+""" + identity + """
+} }
+pub mod services { pub mod configuration {
 """ + policy + """
 }}
 pub fn check() {

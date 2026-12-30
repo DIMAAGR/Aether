@@ -124,8 +124,6 @@ mod declaration {
     }
 
     fn digests(value: Json) -> Option<Vec<String>> {
-        texts(value, |text| {
-            text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-        })
+        texts(value, crate::core::foundation::identity::hex)
     }
 }

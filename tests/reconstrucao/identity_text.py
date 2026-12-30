@@ -7,6 +7,7 @@ from .selecao import PACKAGE, ROOT, function, pilot
 
 SRC = ROOT / "src"
 ADMISSION = PACKAGE.parent / "admission/digest.rs"
+IDENTITY = SRC / "core/foundation/identity.rs"
 CONTAINER = SRC / "subsystems/environment/manifest.rs"
 NIBBLE = re.compile(r"b'a'\s*\.\.=\s*b'f'")
 
@@ -20,7 +21,7 @@ def reader(body):
     env = CONTAINER.parent
     codec = (SRC / "shared/codecs/json.rs").read_text().split("#[cfg(test)]")[0]
     codec = codec.replace('#[cfg(any(test, feature = "keystore"))]', "")
-    admission = production(ADMISSION)
+    admission = production(ADMISSION) + "\n" + production(IDENTITY)
     names = [n for n in ("java_name", "package_name", "split_name", "split_file", "hex_text", "hex")
              if f"fn {n}(" in admission]
     container = (env / "container.rs").read_text()
@@ -37,9 +38,11 @@ def reader(body):
 class IdentityText(unittest.TestCase):
     def test_one_digest_rule(self):
         units = {path: len(NIBBLE.findall(production(path))) for path in (
-            ADMISSION, CONTAINER, PACKAGE / "signature/verifier.rs")}
-        self.assertEqual(sorted(units.values()), [0, 0, 1], units)
-        self.assertEqual(units[ADMISSION], 1)
+            ADMISSION, CONTAINER, PACKAGE / "signature/verifier.rs",
+            SRC / "core/services/configuration.rs",
+            SRC / "core/app/activity/visual/installation_identity.rs")}
+        self.assertEqual(sum(units.values()), 0, units)
+        self.assertEqual(len(NIBBLE.findall(production(IDENTITY))), 1)
         reader(r"""
 fn main(){
     let good="0123456789abcdef".repeat(4);

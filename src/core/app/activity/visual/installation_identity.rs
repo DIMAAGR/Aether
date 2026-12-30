@@ -6,6 +6,7 @@ use crate::android::{
     package::signature::{Scheme, VerifiedSignature},
 };
 use crate::core::app::admission_check;
+use crate::core::foundation::identity::hex as hex_digest;
 
 const INVALID: io::ErrorKind = io::ErrorKind::InvalidData;
 const DENIED: io::ErrorKind = io::ErrorKind::PermissionDenied;
@@ -83,13 +84,6 @@ impl PendingApp {
     pub(super) fn filename(&self) -> String {
         format!("{}.apk", self.package)
     }
-}
-
-fn hex_digest(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// The AETP1 receipt is retained for listing only. AETP2 establishes an

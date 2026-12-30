@@ -1,5 +1,25 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Forma textual da identidade
+
+Base b6c45dad. A fila permanece intacta. Consultas de chamadas do GitNexus em 301d7255 complementadas pela fonte local. As frequências representam o fluxo estático.
+
+| Posição | Método e responsabilidade |
+| --- | --- |
+| 300 | identity empresta campos a check_volume. Não copiar strings nem inferir autorização do recibo. |
+| 301 | from_inventory adapta install, verify_pending_app e verify_receipt ao caso sem signatário fornecido. |
+| 302 | from_inventory_for também recebe bind. Materializa campos possuídos uma vez por candidato e exige versão, SDK e perfil antes de check_for. Avaliar custo de cópias de entradas recusadas sem reordenar erros. |
+| 303 | check encaminha new e parse sem prova de signatário. Manter a distinção de contexto. |
+| 304 | check_for preserva pacote, classe, versão, SDK, reserva de nome e forma textual do digest. A validação não concede identidade. |
+| 305 | filename forma o nome de origem em read_source_copy. Uma alocação por chamada sem cache compartilhado. |
+| 306 | hex_digest em check_for, new e parse verificava os mesmos 64 bytes minúsculos da configuração e admissão. Substituído por importação de foundation. |
+
+A autoridade sobre a representação comum passa a [foundation/identity.rs](../../../src/core/foundation/identity.rs). A admissão reexporta hex e hex_text para preservar os consumidores de comprimento variável. A configuração usa o predicado em texts e conserva a parada na primeira entrada inválida. A instalação usa a mesma função por alias. O predicado não calcula hashes, não converte caixa nem substitui provas de autenticidade. A direção services → foundation evita dependência de Android. Nenhum estado compartilhado ou I/O. Uma consolidação, três caminhos migrados, duas cópias redundantes eliminadas. Nenhum ganho computacional medido, alteração de QGK, concorrência, Traces ou Settings.
+
+R247-IDT1 ampliado para exigir zero cópias nos cinco consumidores e uma em foundation. DLfCLzus falhou com três. Os pilotos isolados passaram a incluir a fonte do proprietário. uLD2SQ2Q e X5aTpW06 aprovaram os 16 casos de identity_text, container_digest, manifest_cost, open_reservation, json_reader e display_catalog. pGQlYLmK e E6EeXpr6 verificaram a biblioteca offline com keystore, com e sem telemetry, sem cache incremental, 24 e 14 avisos. bWt8Ochr verificou rustfmt na fachada e no novo módulo.
+
+Governança uEtS9CcG sobre dez arquivos. Entre 34 requisitos, 31 aplicáveis, dois provados, 29 sem comprovação e três fora do recorte. Há 55 métodos em escopo e 24 posições a relocalizar. Não contar como revisados. Saída 1. O espaço livre voltou a ficar abaixo de 1 GiB após a sincronização inicial. Não reconstruir o grafo até haver espaço. Revalidar consumidores e índices antes de aceitar o lote. Sem regressão integral ou M00.
+
 ## Leitura de APK por descritor
 
 Em 3ca275e3, a fila preservada aponta para visual/external.rs. Os números identificam posições históricas. Frequências abaixo são estruturais por operação, sem amostragem dinâmica.

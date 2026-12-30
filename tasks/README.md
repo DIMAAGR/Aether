@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+30/12 · [Core 300–306](../docs/research/reconstrucao/core_onda2.md#forma-textual-da-identidade). Admissão, instalação e configuração usam uma regra de identidade textual em foundation. R247-IDT1 constatou três cópias antes da migração. Dezesseis testes focais passaram duas vezes.
+
 30/12 · [Core 293–299](../docs/research/reconstrucao/core_onda2.md#leitura-de-apk-por-descritor). Leitura posicional e conferência de versão de APK consolidadas para worker e idiomas em 301d7255. Três testes Rust e nove Python aprovados.
 
 30/12 · [Governança incremental](../docs/research/reconstrucao/requisitos.md#piloto-de-governança). Catálogo de 34 requisitos. Duas provas determinísticas, 32 sem comprovação no piloto. Três permissões excedentes retiradas da política de arquitetura. As oito filas permanecem abertas.

@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+30 Dec · [Canonical identity text](../research/reconstrucao/core_onda2.md#forma-textual-da-identidade). Three copies reduced to one. Sixteen targeted tests passed twice. Two offline library checks passed with warnings. Low disk space prevented refreshing both indexes for this change.
+
 30 Dec · [Shared constants](../../tasks/246-bases-core.md#constantes-compartilhadas--30122026). Both offline checks passed with warnings. All 39 focused tests passed with incremental compilation disabled after a missing object file. No full regression or performance measurement.
 
 30 Dec · [APK snapshot](../research/reconstrucao/core_onda2.md#leitura-de-apk-por-descritor). One reader for worker and languages. Three Rust and nine Python tests passed. Both offline checks passed with warnings. No runtime performance estimate.

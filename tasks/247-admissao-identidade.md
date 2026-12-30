@@ -1,5 +1,7 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+30/12 · [Core 300–306](../docs/research/reconstrucao/core_onda2.md#forma-textual-da-identidade). Admissão, instalação e configuração usam uma regra de identidade textual em foundation. R247-IDT1 constatou três cópias antes da migração. Dezesseis testes focais passaram duas vezes.
+
 30/12 · [Core 293–299](../docs/research/reconstrucao/core_onda2.md#leitura-de-apk-por-descritor). Leitura posicional e conferência de versão de APK consolidadas para worker e idiomas em 301d7255. Três testes Rust e nove Python aprovados.
 
 30/12 · [R247-RCV1–3](../docs/research/reconstrucao/core_onda2.md#recuperação-de-diretórios-temporários). Seleção antes da cópia e uma aquisição por candidato. Oito threads de teste, duas execuções dos nove casos nativos aprovadas. Manteve-se a exigência de nota de reserva.
