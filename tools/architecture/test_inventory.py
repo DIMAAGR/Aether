@@ -9,6 +9,22 @@ from tools.architecture import inventory
 
 
 class InventoryTests(unittest.TestCase):
+    def test_signing_transfer_requires_exact_case_and_live_module(self):
+        source = Path("src/subsystems/android/package/settings/signing")
+        original = source / "file.rs"
+        target = self.root / original
+        target.parent.mkdir(parents=True)
+        (target.parent / "mod.rs").write_bytes((source / "mod.rs").read_bytes())
+        target.write_bytes(original.read_bytes())
+        self.assertTrue(inventory.signing_transfer(self.root))
+        target.write_text(target.read_text().replace("1024", "2048"))
+        self.assertFalse(inventory.signing_transfer(self.root))
+        target.write_bytes(original.read_bytes())
+        (target.parent / "mod.rs").write_text("// mod file;\n")
+        self.assertFalse(inventory.signing_transfer(self.root))
+        target.unlink()
+        self.assertFalse(inventory.signing_transfer(self.root))
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

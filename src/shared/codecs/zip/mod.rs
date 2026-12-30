@@ -311,41 +311,6 @@ pub(crate) mod tests {
         assert_eq!(kind(&zip), ZipErrorKind::Unsupported);
     }
 
-    #[cfg(feature = "keystore")]
-    #[test]
-    fn apk_sig_block_from_file_bounds_and_rejects_invalid() {
-        let mut zip = build(&[("a.txt", b"abc", false)]);
-        let cd_offset = u32_at(&zip, zip.len() - 6) as usize;
-        let payload = b"pairdata12345678";
-        let size = (payload.len() + 24) as u64;
-        let mut block = Vec::new();
-        block.extend_from_slice(&size.to_le_bytes());
-        block.extend_from_slice(payload);
-        block.extend_from_slice(&size.to_le_bytes());
-        block.extend_from_slice(b"APK Sig Block 42");
-        let new_cd_offset = (cd_offset + block.len()) as u32;
-        let mut with_block = zip[..cd_offset].to_vec();
-        with_block.extend_from_slice(&block);
-        with_block.extend_from_slice(&zip[cd_offset..]);
-        let eocd_cd = with_block.len() - 6;
-        with_block[eocd_cd..eocd_cd + 4].copy_from_slice(&new_cd_offset.to_le_bytes());
-
-        let path = std::env::temp_dir().join(format!("aether-sigblock-{}.apk", std::process::id()));
-        std::fs::write(&path, &with_block).unwrap();
-        let file = std::fs::File::open(&path).unwrap();
-        let extracted = ZipArchive::apk_sig_block_from_file(&file, 1024).unwrap();
-        assert_eq!(extracted, block);
-        // Oversized limit rejected.
-        assert!(ZipArchive::apk_sig_block_from_file(&file, 16).is_err());
-
-        // Missing magic rejected.
-        zip.truncate(zip.len());
-        std::fs::write(&path, &zip).unwrap();
-        let plain = std::fs::File::open(&path).unwrap();
-        assert!(ZipArchive::apk_sig_block_from_file(&plain, 1024).is_err());
-        let _ = std::fs::remove_file(&path);
-    }
-
     #[test]
     fn peek_streams_central_directory_across_64k_window() {
         let mut entries: Vec<(String, Vec<u8>, bool)> = (0..1800)

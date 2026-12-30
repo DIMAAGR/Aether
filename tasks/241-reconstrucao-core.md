@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Ordem vigente e decisões entre áreas](../docs/research/reconstrucao/fases.md). Arquitetura antes das otimizações. ZIP6 com leitor APK migrado para Android e diretório genérico em Shared. Estabilização pendente.
+
 [Resultado 231–239](../docs/research/reconstrucao/core_onda2.md#reset-e-vínculo-visual). R249-P1 com três projeções em vez de seis para listas iguais. XBM9WqCI com cinco testes nativos aprovados.
 
 **Onda 2 · Core 231–239 · plano.** Preservar sequência de reset e conferir a coleta dos nomes no diagnóstico de vínculo. Medir a projeção de solicitações iguais emprestadas ou independentes e de listas distintas. Conferir proprietário, definição, negação, UID e erro em autoridades independentes antes e depois. Reversão restrita à coleta de nomes.

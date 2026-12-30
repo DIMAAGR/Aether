@@ -356,6 +356,22 @@ def destination(root, name, moves):
     return name
 
 
+SIGNING_CASE = "apk_sig_block_from_file_bounds_and_rejects_invalid"
+SIGNING_ORIGIN = (SIGNING_CASE, "2ce9a6c0fc5afed771e7437e6cf990cf70106e801b26f67fbf837b46f69a3852")
+
+
+def signing_transfer(root):
+    """AET-241 ZIP6 moved one inline case, retaining both negative controls."""
+    folder = "src/subsystems/android/package/settings/signing/"
+    try:
+        declarations(source(root, folder + "mod.rs"), ['#[cfg(feature = "keystore")] mod file;'],
+                     ancestor=True)
+        cases = [row for row in blocks(source(root, folder + "file.rs")) if row[0] == SIGNING_CASE]
+        return cases == [[SIGNING_CASE, "ca47fb14fa3b304760b303f24f80f77a3637ac76f9dca8c1bb59411b654c314f"]]
+    except (OSError, ValueError):
+        return False
+
+
 def check(root, output):
     saved = json.loads(output.read_bytes())
     expected, inline = baseline(root)
@@ -389,7 +405,13 @@ def check(root, output):
             path = source(root, target)
             if name in inline:
                 wanted = Counter(map(tuple, saved["inline"][name]))
-                if wanted - Counter(map(tuple, blocks(path))):
+                actual = Counter(map(tuple, blocks(path)))
+                if name == "src/shared/codecs/zip/mod.rs" and SIGNING_ORIGIN in wanted:
+                    if actual[SIGNING_ORIGIN] or not signing_transfer(root):
+                        errors.append(name)
+                        continue
+                    wanted[SIGNING_ORIGIN] -= 1
+                if wanted - actual:
                     errors.append(name)
                 continue
             if fingerprint(path) == original:

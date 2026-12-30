@@ -200,38 +200,22 @@ impl<'a> ZipArchive<'a> {
             .transpose()
     }
 
-    /// Reads only the APK Signing Block immediately preceding the central
-    /// directory, avoiding materializing the whole archive.
+    /// Return the directory offset declared by the EOCD, bounded by the file
+    /// length. This does not validate the central directory or its entries.
     #[cfg(feature = "keystore")]
-    pub(crate) fn apk_sig_block_from_file(
-        file: &std::fs::File,
-        limit: u64,
-    ) -> std::io::Result<Vec<u8>> {
+    pub(crate) fn directory_offset_from_file(file: &std::fs::File) -> std::io::Result<u64> {
         use std::{io, os::unix::fs::FileExt};
-        let invalid = |error: ZipError| io::Error::new(io::ErrorKind::InvalidData, error.message);
-        let read = |offset: u64, size: usize| -> io::Result<Vec<u8>> {
-            let mut bytes = vec![0; size];
-            file.read_exact_at(&mut bytes, offset)?;
-            Ok(bytes)
-        };
         let length = file.metadata()?.len();
         let tail_len = length.min((EOCD_SIZE + MAX_COMMENT) as u64);
-        let tail = read(length - tail_len, tail_len as usize)?;
-        let end = find_eocd(&tail).map_err(invalid)?;
+        let mut tail = vec![0; tail_len as usize];
+        file.read_exact_at(&mut tail, length - tail_len)?;
+        let end = find_eocd(&tail)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.message))?;
         let cd_offset = u64::from(u32_at(&tail, end + 16));
-        if cd_offset < 24 || cd_offset > length {
+        if cd_offset > length {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let footer = read(cd_offset - 24, 24)?;
-        if &footer[8..] != b"APK Sig Block 42" {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        let size = u64::from_le_bytes(footer[..8].try_into().expect("eight bytes"));
-        let total = size.checked_add(8).ok_or(io::ErrorKind::InvalidData)?;
-        if size < 24 || total > cd_offset || total > limit {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        read(cd_offset - total, total as usize)
+        Ok(cd_offset)
     }
 
     /// Unclaimed interval after the last payload, before the directory.

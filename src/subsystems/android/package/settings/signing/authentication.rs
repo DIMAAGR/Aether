@@ -94,7 +94,7 @@ pub(crate) fn verified_signing_info_from_file(
     if verified.signers.len() != 1 {
         return Err(Unsupported.into());
     }
-    let tail = ZipArchive::apk_sig_block_from_file(file, MIB)?;
+    let tail = super::file::apk_sig_block_from_file(file, MIB)?;
     let signing = metadata(&tail)?;
     signing.check(verified)?;
     Ok(signing.info())

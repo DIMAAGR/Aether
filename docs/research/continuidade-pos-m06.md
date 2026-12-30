@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241 · [Ordem vigente](reconstrucao/fases.md). Última posição publicada do Core 239. Preservar as filas, reconciliar as identidades e verificar a barreira global antes das otimizações. ZIP6 em validação focal.
+
 AET-241 · [Core 231–239](reconstrucao/core_onda2.md#reset-e-vínculo-visual). Próximo 240, visual/container/approval::read.
 
 AET-241 · [Core 220–230](reconstrucao/core_onda2.md#medição-de-armazenamento). Próximo 231, visual/administration::reset_app. Evitar sobrepor build nativa e reindexação sob pressão de memória. Índice recuperado com um worker após duas interrupções nativas.

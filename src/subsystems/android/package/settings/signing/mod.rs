@@ -1,6 +1,8 @@
 //! Public metadata for Settings.writePackageLPr, only for exact APKs
 //! already reviewed and pinned by admission. Never a signature verifier.
 mod authentication;
+#[cfg(feature = "keystore")]
+mod file;
 mod keys;
 mod metadata;
 

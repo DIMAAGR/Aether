@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- [AET-241 · ZIP6](../research/reconstrucao/fases.md#zip-e-apk) · 19 native tests passed, one ignored. Seven focused pilots and seven inventory tests passed. The 16 earlier inventory differences remain open.
+
 - [AET-241 · Core 231–239](../research/reconstrucao/core_onda2.md#reset-e-vínculo-visual) · Nine pilots and five native tests passed. Matching request lists now yield three name reads instead of six in the fixture. Both registries still check each distinct name.
 
 - [AET-241 · Storage accounting](../research/reconstrucao/core_onda2.md#medição-de-armazenamento) · Five pilots and three native tests passed. Building the nine paths with simulated I/O now takes zero fresh allocations, down from seven.

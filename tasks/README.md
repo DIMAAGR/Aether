@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241 · [Reorganização e migração ZIP6](../docs/research/reconstrucao/fases.md). Quatro responsáveis, inventário e reconciliação em curso.
+
 AET-241 · [Reset e vínculo visual](../docs/research/reconstrucao/core_onda2.md#reset-e-vínculo-visual). Revisão individual do Core 231–239.
 
 AET-241 · [Medição de armazenamento](../docs/research/reconstrucao/core_onda2.md#medição-de-armazenamento). Fila do Core até 230. Validação focal em diretórios privados e com contagem isolada.
