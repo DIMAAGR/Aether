@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241 · [Core 162–165](reconstrucao/core_onda2.md#manifesto-do-regime). Próximo 166, reuse::drop. Revisão independente e governança seguem abertas.
+
 AET-241 · [Core 159–161](reconstrucao/core_onda2.md#diretório-de-configurações). Próximo 162, regime::manifest. Manter inventário histórico e revisão independente aberta.
 
 AET-241 · [Core 155–158](reconstrucao/core_onda2.md#perfil-embutido-da-activity). Conferir grafo após migração. Próximo 159, provision::user_directory. Permanecem abertos governança incremental e revisão independente.

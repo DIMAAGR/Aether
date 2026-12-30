@@ -1,5 +1,9 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Resultado 162–165](../docs/research/reconstrucao/core_onda2.md#manifesto-do-regime) · Uma alocação e zero realocações na fixture QuickCore sem ofertas. Sem medição de latência ou RAM do boot.
+
+Plano 162–165 · Medir alocações do manifesto QuickCore, escrever listas no destino com o codec JSON compartilhado, eliminar a coleta intermediária das ofertas e testar ordem de campos, perfis com e sem classificador e escape dos nomes. Preservar matriz B2 e a distinção entre serviços ausentes e transferidos. Reversão pelo formatador anterior.
+
 [Resultado 159–161](../docs/research/reconstrucao/core_onda2.md#diretório-de-configurações) · O teste histórico recebe o mesmo File. A implementação final mantém as duas consultas de metadados e evita introduzir estado adicional de identidade.
 
 Plano 159–161 · Transferir o diretório de usuário e a leitura limitada de configurações de provision e grants para activity/user_settings. Guardar dispositivo e inode uma vez junto ao descritor retido. Após cada verificação de volume, reabrir por componentes e comparar antes de ler. Preservar mudanças legítimas da tabela, recusar troca de diretório, links e excesso de tamanho. Não repetir instalação ou alterar o limite de Prepare. Reversão pelos leitores originais.

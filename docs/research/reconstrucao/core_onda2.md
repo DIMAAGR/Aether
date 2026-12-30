@@ -1,5 +1,18 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Manifesto do regime
+
+- 162, manifest. A coleta de sessão sem lançamento visual emite o manifesto sem ofertas.
+- 163, visual_manifest. A prévia visual em collection.rs delega com o aplicativo admitido. A presença do classificador depende do perfil visual e do regime.
+- 164, manifest_with_offers. O domínio direto transmite o iterador na ordem de publicação, sem coletar nomes em outro vetor.
+- 165, describe. Por emissão, escreve as listas, os motivos e a referência à matriz B2 no mesmo destino. As categorias continuam separadas por regime.
+
+Arquitetura e consumidores. A composição do Core conserva a política de serviços. A escrita de listas pertence ao codec JSON compartilhado. O novo write_quoted escreve no destino do chamador e também atende quoted. Removidos o formatador local de listas, a concatenação por elemento e os textos temporários de motivos. Nenhum mecanismo QGK novo. A observabilidade continua pelo manifesto existente.
+
+Custo e validação. R241-REGIME1 usa o corpo de produção e o domínio real com seleção simulada do classificador. dxbkk0Up precisou corrigir a localização do módulo de teste. qQ5QlCNc mediu 10 alocações e 15 realocações. fcXCGyur e 2L3n3HRG mediram 1 e 0 sem ofertas. O piloto verifica bytes exatos, 64 ofertas, ordem, escape e as duas escolhas do classificador. N3FTsY1t passou 20 casos e ignorou direct_files_match_consumers, dependente de arquivos fixados. DjV5PyNw detectou o novo campo do worker sintético da revisão 149. O piloto exige a linha exata na posição 289 e verifica os 33.378 bytes anteriores pelo mesmo SHA-256. A prova de privacidade do campo child permanece. 2L3n3HRG passou 21 pilotos.
+
+Mapa e2mW69lv e consumidores ENivyKYL passaram. KdpTdurz conserva as 16 divergências do inventário. Rustfmt 17P5XQeD passou no regime e no codec. VDnY2kIV também apontou formatação anterior no módulo direto. Sem bateria integrada ou M00.
+
 ## Diretório de configurações
 
 - 159, user_directory. O Core abre data/system/users/0 por componentes relativos ao volume. O caminho é reaberto para cada comparação. Lease continua a verificar versão e permissões adicionais.

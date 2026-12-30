@@ -70,8 +70,16 @@ fn main(){core::check()}
 
     def test_processes(self):
         self.assertTrue((PROCESSES / "mod.rs").is_file(), "no worker lifecycle owner")
-        self.suite("app_worker.rs", "reconstrucao_stop", 33378,
-                   "69ca7b0aae27354f16d1bbe8c106cda7077775549d8a040660fb848e2e500a71")
+        # The synthetic child predates per-worker limit reporting. Check its
+        # added field at the exact insertion point and retain the original digest.
+        data = (ACT / "app_worker.rs").read_bytes()
+        offset = data.index(b"#[cfg(test)]\nmod reconstrucao_stop {")
+        field = b"                    limit_mb: None,\n"
+        suite = data[offset:offset + 33378 + len(field)]
+        self.assertEqual(suite[289:289 + len(field)], field)
+        original = suite[:289] + suite[289 + len(field):]
+        self.assertEqual(hashlib.sha256(original).hexdigest(),
+                         "69ca7b0aae27354f16d1bbe8c106cda7077775549d8a040660fb848e2e500a71")
         facade = (ACT / "app_worker.rs").read_text()
         self.assertIn('#[path = "processes/mod.rs"]\nmod processes;', facade)
         self.assertNotIn("mod processes;", (ACT / "mod.rs").read_text())
@@ -97,7 +105,7 @@ mod activity {
             @WORKER@
         }
         pub(super) fn sample() -> processes::Worker {
-            processes::Worker { sequence: 1, child: Running }
+            processes::Worker { sequence: 1, limit_mb: None, child: Running }
         }
     }
     fn sibling() { let _ = app_worker::sample().child; }

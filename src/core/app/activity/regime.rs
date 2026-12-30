@@ -6,10 +6,10 @@ use super::volume;
 #[cfg(test)]
 use std::io;
 
-pub use crate::core::domain::regime::Regime;
 pub(super) use super::quickcore::{
     ComponentUse, Installed, SessionSettings, clock_millis, quickcore, uptime_millis,
 };
+pub use crate::core::domain::regime::Regime;
 
 const APPSEARCH_MAINTENANCE: &str =
     "android/com.android.server.appsearch.AppSearchMaintenanceService";
@@ -19,18 +19,27 @@ impl Regime {
     /// eliminated or is unavailable. Entries name rows of the AET-169 B2
     /// matrix, so performance results separate less work from missing work.
     pub(super) fn manifest(self) -> String {
-        self.manifest_with_offers(&[])
+        self.manifest_with_offers([])
     }
 
     pub(super) fn visual_manifest(self, app: AdmittedApp) -> String {
-        self.describe(Some(app), &[])
+        self.describe(Some(app), [])
     }
 
-    pub(super) fn manifest_with_offers(self, offers: &[&str]) -> String {
+    pub(super) fn manifest_with_offers<'a>(
+        self,
+        offers: impl IntoIterator<Item = &'a str>,
+    ) -> String {
         self.describe(None, offers)
     }
 
-    fn describe(self, visual: Option<AdmittedApp>, offers: &[&str]) -> String {
+    fn describe<'a>(
+        self,
+        visual: Option<AdmittedApp>,
+        offers: impl IntoIterator<Item = &'a str>,
+    ) -> String {
+        use crate::shared::codecs::json::{write_array, write_quoted};
+        use std::fmt::Write;
         const CORE: &[&str] = &[
             "com.android.server.am.ActivityManagerService",
             "com.android.server.wm.ActivityTaskManagerService",
@@ -48,13 +57,6 @@ impl Regime {
             "system_server"
         } else {
             "quickcore"
-        };
-        let list = |items: &[&str]| {
-            items
-                .iter()
-                .map(|item| format!("\"{item}\""))
-                .collect::<Vec<_>>()
-                .join(",")
         };
         let mut active = Vec::new();
         let mut unavailable = Vec::new();
@@ -79,31 +81,47 @@ impl Regime {
             // component. The AppSearch service itself remains active.
             reference_absent.push(APPSEARCH_MAINTENANCE);
             eliminated.push(NETWORK_TIME);
-            reasons.push(format!(r#""{NETWORK_TIME}":"macos_clock_discipline""#));
+            reasons.push((NETWORK_TIME, "macos_clock_discipline"));
             unavailable.push(CAMERA);
-            reasons.push(format!(r#""{CAMERA}":"no_camera_provider""#));
+            reasons.push((CAMERA, "no_camera_provider"));
             if crate::android::properties::omit_text_classifier(app) {
                 unavailable.push(CLASSIFIER);
-                reasons.push(format!(r#""{CLASSIFIER}":"disabled_by_visual_profile""#));
+                reasons.push((CLASSIFIER, "disabled_by_visual_profile"));
             } else {
                 active.push(CLASSIFIER);
             }
         }
-        let partial = if self == Self::QuickCore {
-            list(CORE)
-        } else {
-            String::new()
-        };
-        format!(
-            "{{\"regime\":\"{}\",\"default_owner\":\"{owner}\",\"transferred\":[],\"eliminated\":[{}],\"unavailable\":[{}],\"partial\":[{partial}],\"facade_offers\":[{}],\"planned_default_owner\":[{}],\"reference_absent_components\":[{}],\"reasons\":{{{}}},\"matrix\":\"tasks/evidencias/169/matriz-b2.tsv\"}}\n",
-            self.name(),
-            list(&eliminated),
-            list(&unavailable),
-            list(offers),
-            list(&active),
-            list(&reference_absent),
-            reasons.join(",")
+        let partial = if self == Self::QuickCore { CORE } else { &[] };
+        let mut out = String::with_capacity(768);
+        write!(
+            out,
+            r#"{{"regime":"{}","default_owner":"{owner}","transferred":[],"eliminated":"#,
+            self.name()
         )
+        .unwrap();
+        write_array(&mut out, eliminated, write_quoted);
+        out.push_str(r#","unavailable":"#);
+        write_array(&mut out, unavailable, write_quoted);
+        out.push_str(r#","partial":"#);
+        write_array(&mut out, partial.iter().copied(), write_quoted);
+        out.push_str(r#","facade_offers":"#);
+        write_array(&mut out, offers, write_quoted);
+        out.push_str(r#","planned_default_owner":"#);
+        write_array(&mut out, active, write_quoted);
+        out.push_str(r#","reference_absent_components":"#);
+        write_array(&mut out, reference_absent, write_quoted);
+        out.push_str(r#","reasons":{"#);
+        for (index, (component, reason)) in reasons.into_iter().enumerate() {
+            if index != 0 {
+                out.push(',');
+            }
+            write_quoted(&mut out, component);
+            out.push(':');
+            write_quoted(&mut out, reason);
+        }
+        out.push_str(r#"},"matrix":"tasks/evidencias/169/matriz-b2.tsv"}"#);
+        out.push('\n');
+        out
     }
 }
 

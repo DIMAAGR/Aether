@@ -92,7 +92,7 @@ fn run(
     }
     log(logs, log_files::REGIME)?.write_all(
         Regime::QuickCore
-            .manifest_with_offers(&profile.offers().map(|(name, _)| name).collect::<Vec<_>>())
+            .manifest_with_offers(profile.offers().map(|(name, _)| name))
             .as_bytes(),
     )?;
     let (

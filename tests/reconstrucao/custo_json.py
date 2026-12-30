@@ -8,7 +8,7 @@ from .selecao import ROOT, function, pilot
 
 def codec():
     source = (ROOT / "src/shared/codecs/json.rs").read_text()
-    return function(source.replace("pub fn quoted(", "fn quoted("), "quoted")
+    return function(source, "write_quoted") + "\n" + function(source.replace("pub fn quoted(", "fn quoted("), "quoted")
 
 
 class Cost(unittest.TestCase):
@@ -23,6 +23,7 @@ class Cost(unittest.TestCase):
         original = (ROOT / "src/shared/codecs/json.rs").read_text()
         start = original.index("fn quoted(")
         declaration = original[original.rfind("\n", 0, start) + 1:original.index("\n}", start) + 2]
+        declaration = function(original, "write_quoted") + "\n" + declaration
         controls = "".join(map(chr, range(32)))
         samples = [("", '""'), (controls, '"' + "".join(f"\\u{v:04x}" for v in range(32)) + '"')]
         for text in ['/"\\', 'ç😀e\u0301漢字\u2028\u2029', '\\u000a', '\x7f', '🚀"𝄞']:

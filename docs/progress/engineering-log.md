@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- [AET-241 · Regime manifest](../research/reconstrucao/core_onda2.md#manifesto-do-regime) · QuickCore without offers went from 10 allocations and 15 reallocations to one allocation and no reallocations. 20 native tests and 21 pilots passed, one native case ignored.
+
 - [AET-241 · User settings](../research/reconstrucao/core_onda2.md#diretório-de-configurações) · 45 native tests passed, two ignored, nine pilots passed. The original stability test is unchanged.
 
 - [AET-241 · Embedded activity paths](../research/reconstrucao/core_onda2.md#perfil-embutido-da-activity) · Five consumers share a single parse. 61 native tests passed, three ignored, 22 pilots passed. The offline no-default-features check passed.

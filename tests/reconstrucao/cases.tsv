@@ -1741,6 +1741,7 @@ R241-SORT1	python	tests.reconstrucao.interface_sort.InterfaceSort.test_settings	
 R241-SORT2	python	tests.reconstrucao.interface_sort.InterfaceSort.test_columns	-
 R241-SORT3	python	tests.reconstrucao.interface_sort.InterfaceSort.test_applications	-
 R248-SEQ1	lib	core::contracts::activity::reconstrucao::start_sequence_is_a_positive_signed_long	keystore,telemetry
+R241-REGIME1	python	tests.reconstrucao.regime_manifest.RegimeManifest.test_manifest	-
 R248-USER1	lib	core::app::activity::user_settings::reconstrucao::secure_settings_follow_writes_but_not_directory_replacement	keystore,telemetry
 R249-SRV-ARGS	python	tests.reconstrucao.authority_services.AuthorityServices.test_arguments	-
 R248-AW3	python	tests.reconstrucao.app_worker.AppWorker.test_applied_limit	-

@@ -64,7 +64,8 @@ def gapps(main):
         inventory = replace_once(inventory, marker, marker + "crate::" + name + ".fetch_add(1,crate::Relaxed);")
     render = (root / "render.rs").read_text()
     codec = (ROOT / "src/shared/codecs/json.rs").read_text()
-    writer = function(codec, "write_array") + "\n" + function(codec.replace("pub fn quoted(", "pub(crate) fn quoted("), "quoted")
+    writer = "\n".join(function(codec.replace("pub fn quoted(", "pub(crate) fn quoted("), name)
+                       for name in ("write_array", "write_quoted", "quoted"))
     pilot(FRESH_COUNTER + CORE + r"""
 static PUSH:AtomicUsize=AtomicUsize::new(0);
 static GROUP:AtomicUsize=AtomicUsize::new(0);

@@ -249,6 +249,12 @@ pub(crate) fn write_array<T>(
 #[cfg(any(test, feature = "keystore"))]
 pub fn quoted(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
+    write_quoted(&mut out, text);
+    out
+}
+
+#[cfg(any(test, feature = "keystore"))]
+pub(crate) fn write_quoted(out: &mut String, text: &str) {
     out.push('"');
     for c in text.chars() {
         match c {
@@ -262,7 +268,6 @@ pub fn quoted(text: &str) -> String {
         }
     }
     out.push('"');
-    out
 }
 
 #[cfg(test)]
