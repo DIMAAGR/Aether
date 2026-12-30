@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Core 98–105](../docs/research/reconstrucao/core_onda2.md#core-98-a-105-e-leitura-dos-pins) · Prova de custo do parser. Revisão de publicação e das validações em ambos os lados da troca de manifesto.
+
 [Core 85–97](../docs/research/reconstrucao/core_onda2.md#core-85-a-97-e-réplicas-de-pacotes) · Revisão de package_cache, platforms 16–29 de display e shared 65–67 de arquivos. Sem somar revisitas à cobertura única.
 
 [Core 69–84](../docs/research/reconstrucao/core_onda2.md#core-69-a-84-e-digest-de-apk) · Revisão de 16 posições, incluindo duas configurações de workspace. Sem incremento de cobertura do QGK.

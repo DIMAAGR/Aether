@@ -69,8 +69,10 @@ impl Pending {
         let root = directory(system)?;
         let mut packages = Vec::new();
         for row in pins.lines() {
-            let fields: Vec<_> = row.split_ascii_whitespace().collect();
-            let [path, digest, name, expected] = fields[..] else {
+            let mut fields = row.split_ascii_whitespace();
+            let [Some(path), Some(digest), Some(name), Some(expected), None] =
+                std::array::from_fn(|_| fields.next())
+            else {
                 return Err(INVALID.into());
             };
             let guest = format!("/{path}");

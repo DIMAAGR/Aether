@@ -1,5 +1,9 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+[Pending::bind](../docs/research/reconstrucao/core_onda2.md#core-98-a-105-e-leitura-dos-pins) · Leitura limitada a cinco campos para validar aridade quatro. Sem alteração do arquivo de pins.
+
+Plano sobre 7f4b1b22 · Core 98–105. Medir as alocações temporárias de Pending::bind para as quatro linhas de package_cache.lock. Exigir equivalência de campos, rejeição de coluna ausente ou excedente, preservação de espaços ASCII e ausência de alocações no recorte de parsing. Manter a ordem de validação e publicação e o fingerprint de todo o restante do método.
+
 [Réplicas de pacotes](../docs/research/reconstrucao/core_onda2.md#core-85-a-97-e-réplicas-de-pacotes) · Core e descritores Linux usam os mesmos seis caminhos. MAX_APK_SIZE reexportado com e sem keystore.
 
 Correção de build · oxzpRZW3 revelou E0433 no limite público de APK sem keystore. Reexportar o mesmo valor de constants/android/apk junto dos outros limites, mantendo o alias privado dos ícones sob a feature. Conferir biblioteca sem features, seleção com keystore e limites de package_split.

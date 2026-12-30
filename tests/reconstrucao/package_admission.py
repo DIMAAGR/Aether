@@ -3,6 +3,7 @@ from hashlib import sha256
 import re
 import unittest
 
+from .allocations import FRESH_COUNTER
 from .package_fronts import METHOD
 from .selecao import PACKAGE, ROOT, pilot
 
@@ -140,6 +141,14 @@ class PackageAdmission(unittest.TestCase):
             self.assertEqual(source.count(expression), count, (unit, expression))
             source = source.replace(expression, literal)
         if unit == ("package_cache", "product"):
+            # test_pin_fields checks the bounded parser against the original grammar.
+            parser = """            let mut fields = row.split_ascii_whitespace();
+            let [Some(path), Some(digest), Some(name), Some(expected), None] =
+                std::array::from_fn(|_| fields.next())
+            else {"""
+            self.assertEqual(source.count(parser), 1)
+            source = source.replace(parser, """            let fields: Vec<_> = row.split_ascii_whitespace().collect();
+            let [path, digest, name, expected] = fields[..] else {""")
             # Only this call was wrapped by rustfmt during the move.
             source = source.replace(
                 'private_files::publish(\n            &self.snapshot,\n            b"manifest.txt",\n'
@@ -400,6 +409,37 @@ fn main(){
             "e3e188a5a7313215b87ad83ed4af38aee25b7ba9de18c455cd94482252b5621c"),
            revised=("blob", "framework_status", "image", "store"))
         self.assertIn('include_str!("../package_cache.lock")',front)
+
+    def test_pin_fields(self):
+        bind = self.method(CORE / "package_cache/product.rs", "bind")
+        start = bind.index("            let ", bind.index("for row in pins.lines() {"))
+        parse = bind[start:bind.index("            let guest =", start)]
+        pins = CORE / "package_cache.lock"
+        pilot(FRESH_COUNTER + f'\nconst PINS: &str = include_str!("{pins}");\n' + r"""
+const INVALID: std::io::ErrorKind = std::io::ErrorKind::InvalidData;
+fn fields(row: &str) -> std::io::Result<[&str; 4]> {
+""" + parse + r"""
+    Ok([path, digest, name, expected])
+}
+fn main() {
+    assert_eq!(fields(" a\tb  c d\r").unwrap(), ["a","b","c","d"]);
+    for bad in ["", " ", "a", "a b", "a b c", "a b c d e", "a b c d e f", "a\u{a0}b c d"] {
+        assert_eq!(fields(bad).unwrap_err().kind(), INVALID);
+    }
+    assert!(!PINS.is_empty());
+    for row in PINS.lines() {
+        let reference: Vec<_> = row.split_ascii_whitespace().collect();
+        assert_eq!(fields(row).unwrap().as_slice(), reference.as_slice());
+    }
+    FRESH.store(0, Relaxed);
+    for row in PINS.lines() {
+        std::hint::black_box(fields(std::hint::black_box(row)).unwrap());
+    }
+    let count = FRESH.load(Relaxed);
+    println!("pin rows={} allocations={count}", PINS.lines().count());
+    assert_eq!(count, 0);
+}
+""")
 
     def test_package_replica_paths(self):
         storage = self.owner(CONSTANTS / "android/storage.rs")

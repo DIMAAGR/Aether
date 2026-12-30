@@ -1,5 +1,25 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Core 98 a 105 e leitura dos pins
+
+Base 7f4b1b22, fila core, package_cache/product.rs. GitNexus confirmado em 7f4b1b22 após xsAzOWM2. Conferência de fonte necessária em catalog e no adapter, inclusive para os dois construtores com mesmo nome. Frequência estimada pelo fluxo.
+
+| Posição | Método | Responsabilidade e custo |
+|---|---|---|
+|98|Setup::new|Catálogo prende a identidade do volume, código verificado e sua versão. Preservar posse dos descritores na sessão.|
+|99|Setup::decide|Verificar dono antes e depois da decisão. Em alteração de estado, conferir identidade e revalidar código, sem cache de autorização.|
+|100|Pending::new|Montar a raiz do perfil e encaminhar PINS e manifesto para bind. Sem estado global.|
+|101|Pending::bind|Uma leitura do manifesto seguida de verificação do descritor e nome. Por linha, separar quatro campos, abrir origem e destino e guardar suas versões.|
+|102|Pending::check|Comparar sessão, manifesto nomeado e retido, origens e destinos antes de preparar e publicar. A reabertura detecta mudança no vínculo.|
+|103|Pending::prepare|Em início frio não abrir o cache. Em início normal verificar framework se houver diretório. Manter ordem da validação.|
+|104|Pending::publish_decision|Recuperação fria autenticada publica sem reaproveitar cache, com diagnóstico específico. Preservar a distinção no chamador.|
+|105|Pending::publish|Clonar e verificar cada produto, conferir cópias antes e depois de publicar, manter bytes e descritor originais até a troca atômica. Não paralelizar efeitos parciais sem prova de isolamento e recuperação.|
+
+- Otimização. GqMM3ibI mediu quatro alocações temporárias em quatro linhas. ckkw2waL mediu zero com leitura de até cinco campos, exigindo ausência do quinto. A medida exclui E/S, strings persistentes e coleções de pacotes. Sem inferir tempo de boot ou RSS.
+- Duplicação, Core e consumidores. O formato de quatro campos pertence a bind. Não apareceu outro consumidor da mesma conversão no levantamento. A mudança preserva os consumidores de Setup e Pending. Nenhum serviço, migração, contrato QGK ou configuração adicional.
+- Observabilidade. Contador de alocações somente no piloto. R247-PINS1 confere os valores reais contra a gramática anterior, separadores ASCII, coluna ausente, coluna extra e espaço não ASCII. A comparação histórica desfaz apenas o trecho exato medido antes de verificar o hash.
+- Validação macOS. ckkw2waL passou 33 pilotos. UR4fuIzk passou 15 testes nativos com keystore e telemetry, um histórico ignorado. cMbaqKHD passou 48 testes de shared antes do trabalho em ZIP. H72xVGUJ apontou formatação anterior nas linhas 1 e 43, fora do parser. Integração e M00 pendentes.
+
 ## Core 85 a 97 e réplicas de pacotes
 
 Base 31ba87f8, fila core, src/core/app/activity/package_cache/mod.rs. GitNexus fb786bdd e conferência de product, records e recovery na fonte para chamadas ausentes no grafo. Frequência estimada pelo fluxo.
