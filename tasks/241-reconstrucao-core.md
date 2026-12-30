@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+30/12 · [Activity 552 e reserva](../docs/research/reconstrucao/core_onda2.md#reserva-e-processo-de-lançamento). Reduzidas cópias no lançamento sem alterar a negociação com Display. Indicadores por dimensão no recorte.
+
 30/12 · [Segunda onda, Core 122](../docs/research/reconstrucao/core_onda2.md#confirmação-do-processo-adicional). Transferência para o leitor antes de RUN_ACTIVITY e veredito de espera no trace.
 
 30/12 · [Resultado de monitores](../docs/research/reconstrucao/core_onda2.md#resultado-compartilhado-entre-binder-e-core). Uma regra comum migrou de Binder e da coleta com escopo para foundation. As seis divisões foram preservadas.

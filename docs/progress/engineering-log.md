@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+2026-12-30 · [AET-241 / R248-LPR1](../research/reconstrucao/core_onda2.md#reserva-e-processo-de-lançamento). Process selection with a stub provider counted 0/1/2/2 fresh allocations before and 0/0/0/0 after for absent, equal, changed and denied names fitting the buffer. Two focused tests and rustfmt passed. Locked offline checks with keystore plus telemetry and keystore alone passed with 24 and 14 warnings respectively. No end-to-end timing.
+
 30 Dec 2026 · [AET-248 companion handoff](../research/reconstrucao/core_onda2.md#confirmação-do-processo-adicional). The initial pilot released an unserved client. Eight focused controls passed after the rendezvous and trace span. Formatting and both compile checks passed with 24 and 14 warnings.
 
 30 Dec 2026 · [AET-248 artd activation](../research/reconstrucao/core_onda2.md#ativação-de-artd). Six controls passed with local sockets and a simulated listener refusal. Formatting passed and cargo check emitted 24 warnings. No Android service was launched.

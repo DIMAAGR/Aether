@@ -1,5 +1,33 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Reserva e processo de lançamento
+
+30/12 · Fase 3 sobre 466d3e89. Posições nas filas históricas com cabeçalho. GitNexus não ligou serve_visual nem providers_in aos chamadores. Conferência na fonte em core/app/activity/processes/mod.rs, activity/authority/{opening,session}.rs e package/authority/components.rs.
+
+| Fila | Frequência, custo, dependência e decisão |
+|---|---|
+| Core 132, Activity 544 | DirectLaunch::reserve consome o plano. WindowReservation::reserve recusa duplicação e estado incompatível. Dois canais unitários separam registro e plano. Não exigir que os dois lados cheguem juntos. |
+| Activity 548, 555 e 556 | check_window_start, valid_target e valid_application conferem o estado, processo, UID, pacote e destino nos limites da operação. Preservar validação após mudança de estado. |
+| Activity 549 e 550 | bind_windows prepara uma vez após verificar principal e escala. Envio sem espera do plano antes de publicar o display local. check_display volta a conferir a associação na publicação. |
+| Display 391 e Activity 551 | Primeira etapa de SurfaceFlinger::serve confirma registro depois de validar a configuração e antes de consumir o plano. wait_for_compositor toma o receptor uma vez. Distinguir prazo vencido de canal fechado. O restante de serve segue na fila. |
+| Activity 696 | publish_window exige Starting, aguarda registro, confere display e só então publica a janela e registra o handle. Não adiantar a publicação no pool. |
+| Activity 552 | serve_visual consome Start por lançamento visual. Emprestar o nome opcional, consultar providers uma única vez se mudar e reutilizar a String depois do sucesso. Uma referência validada às packages atende também à consulta de bibliotecas. A projeção em aplicações distintas continua necessária. |
+
+O registro pode ficar pronto em paralelo com a preparação. O prazo do compositor é um limite de espera, enquanto o de Core 200 dispara a próxima amostra. A confirmação do leitor Binder requer encontro entre emissor e receptor. Estes três contratos têm consequências distintas para vida útil e backpressure. Os canais padrão bastam. Sem alterações de afinidade, executor ou política de prioridade.
+
+### Indicadores deste recorte
+
+| Dimensão | Evidência |
+|---|---|
+| Revisão individual | Dez posições acompanhadas no caminho de reserva e abertura, incluindo Activity 544 retomada, mais uma leitura parcial de Display 391. Não incrementar automaticamente o total histórico. |
+| Otimização | Contagem de alloc por ausência, igualdade, mudança e recusa caiu de 0/1/2/2 para 0/0/0/0 com capacidade suficiente e providers simulados. Crescimento pode realocar. Não mede tempo de inicialização. |
+| Duplicação | Duas expressões clone removidas e uma única obtenção de packages. |
+| Reconstrução | Nenhuma transferência neste recorte. Seis divisões, 155 arquivos até aqui. |
+| QGK | Preservados os pontos de admissão e a barreira de publicação. Nenhuma nova política. |
+| Consumidores | Nenhuma migração deste recorte. A composição continua em processes. |
+| Observabilidade | Contador só no piloto. Nenhum novo rótulo em Aether Traces. |
+| Validação | R248-LPR1 vermelho hpQ5MRVO e verde com ActivityOwners.test_authority k7JBlrmb. Inclui nome longo, ausência de packages e recusa. rustfmt XaI2lEYJ. cargo check offline e locked, keystore com telemetry bjzBGBco e sem Z65pAT4w. Catálogo com 1.650 IDs únicos. Sem execução Android ou regressão integral. |
+
 30/12/2026 · Fase 3, sessão sobre 37c27d02. Referências relativas a src/core. [Plano por origem e consumidor](plano_core.md) · [76 origens](indices/core.tsv) · [QGK](governo.md). As dimensões abaixo não se somam.
 
 ## Confronto com o plano

@@ -1648,3 +1648,4 @@ R248-DIR1	python	tests.reconstrucao.opening_verdicts.OpeningVerdicts.test_direct
 R249-BC1	python	tests.reconstrucao.binder_completion.BinderCompletion.test_all_started_participants	-
 R248-ACH4	python	tests.reconstrucao.artd_channel.ArtdChannel.test_listener_refusal_is_terminal	-
 R248-CAR1	python	tests.reconstrucao.companion_arrival.CompanionArrival.test_handoff	-
+R248-LPR1	python	tests.reconstrucao.launch_process.LaunchProcess.test_process_and_providers	-

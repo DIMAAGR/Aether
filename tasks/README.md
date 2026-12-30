@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+30/12 · [AET-241](241-reconstrucao-core.md) e [AET-248](248-ciclo-sessao.md). Processo de lançamento e troca de providers verificados no piloto local. Segunda onda aberta.
+
 30/12 · [AET-248](248-ciclo-sessao.md). Confirmada a posse do canal de cada processo adicional no piloto. Oito casos focais passaram.
 
 30/12 · [AET-248](248-ciclo-sessao.md). Seis controles focais passaram na revisão da ativação de artd.

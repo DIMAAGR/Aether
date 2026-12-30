@@ -232,25 +232,19 @@ impl Start {
         }
         self.check_display()?;
         let profile = self.profile.ok_or(io::ErrorKind::NotConnected)?;
-        if self.packages.is_none() {
-            return Err(io::ErrorKind::NotConnected.into());
-        }
-        if let Some(launch_proc) = self.launch.info.component.process_name.clone()
+        let packages = self.packages.as_ref().ok_or(io::ErrorKind::NotConnected)?;
+        if let Some(launch_proc) = self.launch.info.component.process_name.as_deref()
             && launch_proc != self.bind.process_name
         {
             // Android AMS starts the launcher's declared android:process and
             // binds only providers targeting that process.
-            self.bind.process_name = launch_proc.clone();
-            self.bind.providers = self
-                .packages
-                .as_ref()
-                .ok_or(io::ErrorKind::NotConnected)?
-                .providers_in(&self.bind.info, &launch_proc)?;
+            let providers = packages.providers_in(&self.bind.info, launch_proc)?;
+            launch_proc.clone_into(&mut self.bind.process_name);
+            self.bind.providers = providers;
         }
-        if let Some(resolved) = self
+        if let Some(resolved) = packages
             .packages
-            .as_ref()
-            .and_then(|packages| packages.packages.first())
+            .first()
             .and_then(|installed| installed.libraries.as_ref())
             .map(|libraries| libraries.resolved())
             .filter(|resolved| !resolved.is_empty())

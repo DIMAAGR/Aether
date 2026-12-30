@@ -1,5 +1,7 @@
 # AET-248 · Supervisão, eventos e IPC de sessão
 
+30/12 · [R248-LPR1](../docs/research/reconstrucao/core_onda2.md#reserva-e-processo-de-lançamento) seleciona o processo antes da projeção de bibliotecas. A recusa interrompe o lançamento. Sem opção configurável nova.
+
 30/12 · [R248-CAR1](../docs/research/reconstrucao/core_onda2.md#confirmação-do-processo-adicional). O processo só é liberado após confirmação de posse pelo leitor Binder. Medir o intervalo companion.binder sob pressão.
 
 30/12 · [R248-ACH4](../docs/research/reconstrucao/core_onda2.md#ativação-de-artd). Falha ao instalar leitor revoga a geração oferecida. Reutilização da ocupada preservada.
