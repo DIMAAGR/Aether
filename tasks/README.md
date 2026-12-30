@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241/247 · [Mensagens de lançamento](../docs/research/reconstrucao/core_onda2.md#core-47-a-64--mensagens-de-lançamento) em core/contracts, três consumidores migrados. 16 testes Rust aprovados, um ignorado, 28 pilotos aprovados.
+
 AET-241/247 · [Bootstrap e broker](../docs/research/reconstrucao/core_onda2.md#core-39-a-46--bootstrap-e-broker) · quatro usos do leitor de digest, 6 testes Rust e 17 pilotos aprovados.
 
 AET-241 · [Lista de propriedades](../docs/research/reconstrucao/core_onda2.md#core-25-a-38--propriedades-de-sessão) · 4 testes Rust e 16 pilotos aprovados.

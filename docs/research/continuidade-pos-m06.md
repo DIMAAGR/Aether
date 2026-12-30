@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241/247 · [Core 47–64](reconstrucao/core_onda2.md#core-47-a-64--mensagens-de-lançamento) em `38a23f56`. Retomar 65 em gate_trace. Reconciliar à parte divergências de mapa e inventário legado.
+
 AET-241/247 · [Core 39–46](reconstrucao/core_onda2.md#core-39-a-46--bootstrap-e-broker) sobre `9a98bcfe`. Retomar 47, catalog::admit. Filas preservadas.
 
 AET-241 · [Core 25–38](reconstrucao/core_onda2.md#core-25-a-38--propriedades-de-sessão) em `649a7b6c`. Retomar 39, bootstrap. Preservar filas e separar o caminho direto da sessão gerenciada.

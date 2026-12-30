@@ -3,6 +3,7 @@
 
 use crate::core::constants::android::apk::ARM64_ABI;
 use crate::core::constants::units::MIB;
+use crate::core::contracts::launch;
 
 use super::*;
 
@@ -127,15 +128,7 @@ impl Entry {
     /// record alone, never from the adapter or the application.
     pub(super) fn identity(app: AdmittedApp) -> io::Result<Vec<u8>> {
         let (_, component) = Self::pins(app)?;
-        let mut frames = Vec::new();
-        for name in [app.package(), component] {
-            if name.is_empty() || name.len() > 255 || !name.is_ascii() {
-                return Err(DENIED.into());
-            }
-            frames.extend_from_slice(&(name.len() as u16).to_be_bytes());
-            frames.extend_from_slice(name.as_bytes());
-        }
-        Ok(frames)
+        launch::identity(app.package(), component)
     }
 
     fn pinned(app: AdmittedApp, owner: [u8; 16]) -> io::Result<Self> {
@@ -285,16 +278,14 @@ impl Entry {
         Ok(receiver)
     }
 
-    pub(super) fn send(self, channel: &mut UnixStream) -> io::Result<()> {
-        let record = format!(
-            "{} {} {} {}",
+    pub(super) fn send(self, channel: &mut impl Write) -> io::Result<()> {
+        let frame = launch::catalog(
             self.app.digest(),
             self.signer,
             self.app.package(),
-            self.component
-        );
-        channel.write_all(&(record.len() as u16).to_be_bytes())?;
-        channel.write_all(record.as_bytes())
+            self.component,
+        )?;
+        channel.write_all(&frame)
     }
 }
 
@@ -419,6 +410,48 @@ mod tests {
         plain.manifest.processes = vec![":remote".into(), "org.example.worker".into()];
         plain.native.clear();
         assert_eq!(admit(app, &plain), Ok(()));
+    }
+
+    #[test]
+    fn catalog_writes_one_complete_frame_and_handles_short_writes() -> io::Result<()> {
+        struct Sink {
+            bytes: Vec<u8>,
+            limit: usize,
+            calls: usize,
+        }
+        impl Write for Sink {
+            fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+                self.calls += 1;
+                let len = data.len().min(self.limit);
+                self.bytes.extend_from_slice(&data[..len]);
+                Ok(len)
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        for app in AdmittedApp::all() {
+            let entry = Entry::pinned(app, [0; 16])?;
+            let expected = format!(
+                "{} {} {} {}",
+                app.digest(),
+                app.signer(),
+                app.package(),
+                app.launcher()
+            );
+            for limit in [usize::MAX, 3] {
+                let mut sink = Sink {
+                    bytes: Vec::new(),
+                    limit,
+                    calls: 0,
+                };
+                entry.send(&mut sink)?;
+                assert_eq!(&sink.bytes[..2], &(expected.len() as u16).to_be_bytes());
+                assert_eq!(&sink.bytes[2..], expected.as_bytes());
+                assert_eq!(sink.calls, sink.bytes.len().div_ceil(limit));
+            }
+        }
+        Ok(())
     }
 
     #[test]

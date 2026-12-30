@@ -310,16 +310,8 @@ impl Client {
         drop(command);
         let mut input = child.0.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
         if step != Step::Install && !native {
-            if component.is_empty()
-                || component.len() > 512
-                || !component.is_ascii()
-                || component.contains('\0')
-            {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-            let mut frame = (component.len() as u16).to_be_bytes().to_vec();
-            frame.extend_from_slice(component.as_bytes());
-            frame.push(if step == Step::Prepare { 2 } else { 1 });
+            let selector = if step == Step::Prepare { 2 } else { 1 };
+            let frame = crate::core::contracts::launch::installer(component, selector)?;
             input.write_all(&frame)?;
         }
         let pid = child.0.id();

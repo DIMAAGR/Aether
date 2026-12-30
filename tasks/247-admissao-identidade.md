@@ -1,5 +1,9 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+[Contrato de mensagens](../docs/research/reconstrucao/core_onda2.md#core-47-a-64--mensagens-de-lançamento) · identidade, cliente do instalador e registro de catálogo usam a mesma codificação de comprimento.
+
+Plano Core 47–64 · Reunir o formato de mensagens de lançamento do catálogo, HeadlessServer e instalador em core/contracts/launch. Manter admissão, seleção de fase, limites de 255 e 512 bytes e erros nos pontos adequados. Comparar bytes, limites, rejeição antes de escrever e número de chamadas a Write. Reverter codificador e consumidores juntos em caso de desvio.
+
 [Leitura de identidade](../docs/research/reconstrucao/core_onda2.md#core-39-a-46--bootstrap-e-broker) · texto hexadecimal de largura fixa em quatro pontos, sem mudança na autoridade de admissão.
 
 Plano de revisita Core 39–46 · Consolidar decodificação textual de 32 bytes em shared/algorithms/digest, usada pelo lançamento e pela descoberta de vizinhos. Preservar verificação de identidade e recibos no Android. Exercitar caixa mista, comprimento, caracteres inválidos, dados não ASCII e controles do broker. Reverter leitores juntos se houver divergência.

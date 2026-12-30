@@ -10,6 +10,7 @@ src/core/app/activity/session_broker.rs	AET-165	Composição do broker de sessã
 src/core/app/activity/visual/next_profile.rs	AET-245	Reserva de captura de abertura interativa instalada
 src/core/app/activity/visual/profiling.rs	AET-245	Abertura e vínculo da sessão ao pedido de captura
 src/core/app/profile.rs	AET-245	Composição de reserva, relógio e destino de medição
+src/core/contracts/launch.rs	AET-247	Enquadramento das mensagens privadas de identidade, instalação e catálogo de lançamento
 src/core/contracts/profile_storage.rs	AET-245	Nomes privados de artefatos de perfil por geração
 src/core/services/telemetry/session.rs	AET-244	Limites, dreno e finalização da coleta
 src/interfaces/cli/profile/next.rs	AET-245	Adaptador CLI de arm, status e cancel

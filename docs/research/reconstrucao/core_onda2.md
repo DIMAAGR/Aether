@@ -1,5 +1,39 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Core 47 a 64 · Mensagens de lançamento
+
+Base `38a23f56`. Fluxos pelo grafo e fonte. Frequências inferidas salvo contagem de Write em teste.
+
+|Linha|Método|Decisão|
+|---|---|---|
+|47|admit|Checar digest, pacote, versão e SDK antes do perfil. Manter valores textuais exatos e primeira recusa.|
+|48|visual_profile|Reuso de check_visual sem pin de launcher em static_profile e from_inventory_for.|
+|49|check_visual|Respeitar primeira declaração, alias, processos e ABI. Não reordenar recusas.|
+|50|same_record|Comparar esquema, proprietário e sufixo integral. Somente dispositivo numérico pode variar por remontagem.|
+|51|fields|Dois splitn emprestados por comparação preservam sufixo e newline.|
+|52|names|Sondagem de seleção em instalação externa, sem autoridade de admissão. Leitura limitada a 512 bytes.|
+|53|pins|Par de referências do registro para bind, launch_client e Entry.|
+|54|identity|Dois nomes por sessão gerenciada, um buffer dimensionado pelo contrato.|
+|55|pinned|Associar owner ao registro uma vez por criação de Entry.|
+|56|inspect|Inspecionar APK e validar manifesto quando necessário. Manter digest antes de analisar na instalação.|
+|57|record_for|Reconstruir a linha canônica pelo perfil, dispositivo e inode observados. record auxiliar de teste não amplia o denominador.|
+|58|resolve|Calcular digest se o chamador não o forneceu.|
+|59|resolve_with_digest|Reusar digest pré-verificado no fluxo de abertura.|
+|60|recorded|Leitura administrativa sem bytes nem migração.|
+|61|resolve_record|Validar identidade dos dois descritores e sistema de arquivos antes da leitura. Só publicar após ausência e inspeção válida.|
+|62|preparation|Criar setup vinculado e entregar uma mensagem por canal privado.|
+|63|installation|Abrir cópia regular limitada sem seguir links. Verificar digest, inspecionar e só então enviar sem proprietário de volume.|
+|64|send|Uma mensagem por entrega de instalação, preparação ou preview. write_all mantém retomada parcial.|
+
+- Revisão de 18 posições originais sem somar revisitas.
+- Otimização de duas chamadas a Write para uma quando o escritor aceita o registro inteiro. Sem inferir syscalls, latência de boot ou RSS.
+- Duplicação eliminada nas três codificações de tamanho big-endian. Comprimento total do registro verificado antes de escrever.
+- Arquitetura em `src/core/contracts/launch.rs` com dependência exclusiva de std. Seleção de fase, canais, admissão e ciclo do filho ficam em app. Sem sétima divisão.
+- QGK sem alteração. Sem nova opção de Settings. Sem concorrência sobre o mesmo fluxo ordenado.
+- Migração de Entry::identity, Entry::send e Client::serve. Adaptadores preservam dois nomes de até 255 bytes, componente de até 512 seguido do seletor e registro com quatro campos.
+- Instrumentação em teste com escritor completo e limitado a três bytes. Sem evento adicional.
+- Validação focal macOS. Contrato isolado `Nlj02s0c` → `9L5YfwH9`. Contagem antiga 2 em `1KQlDQiG`, verde `WYjUP2F7` com 16 aprovados e um ignorado por APKs assinados. `nvcLdnVW` 28 testes dos pilotos. rustfmt `w6GD8QZ1`, consumidores `CgAkSdz3`. Inventário legado `zjiOb2VZ` aponta 17 caminhos fora deste recorte. Mapa `9xk2MfVm` → `coiCoMSW` reconhece o contrato, mantém 86 sem vínculo, uma linha parcial e uma ausente. Integração e M00 pendentes.
+
 ## Core 39 a 46 · Bootstrap e broker
 
 Base `9a98bcfe`. Frequência pelo fluxo, sem amostragem dinâmica.
