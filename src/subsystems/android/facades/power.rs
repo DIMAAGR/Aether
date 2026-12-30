@@ -68,7 +68,9 @@ fn acquire(allowed: bool, package: &str, request: &mut Reader<'_>) -> Result<(),
     if !allowed {
         return Err(security("Neither user nor process has WAKE_LOCK."));
     }
-    eprintln!("power: wake lock accepted, the host may still sleep");
+    note(format_args!(
+        "power: wake lock accepted, the host may still sleep"
+    ));
     Ok(())
 }
 

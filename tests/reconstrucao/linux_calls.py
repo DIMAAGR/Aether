@@ -270,14 +270,14 @@ const SO_LINGER:u64=13;const SO_SNDBUF:u64=7;const SO_RCVBUF:u64=8;const SOCK_ST
 static FILES:Mutex<Table>=Mutex::new(Table);
 struct Table;
 impl Table{fn guest_uid(&self)->u32{10009}}
-fn endpoint(fd:i32)->Result<(),i64>{if fd==7{Ok(())}else{Err(-9)}}
-fn app_network()->Option<()>{(FAIL.load(Relaxed)!=98).then_some(())}
+enum Route{Inet((inet::Socket,bool)),Packets((packets::Socket,())),Stream((),bool)}
+fn route(_:&Table,fd:i32)->Result<Route,i64>{match fd{3=>Ok(Route::Inet((inet::Socket,true))),7=>Ok(Route::Stream((),true)),_=>Err(-9)}}
+fn app_network_of(_:&Table)->Option<()>{(FAIL.load(Relaxed)!=98).then_some(())}
 mod process{pub fn pid()->i32{456}}
 mod packets{
     pub const SOCK_SEQPACKET:u64=5;
     pub struct Socket;
     impl Socket{pub fn buffer(&self,_:bool)->u32{0}}
-    pub fn find(_:i32)->Option<(Socket,())>{None}
 }
 fn read_guest(s:&Space,a:usize,b:&mut [u8])->Result<bool,Pending>{Ok(s.accessible(a,b.len(),false)?&&copy::read(a,b))}
 fn write_guest(s:&Space,a:usize,b:&[u8])->Result<bool,Pending>{
@@ -286,7 +286,8 @@ fn write_guest(s:&Space,a:usize,b:&[u8])->Result<bool,Pending>{
 }
 mod inet{
     use super::*;
-    pub fn get_option(a:[u64;6])->Option<Result<i64,Pending>>{(a[0]==3).then_some(Ok(19))}
+    pub struct Socket;
+    pub fn get_option(_:&Socket,_:[u64;6])->Result<i64,Pending>{Ok(19)}
 """ + "pub(super) " + function(src("sockets/inet/mod"),"write_sized") + r"""
 }
 fn main(){

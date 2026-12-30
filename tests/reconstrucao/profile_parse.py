@@ -2,6 +2,7 @@
 import json
 import unittest
 
+from .cli_language import display
 from .selecao import ROOT, pilot
 
 CLI = ROOT / "src/interfaces/cli"
@@ -59,7 +60,7 @@ fn invoke(raw_args:Vec<String>)->ExitCode {
 }
 """).replace('#[cfg(feature = "keystore")]', '')
     paths = [json.dumps(str(CLI / path)) for path in ("natural/mod.rs", "profile/options.rs")]
-    pilot("""
+    pilot("extern crate self as aether;\n" + display() + """
 use std::sync::atomic::{AtomicUsize,Ordering::Relaxed};
 static SCANS:AtomicUsize=AtomicUsize::new(0);
 static TOKENS:AtomicUsize=AtomicUsize::new(0);

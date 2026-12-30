@@ -91,18 +91,18 @@ impl Service for Policy<'_> {
                     // Manager only on its authenticated systemReady notice.
                     if self.audio_manager.is_none() {
                         let held = self.service.lookup("audio").map_err(|e| {
-                            eprintln!("audio: AudioManager lookup failed: {e}");
+                            note(format_args!("audio: AudioManager lookup failed: {e}"));
                             EX_ILLEGAL_STATE
                         })?;
                         self.audio_manager = Some(held);
-                        eprintln!("audio: AudioManager held");
+                        note(format_args!("audio: AudioManager held"));
                     }
                 }
                 Notice::Absolute(device, enabled, group) => {
-                    eprintln!(
+                    note(format_args!(
                         "audio: absolute kind={} enabled={enabled} group={group}",
                         device.0
-                    );
+                    ));
                     if enabled {
                         self.absolute_drivers.insert(device, group);
                     } else {
@@ -113,10 +113,10 @@ impl Service for Policy<'_> {
             Ok(())
         });
         if let Err(code) = result {
-            eprintln!(
+            note(format_args!(
                 "audio: rejected node={} code={} exception={code}",
                 call.node, call.code
-            );
+            ));
         }
     }
 
@@ -135,10 +135,10 @@ impl Service for Policy<'_> {
             match identity::answer(call, self.unique_ids.as_mut(), &mut self.clients) {
                 Ok(result) => reply = result,
                 Err(status) => {
-                    eprintln!(
+                    note(format_args!(
                         "audio: rejected identity code={} status={status}",
                         call.code
-                    );
+                    ));
                     self.status_error = true;
                     return Parcel::new(status.to_le_bytes().to_vec(), Vec::new());
                 }
@@ -151,10 +151,10 @@ impl Service for Policy<'_> {
             match self.child(call, &mut offsets) {
                 Ok(result) => reply = result,
                 Err(code) => {
-                    eprintln!(
+                    note(format_args!(
                         "audio: rejected node={} code={} exception={code}",
                         call.node, call.code
-                    );
+                    ));
                     reply.i32(code).string(descriptor).i32(0);
                 }
             }
@@ -164,7 +164,10 @@ impl Service for Policy<'_> {
                     reply.i32(0);
                 }
                 Err(status) => {
-                    eprintln!("audio: rejected code={} status={status}", call.code);
+                    note(format_args!(
+                        "audio: rejected code={} status={status}",
+                        call.code
+                    ));
                     self.status_error = true;
                     return Parcel::new(status.to_le_bytes().to_vec(), Vec::new());
                 }
@@ -180,10 +183,10 @@ impl Service for Policy<'_> {
                 _ => match self.transact(call) {
                     Ok(result) => reply = result,
                     Err(code) => {
-                        eprintln!(
+                        note(format_args!(
                             "audio: rejected node={} code={} exception={code}",
                             call.node, call.code
-                        );
+                        ));
                         let message = if code == EX_ILLEGAL_ARGUMENT {
                             ""
                         } else {
@@ -230,25 +233,27 @@ impl Service for Policy<'_> {
         if self.capture_listener.map(u64::from) == Some(cookie) {
             self.capture_listener = None;
             self.failed |= self.service.forget(cookie as u32, cookie, true).is_err();
-            eprintln!("audio: capture listener released handle={cookie}");
+            note(format_args!(
+                "audio: capture listener released handle={cookie}"
+            ));
             return;
         }
         if self.dose.owner.is_some_and(|(_, h)| u64::from(h) == cookie) {
             self.dose.died(cookie as u32);
             self.failed |= self.service.forget(cookie as u32, cookie, true).is_err();
-            eprintln!("audio: dose released handle={cookie}");
+            note(format_args!("audio: dose released handle={cookie}"));
             return;
         }
         if remove_clients_by_handle(&mut self.clients, cookie) {
             if self.audio_manager.is_some() && !has_parameter_clients(&self.clients) {
                 self.audio_manager = None;
-                eprintln!("audio: AudioManager released");
+                note(format_args!("audio: AudioManager released"));
             }
             self.failed |= self.service.forget(cookie as u32, cookie, true).is_err();
-            eprintln!(
+            note(format_args!(
                 "audio: released handle={cookie} remaining={}",
                 self.clients.len()
-            );
+            ));
         }
     }
 }

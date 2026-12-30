@@ -1,4 +1,5 @@
 """Exercise CLI argument filtering in isolation. No benchmark or subprocess launch by the CLI."""
+import re
 import unittest
 
 from .selecao import ROOT, function, pilot
@@ -9,7 +10,9 @@ def check(cases):
     start = source.index("struct Launch<'a>")
     launch = source[start:source.index("\n}", start) + 2]
     launch = launch.replace("pub(super) ", "")
-    pilot(TYPES + launch + "\n" + function(source, "strip_bench_export")
+    rules = (ROOT / "src/interfaces/cli/natural/validation.rs").read_text()
+    hold, = re.findall(r"^pub\(crate\) (const HOLD_SECONDS: .*;)$", rules, re.M)
+    pilot(TYPES + "use std::ops::RangeInclusive;\n" + hold + "\n" + launch + "\n" + function(source, "strip_bench_export")
           + "\n" + function(source, "parse_launch").replace("pub(super) ", "") + VERIFY + "\nfn main(){\n" + cases + "\n}")
 
 

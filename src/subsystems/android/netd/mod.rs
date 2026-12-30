@@ -19,6 +19,7 @@ pub(crate) use apps::{Network, Wanted};
 use super::binder::{
     Domain, FixturePrincipal, Parcel,
     host_service::{Call, HostClient, HostService, Service, Stability},
+    refusal,
     wire::{Reader, Writer},
 };
 use crate::subsystems::guest_abi::network::ip_available;
@@ -49,7 +50,7 @@ pub fn serve(channel: UnixStream, dns: bool) -> io::Result<()> {
         match resolver::Resolver::publish(&service) {
             Ok(node) => Some(node),
             Err(e) => {
-                eprintln!("dnsresolver: registration failed: {e}");
+                refusal::note(format_args!("dnsresolver: registration failed: {e}"));
                 None
             }
         }
@@ -88,13 +89,13 @@ pub fn visible(channel: UnixStream, principal: FixturePrincipal) -> io::Result<b
         if !generation.is_err_and(|e| e.kind() == expected) {
             return Err(io::Error::other("unexpected private netd admission"));
         }
-        eprintln!("netd control: {expected:?}");
+        refusal::note(format_args!("netd control: {expected:?}"));
         return Ok(false);
     };
     if !matches!(principal, FixturePrincipal::SystemServer) || generation? == 0 {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    eprintln!("netd control: active");
+    refusal::note(format_args!("netd control: active"));
     let mut reader = Reader::new(&reply);
     if reader.string()? != DESCRIPTOR || !reader.is_empty() {
         return Err(io::ErrorKind::InvalidData.into());
@@ -186,7 +187,9 @@ fn confirm_initial_firewall(call: &Call<'_>) -> Result<(), i32> {
     if mode != 1 || ip_available() {
         return Err(EX_UNSUPPORTED_OPERATION);
     }
-    eprintln!("netd: initial denylist unchanged, no IP grants");
+    refusal::note(format_args!(
+        "netd: initial denylist unchanged, no IP grants"
+    ));
     Ok(())
 }
 
@@ -204,10 +207,19 @@ impl Reporter<'_> {
                 .watch(handle, u64::from(handle))
                 .map_err(|_| EX_ILLEGAL_STATE)?;
             self.listeners.insert(handle);
-            eprintln!("netd: watching listener {handle}");
+            refusal::note(format_args!("netd: watching listener {handle}"));
         }
         Ok(())
     }
+}
+
+fn reject(reply: &mut Writer, code: u32, exception: i32) {
+    refusal::reject(
+        reply,
+        "INetd",
+        exception,
+        format_args!("netd: rejected code={code} exception={exception}"),
+    );
 }
 
 impl Service for Reporter<'_> {
@@ -223,10 +235,7 @@ impl Service for Reporter<'_> {
             }
             TETHER_GET_STATS => match tether_stats(call) {
                 Ok(bytes) => return Parcel::new(bytes, Vec::new()),
-                Err(exception) => {
-                    eprintln!("netd: rejected code={} exception={exception}", call.code);
-                    reply.i32(exception).string("INetd").i32(0);
-                }
+                Err(exception) => reject(&mut reply, call.code, exception),
             },
             BANDWIDTH_SET_GLOBAL_ALERT => match global_alert(call) {
                 Ok((errno, message)) => {
@@ -237,21 +246,15 @@ impl Service for Reporter<'_> {
                         .string(message)
                         .i32(0)
                         .i32(errno);
-                    eprintln!("netd: global alert unavailable errno={errno}");
+                    refusal::note(format_args!("netd: global alert unavailable errno={errno}"));
                 }
-                Err(exception) => {
-                    eprintln!("netd: rejected code={} exception={exception}", call.code);
-                    reply.i32(exception).string("INetd").i32(0);
-                }
+                Err(exception) => reject(&mut reply, call.code, exception),
             },
             _ => match self.update(call) {
                 Ok(()) => {
                     reply.i32(0);
                 }
-                Err(exception) => {
-                    eprintln!("netd: rejected code={} exception={exception}", call.code);
-                    reply.i32(exception).string("INetd").i32(0);
-                }
+                Err(exception) => reject(&mut reply, call.code, exception),
             },
         }
         Parcel::new(reply.bytes, Vec::new())
@@ -270,10 +273,10 @@ impl Service for Reporter<'_> {
             && self.listeners.remove(&handle)
         {
             self.failed = self.service.forget(handle, cookie, true).is_err();
-            eprintln!(
+            refusal::note(format_args!(
                 "netd: listener {handle} died, remaining {}",
                 self.listeners.len()
-            );
+            ));
         }
     }
 }

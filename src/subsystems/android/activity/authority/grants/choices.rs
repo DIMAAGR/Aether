@@ -298,7 +298,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             // The settings of r1 end without a result.
             Some(request) => self.deliver(token, request, 0, None),
             None if self.state == State::Resumed && self.token() == token => {
-                self.schedule(&[Item::NoResults { token }])
+                self.schedule([Item::NoResults { token }])
             }
             None => Ok(()),
         };

@@ -17,7 +17,7 @@ impl<A: App> Facades<'_, A> {
     /// A saved token. One that cannot be read is asked for again.
     pub(crate) fn account_token(&mut self, key: &(String, String), kind: &str) -> Option<String> {
         self.accounts.token(key, kind).unwrap_or_else(|error| {
-            eprintln!("accounts: {error}");
+            note(format_args!("accounts: {error}"));
             None
         })
     }
@@ -35,7 +35,7 @@ impl<A: App> Facades<'_, A> {
             Ok(records) => (records.get(key))
                 .is_some_and(|record| record.token_grants.contains(&grant)),
             Err(error) => {
-                eprintln!("accounts: {error}");
+                note(format_args!("accounts: {error}"));
                 false
             }
         }
@@ -183,7 +183,7 @@ impl<A: App> Facades<'_, A> {
     /// Notice what another session changed.
     pub(crate) fn refresh_accounts(&mut self) {
         if let Err(error) = self.accounts.read() {
-            eprintln!("accounts: {error}");
+            note(format_args!("accounts: {error}"));
         }
     }
 

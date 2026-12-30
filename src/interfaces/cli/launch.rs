@@ -1,4 +1,5 @@
 //! Keep the translated argument list and its provenance together until dispatch.
+use super::natural::validation::{HOLD_SECONDS, PACKAGE_SOURCES};
 use super::{bench, exit, installer, profile, release, usage_error};
 
 pub(super) fn visual(action: &str, args: &[String], entry: std::io::Result<i64>, translated: bool) -> i32 {
@@ -284,7 +285,7 @@ pub(super) fn parse_launch(mut args: &[String]) -> Option<Launch<'_>> {
                 args = rest
             }
             [flag, value, rest @ ..] if flag == "--hold" && hold == 0 => {
-                hold = value.parse().ok().filter(|n| (1..=300).contains(n))?;
+                hold = value.parse().ok().filter(|n| HOLD_SECONDS.contains(n))?;
                 args = rest
             }
             [value, rest @ ..] if !value.starts_with('-') && target.is_none() => {
@@ -385,7 +386,7 @@ pub(super) fn parse_install_options(args: &[String]) -> Option<(&str, aether::ac
             }
             "--package-source" => {
                 let v: i32 = iter.next()?.parse().ok()?;
-                if !(0..=5).contains(&v) || package_source.replace(v).is_some() {
+                if !PACKAGE_SOURCES.contains(&v) || package_source.replace(v).is_some() {
                     return None;
                 }
             }

@@ -171,19 +171,7 @@ pub(super) fn write_slice<'a, T: 'a>(
     items: impl Iterator<Item = &'a T>,
     write: impl Fn(&T, &mut Writer),
 ) {
-    // Filtered channel lists have no count until the last live member.
-    let at = writer.bytes.len();
-    writer.i32(0);
-    let mut count = 0_i32;
-    for item in items {
-        if count == 0 {
-            writer.string(class);
-        }
-        writer.i32(1);
-        write(item, writer);
-        count += 1;
-    }
-    writer.bytes[at..at + 4].copy_from_slice(&count.to_le_bytes());
+    writer.slice(class, items, |writer, item| write(item, writer));
 }
 
 fn read_slice<T>(

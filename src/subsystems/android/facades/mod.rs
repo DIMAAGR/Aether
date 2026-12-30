@@ -84,6 +84,7 @@ use super::{
     binder::{
         Parcel, STATUS_CODE, bundle,
         host_service::{Call, push_binder},
+        refusal::note,
         wire::{Reader, Writer},
     },
     settings::SettingsAuthority,

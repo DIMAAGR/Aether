@@ -236,7 +236,7 @@ impl Descriptors {
     ) -> Result<Option<i64>, super::super::Pending> {
         let mut ends = [None, None];
         for (end, path) in ends.iter_mut().zip([old, new]) {
-            if self.volume_status(path)?.is_some() {
+            if self.on_volume(path)? {
                 continue;
             }
             if !self.unowned(path) {

@@ -10,7 +10,25 @@ use crate::android::package::manifest::EXPORTED;
 const FOREGROUND_SERVICE_TYPE: AndroidAttr = attr("foregroundServiceType", 0x0101_0599);
 const STOP_WITH_TASK: AndroidAttr = attr("stopWithTask", 0x0101_036a);
 pub(super) const DIRECT_BOOT_AWARE: AndroidAttr = attr("directBootAware", 0x0101_0505);
+const SINGLE_USER: AndroidAttr = attr("singleUser", 0x0101_03bf);
+/// `ServiceInfo.FLAG_STOP_WITH_TASK`.
 const FLAG_STOP_WITH_TASK: i32 = 1;
+/// The same bits in `ActivityInfo`, for a receiver, and in `ServiceInfo`.
+/// Only user 0 exists, so the first changes where nothing runs.
+const COMPONENT_FLAGS: [(AndroidAttr, i32); 2] = [
+    (SINGLE_USER, 0x4000_0000),
+    (VISIBLE_TO_INSTANT_APPS, 0x0010_0000),
+];
+
+fn component_flags(element: &Element<'_>) -> io::Result<i32> {
+    let mut flags = 0;
+    for (attribute, flag) in COMPONENT_FLAGS {
+        if element.bool(false, attribute)? {
+            flags |= flag;
+        }
+    }
+    Ok(flags)
+}
 
 fn declared<'a>(
     manifest: &Manifest,
@@ -64,6 +82,7 @@ pub(crate) fn receiver_info(
             PERMISSION,
             DIRECT_BOOT_AWARE,
             VISIBLE_TO_INSTANT_APPS,
+            SINGLE_USER,
             PROCESS,
         ],
     )?;
@@ -74,16 +93,11 @@ pub(crate) fn receiver_info(
         return Ok(None);
     }
     let (label_res, non_localized_label) = label(&receiver)?;
-    let receiver_flags = if receiver.bool(false, VISIBLE_TO_INSTANT_APPS)? {
-        0x0010_0000 // ActivityInfo.FLAG_VISIBLE_TO_INSTANT_APP
-    } else {
-        0
-    };
     Ok(Some(ActivityInfo {
         permission: receiver
             .string(PERMISSION)?
             .or_else(|| app.permission.clone()),
-        flags: receiver_flags,
+        flags: component_flags(&receiver)?,
         component: ComponentInfo {
             item: ItemInfo {
                 name: Some(class.to_owned()),
@@ -138,12 +152,12 @@ pub(crate) fn service_info(
             PERMISSION,
             DIRECT_BOOT_AWARE,
             VISIBLE_TO_INSTANT_APPS,
+            SINGLE_USER,
             FOREGROUND_SERVICE_TYPE,
             STOP_WITH_TASK,
             PROCESS,
         ],
     )?;
-    let _visible_to_instant_apps = service.bool(false, VISIBLE_TO_INSTANT_APPS)?;
     let enabled = service.bool(true, ENABLED)?;
     let direct_boot_aware = service.bool(false, DIRECT_BOOT_AWARE)?;
     let active = app.enabled && manifest.component_enabled(class, enabled);
@@ -155,11 +169,12 @@ pub(crate) fn service_info(
         permission: service
             .string(PERMISSION)?
             .or_else(|| app.permission.clone()),
-        flags: if service.bool(false, STOP_WITH_TASK)? {
-            FLAG_STOP_WITH_TASK
-        } else {
-            0
-        },
+        flags: component_flags(&service)?
+            | if service.bool(false, STOP_WITH_TASK)? {
+                FLAG_STOP_WITH_TASK
+            } else {
+                0
+            },
         foreground_service_type: service.int(0, FOREGROUND_SERVICE_TYPE)?,
         component: ComponentInfo {
             item: ItemInfo {

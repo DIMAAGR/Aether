@@ -56,6 +56,18 @@ pub(super) struct Event {
     pub(super) scroll: Option<[f32; 2]>,
 }
 
+/// `KeyEvent.FLAG_KEEP_TOUCH_MODE` for a key that writes, as an on-screen
+/// keyboard sends it. A letter that leaves the touch mode lets a button take
+/// the focus from the field on Enter, and the release of the key clicks it.
+/// Arrows, Tab, Page Up, Page Down, Home and End still leave it to move the
+/// focus.
+fn touch_mode_flag(key_code: i32) -> i32 {
+    if matches!(key_code, 19..=23 | 61 | 92 | 93 | 122 | 123) {
+        0
+    } else {
+        4
+    }
+}
 /// `KeyEvent.KEYCODE_CTRL_LEFT`.
 const CONTROL: u32 = 113;
 
@@ -110,7 +122,7 @@ impl Event {
                 origin,
                 action: i32::from(self.action - 4),
                 // InputDispatcher marks the first repeat as a long press.
-                flags: if self.repeat == 1 { 0x80 } else { 0 },
+                flags: if self.repeat == 1 { 0x80 } else { 0 } | touch_mode_flag(self.x as i32),
                 key_code: self.x as i32,
                 scan_code: 0,
                 meta_state,
@@ -267,7 +279,10 @@ mod tests {
             assert_eq!(key.origin.source, 0x101);
             assert_eq!(key.key_code, if scalar == 97 { 29 } else { 30 });
             assert_eq!(key.action, (action - 4) as i32);
+            assert_eq!(key.flags, 4, "a letter keeps the touch mode");
         }
+        // Enter and Space write; the arrows and Tab move the focus.
+        assert_eq!([66, 62, 19, 23, 61].map(touch_mode_flag), [4, 4, 0, 0, 0]);
         assert!(matches!(held,Keys::Local(keys) if keys.is_empty()));
         Ok(())
     }

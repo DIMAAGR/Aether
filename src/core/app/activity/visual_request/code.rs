@@ -334,7 +334,7 @@ impl InstalledCode {
         if [ce, de] != sealed {
             return Err(DENIED.into());
         }
-        crate::platforms::stages::timed("open.installd_receipt", || {
+        crate::platforms::stages::timed_result("open.installd_receipt", 0, || {
             witness.open(volume, self.app, ce, de)
         })?;
         self.verify_dispatch_target(root, volume, owner)?;

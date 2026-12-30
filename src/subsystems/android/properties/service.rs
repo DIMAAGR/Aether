@@ -3,6 +3,7 @@
 use super::{
     Area, Publisher, VALUE_CAPACITY, find_property, info::PropertyInfo, persistent::Persistent,
 };
+use crate::android::binder::refusal::note;
 use crate::platforms::unix_rights;
 #[cfg(test)]
 use std::net::Shutdown;
@@ -228,12 +229,12 @@ impl SessionAreas {
                     && let Some(store) = &mut self.persistent
                     && let Err(error) = store.set(name, value)
                 {
-                    eprintln!("property service: could not store {name}: {error}");
+                    note(format_args!("property service: could not store {name}: {error}"));
                 }
                 status
             }
             Err(error) => {
-                eprintln!("property service: {name}: {error}");
+                note(format_args!("property service: {name}: {error}"));
                 SET_FAILED
             }
         }
@@ -265,7 +266,7 @@ impl SessionAreas {
         {
             Ok(status) => status,
             Err(error) => {
-                eprintln!("property service: {POWER_CONTROL}: {error}");
+                note(format_args!("property service: {POWER_CONTROL}: {error}"));
                 SET_FAILED
             }
         }

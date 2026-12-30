@@ -6,7 +6,7 @@
 //! The codec list it gives out is empty. A null list would make the client
 //! list the codecs in its own process, and r1 `Codec2Client` aborts there
 //! without a hardware service manager.
-use super::{Call, Domain, HostService, Parcel, Reader, Stability, UnixStream, Writer, io};
+use super::{Call, Domain, HostService, Parcel, Reader, Stability, UnixStream, Writer, io, note};
 use crate::android::binder::{
     FixturePrincipal, STATUS_CODE, host_service, host_service::push_binder,
 };
@@ -74,7 +74,10 @@ impl host_service::Service for Silent {
             }
             DISCONNECT => {}
             code => {
-                eprintln!("media: no output, node={} code={code}", call.node);
+                note(format_args!(
+                    "media: no output, node={} code={code}",
+                    call.node
+                ));
                 reply.i32(UNKNOWN_ERROR);
             }
         }

@@ -130,14 +130,9 @@ impl Supervisor {
             .env("AETHER_TEST_SESSION_PROPERTIES", self.logs.join("session"))
             .env("AETHER_TEST_ARTD_DATA", self.store.join("data"))
             .env("AETHER_TEST_TETHERING_APEX", "1")
-            .env("AETHER_TEST_ROLE_APEX", self.logs.join("role-apex.tsv"))
-            // env_clear removes the Darwin temporary directory hint. Use the
-            // same canonical directory the Core resolved for this profile.
-            .env(
-                "TMPDIR",
-                crate::platforms::memory::file::temporary_directory()?,
-            )
-            .env(super::super::app_worker::CONFINEMENT, profile.text())
+            .env("AETHER_TEST_ROLE_APEX", self.logs.join("role-apex.tsv"));
+        app_worker::confine(&mut command, &profile)?;
+        command
             .stdin(Stdio::piped())
             .stdout(log(&self.logs, &format!("{name}.stdout"))?)
             .stderr(log(&self.logs, &format!("{name}.stderr"))?);

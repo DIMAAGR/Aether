@@ -58,11 +58,25 @@ impl<A: App> ActivityAuthority<'_, A> {
         connection: Holder,
         flags: i64,
     ) -> Result<bool, Refusal> {
-        let auto_create = flags & BIND_AUTO_CREATE != 0;
-        let previous = self.services.live.len();
-        let Some(at) = self.retrieve(&intent)? else {
+        let Some(service) = self.service_info(&intent)? else {
+            eprintln!("services: no service of the app matches the Intent");
             return Ok(false);
         };
+        self.bind_resolved(intent, connection, flags, service)
+    }
+
+    /// Consume the resolution checked by this request. Deferred requests
+    /// still enter through bind_own when their process becomes ready.
+    pub(in super::super) fn bind_resolved(
+        &mut self,
+        intent: Intent,
+        connection: Holder,
+        flags: i64,
+        (class, info): (String, ServiceInfo),
+    ) -> Result<bool, Refusal> {
+        let auto_create = flags & BIND_AUTO_CREATE != 0;
+        let previous = self.services.live.len();
+        let at = self.service_record(class, info)?;
         if auto_create && let Err(reason) = self.reach_process(at) {
             eprintln!("services: {reason}");
             return Ok(false);

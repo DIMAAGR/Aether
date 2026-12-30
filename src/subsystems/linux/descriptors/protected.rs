@@ -276,13 +276,9 @@ impl Descriptors {
         if !(0..super::OPEN_FILES).contains(&minimum) {
             return Ok(-22);
         }
-        let mut next = minimum.max(3);
-        while self.opened.contains_key(&next) {
-            next += 1;
-        }
-        if next >= super::OPEN_FILES {
+        let Some(next) = self.next_fd_from(minimum.max(3)) else {
             return Ok(-super::EMFILE);
-        }
+        };
         self.publish_duplicate(next, copy);
         Ok(i64::from(next))
     }

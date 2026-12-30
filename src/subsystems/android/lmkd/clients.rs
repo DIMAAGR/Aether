@@ -8,6 +8,7 @@ use super::{
     Admitted, Client, Service,
     protocol::{self, BootStatus, Priority, Request},
 };
+use crate::android::binder::refusal::note;
 use crate::platforms::{packet_stream::PacketStream, unix_rights};
 use std::{
     io::{self, Read},
@@ -36,7 +37,9 @@ impl Service {
             Ok(connection) => connection,
             Err(error) => {
                 if error.kind() != io::ErrorKind::UnexpectedEof {
-                    eprintln!("lmkd: the session stopped sending clients: {error}");
+                    note(format_args!(
+                        "lmkd: the session stopped sending clients: {error}"
+                    ));
                 }
                 return false;
             }
@@ -47,13 +50,13 @@ impl Service {
         };
         if self.clients.len() == MAX_CLIENTS {
             // As upstream: the ActivityManager reconnects if it was one of them.
-            eprintln!("lmkd: too many clients, dropping all of them");
+            note(format_args!("lmkd: too many clients, dropping all of them"));
             while !self.clients.is_empty() {
                 self.drop_client(0);
             }
         }
         let pid = u32::from_le_bytes(pid);
-        eprintln!("lmkd: data connection established with {pid}");
+        note(format_args!("lmkd: data connection established with {pid}"));
         self.clients.push(Client {
             stream: Arc::new(stream),
             pid,
@@ -64,7 +67,10 @@ impl Service {
 
     pub(super) fn drop_client(&mut self, index: usize) {
         let client = self.clients.remove(index);
-        eprintln!("lmkd: data connection dropped with {}", client.pid);
+        note(format_args!(
+            "lmkd: data connection dropped with {}",
+            client.pid
+        ));
         self.shared().registry.release_claims(client.pid);
     }
 
@@ -78,11 +84,11 @@ impl Service {
             Ok(None) => return self.drop_client(index),
             Err(error) => {
                 #[cfg(feature = "runner-diagnostics")]
-                eprintln!(
+                note(format_args!(
                     "lmkd: receive error from {pid}: kind={:?} errno={:?}",
                     error.kind(),
                     error.raw_os_error()
-                );
+                ));
                 #[cfg(not(feature = "runner-diagnostics"))]
                 let _ = error;
                 return self.drop_client(index);
@@ -104,7 +110,9 @@ impl Service {
             }
             Request::Remove(process) => {
                 if self.shared().registry.remove(process, pid).is_err() {
-                    eprintln!("lmkd: {pid} cannot remove {process}, registered by another client");
+                    note(format_args!(
+                        "lmkd: {pid} cannot remove {process}, registered by another client"
+                    ));
                 }
             }
             Request::Purge => self.shared().registry.purge(pid),
@@ -119,7 +127,9 @@ impl Service {
             }
             Request::StartMonitoring => {
                 if !self.monitoring && !self.booted() {
-                    eprintln!("lmkd: the monitors cannot start before the boot ends");
+                    note(format_args!(
+                        "lmkd: the monitors cannot start before the boot ends"
+                    ));
                 } else {
                     self.monitoring = true;
                 }
@@ -141,7 +151,10 @@ impl Service {
     pub(super) fn reply(&mut self, index: usize, packet: &[u8]) {
         // A client that does not read cannot hold the service.
         if let Err(error) = self.clients[index].stream.send(packet) {
-            eprintln!("lmkd: dropping client {}: {error}", self.clients[index].pid);
+            note(format_args!(
+                "lmkd: dropping client {}: {error}",
+                self.clients[index].pid
+            ));
             self.drop_client(index);
         }
     }
@@ -149,19 +162,24 @@ impl Service {
     fn prioritize(&mut self, priority: Priority, client: u32) {
         let Priority { pid, uid, adj, .. } = priority;
         if !priority.is_valid() {
-            eprintln!("lmkd: invalid priority {priority:?}");
+            note(format_args!("lmkd: invalid priority {priority:?}"));
             return;
         }
         let known = self.shared().registry.update(pid, adj, client);
         match known {
             Some(Ok(())) => {}
             Some(Err(_)) => {
-                eprintln!("lmkd: {client} cannot change {pid}, registered by another client");
+                note(format_args!(
+                    "lmkd: {client} cannot change {pid}, registered by another client"
+                ));
             }
             // The lock is free while the authority answers.
             None => match self.domain.admit_process(pid) {
                 Ok(admitted) => {
-                    eprintln!("lmkd: registered '{}' ({pid}) at {adj}", admitted.name);
+                    note(format_args!(
+                        "lmkd: registered '{}' ({pid}) at {adj}",
+                        admitted.name
+                    ));
                     let process = Admitted {
                         identity: admitted.identity,
                         name: admitted.name,
@@ -171,7 +189,9 @@ impl Service {
                         .registry
                         .register(pid, uid, adj, client, process);
                 }
-                Err(error) => eprintln!("lmkd: {pid} is not a process of the session: {error}"),
+                Err(error) => note(format_args!(
+                    "lmkd: {pid} is not a process of the session: {error}"
+                )),
             },
         }
     }

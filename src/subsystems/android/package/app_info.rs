@@ -92,7 +92,7 @@ const GWP_ASAN_MODE: AndroidAttr = attr("gwpAsanMode", 0x0101_0616);
 const MEMTAG_MODE: AndroidAttr = attr("memtagMode", 0x0101_0624);
 const NATIVE_HEAP_ZERO_INIT: AndroidAttr = attr("nativeHeapZeroInitialized", 0x0101_0625);
 const RAW_EXTERNAL_STORAGE: AndroidAttr = attr("requestRawExternalStorageAccess", 0x0101_0645);
-const KNOWN_EMBEDDING_CERTS: AndroidAttr = attr("knownActivityEmbeddingCerts", 0x0101_066a);
+pub(super) const KNOWN_EMBEDDING_CERTS: AndroidAttr = attr("knownActivityEmbeddingCerts", 0x0101_066a);
 // <manifest>
 const VERSION_CODE: AndroidAttr = attr("versionCode", 0x0101_021b);
 const VERSION_CODE_MAJOR: AndroidAttr = attr("versionCodeMajor", 0x0101_0576);
@@ -279,6 +279,12 @@ pub(super) const ANSWERED_FLAGS: i64 = GET_META_DATA
     | 0x8000 // MATCH_DISABLED_UNTIL_USED_COMPONENTS
     | MATCH_DIRECT_BOOT_UNAWARE
     | MATCH_DIRECT_BOOT_AWARE
+    // MATCH_STATIC_SHARED_AND_SDK_LIBRARIES: adds packages of a kind that
+    // admission refuses, so there is none to add.
+    | 0x0400_0000
+    // MATCH_ARCHIVED_PACKAGES and MATCH_QUARANTINED_COMPONENTS: nothing here
+    // archives a package or puts it in quarantine.
+    | 3 << 32
     | 0x1000_0000; // MATCH_DIRECT_BOOT_AUTO
 
 /// `StorageManager.UUID_DEFAULT`, the internal volume:

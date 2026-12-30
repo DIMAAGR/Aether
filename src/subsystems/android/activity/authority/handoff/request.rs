@@ -630,12 +630,27 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         scope_affinity(&mut info, bind.info.uid);
         intent.component = Some((package, class));
-        let mut launch = Box::new(first.clone());
-        launch.info = info;
-        launch.intent = intent;
-        launch.referrer = Some(bind.package_name.clone());
-        launch.ident = first.ident.checked_add(1).ok_or_else(denied)?;
-        launch.proc_state = PROCESS_STATE_TOP;
+        // What opened the app stays out: its info, Intent and referrer are
+        // replaced, and only the session is the same.
+        let mut launch = Box::new(LaunchActivity {
+            token: first.token,
+            intent,
+            ident: first.ident.checked_add(1).ok_or_else(denied)?,
+            info,
+            config: first.config.clone(),
+            override_config: first.override_config.clone(),
+            device_id: first.device_id,
+            referrer: Some(bind.package_name.clone()),
+            proc_state: PROCESS_STATE_TOP,
+            forward: first.forward,
+            assist_token: first.assist_token,
+            activity_client_controller: first.activity_client_controller,
+            shareable_activity_token: first.shareable_activity_token,
+            launched_from_bubble: first.launched_from_bubble,
+            task_fragment_token: first.task_fragment_token,
+            initial_caller_info_access_token: first.initial_caller_info_access_token,
+            window: first.window.clone(),
+        });
         // `RootWindowContainer.FindTaskResult`: a document with the component
         // and the data of the one that opened the task is this same task.
         let same = |(root, first): &(String, Intent)| {

@@ -580,44 +580,42 @@ fn address_bytes(
     })
 }
 
-pub(super) fn connect(args: [u64; 6]) -> Option<Result<i64, Pending>> {
-    let [fd, address, len, ..] = args;
-    let (socket, waits) = find(fd)?;
-    let network = network()?;
-    Some(
-        address_bytes(address, len, &mut [0; ADDRESS_SIZE]).map(|bytes| {
-            match bytes.and_then(|bytes| socket.parse(bytes)) {
-                Ok(to) => socket.connect(&network, to, waits),
-                Err(errno) => errno,
-            }
-        }),
-    )
+pub(super) fn connect(
+    (socket, waits): &Found,
+    network: &Network,
+    args: [u64; 6],
+) -> Result<i64, Pending> {
+    let [_, address, len, ..] = args;
+    address_bytes(address, len, &mut [0; ADDRESS_SIZE]).map(|bytes| {
+        match bytes.and_then(|bytes| socket.parse(bytes)) {
+            Ok(to) => socket.connect(network, to, *waits),
+            Err(errno) => errno,
+        }
+    })
 }
 
 /// Inside the process. A connection to elsewhere leaves from a port that the
 /// Mac chooses, as behind any router.
-pub(super) fn bind(args: [u64; 6]) -> Option<Result<i64, Pending>> {
-    let [fd, address, len, ..] = args;
-    let (socket, _) = find(fd)?;
-    Some(
-        address_bytes(address, len, &mut [0; ADDRESS_SIZE]).map(|bytes| {
-            match bytes.and_then(|bytes| socket.parse(bytes)) {
-                // No multicast group of netlink is open to an app.
-                Ok(_) if socket.family == netlink::FAMILY => -EACCES,
-                Ok(Some(address)) => socket.bind(address),
-                Ok(None) if socket.family == AF_INET => socket.bind(socket.unspecified()),
-                Ok(None) => -EAFNOSUPPORT,
-                Err(errno) => errno,
-            }
-        }),
-    )
+pub(super) fn bind(socket: &Socket, args: [u64; 6]) -> Result<i64, Pending> {
+    let [_, address, len, ..] = args;
+    address_bytes(address, len, &mut [0; ADDRESS_SIZE]).map(|bytes| {
+        match bytes.and_then(|bytes| socket.parse(bytes)) {
+            // No multicast group of netlink is open to an app.
+            Ok(_) if socket.family == netlink::FAMILY => -EACCES,
+            Ok(Some(address)) => socket.bind(address),
+            Ok(None) if socket.family == AF_INET => socket.bind(socket.unspecified()),
+            Ok(None) => -EAFNOSUPPORT,
+            Err(errno) => errno,
+        }
+    })
 }
 
 pub(super) fn listen(args: [u64; 6]) -> i64 {
-    if let Some((socket, _)) = find(args[0]) {
+    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((socket, _)) = files.inet(args[0] as i32) {
+        drop(files);
         return socket.listen(args[1] as i32);
     }
-    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
     if files.unconnected_unix(args[0] as i32).is_some() {
         return -EINVAL; // It has no name.
     }
@@ -629,27 +627,26 @@ pub(super) fn listen(args: [u64; 6]) -> i64 {
 }
 
 /// `accept4` of a server of this process.
-pub(super) fn accept(args: [u64; 6]) -> Option<Result<i64, Pending>> {
-    let [fd, address, length, flags, ..] = args;
-    let (socket, waits) = find(fd)?;
+pub(super) fn accept((socket, waits): &Found, args: [u64; 6]) -> Result<i64, Pending> {
+    let [_, address, length, flags, ..] = args;
     if flags & !(SOCK_CLOEXEC | SOCK_NONBLOCK) != 0 {
-        return Some(Ok(-EINVAL));
+        return Ok(-EINVAL);
     }
     if !socket.stream {
-        return Some(Ok(-EOPNOTSUPP));
+        return Ok(-EOPNOTSUPP);
     }
     let (bound, timeout) = {
         let state = socket.state();
         (state.bound.clone(), state.receive_timeout)
     };
-    let arrival = match bound.ok_or(-EINVAL).and_then(|b| b.accept(waits, timeout)) {
+    let arrival = match bound.ok_or(-EINVAL).and_then(|b| b.accept(*waits, timeout)) {
         Ok(arrival) => arrival,
-        Err(errno) => return Some(Ok(errno)),
+        Err(errno) => return Ok(errno),
     };
     let (number, from) = match arrival {
         Arrival::Ip(host, from) => {
             let taken = Socket::new(socket.family, true);
-            let own = match bound_address(&socket) {
+            let own = match bound_address(socket) {
                 Some(own) => SocketAddr::new(from.ip(), own.port()),
                 None => from,
             };
@@ -671,9 +668,9 @@ pub(super) fn accept(args: [u64; 6]) -> Option<Result<i64, Pending>> {
         }
     };
     if number < 0 || address == 0 {
-        return Some(Ok(number));
+        return Ok(number);
     }
-    Some(write_sized(address, length, &from).map(|written| {
+    write_sized(address, length, &from).map(|written| {
         if written < 0 {
             let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
             let taken = files.unlink(number as i32);
@@ -682,7 +679,7 @@ pub(super) fn accept(args: [u64; 6]) -> Option<Result<i64, Pending>> {
             return written;
         }
         number
-    }))
+    })
 }
 
 fn bound_address(socket: &Socket) -> Option<SocketAddr> {
@@ -692,28 +689,27 @@ fn bound_address(socket: &Socket) -> Option<SocketAddr> {
     }
 }
 
-pub(super) fn shutdown(args: [u64; 6]) -> Option<Result<i64, Pending>> {
-    let (socket, _) = find(args[0])?;
+pub(super) fn shutdown(socket: &Socket, how: u64) -> i64 {
     if let Some(bound) = &socket.state().bound
         && bound.ready().is_some()
     {
-        if args[1] != 1 {
+        if how != 1 {
             bound.close();
         }
-        return Some(Ok(0));
+        return 0;
     }
-    let direction = match args[1] {
+    let direction = match how {
         0 => Shutdown::Read,
         1 => Shutdown::Write,
         2 => Shutdown::Both,
-        _ => return Some(Ok(-EINVAL)),
+        _ => return -EINVAL,
     };
-    Some(Ok(match socket.host() {
+    match socket.host() {
         None => -ENOTCONN,
         Some(host) => {
             inet::shutdown(host.as_fd(), direction).map_or_else(|error| -errno::of(&error), |()| 0)
         }
-    }))
+    }
 }
 
 /// `value` and its length, as the kernel fills an output that may be shorter.
@@ -740,29 +736,28 @@ pub(super) fn write_sized(output: u64, length: u64, value: &[u8]) -> Result<i64,
     )
 }
 
-pub(super) fn name(args: [u64; 6], peer: bool) -> Option<Result<i64, Pending>> {
-    let [fd, output, length, ..] = args;
-    let (socket, _) = find(fd)?;
+pub(super) fn name(socket: &Socket, args: [u64; 6], peer: bool) -> Result<i64, Pending> {
+    let [_, output, length, ..] = args;
     let address = {
         let state = socket.state();
         if peer {
             match state.peer.filter(|_| state.connected || state.connecting) {
                 Some(peer) => peer,
-                None => return Some(Ok(-ENOTCONN)),
+                None => return Ok(-ENOTCONN),
             }
         } else {
             if socket.family == netlink::FAMILY {
                 let mut bytes = [0; 12]; // sockaddr_nl
                 bytes[0] = netlink::FAMILY as u8;
                 drop(state);
-                return Some(write_sized(output, length, &bytes));
+                return write_sized(output, length, &bytes);
             }
             let bound = match state.bound.as_ref().map(|bound| &bound.place) {
                 Some(Place::Name(name)) => {
                     let mut bytes = (super::AF_UNIX as u16).to_le_bytes().to_vec();
                     bytes.extend_from_slice(name);
                     drop(state);
-                    return Some(write_sized(output, length, &bytes));
+                    return write_sized(output, length, &bytes);
                 }
                 Some(Place::Stream(address) | Place::Datagram(address)) => Some(*address),
                 None => None,
@@ -780,7 +775,7 @@ pub(super) fn name(args: [u64; 6], peer: bool) -> Option<Result<i64, Pending>> {
         }
     };
     let bytes = socket_address(&socket.seen(address));
-    Some(write_sized(output, length, &bytes))
+    write_sized(output, length, &bytes)
 }
 
 #[cfg(test)]

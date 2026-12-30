@@ -307,7 +307,8 @@ impl Owner{
     fn refresh_choices(&mut self){self.refreshes+=1;}
     fn source_answered(&mut self){self.source+=1;}
     fn hand_over(&mut self,_:&Path,_:Asked)->io::Result<Intent>{self.handed+=1;Ok(Intent)}
-    fn schedule(&mut self,items:&[Item])->Result<(),Refusal>{
+    fn schedule(&mut self,items:impl IntoIterator<Item=Item>)->Result<(),Refusal>{
+        let items=&Vec::from_iter(items)[..];
         let [Item::Result{token:Token::Node(1),result}]=items else{panic!()};
         self.sent.push(result.request);Ok(())
     }

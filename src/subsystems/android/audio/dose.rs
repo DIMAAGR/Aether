@@ -2,7 +2,7 @@
 //! An unlisted child Binder belongs to the audioserver and its callback owner.
 use super::{
     Call, EX_BAD_PARCELABLE, EX_ILLEGAL_STATE, EX_SECURITY, EX_UNSUPPORTED_OPERATION, Reader,
-    Writer, parameters, system_server,
+    Writer, note, parameters, system_server,
 };
 
 pub(super) const GET: u32 = 71;
@@ -87,7 +87,7 @@ impl Dose {
                 // setCsdEnabled updates the gate and pauses/resumes active MEL
                 // processors. There are none without an admitted output.
                 self.enabled = Some(enabled);
-                eprintln!("audio: dose enabled={enabled}");
+                note(format_args!("audio: dose enabled={enabled}"));
             }
             HAL_SUPPORTED if input.is_empty() => {
                 // isSoundDoseHalSupported requires both enabled CSD and a HAL.

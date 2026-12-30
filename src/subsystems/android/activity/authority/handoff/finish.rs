@@ -46,7 +46,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
             self.task.retired.push(token);
             let token = Token::Node(token);
-            if (self.schedule(&[Item::Destroy {
+            if (self.schedule([Item::Destroy {
                 token,
                 finished: true,
             }]))
@@ -271,7 +271,7 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     fn destroy_last(&mut self) -> Result<(), Refusal> {
         self.state = State::Destroying;
-        self.schedule(&[Item::Destroy {
+        self.schedule([Item::Destroy {
             token: self.token(),
             finished: true,
         }])
@@ -306,7 +306,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                     token: Token::Node(awake),
                 });
             }
-            self.schedule(&items)?;
+            self.schedule(items)?;
         }
         Ok(())
     }
@@ -424,8 +424,8 @@ impl<A: App> ActivityAuthority<'_, A> {
             forward: false,
             send_compat_fake_focus: false,
         });
-        self.schedule(&items)?;
-        self.schedule(&[Item::TopResumedChange {
+        self.schedule(items)?;
+        self.schedule([Item::TopResumedChange {
             token,
             on_top: true,
         }])?;
@@ -512,7 +512,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             *retiring = true;
             let token = Token::Node(*child);
             return self
-                .schedule(&[Item::Destroy {
+                .schedule([Item::Destroy {
                     token,
                     finished: true,
                 }])
@@ -521,7 +521,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         if matches!(self.handoff, Handoff::AwaitingResume) {
             self.handoff = Handoff::Retiring;
             return self
-                .schedule(&[Item::Destroy {
+                .schedule([Item::Destroy {
                     token: Token::Node(ACTIVITY_TOKEN),
                     finished: true,
                 }])
@@ -578,7 +578,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         {
             self.restore_caller(parent);
             return self
-                .schedule(&[Item::Destroy {
+                .schedule([Item::Destroy {
                     token: Token::Node(parent),
                     finished: true,
                 }])

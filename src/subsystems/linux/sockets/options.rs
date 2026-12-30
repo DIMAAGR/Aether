@@ -1,27 +1,30 @@
 //! Socket options for local and packet endpoints. IP descriptors are handled first.
 use super::{
-    AF_UNIX, EFAULT, EINVAL, FILES, Pending, SO_DOMAIN, SO_ERROR, SO_LINGER, SO_RCVBUF, SO_SNDBUF,
-    SO_TYPE, SOCK_STREAM, SOL_SOCKET, SPACE, endpoint, endpoints::app_network, inet, packets,
-    read_guest, transport_error, write_guest,
+    AF_UNIX, EFAULT, EINVAL, FILES, Pending, Route, SO_DOMAIN, SO_ERROR, SO_LINGER, SO_RCVBUF,
+    SO_SNDBUF, SO_TYPE, SOCK_STREAM, SOL_SOCKET, SPACE, endpoints::app_network_of, inet, packets,
+    read_guest, route, transport_error, write_guest,
 };
 use crate::subsystems::linux::process;
 
 pub(in crate::subsystems::linux) fn get_option(args: [u64; 6]) -> Result<i64, Pending> {
-    if let Some(result) = inet::get_option(args) {
-        return result;
-    }
     let [fd, level, option, output, length, ..] = args;
+    // The kind of the number and the identity told below are of one moment.
+    let (found, uid, app) = {
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        (
+            route(&files, fd as i32),
+            files.guest_uid(),
+            app_network_of(&files).is_some(),
+        )
+    };
+    if let Ok(Route::Inet((socket, _))) = &found {
+        return inet::get_option(socket, args);
+    }
     const SO_PEERCRED: u64 = 17;
-    if (level, option) == (SOL_SOCKET, SO_PEERCRED)
-        && app_network().is_some()
-        && endpoint(fd as i32).is_ok()
+    if (level, option) == (SOL_SOCKET, SO_PEERCRED) && app && matches!(found, Ok(Route::Stream(..)))
     {
         // The services of the system aside, both ends are of this process.
-        let uid = FILES
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .guest_uid()
-            .to_le_bytes();
+        let uid = uid.to_le_bytes();
         let mut bytes = [0; 12];
         bytes[..4].copy_from_slice(&(process::pid() as u32).to_le_bytes());
         bytes[4..8].copy_from_slice(&uid);
@@ -34,22 +37,23 @@ pub(in crate::subsystems::linux) fn get_option(args: [u64; 6]) -> Result<i64, Pe
             SO_DOMAIN | SO_TYPE | SO_ERROR | SO_LINGER | SO_SNDBUF | SO_RCVBUF
         )
     {
-        if app_network().is_some() {
+        if app {
             eprintln!("linux: getsockopt {level}/{option} of a local socket refused");
             return Ok(-92); // ENOPROTOOPT
         }
         return Err(Pending("getsockopt: opção fora do perfil"));
     }
     let mut value = SOCK_STREAM;
-    if let Some((stream, _)) = packets::find(fd as i32) {
-        value = packets::SOCK_SEQPACKET;
-        if matches!(option, SO_SNDBUF | SO_RCVBUF) {
-            value = stream.buffer(option == SO_SNDBUF) as u64;
+    match found {
+        Ok(Route::Packets((stream, _))) => {
+            value = packets::SOCK_SEQPACKET;
+            if matches!(option, SO_SNDBUF | SO_RCVBUF) {
+                value = stream.buffer(option == SO_SNDBUF) as u64;
+            }
         }
-    } else if let Err(errno) = endpoint(fd as i32) {
-        return Ok(errno);
-    } else if matches!(option, SO_SNDBUF | SO_RCVBUF) {
-        return Ok(-92); // ENOPROTOOPT
+        Err(errno) => return Ok(errno),
+        Ok(_) if matches!(option, SO_SNDBUF | SO_RCVBUF) => return Ok(-92), // ENOPROTOOPT
+        Ok(_) => {}
     }
     match option {
         SO_DOMAIN => value = AF_UNIX,
@@ -88,27 +92,21 @@ pub(in crate::subsystems::linux) fn get_option(args: [u64; 6]) -> Result<i64, Pe
 }
 
 pub(in crate::subsystems::linux) fn set_option(args: [u64; 6]) -> Result<i64, Pending> {
-    if let Some(result) = inet::set_option(args) {
-        return result;
-    }
     let [fd, level, option, value, length, ..] = args;
     const SO_RCVBUFFORCE: u64 = 33;
-    if level == SOL_SOCKET
-        && option == SO_RCVBUFFORCE
-        && FILES
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .uevent(fd as i32)
-            .is_some()
-    {
-        // No CAP_NET_ADMIN. r1 attempts this optimization before bind.
-        return Ok(-1); // EPERM
-    }
-    let Some((socket, _)) = packets::find(fd as i32) else {
-        return match endpoint(fd as i32) {
-            Err(errno) => Ok(errno),
-            Ok(_) => Ok(-92),
-        };
+    let found = {
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if (level, option) == (SOL_SOCKET, SO_RCVBUFFORCE) && files.uevent(fd as i32).is_some() {
+            // No CAP_NET_ADMIN. r1 attempts this optimization before bind.
+            return Ok(-1); // EPERM
+        }
+        route(&files, fd as i32)
+    };
+    let socket = match found {
+        Ok(Route::Inet((socket, _))) => return inet::set_option(&socket, args),
+        Ok(Route::Packets((socket, _))) => socket,
+        Ok(Route::Stream(..)) => return Ok(-92),
+        Err(errno) => return Ok(errno),
     };
     if level != SOL_SOCKET || !matches!(option, SO_SNDBUF | SO_RCVBUF) {
         return Ok(-92);

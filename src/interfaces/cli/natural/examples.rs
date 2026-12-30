@@ -40,6 +40,14 @@ Natural examples:
 Traditional equivalent:
   aether run <target> --profile [--focus <list>] [--deep] [--html|--json] [--out <path>]
 
+One opening of an installed app, measured by the Core (JSON on stdout):
+  aether run <target> --profile --profile-source core [--deep | --trace] [--profile-scope package] [--profile-min-duration <N>ns|us|ms|s] [--json] [--regime systemserver|hybrid|quickcore]
+
+  --trace                 Record each event, not only the totals of --deep
+  --profile-scope         The package being opened, which is the only scope
+  --profile-min-duration  List only what took at least this, and what encloses it
+  Any of these three selects the Core without --profile-source.
+
 Focuses:
   all, full, memory, cpu, startup, graphics, binder, qgk, thread, allocation, memory-mapping
 

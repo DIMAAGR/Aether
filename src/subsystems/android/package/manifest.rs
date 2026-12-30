@@ -241,6 +241,8 @@ pub(super) struct Declared {
     pub(super) queries: super::visibility::Queries,
     /// The themes in use that are translucent or floating.
     see_through: Vec<u32>,
+    /// `knownActivityEmbeddingCerts` that name a resource, and its strings.
+    pub(super) embedding_certs: Vec<(u32, Vec<String>)>,
     pub(super) unmodelled: Vec<String>,
 }
 
@@ -322,7 +324,12 @@ impl Declared {
 
     /// Themes of the package itself. One of the platform needs no table.
     fn own_themes(&self) -> Vec<u32> {
-        let mut themes: Vec<u32> = (self.explicit_activities.iter())
+        self.activity_references(super::app_info::THEME.id)
+    }
+
+    /// The resources that activities name in this attribute.
+    fn activity_references(&self, name: u32) -> Vec<u32> {
+        let mut named: Vec<u32> = (self.explicit_activities.iter())
             .chain(&self.aliases)
             .map(|(_, attributes)| attributes)
             .chain(&self.launcher)
@@ -330,14 +337,14 @@ impl Declared {
             .chain(&self.application)
             .filter_map(|attributes| {
                 attributes.iter().find_map(|attribute| match attribute.value {
-                    Value::Reference(id) if attribute.resource_id == Some(super::app_info::THEME.id) => Some(id),
+                    Value::Reference(id) if attribute.resource_id == Some(name) => Some(id),
                     _ => None,
                 })
             })
             .collect();
-        themes.sort_unstable();
-        themes.dedup();
-        themes
+        named.sort_unstable();
+        named.dedup();
+        named
     }
 
     /// Whether an Activity with `theme` leaves the one below on screen.
@@ -346,7 +353,9 @@ impl Declared {
     }
 
     pub(super) fn needs_resources(&mut self) -> bool {
-        self.has_component_references() || self.own_themes().iter().any(|id| id >> 24 != 1)
+        self.has_component_references()
+            || self.own_themes().iter().any(|id| id >> 24 != 1)
+            || !self.activity_references(super::app_info::KNOWN_EMBEDDING_CERTS.id).is_empty()
     }
 
     pub(super) fn has_component_references(&mut self) -> bool {
@@ -373,6 +382,9 @@ impl Declared {
     pub(super) fn resolve_components(&mut self, table: &[u8]) {
         self.see_through = self.own_themes();
         (self.see_through).retain(|&theme| super::theme::see_through(table, theme));
+        self.embedding_certs = (self.activity_references(super::app_info::KNOWN_EMBEDDING_CERTS.id).into_iter())
+            .filter_map(|id| Some((id, super::resource_table::strings(table, id)?)))
+            .collect();
         const TYPE_STRING: u8 = 0x03;
         const TYPE_FLOAT: u8 = 0x04;
         const TYPE_FIRST_INT: u8 = 0x10;

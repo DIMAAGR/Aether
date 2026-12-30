@@ -3,9 +3,7 @@ use super::*;
 
 pub(super) fn create(app: AdmittedApp, bytes: Vec<u8>, opening: Opening<'_>) -> io::Result<bool> {
     let root = workspace()?;
-    let mut nonce = [0; 16];
-    process::entropy(&mut nonce)?;
-    let dir = root.join(format!("temporary-{:032x}", u128::from_ne_bytes(nonce)));
+    let dir = root.join(format!("temporary-{:032x}", container::random()?));
     fs::DirBuilder::new().mode(0o700).create(&dir)?;
     let reservation = Rc::new(reserve(&dir)?);
     let result = create_admitted(app, bytes, opening, true, &dir, &reservation);
@@ -46,9 +44,7 @@ pub(super) fn prepare(
 }
 
 fn stage(parent: &File) -> io::Result<String> {
-    let mut nonce = [0; 16];
-    process::entropy(&mut nonce)?;
-    let name = format!(".prepare-{:032x}", u128::from_ne_bytes(nonce));
+    let name = format!(".prepare-{:032x}", container::random()?);
     private_files::make_directory(parent, name.as_bytes())?;
     Ok(name)
 }

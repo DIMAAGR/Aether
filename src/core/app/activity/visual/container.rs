@@ -242,7 +242,7 @@ fn install_received(
         verified = signature;
         let single_signer = verified
             .as_ref()
-            .filter(|s| s.signers.len() == 1 && s.lineage.is_empty())
+            .filter(|s| s.signers.len() == 1)
             .map(|s| s.signers[0].as_str());
         if admission_check::reserved_install_package_for(&name, single_signer) {
             return Err(io::Error::new(

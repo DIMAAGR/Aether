@@ -48,7 +48,7 @@ pub(super) fn validate_split_set(
             .map_err(|e| format!("Failed to read staged APK {name}: {e}"))?;
         let inventory = crate::android::package::inspect(&bytes)
             .map_err(|e| format!("Invalid APK {name}: {e}"))?;
-        let sig_signers = split_signers(&bytes, name)?;
+        let sig_signers = split_signers(&bytes, &inventory.sha256, name)?;
         let m = &inventory.manifest;
         match &m.split {
             None => {
@@ -101,16 +101,17 @@ pub(super) fn validate_split_set(
     Ok(crate::android::admission::set_digest(&base, splits))
 }
 
+/// `digest` is of these same bytes, from the inspection that just read them.
 #[cfg(feature = "keystore")]
-fn split_signers(bytes: &[u8], name: &str) -> Result<Vec<String>, String> {
-    let sig = crate::android::package::signature::verify_for_storage(bytes)
+fn split_signers(bytes: &[u8], digest: &str, name: &str) -> Result<Vec<String>, String> {
+    let sig = crate::android::package::signature::verify_for_storage_with_digest(bytes, digest)
         .map_err(|e| format!("Invalid signature in {name}: {e}"))?
         .ok_or_else(|| format!("Split APK {name} requires a v2/v3 signature"))?;
     Ok(sig.signers)
 }
 
 #[cfg(not(feature = "keystore"))]
-fn split_signers(_bytes: &[u8], name: &str) -> Result<Vec<String>, String> {
+fn split_signers(_bytes: &[u8], _digest: &str, name: &str) -> Result<Vec<String>, String> {
     Err(format!(
         "Split APK {name} signature verification requires the keystore feature"
     ))

@@ -273,7 +273,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         let told = match wanted.hears {
             Hears::Activity(request) => self.deliver(token, request, code, data),
             _ if self.state == State::Resumed && self.token() == token => {
-                self.schedule(&[Item::NoResults { token }])
+                self.schedule([Item::NoResults { token }])
             }
             _ => Ok(()),
         };

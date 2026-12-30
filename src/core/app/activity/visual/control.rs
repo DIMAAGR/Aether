@@ -58,7 +58,10 @@ pub fn stop(target: &str, environment: Option<&str>) -> io::Result<()> {
         Some(name) => {
             let app = match app {
                 Ok(app) => app,
-                Err(_) => admitted(&read_source(Path::new(target))?)?,
+                Err(_) => {
+                    let bytes = read_source(Path::new(target))?;
+                    admitted(&bytes, &sha256_hex(&bytes))?
+                }
             };
             let place = environment::Area::open(name, app, false)?;
             (place.path.join("runtime"), Some(place))

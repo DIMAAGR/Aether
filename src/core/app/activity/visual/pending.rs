@@ -253,9 +253,7 @@ pub(super) fn install(bytes: &[u8]) -> io::Result<bool> {
     // The final install name is only published by an exclusive atomic
     // rename. Until then no listing, resolver or concurrent installer can
     // mistake this staging tree for a committed installation.
-    let mut nonce = [0; 16];
-    process::entropy(&mut nonce)?;
-    let stage = format!("pending-install-{:032x}", u128::from_ne_bytes(nonce));
+    let stage = format!("pending-install-{:032x}", container::random()?);
     private_files::make_directory(&workspace_dir, stage.as_bytes())?;
     let dir = root.join(&stage);
     let reservation = reserve(&dir)?;

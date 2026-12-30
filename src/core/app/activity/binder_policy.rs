@@ -124,13 +124,7 @@ impl Evaluator {
             _ => return Err(io::ErrorKind::InvalidInput.into()),
         };
         let mut command = policy_command();
-        for (key, value) in adapter.get_envs() {
-            if let Some(value) = value {
-                command.env(key, value);
-            } else {
-                command.env_remove(key);
-            }
-        }
+        binder_domain::copy_env(&mut command, adapter.get_envs());
         if let Some(scratch) = scratch {
             command.stdout(Stdio::null()).stderr(scratch.host_log()?);
         }

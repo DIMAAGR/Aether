@@ -1,13 +1,20 @@
 //! Validation invariants shared by natural command translation and `explain`.
 
+use std::ops::RangeInclusive;
+
+/// What the Core accepts for a session that closes by itself.
+pub(crate) const HOLD_SECONDS: RangeInclusive<u16> = 1..=300;
+/// `PackageInstaller.PACKAGE_SOURCE_*` in Android 15.
+pub(crate) const PACKAGE_SOURCES: RangeInclusive<i32> = 0..=5;
+
 pub(crate) fn check_hold_seconds(seconds: u32) -> Result<u16, String> {
-    if (1..=300).contains(&seconds) {
-        Ok(seconds as u16)
-    } else {
-        Err(format!(
-            "duration must be between 1 and 300 seconds (got {seconds})"
-        ))
-    }
+    u16::try_from(seconds)
+        .ok()
+        .filter(|seconds| HOLD_SECONDS.contains(seconds))
+        .ok_or_else(|| {
+            let (least, most) = (HOLD_SECONDS.start(), HOLD_SECONDS.end());
+            format!("duration must be between {least} and {most} seconds (got {seconds})")
+        })
 }
 
 pub(crate) fn check_tool_timeout(seconds: u32) -> Result<u32, String> {
@@ -46,7 +53,7 @@ pub(crate) fn check_package_source(raw: &str) -> Result<i32, String> {
     let v: i32 = raw
         .parse()
         .map_err(|_| format!("invalid package source `{raw}` (expected 0..=5)"))?;
-    if (0..=5).contains(&v) {
+    if PACKAGE_SOURCES.contains(&v) {
         Ok(v)
     } else {
         Err(format!("package source out of range `{v}` (expected 0..=5)"))

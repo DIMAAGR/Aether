@@ -227,9 +227,7 @@ pub fn reset_environment(name: &str) -> io::Result<()> {
             held.extend(hold_app(&app).map_err(in_use)?);
         }
     }
-    let mut nonce = [0; 16];
-    process::entropy(&mut nonce)?;
-    let gone = format!("{REMOVING}{:032x}", u128::from_ne_bytes(nonce));
+    let gone = format!("{REMOVING}{:032x}", container::random()?);
     files::rename(&parent, name.as_bytes(), &parent, gone.as_bytes(), false)?;
     parent.sync_all()?;
     files::remove_tree(&parent, gone.as_bytes(), &dir.0)?;

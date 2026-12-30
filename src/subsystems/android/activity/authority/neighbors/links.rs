@@ -344,7 +344,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         self.neighbors.attended = true;
         if self.neighbors.ready {
             return self
-                .bind_own(intent, Holder::App(connection), flags)
+                .bind_resolved(intent, Holder::App(connection), flags, (class, info))
                 .map(drop);
         }
         if self.neighbors.early.len() >= MAX_LINKS {

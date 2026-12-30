@@ -187,7 +187,7 @@ pub(in super::super) fn utimensat(args: [u64; 6]) -> Result<i64, Pending> {
     }
     with_path(args[1] as usize, -100, |path| {
         let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-        if files.volume_status(path)?.is_none()
+        if !files.on_volume(path)?
             && let Some(errno) = files.unowned_change(path, Change::Attributes)
         {
             return Ok(errno);
@@ -277,7 +277,7 @@ pub(in super::super) fn system_file_owner(args: [u64; 6]) -> Result<i64, Pending
         {
             return Err(Pending("fchownat fora do diretório de sistema admitido"));
         }
-        Ok(if files.has_path(name) || files.by_path(name).is_some() {
+        Ok(if files.has_path(name) {
             -1 // EPERM
         } else {
             -2 // ENOENT
@@ -323,8 +323,6 @@ pub(in super::super) fn readonly_system_directory(
             let first = name.split(|byte| *byte == b'/').next().unwrap_or_default();
             if let Some(path) = super::super::runtime::child_of_cwd(first)
                 && !files.has_path(&path)
-                && files.by_path(&path).is_none()
-                && !matches!(files.filesystem_by_path(&path), Ok(Some(_)))
             {
                 return Ok(-2);
             }

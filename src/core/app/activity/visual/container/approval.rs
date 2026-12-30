@@ -11,7 +11,10 @@ impl Received {
                 format!("este arquivo é só uma parte do app ({name}). Instale a pasta com todos os APKs"),
             ));
         }
-        let signature = package::signature::verify_for_storage(&bytes).map_err(io::Error::other)?;
+        // The inventory took its digest from these same bytes.
+        let signature =
+            package::signature::verify_for_storage_with_digest(&bytes, &inventory.sha256)
+                .map_err(io::Error::other)?;
         let signers = signature.as_ref().map_or(&[][..], |s| &s.signers);
         let others = (others.into_iter())
             .map(|bytes| {
@@ -31,11 +34,7 @@ impl Received {
     /// Only an installation asks for this: an app installed before the rule
     /// still opens.
     pub(super) fn complete(&self) -> io::Result<()> {
-        let manifests = (self.splits.iter())
-            .map(|part| package::outline(&part.bytes, &part.split.digest).map(|apk| apk.manifest))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(io::Error::other)?;
-        splits::complete(&self.inventory.manifest, &manifests)
+        splits::complete(&self.inventory.manifest, self.splits.iter().map(|part| &part.manifest))
     }
 }
 

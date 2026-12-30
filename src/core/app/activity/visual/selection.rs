@@ -77,11 +77,12 @@ fn read_bounded(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-pub(super) fn admitted(bytes: &[u8]) -> io::Result<AdmittedApp> {
-    let digest = sha256_hex(bytes);
-    match AdmittedApp::from_digest(&digest) {
+/// `digest` is the SHA-256 that the caller took from these same bytes. The app
+/// that comes back has it too.
+pub(super) fn admitted(bytes: &[u8], digest: &str) -> io::Result<AdmittedApp> {
+    match AdmittedApp::from_digest(digest) {
         Some(app) => Ok(app),
-        None => external::authenticate_with_digest(bytes, &digest),
+        None => external::authenticate_with_digest(bytes, digest),
     }
 }
 

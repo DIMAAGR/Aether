@@ -16,7 +16,7 @@ mod supervision;
 mod watchdog;
 
 use super::{
-    binder::Domain,
+    binder::{Domain, refusal::note},
     properties::{PropertyClient, PropertyReader},
 };
 use crate::platforms::{
@@ -129,7 +129,7 @@ impl Service {
         if let Some(writer) = &mut self.writer
             && let Err(error) = writer.set(name, value)
         {
-            eprintln!("lmkd: could not set {name}: {error}");
+            note(format_args!("lmkd: could not set {name}: {error}"));
         }
     }
 }

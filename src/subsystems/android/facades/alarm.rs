@@ -120,7 +120,7 @@ impl Alarms {
             if let Target::Listener(handle) = alarm.target
                 && let Err(error) = app.forget(handle, false)
             {
-                eprintln!("alarm: release listener: {error}");
+                note(format_args!("alarm: release listener: {error}"));
             }
             false
         });
@@ -147,7 +147,7 @@ pub(super) fn notify<A: App>(app: &A, handle: u32) {
     push_binder(&mut w, &mut objects, ALARM_COMPLETE_NODE);
     let sent = app.send(handle, 1, Parcel::new(w.bytes, objects));
     if let Err(error) = sent.and(app.forget(handle, false)) {
-        eprintln!("alarm: listener: {error}");
+        note(format_args!("alarm: listener: {error}"));
     }
 }
 
@@ -275,10 +275,10 @@ fn set<A: App>(
         ));
     }
     #[cfg(feature = "counter-audit")]
-    eprintln!(
+    note(format_args!(
         "alarm: set {target:?} type={kind} in={} interval={interval} clock={clock}",
         trigger - if kind <= RTC { now.wall } else { now.elapsed }
-    );
+    ));
     alarms.armed.push(Armed {
         target,
         kind,

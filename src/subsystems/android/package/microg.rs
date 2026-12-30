@@ -126,12 +126,21 @@ pub fn is_official_microg_companion(package: &str, signer_sha256_hex: &str) -> b
     package == COMPANION_PACKAGE && signer_sha256_hex.eq_ignore_ascii_case(MICROG_SIGNER_SHA256)
 }
 
+/// The certificate that signs the Play Store today. The lineage in its APK
+/// carries it on from [`GOOGLE_SIGNER_SHA256`], as `apksigner` 36.1.0 verified
+/// in version 41.9.17-31.
+const PLAY_STORE_SIGNER_SHA256: &str =
+    "7ce83c1b71f3d572fed04c8d40c5cb10ff75e6d87d9df6fbd53f0468c2905053";
+
 /// The Play Store of Google itself, by the certificate that really signed it.
 /// The user brings it: Aether never distributes it (ADR 104 amendments,
 /// 27/12/2026 and 28/12/2026). It gets no privilege, and nothing here reports
 /// a signature for it.
 pub fn is_play_store(package: &str, signer_sha256_hex: &str) -> bool {
-    package == COMPANION_PACKAGE && signer_sha256_hex.eq_ignore_ascii_case(GOOGLE_SIGNER_SHA256)
+    package == COMPANION_PACKAGE
+        && [GOOGLE_SIGNER_SHA256, PLAY_STORE_SIGNER_SHA256]
+            .iter()
+            .any(|own| signer_sha256_hex.eq_ignore_ascii_case(own))
 }
 
 /// Returns `true` only when the user explicitly opted in AND the package is

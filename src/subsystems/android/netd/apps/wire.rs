@@ -111,7 +111,7 @@ impl Network {
             Ok(bytes)
         };
         let bytes = read().unwrap_or_else(|error| {
-            eprintln!("network: addresses: {error}");
+            let _ = writeln!(io::stderr(), "network: addresses: {error}");
             Vec::new()
         });
         (bytes.chunks_exact(ENTRY))

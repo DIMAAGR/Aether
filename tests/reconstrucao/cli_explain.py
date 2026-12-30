@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
+from .cli_language import display
 from .selecao import ROOT, function
 
 CLI = ROOT / "src/interfaces/cli"
@@ -13,7 +14,7 @@ CLI = ROOT / "src/interfaces/cli"
 def explain(case, *, keystore):
     dispatch = (CLI / "mod.rs").read_text()
     branch = dispatch.split('if verb == Some("explain") {', 1)[1].split("} as u8);", 1)[0]
-    source = 'mod interfaces { pub mod cli {\n'
+    source = 'extern crate self as aether;\n' + display() + 'mod interfaces { pub mod cli {\n'
     source += f'#[path={json.dumps(str(CLI / "natural/mod.rs"))}] pub mod natural;\n'
     if keystore:
         source += 'pub mod profile {\n'

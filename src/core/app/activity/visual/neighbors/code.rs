@@ -84,9 +84,7 @@ fn open_neighbor_node(shared: &Arc<Shared>, path: &str) -> io::Result<Option<Nod
             return Ok(None);
         }
         let parent = File::open(crate::platforms::memory::file::temporary_directory()?)?;
-        let mut nonce = [0; 16];
-        crate::platforms::process::entropy(&mut nonce)?;
-        let name = format!("aether-{:032x}", u128::from_ne_bytes(nonce));
+        let name = format!("aether-{:032x}", container::random()?);
         private_files::make_directory(&parent, name.as_bytes())?;
         let empty = private_files::open_directory(&parent, name.as_bytes());
         private_files::remove_directory(&parent, name.as_bytes())?;

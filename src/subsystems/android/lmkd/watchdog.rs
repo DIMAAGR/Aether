@@ -1,4 +1,5 @@
 //! Acts when the service stops answering, as `watchdog.cpp` does.
+use crate::android::binder::refusal::note;
 use std::{
     io,
     sync::{Arc, Condvar, Mutex},
@@ -39,7 +40,7 @@ impl Watchdog {
             .name("lmkd_watchdog".into())
             .spawn(move || {
                 while watched.expired(timeout) {
-                    eprintln!("lmkd: watchdog timed out");
+                    note(format_args!("lmkd: watchdog timed out"));
                     bite();
                 }
             })?;

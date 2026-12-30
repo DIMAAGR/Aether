@@ -137,14 +137,14 @@ impl Vold<'_> {
             send(10, &[])?;
         }
         self.started = create;
-        eprintln!(
+        refusal::note(format_args!(
             "vold: emulated;0 {}",
             if create {
                 "created unmounted"
             } else {
                 "removed"
             }
-        );
+        ));
         Ok(())
     }
 
@@ -170,11 +170,11 @@ impl Vold<'_> {
                         return Err(ILLEGAL_STATE);
                     }
                 }
-                eprintln!("vold: listener {handle}");
+                refusal::note(format_args!("vold: listener {handle}"));
             }
             // This call is serialized behind every operation on volume and
             // CE state by the single Binder receive loop (watchdog barrier).
-            MONITOR => eprintln!("vold: monitor"),
+            MONITOR => refusal::note(format_args!("vold: monitor")),
             // VolumeManager::reset clears users, preserving CE and keyguard.
             // A prepared application loses its lease permanently. Replaying
             // the user's storage state cannot reauthorize the retired APK.
@@ -182,14 +182,16 @@ impl Vold<'_> {
                 if let Some(launch) = &mut self.boot.launch {
                     if self.boot.media.is_some() && matches!(launch, LaunchStorage::Prepared(_)) {
                         *launch = LaunchStorage::Restoring;
-                        eprintln!("vold: application storage retired before replay");
+                        refusal::note(format_args!(
+                            "vold: application storage retired before replay"
+                        ));
                     } else {
                         launch.reset()?;
                     }
                 }
                 self.volume(false)?;
                 self.user_zero_serial = None;
-                eprintln!("vold: reset user inventory, no volumes");
+                refusal::note(format_args!("vold: reset user inventory, no volumes"));
             }
             USER_STARTED => {
                 let directory = self.boot.media.as_ref().ok_or(UNSUPPORTED)?;
@@ -203,19 +205,22 @@ impl Vold<'_> {
                     return Err(ILLEGAL_STATE);
                 }
                 self.volume(true)?;
-                eprintln!("vold: started user 0");
+                refusal::note(format_args!("vold: started user 0"));
             }
             USER_ADDED => {
                 self.user_zero_serial = Some(flags);
-                eprintln!("vold: added user 0 serial={flags}");
+                refusal::note(format_args!("vold: added user 0 serial={flags}"));
             }
             KEYGUARD_CHANGED => {
                 // No pending disks can be created by this endpoint.
                 self.secure_keyguard = flags != 0;
                 if self.started && matches!(self.boot.launch, Some(LaunchStorage::Restoring)) {
-                    eprintln!("vold: restored user 0 after keyguard replay");
+                    refusal::note(format_args!("vold: restored user 0 after keyguard replay"));
                 }
-                eprintln!("vold: secure keyguard showing={}", self.secure_keyguard);
+                refusal::note(format_args!(
+                    "vold: secure keyguard showing={}",
+                    self.secure_keyguard
+                ));
             }
             // Android 15 r1 FsCrypt.cpp:735 returns before reading the
             // secret when IsFbeEnabled() is false. Admission rejects an
@@ -223,31 +228,43 @@ impl Vold<'_> {
             SET_CE_STORAGE_PROTECTION
                 if self.boot.ce_policies.is_empty() && self.boot.block_mounts == 0 =>
             {
-                eprintln!("vold: setCeStorageProtection user 0, Android FBE absent");
+                refusal::note(format_args!(
+                    "vold: setCeStorageProtection user 0, Android FBE absent"
+                ));
             }
             PREPARE_USER_STORAGE if self.boot.prepared_ce => {
                 if let Some(launch) = &mut self.boot.launch {
                     launch.prepare(self.user_zero_serial)?;
                 }
-                eprintln!("vold: prepareUserStorage internal CE user 0, layout verified");
+                refusal::note(format_args!(
+                    "vold: prepareUserStorage internal CE user 0, layout verified"
+                ));
             }
             GET_UNLOCKED_USERS => {
                 out.i32(self.boot.ce_policies.len() as i32);
                 for user in &self.boot.ce_policies {
                     out.i32(*user);
                 }
-                eprintln!("vold: unlocked CE policies {}", self.boot.ce_policies.len());
+                refusal::note(format_args!(
+                    "vold: unlocked CE policies {}",
+                    self.boot.ce_policies.len()
+                ));
             }
             // Checkpoint.cpp cp_commitChanges returns Status::ok before
             // touching BootControl or metadata when !isCheckpointing.
             // Admission rejects active checkpoints and this profile has no
             // operation that can start one. The service loop serializes calls.
             COMMIT_CHANGES if !self.boot.checkpoint && self.boot.block_mounts == 0 => {
-                eprintln!("vold: commitChanges without active checkpoint");
+                refusal::note(format_args!(
+                    "vold: commitChanges without active checkpoint"
+                ));
             }
             NEEDS_CHECKPOINT => {
                 out.i32(i32::from(self.boot.checkpoint));
-                eprintln!("vold: needsCheckpoint {}", self.boot.checkpoint);
+                refusal::note(format_args!(
+                    "vold: needsCheckpoint {}",
+                    self.boot.checkpoint
+                ));
             }
             SUPPORTS_CHECKPOINT | SUPPORTS_BLOCK_CHECKPOINT if self.boot.block_mounts == 0 => {
                 out.i32(0);
@@ -264,7 +281,7 @@ impl Vold<'_> {
                 self.service
                     .notify(binder.ok_or(BAD_PARCEL)?, 2, done.bytes)
                     .map_err(|_| ILLEGAL_STATE)?;
-                eprintln!("vold: fstrim finished without block targets");
+                refusal::note(format_args!("vold: fstrim finished without block targets"));
             }
             _ => return Err(UNSUPPORTED),
         }
@@ -282,11 +299,12 @@ impl Service for Vold<'_> {
             }
             _ => {
                 if let Err(exception) = self.dispatch(call, &mut reply) {
-                    // Discard the success header and any partial output before
-                    // serializing the exception in the same allocation.
-                    reply.bytes.clear();
-                    eprintln!("vold: rejected code={} exception={exception}", call.code);
-                    reply.i32(exception).string("IVold").i32(0);
+                    refusal::reject(
+                        &mut reply,
+                        "IVold",
+                        exception,
+                        format_args!("vold: rejected code={} exception={exception}", call.code),
+                    );
                 }
             }
         }
@@ -307,7 +325,7 @@ impl Service for Vold<'_> {
                 launch.revoke();
             }
             self.failed = self.service.forget(handle, cookie, true).is_err();
-            eprintln!("vold: listener died");
+            refusal::note(format_args!("vold: listener died"));
         }
     }
 }

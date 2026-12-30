@@ -96,15 +96,27 @@ impl AppLayers {
         })
     }
 
+    /// What the app says of its layer. Only another value asks for an image.
+    /// A layer that moved does too, which the scene tells: see [`Self::touch`].
     pub(in super::super) fn change(&mut self, id: LayerId, kind: AppLayer, change: Content) {
+        fn set<T: PartialEq>(held: &mut Option<T>, next: Option<T>) -> bool {
+            let other = next.is_some() && *held != next;
+            if other {
+                *held = next;
+            }
+            other
+        }
+        let new = !self.layers.contains_key(&id);
         let content = &mut self.layer(id, kind).content;
-        content.opaque = change.opaque.or(content.opaque);
-        content.backpressure = change.backpressure.or(content.backpressure);
-        content.ignore_destination = change.ignore_destination.or(content.ignore_destination);
-        content.color = change.color.or(content.color);
-        content.crop = change.crop.or(content.crop);
-        content.destination = change.destination.or(content.destination);
-        self.dirty = true;
+        let changed = [
+            set(&mut content.opaque, change.opaque),
+            set(&mut content.backpressure, change.backpressure),
+            set(&mut content.ignore_destination, change.ignore_destination),
+            set(&mut content.color, change.color),
+            set(&mut content.crop, change.crop),
+            set(&mut content.destination, change.destination),
+        ];
+        self.dirty |= new || changed.contains(&true);
     }
 
     /// Queues a checked frame. Returns the listener to watch the first time.

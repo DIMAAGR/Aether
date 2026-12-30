@@ -195,6 +195,7 @@ impl<'a> WindowAuthority<'a> {
                 .may_submit(window.layer, window.sink.uid, window.sink.pid)
     }
 
+    /// Whether the transaction gave any layer another place.
     pub(super) fn apply(
         &mut self,
         binder: &'a HostService,
@@ -203,7 +204,7 @@ impl<'a> WindowAuthority<'a> {
         mut layers: Vec<(scene::LayerId, scene::Update)>,
         focus: Option<Focus>,
         listening: bool,
-    ) -> Result<(), i32> {
+    ) -> Result<bool, i32> {
         if self.revoked {
             return Err(-2);
         }
@@ -262,7 +263,8 @@ impl<'a> WindowAuthority<'a> {
             };
             changes.push((id, next));
         }
-        self.scene
+        let moved = self
+            .scene
             .apply(pid, layers, display)
             .map_err(|error| match error {
                 scene::Error::Owner => {
@@ -286,7 +288,7 @@ impl<'a> WindowAuthority<'a> {
                 self.endpoints.remove(&id);
             }
         }
-        Ok(())
+        Ok(moved)
     }
 }
 
@@ -335,7 +337,7 @@ impl WindowAuthority<'_> {
             )],
             display,
         );
-        let surface = placed.and_then(|()| {
+        let surface = placed.and_then(|_| {
             self.scene.create(
                 AUTHORITY,
                 scene::Creation {

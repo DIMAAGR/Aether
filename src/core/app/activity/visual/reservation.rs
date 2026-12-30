@@ -118,7 +118,7 @@ pub(super) fn open_with_preverified(
     lease.binding.checked(store)?;
     let client = dir.join(format!("{}.apk", app.stem()));
     let (entry, bytes, inventory) =
-        timed("launch.resolve", || {
+        timed_result("launch.resolve", 0, || {
             resolve_locked_with_preverified(reservation, lease, app, preverified)
         })?;
     let dispatch = |#[cfg(feature = "telemetry")] generation: Option<[u8; 16]>| {

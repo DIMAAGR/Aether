@@ -107,13 +107,8 @@ impl WorkerSpec<'_> {
             storage,
         } = self;
         let root = crate::platforms::runtime::root();
-        let option = |prefix: &str| {
-            PROFILE
-                .lines()
-                .find_map(|s| s.strip_prefix(prefix))
-                .map(|p| root.join(p))
-                .ok_or(io::ErrorKind::InvalidData)
-        };
+        let option =
+            |name: &str| binder_domain::profile_path(name).map(|path| root.join(path));
         let path = private_files::path_of(installed)?;
         let relative = Path::new(std::ffi::OsStr::from_bytes(&path))
             .strip_prefix(store)
@@ -169,14 +164,9 @@ impl WorkerSpec<'_> {
             .env(
                 "AETHER_LOG_UTC_OFFSET",
                 crate::platforms::process::utc_offset().to_string(),
-            )
-            // env_clear removes the Darwin temporary directory hint. Use the
-            // same canonical directory the Core resolved for this profile.
-            .env(
-                "TMPDIR",
-                crate::platforms::memory::file::temporary_directory()?,
-            )
-            .env(CONFINEMENT, profile.text())
+            );
+        confine(&mut command, &profile)?;
+        command
             .stdin(Stdio::piped())
             .stdout(log(logs, &format!("{name}.stdout"))?)
             .stderr(log(logs, &format!("{name}.stderr"))?);

@@ -114,30 +114,37 @@ fn subject(
     environment: Environment<'_>,
     mode: Mode,
 ) -> io::Result<(AdmittedApp, Vec<u8>)> {
-    let (app, bytes) = match selection_with_data(target)? {
-        Some((app, Some((bytes, _)))) => (Ok(app), bytes.to_vec()),
-        Some((app, None)) => (Ok(app), container::admitted_bytes(app)?),
+    let (app, digest, bytes) = match selection_with_data(target)? {
+        Some((app, Some((bytes, _)))) => (Ok(app), app.digest().to_owned(), bytes.to_vec()),
+        Some((app, None)) => (
+            Ok(app),
+            app.digest().to_owned(),
+            container::admitted_bytes(app)?,
+        ),
         None => {
             let bytes = read_source(Path::new(target))?;
-            (admitted(&bytes), bytes)
+            let digest = sha256_hex(&bytes);
+            (admitted(&bytes, &digest), digest, bytes)
         }
     };
-    authorize(&app, &bytes, Operation::Run, environment, mode)?;
+    authorize(&app, &bytes, &digest, Operation::Run, environment, mode)?;
     Ok((app?, bytes))
 }
 
 /// Gathers the facts about these bytes and asks the policy. The reason they
-/// did not enter the profile goes along with the refusal.
+/// did not enter the profile goes along with the refusal. `digest` is the
+/// SHA-256 that the caller took from these same bytes.
 fn authorize(
     app: &io::Result<AdmittedApp>,
     bytes: &[u8],
+    digest: &str,
     operation: Operation,
     environment: Environment<'_>,
     mode: Mode,
 ) -> io::Result<()> {
     let signature = match app {
         Ok(_) => Signature::Verified,
-        Err(_) => match signature::verify_for_storage(bytes) {
+        Err(_) => match signature::verify_for_storage_with_digest(bytes, digest) {
             Ok(Some(_)) => Signature::Verified,
             Ok(None) => Signature::Legacy,
             Err(signature::SignatureError::Rejected(_)) => Signature::Invalid,
@@ -157,8 +164,19 @@ fn authorize(
     };
     // Bytes nobody signed say nothing about the build.
     let debuggable = signature != Signature::Invalid && {
-        let inventory = package::inspect(bytes).map_err(io::Error::other)?;
-        package::app_info::debuggable(&inventory.manifest)?
+        // An admission has already read all the code in these bytes. A refused
+        // APK is still inspected whole, so a damaged one says so.
+        let manifest = match app {
+            Ok(_) => package::outline(bytes, digest).map(|apk| apk.manifest),
+            Err(_) => package::inspect_with_arm64_native_compat_and_digest(
+                bytes,
+                Some(digest),
+                |_, _| {},
+            )
+            .map(|apk| apk.manifest),
+        }
+        .map_err(io::Error::other)?;
+        package::app_info::debuggable(&manifest)?
     };
     let decision = policy::decide(&policy::Request {
         mode,
@@ -201,10 +219,12 @@ pub fn review(
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
     let bytes = read_source(path)?;
-    let app = admitted(&bytes);
+    let digest = sha256_hex(&bytes);
+    let app = admitted(&bytes, &digest);
     authorize(
         &app,
         &bytes,
+        &digest,
         operation,
         environment,
         environment.mode(automation),
@@ -289,7 +309,7 @@ fn launch_installed(
     } = opening;
     let (app, preverified) = match selected {
         Some(selected) => selected,
-        None => timed("launch.select", || selection_with_data(target))?.ok_or_else(|| {
+        None => timed_result("launch.select", 0, || selection_with_data(target))?.ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::NotFound,
                 "aplicativo não instalado e nenhum APK com esse nome",
@@ -330,14 +350,14 @@ fn launch_installed(
         if preverified.is_none()
             && (shared.is_some() || named(target).is_none() || has_container(app)?)
         {
-            timed("launch.verify_admitted", || container::verify_admitted(app))?;
+            timed_result("launch.verify_admitted", 0, || container::verify_admitted(app))?;
         }
         preverified
     };
     if let Some(container) = &shared {
         administration::opened(&container.0);
     }
-    let room = timed("launch.room", || Room::open(&dir))?;
+    let room = timed_result("launch.room", 0, || Room::open(&dir))?;
     open_with_preverified(
         &room, app, None, preverified, opening,
         #[cfg(feature = "telemetry")]

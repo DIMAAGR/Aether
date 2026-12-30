@@ -187,20 +187,13 @@ impl<A: App> Facades<'_, A> {
                 let mut news = Writer::default();
                 news.interface("android.database.IContentObserver")
                     .i32(own.into());
-                // The batch bounds the count. Keep its index across growth
-                // of the parcel and fill it after the single filtering pass.
-                let at = news.bytes.len();
-                news.i32(0);
-                let mut count = 0_i32;
-                for uri in heard {
+                news.counted(heard, |news, uri| {
                     news.i32(1).i32(1).string8(Some(uri));
-                    count += 1;
-                }
-                news.bytes[at..at + 4].copy_from_slice(&count.to_le_bytes());
+                });
                 news.i32(flags).i32(0);
                 let parcel = Parcel::new(news.bytes, Vec::new());
                 if let Err(error) = self.app.send(observer.handle, ON_CHANGE_ETC, parcel) {
-                    eprintln!("facades: content observer not told: {error}");
+                    note(format_args!("facades: content observer not told: {error}"));
                 }
             }
         }

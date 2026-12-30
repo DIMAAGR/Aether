@@ -1,5 +1,6 @@
 //! Session-private backing for init's persistent_properties.proto.
 
+use crate::android::binder::refusal::note;
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
@@ -93,7 +94,9 @@ impl Persistent {
                 .map(|(name, value)| (name.to_owned(), value.to_owned()))
                 .collect();
             if let Err(error) = self.save(&records) {
-                eprintln!("property service: could not clear staged properties: {error}");
+                note(format_args!(
+                    "property service: could not clear staged properties: {error}"
+                ));
             }
             self.records = records;
         }

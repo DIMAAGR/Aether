@@ -1,6 +1,9 @@
 //! Layer ownership, hierarchy, drawing order and collection.
 use super::*;
 
+/// The layer that one of an app is placed on, its order there and itself.
+type Placed = (LayerId, i32, LayerId);
+
 impl Scene {
     pub(in super::super) fn revoke(&mut self) {
         if !self.layers.is_empty() {
@@ -103,32 +106,42 @@ impl Scene {
     /// own pixels. r1 LayerHierarchy: a relative layer takes its place from
     /// the layer it names, and its geometry and visibility from its parent.
     pub(in super::super) fn app_tree(&self, window: LayerId) -> Vec<Drawn> {
+        // One walk finds the layers of apps, each after what it is placed on.
+        let mut placed: Vec<Placed> = self
+            .layers
+            .iter()
+            .filter(|(_, layer)| layer.app_uid.is_some())
+            .filter_map(|(&id, layer)| {
+                let p = &layer.placement;
+                Some((p.relative_to.or(p.parent)?, p.z, id))
+            })
+            .collect();
+        placed.sort_unstable();
         let mut out = Vec::new();
-        self.visit(window, window, &mut out, 0);
+        self.visit(window, window, &placed, &mut out, 0);
         out
     }
 
-    fn visit(&self, id: LayerId, window: LayerId, out: &mut Vec<Drawn>, depth: usize) {
+    fn visit(
+        &self,
+        id: LayerId,
+        window: LayerId,
+        placed: &[Placed],
+        out: &mut Vec<Drawn>,
+        depth: usize,
+    ) {
         if depth > MAX_APP_LAYERS {
             return;
         }
-        let mut children: Vec<(i32, LayerId)> = self
-            .layers
-            .iter()
-            .filter(|(_, layer)| {
-                let p = &layer.placement;
-                layer.app_uid.is_some() && p.relative_to.or(p.parent) == Some(id)
-            })
-            .map(|(&child, layer)| (layer.placement.z, child))
-            .collect();
-        children.sort_unstable();
-        let above = children.partition_point(|&(z, _)| z < 0);
-        for &(_, child) in &children[..above] {
-            self.visit(child, window, out, depth + 1);
+        let children = &placed[placed.partition_point(|&(on, ..)| on < id)..];
+        let children = &children[..children.partition_point(|&(on, ..)| on == id)];
+        let above = children.partition_point(|&(_, z, _)| z < 0);
+        for &(.., child) in &children[..above] {
+            self.visit(child, window, placed, out, depth + 1);
         }
         out.extend(self.drawn(id, window));
-        for &(_, child) in &children[above..] {
-            self.visit(child, window, out, depth + 1);
+        for &(.., child) in &children[above..] {
+            self.visit(child, window, placed, out, depth + 1);
         }
     }
 

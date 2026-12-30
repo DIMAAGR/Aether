@@ -347,6 +347,18 @@ impl Writer {
         self
     }
 
+    /// The bytes that `fields` take, then the fields, as `Parcel.writeValue`
+    /// prefixes what a reader may skip. Unlike a stable parcelable, the word
+    /// does not count itself.
+    pub(crate) fn sized(&mut self, fields: impl FnOnce(&mut Self)) -> &mut Self {
+        let start = self.bytes.len();
+        self.i32(0);
+        fields(self);
+        let size = (self.bytes.len() - start - 4) as i32;
+        self.bytes[start..start + 4].copy_from_slice(&size.to_le_bytes());
+        self
+    }
+
     /// Write a bounded Parcel sequence whose element count is known only
     /// after filtering. Append each item exactly once, including duplicates.
     /// An index stays valid even when an item grows the buffer.
@@ -371,9 +383,18 @@ impl Writer {
         &mut self,
         class: &str,
         items: impl IntoIterator<Item = T>,
+        write: impl FnMut(&mut Self, T),
+    ) {
+        self.i32(1).slice(class, items, write);
+    }
+
+    /// `BaseParceledListSlice`: the count, the class and each present element.
+    pub(crate) fn slice<T>(
+        &mut self,
+        class: &str,
+        items: impl IntoIterator<Item = T>,
         mut write: impl FnMut(&mut Self, T),
     ) {
-        self.i32(1);
         self.counted(items.into_iter().enumerate(), |w, (index, item)| {
             if index == 0 {
                 w.string(class);

@@ -8,7 +8,7 @@ use super::{
     package_cache, system_profile, uptime_millis, visual_request, volume,
 };
 use crate::android::package::parcel_info::ApplicationInfo;
-use crate::platforms::stages::timed;
+use crate::platforms::stages::timed_result;
 
 pub(super) fn prepare<'a>(
     app: AdmittedApp,
@@ -53,7 +53,7 @@ pub(super) fn prepare<'a>(
     if container {
         visual::authorize_installed(app, &apk.manifest)?;
     }
-    let (code, record) = timed("quickcore.installed_state", || {
+    let (code, record) = timed_result("quickcore.installed_state", 0, || {
         installed_state(lease, owner, app)
     })
     .map_err(|e| io::Error::new(e.kind(), format!("quickcore · registro da instalação: {e}")))?;
@@ -79,14 +79,14 @@ pub(super) fn prepare<'a>(
     // Same source as guest CLOCK_MONOTONIC in linux::clock. A host
     // presentation timestamp or elapsedRealtimeNanos is not interchangeable.
     // Only a manifest that asks for a Java library pays for the image scan.
-    let libraries = timed("quickcore.libraries", || {
+    let libraries = timed_result("quickcore.libraries", 0, || {
         system_profile::resolve_optional_libraries_cached(&apk.manifest)
     })
     .map_err(|e| io::Error::new(e.kind(), format!("quickcore · bibliotecas: {e}")))?;
     let mut manifest = apk.manifest;
     let (kept, save_components) = app_components::prepare(lease, store, owner, app)?;
     manifest.restore_component_states(&kept)?;
-    let signing = timed("quickcore.signing", || {
+    let signing = timed_result("quickcore.signing", 0, || {
         package::settings::signing_info_with_digest(&bytes, app, app.digest())
     })
     .inspect_err(|e| eprintln!("quickcore · assinatura fora do perfil: {e}"))
@@ -116,8 +116,9 @@ pub(super) fn prepare<'a>(
     use crate::android::activity::configuration::{self, CompatibilityInfo};
     let reader = system_profile::visual_properties()?;
     let density = CompatibilityInfo::device_density(|key| reader.get_int(key))?;
-    let platform = timed(
+    let platform = timed_result(
         "quickcore.platform_manifest",
+        0,
         system_profile::permission_source,
     )
     .map_err(|e| io::Error::new(e.kind(), format!("quickcore · framework-res.apk: {e}")))?;
@@ -171,7 +172,7 @@ pub(super) fn prepare<'a>(
             format!("quickcore · tabelas de configurações: {e}"),
         )
     })?;
-    let mut session = timed("quickcore.settings", || {
+    let mut session = timed_result("quickcore.settings", 0, || {
         SessionSettings::prepare(tables, &info)
     })
     .map_err(|e| {
@@ -226,7 +227,7 @@ pub(super) fn prepare<'a>(
         .system_locales
         .as_deref()
         .unwrap_or(&profile.inherited_locales);
-    let languages = timed("quickcore.languages", || {
+    let languages = timed_result("quickcore.languages", 0, || {
         app_languages::prepare(
             lease,
             store,

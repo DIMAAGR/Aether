@@ -6,7 +6,7 @@ use crate::android::{
     binder::{self, FixturePrincipal as Principal, ManagerChannel},
     display::PrivateDisplay,
 };
-use crate::platforms::stages::{self, timed};
+use crate::platforms::stages::{self, timed_result};
 use std::sync::{Arc, mpsc::Receiver};
 
 mod angle;
@@ -117,7 +117,10 @@ fn run(
             }
             let mut provider = None;
             let stop = StopAudio([audio.try_clone()?, media.try_clone()?]);
-            let silent = scope.spawn(move || crate::android::audio::serve_silent(audio, media));
+            let link = stages::link();
+            let silent = scope.spawn(move || {
+                link.run(move || crate::android::audio::serve_silent(audio, media))
+            });
             let activity = launch.open(
                 session.store,
                 logs,
@@ -126,8 +129,11 @@ fn run(
                 session.trace,
                 || {
                     let (client, server) = UnixStream::pair()?;
+                    let link = stages::link();
                     provider = Some(scope.spawn(move || {
-                        angle::acquire(server, logs, session.store, session.trace, ios_port)
+                        link.run(move || {
+                            angle::acquire(server, logs, session.store, session.trace, ios_port)
+                        })
                     }));
                     Ok(client)
                 },
@@ -179,11 +185,13 @@ fn run(
 }
 
 fn stage(logs: &Path, trace: bool) -> io::Result<app_snapshot::Projection> {
-    timed("session.snapshot", || snapshot::create(logs, snapshot::Role::System))?;
-    let projection = timed("session.apex", || {
+    timed_result("session.snapshot", 0, || {
+        snapshot::create(logs, snapshot::Role::System)
+    })?;
+    let projection = timed_result("session.apex", 0, || {
         reuse::measure(trace, logs, "apex", || role_apex::stage(logs))
     })?;
-    timed("session.boot_files", || boot_files::direct(logs))?;
+    timed_result("session.boot_files", 0, || boot_files::direct(logs))?;
     Ok(projection)
 }
 
@@ -195,7 +203,7 @@ pub(in super::super) fn start_allocator(logs: &Path, client: UnixStream) -> io::
     command.arg("--registered").stdin(Stdio::null());
     process::inherit_adapter_endpoint(&mut command, owner);
     let mut child = app_worker::start_service(command, logs, "graphics-allocator")?;
-    timed("open.allocator_ready", || registration(signal))?;
+    timed_result("open.allocator_ready", 0, || registration(signal))?;
     if child.0.try_wait()?.is_some() {
         return Err(io::ErrorKind::NotConnected.into());
     }
@@ -226,7 +234,7 @@ fn with_manager(
     consume: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
     use std::sync::mpsc::RecvTimeoutError;
-    timed("session.servicemanager_ready", || ready.recv_timeout(timeout)).map_err(|err| {
+    timed_result("session.servicemanager_ready", 0, || ready.recv_timeout(timeout)).map_err(|err| {
         match err {
             RecvTimeoutError::Timeout => io::Error::new(io::ErrorKind::TimedOut, "servicemanager.ready: tempo esgotado"),
             RecvTimeoutError::Disconnected => io::Error::new(io::ErrorKind::NotConnected, "servicemanager.ready: canal encerrado antes da prontidão (consulte servicemanager.stderr com -l)"),

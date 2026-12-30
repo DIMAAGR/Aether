@@ -3,7 +3,10 @@
 //! descriptor. Here the host creates the shared memory, keeps the only
 //! writable mapping, and exports a read-only descriptor the broker carries
 //! as `SharedRegion::Settings`.
-use crate::{android::uuid::random_v4, platforms::memory};
+use crate::{
+    android::{binder::refusal::note, uuid::random_v4},
+    platforms::memory,
+};
 use std::{
     collections::BTreeMap,
     fs::File,
@@ -105,10 +108,10 @@ impl Generations {
             match create() {
                 Ok(backing) => self.backing = Some(backing),
                 Err(error) => {
-                    eprintln!(
+                    note(format_args!(
                         "settings-authority: generation tracker unavailable kind={:?}",
                         error.kind()
-                    );
+                    ));
                     return None;
                 }
             }

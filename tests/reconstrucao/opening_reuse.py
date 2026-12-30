@@ -198,7 +198,7 @@ fn main(){
     def test_subject(self):
         """Outside the installation, the authenticated mapping is the one copied."""
         text = (ACTIVITY / "visual/launch.rs").read_text()
-        part = cut(text, "    let (app, bytes) = match selection", "    authorize(&app, &bytes, Operation::Run")
+        part = cut(text, "    let (app, digest, bytes) = match selection", "    authorize(&app, &bytes")
         pilot(r"""
 use std::{cell::Cell,io,path::Path};
 thread_local!{static READS:Cell<usize>=Cell::default();}
@@ -217,7 +217,10 @@ mod container {pub fn admitted_bytes(app:u8)->std::io::Result<Vec<u8>>{
     Ok(if app==0{b"stored".to_vec()}else{b"mapped".to_vec()})
 }}
 fn read_source(path:&Path)->io::Result<Vec<u8>>{read();assert_eq!(path,Path::new("a.apk"));Ok(b"file".to_vec())}
-fn admitted(_:&[u8])->io::Result<u8>{Err(io::ErrorKind::InvalidData.into())}
+fn admitted(_:&[u8],_:&str)->io::Result<u8>{Err(io::ErrorKind::InvalidData.into())}
+fn sha256_hex(_:&[u8])->String{"file".into()}
+trait Pinned{fn digest(self)->&'static str;}
+impl Pinned for u8{fn digest(self)->&'static str{"pinned"}}
 fn subject(target:&str)->io::Result<(io::Result<u8>,Vec<u8>)>{
 """ + part + r"""    Ok((app,bytes))
 }

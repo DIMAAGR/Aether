@@ -1,5 +1,6 @@
 """Isolated natural language and completion probes. No command is dispatched."""
 import json
+import re
 import unittest
 
 from .allocations import FRESH_COUNTER
@@ -12,8 +13,15 @@ def module(name, filename):
     return f"#[path={json.dumps(str(CLI / filename))}] mod {name};\n"
 
 
+def display():
+    """The zoom levels of the product, which the language and the completion read."""
+    source = (ROOT / "src/core/app/display.rs").read_text()
+    levels = re.search(r"^pub const ZOOM_LEVELS.*$", source, re.M).group()
+    return "pub mod display {" + levels + "}\n"
+
+
 def language():
-    return module("natural", "natural/mod.rs") + r"""
+    return "extern crate self as aether;\n" + display() + module("natural", "natural/mod.rs") + r"""
 fn words(input:&[&str])->Vec<String>{input.iter().map(|s|s.to_string()).collect()}
 fn translate(input:&[&str])->Result<natural::Translation,String>{
     natural::translate(&words(input))?.ok_or_else(||"traditional".to_owned())
@@ -26,7 +34,7 @@ class CliLanguage(unittest.TestCase):
         # Keep both keystore sources enabled only in this synthetic executable.
         context = (CLI / "completion/context.rs").read_text()
         context = context.replace('#[cfg(feature = "keystore")]', "")
-        pilot(FRESH_COUNTER + PREFIX + "mod interfaces { pub mod cli { pub mod natural {\n"
+        pilot(FRESH_COUNTER + PREFIX + display() + "mod interfaces { pub mod cli { pub mod natural {\n"
               + module("vocabulary", "natural/vocabulary.rs").replace("] mod", "] pub mod")
               + "}}}\nmod context {\n" + context + "\n}")
 
@@ -141,7 +149,6 @@ fn main(){
 """
 
 TIMEOUT = r"""
-extern crate self as aether;
 mod execution {pub mod abi {pub const MAX_ARGS:usize=2;}}
 fn main(){
     for words in [

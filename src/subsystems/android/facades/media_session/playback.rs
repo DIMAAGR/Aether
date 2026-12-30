@@ -119,7 +119,7 @@ impl Session {
             DESTROY_SESSION => {
                 finish(request)?;
                 if let Err(error) = self.end(app, false) {
-                    eprintln!("media-session: session not released: {error}");
+                    note(format_args!("media-session: session not released: {error}"));
                 }
             }
             SET_METADATA => {
@@ -363,7 +363,7 @@ impl Session {
                 w.interface(CONTROLLER_CALLBACK);
                 let gone = Parcel::new(w.bytes, Vec::new());
                 if let Err(error) = app.send(handle, ON_SESSION_DESTROYED, gone) {
-                    eprintln!("media-session: controller not told: {error}");
+                    note(format_args!("media-session: controller not told: {error}"));
                 }
             }
             (true, None) => {

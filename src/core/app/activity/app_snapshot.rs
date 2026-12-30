@@ -167,13 +167,11 @@ pub(super) fn create<'a>(
     let mut app_manifest = String::new();
     source(&out, "/manifest.txt")?.read_to_string(&mut app_manifest)?;
     let system_stat = system_profile::geometry(&app_manifest, "/system/lib64/libbase.so")?;
-    let store = package_cache::directory(
-        &crate::platforms::runtime::root().join("target/store/sha256"),
-    )?;
+    let store = package_cache::store()?;
     let mut file = private_files::open_for_append(&out, b"manifest.txt", false)?;
     writeln!(file, "dir /apex/com.android.i18n/etc/icu 0 2000")?;
     for (guest, digest) in system_profile::shared_java_libraries() {
-        let blob = source(&store, &format!("/{}/{digest}", &digest[..2]))?;
+        let blob = source(&store, &package_cache::blob(digest))?;
         let (dir, name) = relative(&out, guest, true)?;
         private_files::clone_file(&blob, &dir, name.as_bytes())?;
         let copy = source(&out, guest)?;

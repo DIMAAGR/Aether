@@ -59,6 +59,7 @@ const FLAGS: [(AndroidAttr, i32); 21] = [
 /// What `project` reads of a direct activity besides `FLAGS`.
 const ACTIVITY: &[AndroidAttr] = &[
     NAME,
+    KNOWN_EMBEDDING_CERTS,
     ENABLED,
     EXPORTED,
     LABEL,
@@ -91,7 +92,7 @@ const ACTIVITY: &[AndroidAttr] = &[
 ];
 /// The rest of `AndroidManifestActivity` in r1 that changes an answer, with
 /// no model here yet.
-const ACTIVITY_REFUSED: [AndroidAttr; 12] = [
+const ACTIVITY_REFUSED: [AndroidAttr; 11] = [
     attr("description", 0x0101_0020),
     attr("banner", 0x0101_03f2),
     attr("logo", 0x0101_02be),
@@ -101,7 +102,6 @@ const ACTIVITY_REFUSED: [AndroidAttr; 12] = [
     attr("splitName", 0x0101_0549),
     attr("forceQueryable", 0x0101_0608),
     attr("attributionTags", 0x0101_0642),
-    attr("knownActivityEmbeddingCerts", 0x0101_066a),
     attr("requiredDisplayCategory", 0x0101_0679),
     attr("requireContentUriPermissionFromCaller", 0x0101_069b),
 ];
@@ -141,7 +141,7 @@ fn check_alias(element: &Element<'_>, permission: bool) -> io::Result<()> {
         PARENT_ACTIVITY,
         attr("attributionTags", 0x0101_0642),
         attr("allowUntrustedActivityEmbedding", 0x0101_0669),
-        attr("knownActivityEmbeddingCerts", 0x0101_066a),
+        KNOWN_EMBEDDING_CERTS,
     ];
     let (mut supported, mut refused) = (READ.to_vec(), REFUSED.to_vec());
     if permission {
@@ -451,9 +451,31 @@ fn project(
         max_recents: element.int((if low_ram { 36 } else { 48 }) / 6, MAX_RECENTS)?,
         resize_mode,
         rotation_animation: element.int(-1, ROTATION_ANIMATION)?,
-        known_embedding_certs: Some(Vec::new()),
+        known_embedding_certs: Some(embedding_certs(manifest, &element)?),
         ..ActivityInfo::default()
     })
+}
+
+/// `ParsingUtils.parseKnownActivityEmbeddingCerts`, in the upper case that
+/// `ActivityInfo` keeps. Aether embeds no activity in another app: the list
+/// is what the app declared, and gives nobody anything.
+fn embedding_certs(manifest: &Manifest, element: &Element<'_>) -> io::Result<Vec<String>> {
+    let certs = match element.value(KNOWN_EMBEDDING_CERTS) {
+        None => return Ok(Vec::new()),
+        Some(Value::Str(one)) if !one.is_empty() => vec![one.clone()],
+        Some(Value::Reference(id)) => (manifest.declared.embedding_certs.iter())
+            .find(|(known, _)| known == id)
+            .map(|(_, certs)| certs.clone())
+            .unwrap_or_default(),
+        Some(_) => Vec::new(),
+    };
+    if certs.is_empty() {
+        return Err(invalid("knownActivityEmbeddingCerts"));
+    }
+    let mut certs: Vec<_> = certs.iter().map(|one| one.to_uppercase()).collect();
+    certs.sort_unstable();
+    certs.dedup();
+    Ok(certs)
 }
 
 /// `ParsedActivityUtils.parseActivityAlias`: a name of its own, with its own
@@ -619,5 +641,32 @@ mod tests {
         app.target_sdk_version = 30;
         manifest.declared.launcher = Some(vec![name_attr, bool_attr("exported", EXPORTED.id, false)]);
         assert!(launcher_info(&manifest, &app, false).is_err());
+    }
+
+    #[test]
+    fn embedding_certs_are_what_the_app_declared() {
+        let mut manifest = Manifest::default();
+        let read = |manifest: &Manifest, value: Option<Value>| {
+            let attributes: Vec<_> = (value.into_iter())
+                .map(|value| Attribute {
+                    name: "knownActivityEmbeddingCerts".into(),
+                    namespace: Some("http://schemas.android.com/apk/res/android".into()),
+                    resource_id: Some(KNOWN_EMBEDDING_CERTS.id),
+                    value,
+                })
+                .collect();
+            let element = Element {
+                tag: "activity",
+                attributes: &attributes,
+            };
+            embedding_certs(manifest, &element).ok()
+        };
+        let list = Some(Value::Reference(0x7f03_0004));
+        assert_eq!(read(&manifest, None), Some(vec![]));
+        assert_eq!(read(&manifest, Some(Value::Str("ab12".into()))), Some(vec!["AB12".into()]));
+        assert_eq!(read(&manifest, Some(Value::Str(String::new()))), None);
+        assert_eq!(read(&manifest, list.clone()), None, "a list that could not be read");
+        manifest.declared.embedding_certs = vec![(0x7f03_0004, vec!["cd".into(), "ab".into(), "CD".into()])];
+        assert_eq!(read(&manifest, list), Some(vec!["AB".into(), "CD".into()]));
     }
 }

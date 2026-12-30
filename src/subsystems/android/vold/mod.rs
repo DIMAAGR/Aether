@@ -14,6 +14,7 @@ use {endpoint::request, session::needs_checkpoint};
 use super::binder::{
     Domain, FixturePrincipal, Parcel,
     host_service::{Call, HostClient, HostService, Service, Stability},
+    refusal,
     wire::{Reader, Writer},
 };
 use std::{

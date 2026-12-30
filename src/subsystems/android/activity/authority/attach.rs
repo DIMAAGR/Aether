@@ -74,8 +74,8 @@ impl<A: App> ActivityAuthority<'_, A> {
         launch.initial_caller_info_access_token = Token::Node(CALLER_INFO_TOKEN + offset);
         launch.activity_client_controller = Token::Null;
         launch.task_fragment_token = Token::Null;
-        self.schedule(&Self::launch_items(Box::new(launch), self.token()))?;
-        self.schedule(&[Item::TopResumedChange {
+        self.schedule(Self::launch_items(Box::new(launch), self.token()))?;
+        self.schedule([Item::TopResumedChange {
             token: self.token(),
             on_top: true,
         }])?;

@@ -42,7 +42,8 @@ fn recorded(_:&Known)->io::Result<Recorded>{
     Ok(Recorded{package:Package{code_path:fs::read_to_string("path").unwrap()}})
 }
 mod app_info{pub fn code_path(_:&str,_:&[u8;16],_:&[u8;16])->String{unreachable!()}}
-mod container{use super::*;pub fn base_file(_:&str)->io::Result<File>{File::open("base")}}
+mod container{use super::*;pub fn base_file(_:&str)->io::Result<File>{File::open("base")}
+    pub fn random()->io::Result<u128>{Ok(1)}}
 mod package{
     pub struct Late{pub offset:u64,pub size:u64,pub data:u64}
     pub fn loadable_library(b:Vec<u8>)->(Vec<u8>,Option<Late>){(b,Some(Late{offset:1,size:2,data:3}))}
@@ -210,7 +211,7 @@ fn main(){broker::policy::access::run()}
         pilot(r"""
 use std::{ffi::{OsStr,OsString},io,process::Command};
 const PROFILE:&str="--other x\n--framework-assets target/a b\n--framework-assets late\n";
-""" + function(main, "copy_env") + "\n" + function(main, "profile_path") + r"""
+""" + (function(main, "copy_env") + "\n" + function(main, "profile_path")).replace("pub(super) ", "") + r"""
 fn main(){
     let mut parent=Command::new("/usr/bin/env");
     parent.env("SET","one").env("EMPTY","").env_remove("GONE");

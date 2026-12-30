@@ -60,10 +60,14 @@ pub(super) fn answer(
     match call.code {
         // What it would publish is not read: nobody shows it.
         SET | ADD | UPDATE => {
-            eprintln!("shortcuts: not published, the session has no launcher");
+            note(format_args!(
+                "shortcuts: not published, the session has no launcher"
+            ));
             reply.i32(0);
         }
-        PUSH => eprintln!("shortcuts: not published, the session has no launcher"),
+        PUSH => note(format_args!(
+            "shortcuts: not published, the session has no launcher"
+        )),
         REMOVE | REMOVE_ALL | DISABLE | ENABLE | REPORT_USED | REMOVE_LONG_LIVED => {}
         GET => {
             let _flags = request.i32().map_err(malformed)?;

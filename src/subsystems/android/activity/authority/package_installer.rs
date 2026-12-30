@@ -87,6 +87,12 @@ const GET_INSTALL_FLAGS: u32 = 26;
 const REQUEST_USER_PREAPPROVAL: u32 = 27;
 const IS_APP_ENABLED_PERSISTENT: u32 = 28;
 const IS_REQUEST_UPDATE_OWNERSHIP: u32 = 29;
+const GET_APP_METADATA_FD: u32 = 30;
+const OPEN_WRITE_APP_METADATA: u32 = 31;
+const REMOVE_APP_METADATA: u32 = 32;
+
+/// `DEFAULT_APP_METADATA_BYTE_SIZE_LIMIT`.
+const MAX_APP_METADATA: u64 = 32_000;
 
 pub(super) const MODE_FULL_INSTALL: i32 = 1;
 pub(super) const MODE_INHERIT_EXISTING: i32 = 2;
@@ -355,6 +361,50 @@ impl Session {
             .i32(0); // pendingUserActionReason
     }
 
+    /// What the store says about the safety of the app. It stays out of the
+    /// folder of the APKs, which has only what is installed, and ends with the
+    /// session: r1 gives it to who holds `GET_APP_METADATA`, and no app here can.
+    fn app_metadata(&self) -> PathBuf {
+        self.staging.with_extension("metadata")
+    }
+
+    fn seal(&mut self) -> Result<(), Refusal> {
+        // `assertNoWriteFileTransfersOpenLocked`.
+        if self.bridges.iter().any(|bridge| !bridge.is_closed()) {
+            return Err(Refusal::Exception(EX_SECURITY, "Files still open".into()));
+        }
+        self.sealed = true;
+        let metadata = self.app_metadata();
+        if std::fs::metadata(&metadata).is_ok_and(|file| file.len() > MAX_APP_METADATA) {
+            let _ = std::fs::remove_file(metadata);
+            return Err(Refusal::Exception(
+                EX_ILLEGAL_ARGUMENT,
+                format!(
+                    "App metadata size exceeds the maximum allowed limit of {MAX_APP_METADATA}"
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    fn open_write(&mut self, path: &Path, offset: u64) -> Result<(u64, File), Refusal> {
+        let refused = |e: io::Error| unanswered(format!("openWrite: {e}"));
+        let mut file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(path)
+            .map_err(refused)?;
+        file.seek(io::SeekFrom::Start(offset)).map_err(refused)?;
+        let size = file.metadata().map_or(0, |m| m.len());
+        let (bridge, end) = FileBridge::start(file, MAX_SPLIT_BYTES - offset).map_err(refused)?;
+        self.bridges.retain(|bridge| !bridge.is_closed());
+        self.bridges.push(bridge);
+        Ok((size, end))
+    }
+
     fn read_only(&self) -> io::Result<()> {
         for entry in std::fs::read_dir(&self.staging)? {
             let entry = entry?;
@@ -366,8 +416,20 @@ impl Session {
     }
 }
 
+/// A `ParcelFileDescriptor` without a status channel.
+fn write_descriptor(reply: &mut Writer, offsets: &mut Vec<u64>) {
+    reply.i32(0).i32(1).i32(0);
+    offsets.push(reply.bytes.len() as u64);
+    reply
+        .i32(crate::android::binder::TYPE_FD as i32)
+        .i32(0)
+        .i64(0)
+        .i64(1);
+}
+
 impl Drop for Session {
     fn drop(&mut self) {
+        let _ = std::fs::remove_file(self.app_metadata());
         if !self.kept {
             let _ = std::fs::remove_dir_all(&self.staging);
         }
@@ -460,6 +522,9 @@ impl PackageInstaller {
                 | REQUEST_USER_PREAPPROVAL
                 | IS_APP_ENABLED_PERSISTENT
                 | IS_REQUEST_UPDATE_OWNERSHIP
+                | GET_APP_METADATA_FD
+                | OPEN_WRITE_APP_METADATA
+                | REMOVE_APP_METADATA
         )
     }
 
@@ -555,31 +620,9 @@ impl<A: App> ActivityAuthority<'_, A> {
                     ));
                 }
                 let path = session.staging.join(&name);
-                let file = OpenOptions::new()
-                    .read(true)
-                    .write(true)
-                    .create(true)
-                    .truncate(false)
-                    .mode(0o600)
-                    .open(&path)
-                    .and_then(|mut file| {
-                        file.seek(io::SeekFrom::Start(offset as u64)).map(|_| file)
-                    })
-                    .map_err(|e| unanswered(format!("openWrite: {e}")))?;
-                let size = file.metadata().map_or(0, |m| m.len());
-                let (bridge, end) = FileBridge::start(file, MAX_SPLIT_BYTES - offset as u64)
-                    .map_err(|e| unanswered(format!("openWrite: {e}")))?;
-                session.bridges.retain(|bridge| !bridge.is_closed());
-                session.bridges.push(bridge);
+                let (size, end) = session.open_write(&path, offset as u64)?;
                 session.splits.insert(name, size);
-                // A `ParcelFileDescriptor` without a status channel.
-                reply.i32(0).i32(1).i32(0);
-                offsets.push(reply.bytes.len() as u64);
-                reply
-                    .i32(crate::android::binder::TYPE_FD as i32)
-                    .i32(0)
-                    .i64(0)
-                    .i64(1);
+                write_descriptor(reply, offsets);
                 *file_out = Some(Handed::Bridge(end));
             }
             OPEN_READ => {
@@ -595,14 +638,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 }
                 let file = File::open(session.staging.join(&name))
                     .map_err(|e| unanswered(format!("openRead: {e}")))?;
-                // A `ParcelFileDescriptor` without a status channel.
-                reply.i32(0).i32(1).i32(0);
-                offsets.push(reply.bytes.len() as u64);
-                reply
-                    .i32(crate::android::binder::TYPE_FD as i32)
-                    .i32(0)
-                    .i64(0)
-                    .i64(1);
+                write_descriptor(reply, offsets);
                 *file_out = Some(Handed::Reading(file));
             }
             WRITE => {
@@ -731,11 +767,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
             SEAL => {
                 finish(&request)?;
-                let session = self.own_session_mut(id)?;
-                if session.bridges.iter().any(|bridge| !bridge.is_closed()) {
-                    return Err(Refusal::Exception(EX_SECURITY, "Files still open".into()));
-                }
-                session.sealed = true;
+                self.own_session_mut(id)?.seal()?;
                 reply.i32(0);
             }
             ABANDON => {
@@ -816,6 +848,44 @@ impl<A: App> ActivityAuthority<'_, A> {
                     .application_enabled_setting_persistent;
                 reply.i32(0).i32(i32::from(flag));
             }
+            OPEN_WRITE_APP_METADATA => {
+                finish(&request)?;
+                let session = self.own_session_mut(id)?;
+                if session.sealed || session.committed {
+                    return Err(Refusal::Exception(
+                        EX_SECURITY,
+                        "Session already sealed".into(),
+                    ));
+                }
+                let (_, end) = session.open_write(&session.app_metadata(), 0)?;
+                write_descriptor(reply, offsets);
+                *file_out = Some(Handed::Bridge(end));
+            }
+            GET_APP_METADATA_FD => {
+                finish(&request)?;
+                let session = self.own_session(id)?;
+                if session.committed {
+                    return Err(Refusal::Exception(
+                        EX_SECURITY,
+                        "Session already committed".into(),
+                    ));
+                }
+                match File::open(session.app_metadata()) {
+                    Ok(file) => {
+                        write_descriptor(reply, offsets);
+                        *file_out = Some(Handed::Reading(file));
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                        reply.i32(0).i32(0);
+                    }
+                    Err(error) => return Err(unanswered(format!("getAppMetadataFd: {error}"))),
+                }
+            }
+            REMOVE_APP_METADATA => {
+                finish(&request)?;
+                let _ = std::fs::remove_file(self.own_session(id)?.app_metadata());
+                reply.i32(0);
+            }
             _ => return Err(unanswered("IPackageInstallerSession operation")),
         }
         Ok(())
@@ -837,11 +907,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 "Session already committed".into(),
             ));
         }
-        // `assertNoWriteFileTransfersOpenLocked`.
-        if session.bridges.iter().any(|bridge| !bridge.is_closed()) {
-            return Err(Refusal::Exception(EX_SECURITY, "Files still open".into()));
-        }
-        session.sealed = true;
+        session.seal()?;
         // Profiles that only the ahead-of-time compiler of r1 reads, which
         // are optional there too (`DexMetadataHelper`).
         session.splits.retain(|name, _| {
@@ -1303,6 +1369,64 @@ mod tests {
         (&**read.file.as_ref().unwrap()).read_to_end(&mut content).unwrap();
         assert_eq!(content, b"PK");
         assert_eq!(status(&ask(SEAL, &|_| {})), 0);
+    }
+
+    #[test]
+    fn a_session_keeps_the_metadata_apart_and_within_the_limit() {
+        use std::io::{Read, Write};
+        let app = NoopApp;
+        let mut authority = owner(&app);
+        let id = create_session(&mut authority, MODE_FULL_INSTALL, None, 0).unwrap();
+        let session = &authority.installer.sessions[&id];
+        let (staging, metadata) = (session.staging.clone(), session.app_metadata());
+        let mut ask = |code| {
+            let mut w = Writer::default();
+            w.interface(SESSION_DESCRIPTOR);
+            authority.package_installer_call(
+                &Call {
+                    node: FIRST_SESSION_NODE + id as u64,
+                    pid: 2,
+                    security_context: b"",
+                    code,
+                    uid: 10_009,
+                    parcel: &w.bytes,
+                    objects: &[],
+                },
+                None,
+            )
+        };
+        // No exception and no descriptor before the store writes it.
+        assert_eq!(ask(GET_APP_METADATA_FD).bytes, [0; 8]);
+        let write = |mut reply: Parcel, content: &[u8]| {
+            let end = Arc::try_unwrap(reply.file.take().unwrap()).unwrap();
+            let mut stream = std::os::unix::net::UnixStream::from(std::os::fd::OwnedFd::from(end));
+            stream.write_all(&1u32.to_be_bytes()).unwrap();
+            stream.write_all(&(content.len() as u32).to_be_bytes()).unwrap();
+            stream.write_all(content).unwrap();
+            stream.write_all(&[0, 0, 0, 3, 0, 0, 0, 0]).unwrap();
+            stream.read_exact(&mut [0; 8]).unwrap();
+        };
+        write(ask(OPEN_WRITE_APP_METADATA), b"label");
+        assert_eq!(ask(GET_NAMES).bytes, [0; 8], "it is not a part of the app");
+        assert_eq!(std::fs::read_dir(&staging).unwrap().count(), 0);
+        let mut content = Vec::new();
+        let read = ask(GET_APP_METADATA_FD);
+        (&**read.file.as_ref().unwrap()).read_to_end(&mut content).unwrap();
+        assert_eq!(content, b"label");
+        ask(REMOVE_APP_METADATA);
+        assert!(!metadata.exists());
+        write(ask(OPEN_WRITE_APP_METADATA), &[0; MAX_APP_METADATA as usize + 1]);
+        let status = Reader::new(&ask(SEAL).bytes).i32().unwrap();
+        assert_eq!(status, EX_ILLEGAL_ARGUMENT);
+        assert!(!metadata.exists());
+        write_nothing_after_the_seal(&ask(OPEN_WRITE_APP_METADATA));
+        drop(authority);
+        assert!(!staging.exists());
+    }
+
+    fn write_nothing_after_the_seal(reply: &Parcel) {
+        assert_eq!(Reader::new(&reply.bytes).i32().unwrap(), EX_SECURITY);
+        assert!(reply.file.is_none());
     }
 
     /// One app is installed, with this digest.

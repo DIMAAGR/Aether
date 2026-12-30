@@ -1,6 +1,7 @@
 //! Byte transfers, mutations and locks. Do not hold the tables across a blocking wait.
 
 use super::*;
+use std::{os::fd::OwnedFd, sync::Arc};
 
 pub(in super::super) fn available(fd: i32, address: usize) -> Result<i64, Pending> {
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
@@ -49,6 +50,19 @@ fn read_whole(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
     Ok(total as i64)
 }
 
+/// What read(2) acts on, with what the kind carries. A regular file and every
+/// node that the table serves from memory are `Table`.
+pub(in super::super) enum ReadSource {
+    Socket(super::super::sockets::Route),
+    /// The end, and the access mode it was opened with.
+    Pipe(Arc<OwnedFd>, u32),
+    /// The second field says that the call must not wait.
+    Observer(Arc<super::super::inotify::Observer>, bool),
+    Timer(Arc<super::super::timerfd::Timer>),
+    Counter(Arc<super::super::eventfd::Counter>, bool),
+    Table,
+}
+
 pub(in super::super) fn read(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
     let [fd, at, len, offset, ..] = args;
     if positional && (offset as i64) < 0 {
@@ -57,61 +71,57 @@ pub(in super::super) fn read(args: [u64; 6], positional: bool) -> Result<i64, Pe
     let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
     // One critical section decides what the number is and serves a file from
-    // the table, so a close and a reuse cannot fall between the two. Only
-    // what is not a file needs the other kinds asked for.
+    // the table, so a close and a reuse cannot fall between the two.
     let file = files.is_file(fd as i32);
-    if !file
-        && !positional
-        && let Ok(route) = super::super::sockets::route(&files, fd as i32)
-        && route.has_read()
-    {
-        drop(files);
-        drop(space);
-        return route.read(at, len);
-    }
-    if !files.readable(fd as i32) {
+    let source = if file {
+        files.readable(fd as i32).then_some(ReadSource::Table)
+    } else {
+        files.read_source(fd as i32)
+    };
+    let Some(source) = source else {
         return Ok(-EBADF);
-    }
+    };
     if file && len > READ_PART {
         drop(files);
         drop(space);
         return read_whole(args, positional);
     }
-    let len = len.min(READ_PART);
-    if !file {
-        if let Some((pipe, access)) = files.pipe_end(fd as i32) {
+    let part = len.min(READ_PART);
+    match source {
+        ReadSource::Socket(route) if !positional && route.has_read() => {
+            drop(files);
+            drop(space);
+            // The socket cuts a long request by its own rule.
+            return route.read(at, len);
+        }
+        ReadSource::Pipe(pipe, access) => {
             if access != 0 {
                 return Ok(-EBADF);
             }
             if positional {
                 return Ok(-29);
             }
-            if len == 0 {
+            if part == 0 {
                 return Ok(0);
             }
-            if !space.accessible(at as usize, len as usize, true)? {
+            if !space.accessible(at as usize, part as usize, true)? {
                 return Ok(-EFAULT);
             }
             drop(files);
             drop(space);
-            return super::super::fd_events::read_pipe(pipe.as_fd(), at as usize, len as usize);
+            return super::super::fd_events::read_pipe(pipe.as_fd(), at as usize, part as usize);
         }
-        if let Ok(observer) = files.observer(fd as i32) {
-            if positional {
-                return Ok(-29);
-            }
-            let nonblock = files.fcntl(fd as i32, 3)? as u32 & super::super::inotify::NONBLOCK != 0;
+        // ESPIPE
+        ReadSource::Observer(..) | ReadSource::Timer(_) | ReadSource::Counter(..) if positional => {
+            return Ok(-29);
+        }
+        ReadSource::Observer(observer, nonblock) => {
             drop(files);
             drop(space);
-            return observer.read(at as usize, len as usize, nonblock);
+            return observer.read(at as usize, part as usize, nonblock);
         }
-        if let Some(timer) = files.timer(fd as i32) {
-            if positional {
-                return Ok(-29);
-            }
-            if len < 8 {
-                return Ok(-22);
-            }
+        ReadSource::Timer(_) | ReadSource::Counter(..) if part < 8 => return Ok(-22),
+        ReadSource::Timer(timer) => {
             if !space.accessible(at as usize, 8, true)? {
                 return Ok(-EFAULT);
             }
@@ -119,20 +129,14 @@ pub(in super::super) fn read(args: [u64; 6], positional: bool) -> Result<i64, Pe
             drop(space);
             return timer.read(at as usize);
         }
-        if let Some(counter) = files.event_counter(fd as i32) {
-            if positional {
-                return Ok(-29); // ESPIPE
-            }
-            if len < 8 {
-                return Ok(-22);
-            }
-            if !files.nonblocking(fd as i32) {
-                drop(files);
-                drop(space);
-                return super::super::eventfd::wait_read(&counter, at as usize);
-            }
+        ReadSource::Counter(counter, false) => {
+            drop(files);
+            drop(space);
+            return super::super::eventfd::wait_read(&counter, at as usize);
         }
+        ReadSource::Socket(_) | ReadSource::Counter(..) | ReadSource::Table => {}
     }
+    let len = part;
     if len == 0 {
         return Ok(0);
     }

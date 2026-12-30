@@ -23,16 +23,7 @@ pub(super) fn write_volume_groups(out: &mut Writer) {
             .filter(|a| a.group == group);
         out.parcelable(|item| {
             item.i32(group).string(name);
-            // The parcel puts the count before the attributes. Backfill it
-            // from the entries actually emitted, without a second scan.
-            let offset = item.bytes.len();
-            item.i32(0);
-            let mut count = 0i32;
-            for a in attributes {
-                write_attributes(item, a);
-                count += 1;
-            }
-            item.bytes[offset..offset + 4].copy_from_slice(&count.to_le_bytes());
+            item.counted(attributes, write_attributes);
             item.i32(1).i32(stream);
         });
     }

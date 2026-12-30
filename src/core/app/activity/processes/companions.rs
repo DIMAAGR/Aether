@@ -45,7 +45,7 @@ impl Companions {
             grant_neighbor_code(&mut prepared.command, server)?;
         }
         let (elapsed_millis, uptime_millis) = start_millis()?;
-        let mut worker = timed("companion.spawn", || prepared.spawn_observed(None))?;
+        let mut worker = timed_result("companion.spawn", 0, || prepared.spawn_observed(None))?;
         worker.require_live()?;
         self.arrivals
             .send(Arrival::Process(server))

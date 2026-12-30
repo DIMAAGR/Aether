@@ -26,7 +26,7 @@ impl Networks {
     fn start_watch(&mut self) {
         match RouteChanges::watch() {
             Ok(changes) => self.changes = Some(changes),
-            Err(error) => eprintln!("connectivity: changes not followed: {error}"),
+            Err(error) => note(format_args!("connectivity: changes not followed: {error}")),
         }
         self.refresh();
     }
@@ -135,7 +135,9 @@ impl Networks {
             return false;
         }
         if let Err(error) = app.forget(handle, true) {
-            eprintln!("connectivity: release dead callback failed: {error}");
+            note(format_args!(
+                "connectivity: release dead callback failed: {error}"
+            ));
         }
         true
     }
@@ -171,7 +173,9 @@ impl Networks {
             request.string().map_err(malformed)?;
             finish(request)?;
             if let Err(error) = self.drop_messenger(app, id) {
-                eprintln!("connectivity: release of a callback failed: {error}");
+                note(format_args!(
+                    "connectivity: release of a callback failed: {error}"
+                ));
             }
             return Ok(());
         }
@@ -335,7 +339,7 @@ impl Networks {
             && !(self.requests.values()).any(|other| other.messenger == Some(handle))
         {
             app.watch(handle).map_err(|error| {
-                eprintln!("connectivity: callback not kept: {error}");
+                note(format_args!("connectivity: callback not kept: {error}"));
                 unanswered("network callback not watched")
             })?;
         }
@@ -411,6 +415,8 @@ fn notify(
     message.null_binder(); // replyTo
     message.i32(-1).i32(-1); // sender and work source
     if let Err(error) = app.send(messenger, 1, Parcel::new(message.bytes, Vec::new())) {
-        eprintln!("connectivity: callback {what} failed: {error}");
+        note(format_args!(
+            "connectivity: callback {what} failed: {error}"
+        ));
     }
 }

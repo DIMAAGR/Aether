@@ -559,13 +559,19 @@ mod tests {
                         resource_id: Some(0x0101_0531),
                         value: Value::Bool(true),
                     },
+                    Attribute {
+                        namespace: Some("http://schemas.android.com/apk/res/android".into()),
+                        name: "singleUser".into(),
+                        resource_id: Some(0x0101_03bf),
+                        value: Value::Bool(true),
+                    },
                 ],
                 metadata: Vec::new(),
                 filters: Vec::new(),
             });
         let app = pkg.application_info(0, 0).unwrap();
         let svc = app_info::service_info(&pkg.manifest, app, &class, 0).unwrap();
-        assert!(svc.is_some());
+        assert_eq!(svc.unwrap().flags, 0x4010_0000);
     }
 
     #[test]

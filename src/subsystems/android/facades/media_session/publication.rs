@@ -25,7 +25,7 @@ impl Session {
         for &handle in &self.controllers {
             let parcel = Parcel::new(frame.bytes.clone(), Vec::new());
             if let Err(error) = app.send(handle, code, parcel) {
-                eprintln!("media-session: controller not told: {error}");
+                note(format_args!("media-session: controller not told: {error}"));
             }
         }
     }
@@ -49,7 +49,7 @@ impl Session {
             .i32(call.uid as i32);
         write(&mut w, &mut objects);
         if let Err(error) = app.send(self.callback, code, Parcel::new(w.bytes, objects)) {
-            eprintln!("media-session: player not asked: {error}");
+            note(format_args!("media-session: player not asked: {error}"));
         }
     }
 

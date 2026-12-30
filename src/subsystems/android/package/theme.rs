@@ -84,7 +84,7 @@ pub(super) fn see_through(table: &[u8], theme: u32) -> bool {
             }
             Ok(())
         });
-        let (Ok(()), Some((_, parent, values))) = (read, best) else {
+        let (Ok(_), Some((_, parent, values))) = (read, best) else {
             break;
         };
         for (slot, value) in [&mut floating, &mut translucent].into_iter().zip(values) {

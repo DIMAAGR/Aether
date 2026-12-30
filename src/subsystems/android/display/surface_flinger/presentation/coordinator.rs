@@ -160,6 +160,8 @@ impl SurfaceFlinger<'_> {
             && !scene.has_other_surface(id)
             && scene.dialog(window).is_none()
             && scene.overlays(window).next().is_none();
+        // The scene does not change before the image of this turn is chosen.
+        let layered = std::cell::LazyCell::new(|| scene.has_children(id));
         let waiting = queue.waiting.take();
         if let Some(input) = events
             && let Some(message) = match waiting {
@@ -434,7 +436,7 @@ impl SurfaceFlinger<'_> {
             let send = |listener, code, parcel| self.binder.notify_parcel(listener, code, parcel);
             match read(message) {
                 Some(serial) => {
-                    queue.mark_read(serial, plain && !scene.has_children(id), send)?;
+                    queue.mark_read(serial, plain && !*layered, send)?;
                     if plain {
                         answer(self.app_layers.read(serial), send);
                     }
@@ -465,13 +467,14 @@ impl SurfaceFlinger<'_> {
                 self.announced = true;
             }
         }
+        let mut tree = None;
         let next = plain
-            && if scene.has_children(id) {
+            && if *layered {
                 queue.takes_layers()
                     && self.app_layers.dirty()
                     && queue.shown.as_ref().is_some_and(|image| {
-                        self.app_layers
-                            .next_is_picture(id, &scene.app_tree(id), image)
+                        let tree = tree.insert(scene.app_tree(id));
+                        self.app_layers.next_is_picture(id, tree, image)
                     })
             } else {
                 queue.takes_next(|frame| frame.slot.is_some())
@@ -574,7 +577,7 @@ impl SurfaceFlinger<'_> {
                 return Ok(());
             }
             if self.managed.is_some() {
-                let top = scene.dialog(window).map_or(window, |(w, _)| w);
+                let top = stack.first().map_or(window, |(w, _)| *w);
                 let mut wanted: Vec<_> = scene
                     .overlays(top)
                     .take(panel::SLOTS)
@@ -602,7 +605,7 @@ impl SurfaceFlinger<'_> {
         }
         // The app's own layers join the window's image. Each change of theirs
         // offers a new one, with or without a new frame of the window.
-        let children = events.is_some() && scene.has_children(id);
+        let children = events.is_some() && *layered;
         if events.is_some() && self.picture.left(id, children) {
             shape(endpoint, producer, [0; 2])?;
         }
@@ -615,7 +618,7 @@ impl SurfaceFlinger<'_> {
         let Some((frame, file)) = queue.frames.get(at) else {
             if redraw && let Some(image) = queue.shown.clone() {
                 let latch = now()?;
-                let tree = scene.app_tree(id);
+                let tree = tree.unwrap_or_else(|| scene.app_tree(id));
                 let ids: Vec<_> = tree.iter().map(|drawn| drawn.id).collect();
                 let messages = self.app_layers.latch(&ids, latch);
                 let whole = self.app_layers.whole(id, &tree, &image, queue.mixes)?;
@@ -674,7 +677,7 @@ impl SurfaceFlinger<'_> {
         let mut messages = Vec::new();
         if events.is_some() {
             if children {
-                let tree = scene.app_tree(id);
+                let tree = tree.unwrap_or_else(|| scene.app_tree(id));
                 let ids: Vec<_> = tree.iter().map(|drawn| drawn.id).collect();
                 messages = self.app_layers.latch(&ids, now()?);
                 let whole = self.app_layers.whole(id, &tree, &image, queue.mixes)?;

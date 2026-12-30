@@ -151,8 +151,10 @@ pub(in super::super::super) fn show(
             |pid, finish, worker| {
                 let guest = diagnostics::GuestLog::open(logs)?;
                 let orders = &mut orders;
-                presenter =
-                    Some(scope.spawn(move || side.present(pid, finish, worker, guest, orders)));
+                let link = stages::link();
+                presenter = Some(scope.spawn(move || {
+                    link.run(move || side.present(pid, finish, worker, guest, orders))
+                }));
                 Ok(())
             },
         );
@@ -229,17 +231,20 @@ pub(in super::super::super) fn attend(
             |pid, mut finish, worker| {
                 let mut guest = diagnostics::GuestLog::open(logs)?;
                 let (orders, shown) = (&mut orders, &mut shown);
+                let link = stages::link();
                 watcher = Some(scope.spawn(move || {
-                    let opens =
-                        watch(orders, &mut guest, pid, &mut finish, &side.frames, &stopped)?;
-                    if opens {
-                        // The authority may ask the window from here on.
-                        opened.store(true, std::sync::atomic::Ordering::SeqCst);
-                        *shown = true;
-                        finish = side.present(pid, finish, worker, guest, orders)?;
-                    }
-                    // Whoever joins keeps the writer until the authority drains.
-                    Ok(finish)
+                    link.run(move || {
+                        let opens =
+                            watch(orders, &mut guest, pid, &mut finish, &side.frames, &stopped)?;
+                        if opens {
+                            // The authority may ask the window from here on.
+                            opened.store(true, std::sync::atomic::Ordering::SeqCst);
+                            *shown = true;
+                            finish = side.present(pid, finish, worker, guest, orders)?;
+                        }
+                        // Whoever joins keeps the writer until the authority drains.
+                        Ok(finish)
+                    })
                 }));
                 Ok(())
             },

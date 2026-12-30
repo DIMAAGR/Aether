@@ -357,7 +357,11 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         self.send(SET_PROCESS_STATE, Parcel::new(writer.bytes, Vec::new()))
     }
 
-    pub(super) fn schedule(&mut self, items: &[Item]) -> Result<(), Refusal> {
+    /// The items go away with the message, so nothing of them is copied.
+    pub(super) fn schedule(
+        &mut self,
+        items: impl IntoIterator<Item = Item>,
+    ) -> Result<(), Refusal> {
         let (bytes, offsets) = transaction::schedule(&self.with_process(items));
         self.send(
             transaction::SCHEDULE_TRANSACTION,
@@ -416,7 +420,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
 
     pub(super) fn pause_for(&mut self, finishing: bool, user_leaving: bool) -> Result<(), Refusal> {
         self.state = State::Pausing;
-        self.schedule(&[
+        self.schedule([
             Item::TopResumedChange {
                 token: self.token(),
                 on_top: false,

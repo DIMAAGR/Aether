@@ -78,7 +78,7 @@ const LEGACY_NOT_VISIBLE: &str = "android:accounts:key_legacy_not_visible";
 impl From<io::Error> for Refusal {
     /// Never what was read: the message is only the reason.
     fn from(error: io::Error) -> Self {
-        eprintln!("accounts: {error}");
+        note(format_args!("accounts: {error}"));
         Self::Exception(EX_ILLEGAL_STATE, "account storage".into())
     }
 }

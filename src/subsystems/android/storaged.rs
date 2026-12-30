@@ -4,6 +4,7 @@
 use super::binder::{
     Domain, FixturePrincipal, Parcel,
     host_service::{Call, HostService, NODE, Service, Stability},
+    refusal,
     wire::{Reader, Writer},
 };
 use crate::platforms::private_files;
@@ -57,9 +58,9 @@ impl History {
                 return Err(-7);
             }
             self.loaded = true;
-            eprintln!("storaged: loaded empty CE history for user 0");
+            refusal::note(format_args!("storaged: loaded empty CE history for user 0"));
         }
-        eprintln!("storaged: started user 0");
+        refusal::note(format_args!("storaged: started user 0"));
         Ok(())
     }
 }
@@ -76,8 +77,12 @@ impl Service for History {
                     reply.i32(0);
                 }
                 Err(error) => {
-                    eprintln!("storaged: rejected code={} exception={error}", call.code);
-                    reply.i32(error).string("IStoraged").i32(0);
+                    refusal::reject(
+                        &mut reply,
+                        "IStoraged",
+                        error,
+                        format_args!("storaged: rejected code={} exception={error}", call.code),
+                    );
                 }
             },
         }

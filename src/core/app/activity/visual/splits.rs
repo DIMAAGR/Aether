@@ -16,6 +16,8 @@ fn refused(reason: impl Into<String>) -> io::Error {
 pub(super) struct SplitApk<T> {
     pub(super) split: Split,
     pub(super) bytes: T,
+    /// Read from `bytes` when they were authenticated.
+    pub(super) manifest: package::Manifest,
     pub(super) abis: Vec<String>,
 }
 
@@ -45,6 +47,7 @@ pub(super) fn authenticate<T: std::ops::Deref<Target = [u8]>>(
         found.push(SplitApk {
             split: Split { digest, ..split },
             bytes,
+            manifest: apk.manifest,
             abis: apk.abis,
         });
     }

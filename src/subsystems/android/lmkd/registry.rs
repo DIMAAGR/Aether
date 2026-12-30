@@ -1,5 +1,6 @@
 //! The processes lmkd knows, the order it would end them in, and how many it
 //! ended. Ported from `lmkd.cpp`.
+use crate::android::binder::refusal::note;
 use crate::platforms::process_identity::{ProcessIdentity, Usage};
 use std::{
     collections::{BTreeMap, btree_map::Entry},
@@ -221,7 +222,7 @@ impl<P: Process> Registry<P> {
                 continue;
             };
             if let Err(error) = record.process.kill() {
-                eprintln!("lmkd: could not end {pid}: {error}");
+                note(format_args!("lmkd: could not end {pid}: {error}"));
                 continue;
             }
             if self.kills.len() < MAX_COUNTED_ADJ || self.kills.contains_key(&adj) {

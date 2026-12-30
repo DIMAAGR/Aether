@@ -202,14 +202,18 @@ impl Sessions {
             if !session.ended && u64::from(session.callback) == cookie {
                 found = true;
                 if let Err(error) = session.end(app, true) {
-                    eprintln!("media-session: dead session not released: {error}");
+                    note(format_args!(
+                        "media-session: dead session not released: {error}"
+                    ));
                 }
             } else if let Some(at) =
                 (session.controllers.iter()).position(|handle| u64::from(*handle) == cookie)
             {
                 found = true;
                 if let Err(error) = app.forget(session.controllers.remove(at), true) {
-                    eprintln!("media-session: dead controller not released: {error}");
+                    note(format_args!(
+                        "media-session: dead controller not released: {error}"
+                    ));
                 }
             }
         }

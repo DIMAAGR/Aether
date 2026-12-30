@@ -91,7 +91,7 @@ mod container {
         assert_eq!(app, 1);
         let instance = if MODE.get() == "zero" { format!("{:032x}", random()?) }
                        else { "01".repeat(16) };
-        assert!(hex(&instance, 32));
+        assert!(hex_text(&instance, 32));
         Ok(Receipt { details: (MODE.get() != "legacy").then_some(Details {
             generation: 3, instance,
         }) })
@@ -244,9 +244,9 @@ class OpenReservation(unittest.TestCase):
         if body == DIRECT:
             body = body.replace("pub mod contracts {", "pub mod contracts {" + module)
             container = (visual / "container.rs").read_text()
-            manifest = (ROOT / "src/subsystems/environment/manifest.rs").read_text()
+            admission = (ROOT / "src/subsystems/android/admission/digest.rs").read_text()
             random = container[container.index("fn random()"):].split("\n}", 1)[0] + "\n}"
-            hex_fn = manifest[manifest.index("fn hex("):].split("\n}", 1)[0] + "\n}"
+            hex_fn = admission[admission.index("fn hex_text("):].split("\n}", 1)[0] + "\n}"
             body = (body.replace("/* NONCE */", random).replace("/* HEX */", hex_fn)
                     .replace("/* PROFILE */", str(visual / "profiling.rs")))
         else:

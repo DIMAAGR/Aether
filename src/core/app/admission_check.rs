@@ -457,6 +457,9 @@ mod tests {
         assert!(static_profile(&companion, &companion_sig).is_ok());
         assert!(!reserved_install_package_for("com.android.vending", Some(google)));
         assert!(reserved_install_package_for("com.android.settings", Some(google)));
+        let current = "7ce83c1b71f3d572fed04c8d40c5cb10ff75e6d87d9df6fbd53f0468c2905053";
+        assert!(!reserved_install_package_for("com.android.vending", Some(current)));
+        assert!(reserved_install_package_for("com.android.settings", Some(current)));
         companion.manifest.package = "com.android.settings".into();
         assert!(static_profile(&companion, &companion_sig).is_err());
         assert_eq!(

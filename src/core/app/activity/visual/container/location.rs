@@ -369,7 +369,7 @@ fn external_app_with_data(
     crate::platforms::memory::file::ReadOnlyMap,
     package::Outline,
 )> {
-    let ((map, digest), others) = crate::platforms::stages::timed("select.hash", || {
+    let ((map, digest), others) = crate::platforms::stages::timed_result("select.hash", 0, || {
         let saved = receipt(dir, name)?;
         let (place, file) = apk_parent(dir, &saved)?;
         let base = map_apk(&place, file, &saved.sha256, None)?;

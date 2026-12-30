@@ -235,7 +235,9 @@ impl<'a, A: App> Facades<'a, A> {
             ));
         }
         self.app.watch(handle).map_err(|error| {
-            eprintln!("facades: device listener watch failed: {error}");
+            note(format_args!(
+                "facades: device listener watch failed: {error}"
+            ));
             unanswered("device listener not watched")
         })?;
         self.device_listener = Some(handle);
@@ -258,7 +260,9 @@ impl<'a, A: App> Facades<'a, A> {
             return Err(unanswered("too many input method clients"));
         }
         if let Err(error) = self.app.watch(handle) {
-            eprintln!("facades: input method client watch failed: {error}");
+            note(format_args!(
+                "facades: input method client watch failed: {error}"
+            ));
             return Err(unanswered("client not watched"));
         }
         self.clients.push(Client {
@@ -315,7 +319,7 @@ impl<'a, A: App> Facades<'a, A> {
             .app
             .send(handle, ON_START_INPUT_RESULT, no_ime(start_input_seq))
         {
-            eprintln!("facades: onStartInputResult failed: {error}");
+            note(format_args!("facades: onStartInputResult failed: {error}"));
         }
         Ok(())
     }
@@ -335,7 +339,10 @@ impl<'a, A: App> Facades<'a, A> {
         if self.profile.sound_effects {
             // A one-way request has no success reply. Keep the missing
             // output capability visible without starting an audio stack.
-            eprintln!("audio: no output for UI effect={effect} uid={}", call.uid);
+            note(format_args!(
+                "audio: no output for UI effect={effect} uid={}",
+                call.uid
+            ));
         }
         Ok(())
     }

@@ -4,7 +4,7 @@ use super::*;
 use crate::android::{admission::Split, package};
 use crate::core::app::admission_check;
 use crate::platforms::memory::file::ReadOnlyMap;
-use crate::platforms::stages::{timed, timed_bytes};
+use crate::platforms::stages::{timed_bytes, timed_result};
 use std::io::ErrorKind;
 
 pub(super) fn authenticate_with_digest(bytes: &[u8], digest: &str) -> io::Result<AdmittedApp> {
@@ -92,7 +92,7 @@ pub fn bind_installed_worker(file: File, expected: &str) -> io::Result<()> {
     if !before.is_file() || before.nlink() != 1 || before.len() > SOURCE_LIMIT {
         return Err(ErrorKind::InvalidData.into());
     }
-    let bytes = timed_bytes("bind.read", before.len(), || {
+    let bytes = timed_result("bind.read", before.len(), || {
         let mut bytes = vec![0; before.len() as usize];
         file.read_exact_at(&mut bytes, 0).map(|()| bytes)
     })?;
@@ -102,13 +102,13 @@ pub fn bind_installed_worker(file: File, expected: &str) -> io::Result<()> {
     }
     // Its own reading of the manifest in the bytes that it just checked. What
     // may run is decided entry by entry, in `admit_package_code` and by ART.
-    let outline =
-        timed("bind.outline", || package::outline(&bytes, expected)).map_err(io::Error::other)?;
-    let (_, signer) = timed("bind.certificate", || {
+    let outline = timed_result("bind.outline", 0, || package::outline(&bytes, expected))
+        .map_err(io::Error::other)?;
+    let (_, signer) = timed_result("bind.certificate", 0, || {
         package::settings::initial::certificate_metadata(&bytes)
     })?;
     // The supervisor alone answers for the other APKs. The worker gets their
     // files and admits each one by the digest that comes with it.
-    timed("bind.identity", || bind(&outline, signer, Vec::new()))?;
+    timed_result("bind.identity", 0, || bind(&outline, signer, Vec::new()))?;
     Ok(())
 }

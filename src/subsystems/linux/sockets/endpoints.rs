@@ -2,8 +2,8 @@
 //! hold FILES use app_network_of so they never acquire the same lock twice.
 use super::{
     AF_NETLINK, AF_UNIX, EACCES, EAFNOSUPPORT, EBADF, EFAULT, EINVAL, ENOTSOCK, Endpoint, FILES,
-    Pending, SOCK_CLOEXEC, SOCK_DGRAM, SOCK_NONBLOCK, SOCK_RAW, SOCK_STREAM, SPACE, endpoint, inet,
-    local, packets, read_guest, transport_error, write_guest,
+    Pending, Route, SOCK_CLOEXEC, SOCK_DGRAM, SOCK_NONBLOCK, SOCK_RAW, SOCK_STREAM, SPACE, inet,
+    local, look_up, packets, read_guest, route, transport_error, write_guest,
 };
 use crate::platforms::{memory::copy, packet_stream::PacketStream};
 use crate::subsystems::{
@@ -64,11 +64,11 @@ pub(in crate::subsystems::linux) fn pair(args: [u64; 6]) -> Result<i64, Pending>
 const FIRST_APPLICATION_UID: u32 = 10000;
 
 /// Whether the process is of an app, and whether it holds INTERNET.
-pub(super) fn app_network() -> Option<bool> {
+fn app_network() -> Option<bool> {
     app_network_of(&FILES.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
-fn app_network_of(files: &Descriptors) -> Option<bool> {
+pub(super) fn app_network_of(files: &Descriptors) -> Option<bool> {
     app_grant(files.guest_uid(), files.network.is_some())
 }
 
@@ -259,15 +259,15 @@ pub(super) fn bind_uevent(bound: &std::sync::atomic::AtomicBool, address: [u8; 1
 }
 
 pub(in crate::subsystems::linux) fn bind(args: [u64; 6]) -> Result<i64, Pending> {
-    if let Some(result) = inet::bind(args) {
-        return result;
-    }
     let [fd, address, len, ..] = args;
-    let observer = FILES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .uevent(fd as i32)
-        .cloned();
+    let observer = {
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((socket, _)) = files.inet(fd as i32) {
+            drop(files);
+            return inet::bind(&socket, args);
+        }
+        files.uevent(fd as i32).cloned()
+    };
     if let Some(bound) = observer {
         let mut bytes = [0; 12];
         if len != bytes.len() as u64 {
@@ -323,11 +323,13 @@ pub(in crate::subsystems::linux) fn bind(args: [u64; 6]) -> Result<i64, Pending>
 
 pub(in crate::subsystems::linux) fn connect(args: [u64; 6]) -> Result<i64, Pending> {
     let [fd, address, len, ..] = args;
-    if let Some(result) = inet::connect(args) {
-        return result;
-    }
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-
+    if let Some(found) = files.inet(fd as i32)
+        && let Some(network) = files.network.clone()
+    {
+        drop(files);
+        return inet::connect(&found, &network, args);
+    }
     if files.unconnected_unix(fd as i32).is_none() {
         if app_network_of(&files).is_some() {
             const EISCONN: i64 = 106;
@@ -508,12 +510,13 @@ fn connect_endpoint(number: i32, endpoint: &[u8]) -> Result<i64, Pending> {
 }
 
 pub(in crate::subsystems::linux) fn shutdown(args: [u64; 6]) -> Result<i64, Pending> {
-    if let Some(result) = inet::shutdown(args) {
-        return result;
-    }
     let fd = args[0] as i32;
     let how = args[1] as i32;
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((socket, _)) = files.inet(fd) {
+        drop(files);
+        return Ok(inet::shutdown(&socket, args[1]));
+    }
     if let Some((stream, _)) = files.unix_packets(fd) {
         drop(files);
         let direction = match how {
@@ -536,7 +539,7 @@ pub(in crate::subsystems::linux) fn shutdown(args: [u64; 6]) -> Result<i64, Pend
         return Ok(0);
     }
     let Some(endpoint) = files.unix_stream(fd) else {
-        if files.unix_packets(fd).is_some() || files.unix_listener(fd).is_some() {
+        if files.unix_listener(fd).is_some() {
             return Err(Pending("shutdown de socket fora do perfil de stream"));
         }
         return Ok(if files.fcntl(fd, 1) == Ok(-EBADF) {
@@ -558,14 +561,14 @@ pub(in crate::subsystems::linux) fn shutdown(args: [u64; 6]) -> Result<i64, Pend
 }
 
 pub(in crate::subsystems::linux) fn accept(args: [u64; 6]) -> Result<i64, Pending> {
-    if let Some(result) = inet::accept(args) {
-        return result;
-    }
     let [fd, address, _, flags, ..] = args;
-    {
-        // Another thread may have closed it since.
+    let listener = {
         let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-        if files.unix_listener(fd as i32).is_none() {
+        if let Some(found) = files.inet(fd as i32) {
+            drop(files);
+            return inet::accept(&found, args);
+        }
+        let Some(listener) = files.unix_listener(fd as i32) else {
             let unix = files.unix_stream(fd as i32).is_some()
                 || files.unconnected_unix(fd as i32).is_some();
             return Ok(match files.fcntl(fd as i32, 1)? {
@@ -573,22 +576,12 @@ pub(in crate::subsystems::linux) fn accept(args: [u64; 6]) -> Result<i64, Pendin
                 _ if unix => -EINVAL,
                 _ => -ENOTSOCK,
             });
-        }
-    }
-    if address != 0 || flags != (SOCK_CLOEXEC | SOCK_NONBLOCK) {
-        return Err(Pending("accept4 fora do perfil de listener Unix concedido"));
-    }
-    let listener = {
-        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(listener) = files.unix_listener(fd as i32) else {
-            return Ok(if files.fcntl(fd as i32, 1) == Ok(-EBADF) {
-                -EBADF
-            } else {
-                -ENOTSOCK
-            });
         };
         listener
     };
+    if address != 0 || flags != (SOCK_CLOEXEC | SOCK_NONBLOCK) {
+        return Err(Pending("accept4 fora do perfil de listener Unix concedido"));
+    }
     let connection = match listener.accept() {
         Ok(connection) => connection,
         Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Ok(-EACCES),
@@ -605,11 +598,10 @@ pub(in crate::subsystems::linux) fn accept(args: [u64; 6]) -> Result<i64, Pendin
 
 pub(in crate::subsystems::linux) fn get_peer_name(args: [u64; 6]) -> Result<i64, Pending> {
     let [fd, output, length, ..] = args;
-    if let Some(result) = inet::name(args, true) {
-        return result;
-    }
-    let stream = match endpoint(fd as i32) {
-        Ok(stream) => stream,
+    let stream = match look_up(fd as i32) {
+        Ok(Route::Inet((socket, _))) => return inet::name(&socket, args, true),
+        Ok(Route::Stream(stream, _)) => stream,
+        Ok(Route::Packets(_)) => return Ok(-ENOTSOCK),
         Err(errno) => return Ok(errno),
     };
     match stream.connected.has_unnamed_peer() {
@@ -647,16 +639,16 @@ pub(in crate::subsystems::linux) fn get_peer_name(args: [u64; 6]) -> Result<i64,
 /// by putting one end of a local pair in its place, and that thread then asks
 /// here. The servers with a name are in [`inet`].
 pub(in crate::subsystems::linux) fn get_own_name(args: [u64; 6]) -> Result<i64, Pending> {
-    if let Some(result) = inet::name(args, false) {
-        return result;
-    }
     let [fd, output, length, ..] = args;
-    let waiting = (FILES.lock().unwrap_or_else(|e| e.into_inner()))
-        .unconnected_unix(fd as i32)
-        .is_some();
-    if !waiting && packets::find(fd as i32).is_none() {
-        if let Err(errno) = endpoint(fd as i32) {
-            return Ok(errno);
+    {
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        match route(&files, fd as i32) {
+            Ok(Route::Inet((socket, _))) => {
+                drop(files);
+                return inet::name(&socket, args, false);
+            }
+            Err(errno) if files.unconnected_unix(fd as i32).is_none() => return Ok(errno),
+            _ => {}
         }
     }
     inet::write_sized(output, length, &(AF_UNIX as u16).to_le_bytes())

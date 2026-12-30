@@ -31,22 +31,12 @@ impl Descriptors {
     }
 
     pub(in super::super) fn publish_unconnected_unix(&mut self, kind: u64, flags: u32) -> Option<i32> {
-        let fd = self.next_fd()?;
-        self.opened.insert(
-            fd,
-            Descriptor {
-                content: Content::UnconnectedUnix(Arc::new(UnconnectedUnix {
-                    kind,
-                    shutdown: AtomicU8::new(0),
-                    log: AtomicBool::new(false),
-                })),
-                name: format!("socket:[{fd}]").into_bytes(),
-                offset: 0,
-                cloexec: flags & O_CLOEXEC != 0,
-                status_flags: (flags & 0o4000) | 2,
-            },
-        );
-        Some(fd)
+        let socket = UnconnectedUnix {
+            kind,
+            shutdown: AtomicU8::new(0),
+            log: AtomicBool::new(false),
+        };
+        self.publish_socket(Content::UnconnectedUnix(Arc::new(socket)), flags)
     }
 
     pub(in super::super) fn unconnected_unix(&self, number: i32) -> Option<&UnconnectedUnix> {
@@ -159,19 +149,36 @@ impl Descriptors {
         self.publish_socket(Content::UnixPackets(Arc::new(channel)), O_CLOEXEC | 0o4000)
     }
 
-    fn publish_socket(&mut self, socket: Content, flags: u32) -> Option<i32> {
+    /// The lowest free number receives `content`. `None` leaves a full table
+    /// as it was. The name may carry the number.
+    fn place(
+        &mut self,
+        content: Content,
+        name: impl FnOnce(i32) -> Vec<u8>,
+        cloexec: bool,
+        status_flags: u32,
+    ) -> Option<i32> {
         let fd = self.next_fd()?;
         self.opened.insert(
             fd,
             Descriptor {
-                content: socket,
-                name: format!("socket:[{fd}]").into_bytes(),
+                content,
+                name: name(fd),
                 offset: 0,
-                cloexec: flags & O_CLOEXEC != 0,
-                status_flags: (flags & 0o4000) | 2,
+                cloexec,
+                status_flags,
             },
         );
         Some(fd)
+    }
+
+    fn publish_socket(&mut self, socket: Content, flags: u32) -> Option<i32> {
+        self.place(
+            socket,
+            |fd| format!("socket:[{fd}]").into_bytes(),
+            flags & O_CLOEXEC != 0,
+            (flags & 0o4000) | 2,
+        )
     }
 
     /// A packet socket, and whether its calls wait.
@@ -227,18 +234,12 @@ impl Descriptors {
         observer: super::super::inotify::Observer,
         flags: u32,
     ) -> Option<i32> {
-        let fd = self.next_fd()?;
-        self.opened.insert(
-            fd,
-            Descriptor {
-                content: Content::Observer(Arc::new(observer)),
-                name: b"anon_inode:inotify".to_vec(),
-                offset: 0,
-                cloexec: flags & super::super::inotify::CLOEXEC != 0,
-                status_flags: flags & super::super::inotify::NONBLOCK,
-            },
-        );
-        Some(fd)
+        self.place(
+            Content::Observer(Arc::new(observer)),
+            |_| b"anon_inode:inotify".to_vec(),
+            flags & super::super::inotify::CLOEXEC != 0,
+            flags & super::super::inotify::NONBLOCK,
+        )
     }
 
     pub(in super::super) fn observer(&self, fd: i32) -> Result<Arc<super::super::inotify::Observer>, i64> {
@@ -253,18 +254,12 @@ impl Descriptors {
         timer: super::super::timerfd::Timer,
         flags: u32,
     ) -> Option<i32> {
-        let fd = self.next_fd()?;
-        self.opened.insert(
-            fd,
-            Descriptor {
-                content: Content::Timer(Arc::new(timer)),
-                name: b"anon_inode:[timerfd]".to_vec(),
-                offset: 0,
-                cloexec: flags & super::super::timerfd::CLOEXEC != 0,
-                status_flags: 2 | (flags & !super::super::timerfd::CLOEXEC),
-            },
-        );
-        Some(fd)
+        self.place(
+            Content::Timer(Arc::new(timer)),
+            |_| b"anon_inode:[timerfd]".to_vec(),
+            flags & super::super::timerfd::CLOEXEC != 0,
+            2 | (flags & !super::super::timerfd::CLOEXEC),
+        )
     }
 
     pub(in super::super) fn timer(&self, number: i32) -> Option<Arc<super::super::timerfd::Timer>> {
@@ -275,17 +270,12 @@ impl Descriptors {
     }
 
     pub(in super::super) fn publish_epoll(&mut self, epoll: super::super::epoll::Epoll, flags: u32) -> Option<i32> {
-        let fd = self.next_fd()?;
-        self.opened.insert(
-            fd,
-            Descriptor {
-                content: Content::Epoll(Arc::new(epoll)),
-                name: b"anon_inode:[eventpoll]".to_vec(),
-                offset: 0,
-                cloexec: flags & 0x80000 != 0,
-                status_flags: 2,
-            },
-        );
+        let fd = self.place(
+            Content::Epoll(Arc::new(epoll)),
+            |_| b"anon_inode:[eventpoll]".to_vec(),
+            flags & O_CLOEXEC != 0,
+            2,
+        )?;
         self.epoll_count += 1;
         Some(fd)
     }
@@ -331,19 +321,14 @@ impl Descriptors {
         let Some(read_only) = object.read_only(flags) else {
             return -22;
         };
-        let Some(fd) = self.next_fd() else { return -24 };
         let handle = super::super::network_config::Handle::new(generation, object, read_only);
-        self.opened.insert(
-            fd,
-            Descriptor {
-                content: Content::NetworkConfig(Arc::new(handle)),
-                name: b"anon_inode:[bpf-map]".to_vec(),
-                offset: 0,
-                cloexec: true,
-                status_flags: if read_only { 0 } else { 2 },
-            },
-        );
-        i64::from(fd)
+        self.place(
+            Content::NetworkConfig(Arc::new(handle)),
+            |_| b"anon_inode:[bpf-map]".to_vec(),
+            true,
+            if read_only { 0 } else { 2 },
+        )
+        .map_or(-EMFILE, i64::from)
     }
 
     pub(in super::super) fn network_config(&self, fd: i32) -> Option<Arc<super::super::network_config::Handle>> {
@@ -375,18 +360,12 @@ impl Descriptors {
         counter: super::super::eventfd::Counter,
         flags: u32,
     ) -> Option<i32> {
-        let fd = self.next_fd()?;
-        self.opened.insert(
-            fd,
-            Descriptor {
-                content: Content::EventCounter(Arc::new(counter)),
-                name: b"anon_inode:[eventfd]".to_vec(),
-                offset: 0,
-                cloexec: flags & super::super::eventfd::CLOEXEC != 0,
-                status_flags: flags & super::super::eventfd::NONBLOCK | 2,
-            },
-        );
-        Some(fd)
+        self.place(
+            Content::EventCounter(Arc::new(counter)),
+            |_| b"anon_inode:[eventfd]".to_vec(),
+            flags & super::super::eventfd::CLOEXEC != 0,
+            flags & super::super::eventfd::NONBLOCK | 2,
+        )
     }
 
     pub(in super::super) fn event_counter(&self, number: i32) -> Option<Arc<super::super::eventfd::Counter>> {
@@ -419,18 +398,13 @@ impl Descriptors {
         region: super::super::ashmem::Region,
         access: u32,
     ) -> Option<i32> {
-        let number = self.next_fd()?;
-        self.opened.insert(
-            number,
-            Descriptor {
-                content: Content::SharedMemory(Arc::new(region)),
-                name: self.shared_memory.clone().unwrap_or_default(),
-                offset: 0,
-                cloexec: true,
-                status_flags: access | O_LARGEFILE,
-            },
-        );
-        Some(number)
+        let name = self.shared_memory.clone().unwrap_or_default();
+        self.place(
+            Content::SharedMemory(Arc::new(region)),
+            |_| name,
+            true,
+            access | O_LARGEFILE,
+        )
     }
 
     /// The region of an open descriptor, if it has one.
@@ -489,6 +463,12 @@ impl Descriptors {
         Ok(i64::from(number))
     }
 
+    /// A node of the policy, written and then read by the same owner.
+    fn place_transaction(&mut self, content: Content, path: &[u8]) -> i64 {
+        self.place(content, |_| path.to_vec(), true, 2 | O_LARGEFILE)
+            .map_or(-EMFILE, i64::from)
+    }
+
     pub(in super::super) fn open(&mut self, path: &[u8], flags: u32) -> Result<i64, super::super::Pending> {
         if self.admits_binder_path(path) {
             return self.open_binder(path, flags);
@@ -497,42 +477,15 @@ impl Descriptors {
             if flags != (2 | O_CLOEXEC) {
                 return Ok(-EACCES);
             }
-            let Some(number) = self.next_fd() else {
-                return Ok(-EMFILE);
-            };
-            self.opened.insert(
-                number,
-                Descriptor {
-                    content: Content::SelinuxAccess(Arc::new(Mutex::new(
-                        super::super::binder_policy::Access::default(),
-                    ))),
-                    name: path.to_vec(),
-                    offset: 0,
-                    cloexec: true,
-                    status_flags: 2 | O_LARGEFILE,
-                },
-            );
-            return Ok(i64::from(number));
+            let access = Arc::new(Mutex::new(super::super::binder_policy::Access::default()));
+            return Ok(self.place_transaction(Content::SelinuxAccess(access), path));
         }
         if self.binder_domain.is_some() && path == super::super::creation_label::PATH {
             if flags & !O_LARGEFILE != 2 | O_CLOEXEC {
                 return Err(super::super::Pending("openat de attr/fscreate fora do perfil"));
             }
             let owner = super::super::threads::tid()?;
-            let Some(number) = self.next_fd() else {
-                return Ok(-EMFILE);
-            };
-            self.opened.insert(
-                number,
-                Descriptor {
-                    content: Content::CreationLabel(owner),
-                    name: path.to_vec(),
-                    offset: 0,
-                    cloexec: true,
-                    status_flags: 2 | O_LARGEFILE,
-                },
-            );
-            return Ok(i64::from(number));
+            return Ok(self.place_transaction(Content::CreationLabel(owner), path));
         }
         if self.shared_memory.as_deref() == Some(path) {
             return self.open_shared_memory(flags);
@@ -684,20 +637,8 @@ impl Descriptors {
     }
 
     pub(in super::super) fn publish_unix_stream(&mut self, stream: Endpoint) -> std::io::Result<i32> {
-        let number = self
-            .next_fd()
-            .ok_or_else(|| std::io::Error::other("descritores convidados esgotados"))?;
-        self.opened.insert(
-            number,
-            Descriptor {
-                content: Content::UnixStream(Arc::new(stream)),
-                name: format!("socket:[{number}]").into_bytes(),
-                offset: 0,
-                cloexec: true,
-                status_flags: 0o4000 | 2, // O_NONBLOCK | O_RDWR
-            },
-        );
-        Ok(number)
+        self.publish_stream(stream, O_CLOEXEC | 0o4000)
+            .ok_or_else(|| std::io::Error::other("descritores convidados esgotados"))
     }
 
     pub(in super::super) fn publish_inet(&mut self, socket: inet::Socket, flags: u32) -> Option<i32> {
@@ -721,20 +662,9 @@ impl Descriptors {
     }
 
     pub(in super::super) fn publish_unix_listener(&mut self, listener: Listener) -> std::io::Result<i32> {
-        let number = self
-            .next_fd()
-            .ok_or_else(|| std::io::Error::other("descritores convidados esgotados"))?;
-        self.opened.insert(
-            number,
-            Descriptor {
-                content: Content::UnixListener(Arc::new(listener)),
-                name: format!("socket:[{number}]").into_bytes(),
-                offset: 0,
-                cloexec: true,
-                status_flags: 0o4000 | 2,
-            },
-        );
-        Ok(number)
+        let listener = Content::UnixListener(Arc::new(listener));
+        self.publish_socket(listener, O_CLOEXEC | 0o4000)
+            .ok_or_else(|| std::io::Error::other("descritores convidados esgotados"))
     }
 
     pub(in super::super) fn unix_listener(&self, number: i32) -> Option<Arc<Listener>> {
@@ -891,17 +821,11 @@ impl Descriptors {
         access: u32,
         wake: Option<Arc<super::super::eventhub_wake::Queue>>,
     ) -> Option<i32> {
-        let number = self.next_fd()?;
-        self.opened.insert(
-            number,
-            Descriptor {
-                content: Content::Pipe(Arc::new(end), wake),
-                name: format!("pipe:[{number}]").into_bytes(),
-                offset: 0,
-                cloexec: flags & O_CLOEXEC != 0,
-                status_flags: (flags & 0o4000) | access,
-            },
-        );
-        Some(number)
+        self.place(
+            Content::Pipe(Arc::new(end), wake),
+            |number| format!("pipe:[{number}]").into_bytes(),
+            flags & O_CLOEXEC != 0,
+            (flags & 0o4000) | access,
+        )
     }
 }

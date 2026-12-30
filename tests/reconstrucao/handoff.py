@@ -32,7 +32,8 @@ def exercise(main):
           + f'#[path="{binder}/kept.rs"] mod kept;\n'
           + f'#[allow(unfulfilled_lint_expectations)] #[path="{binder}/bundle/mod.rs"] pub mod bundle;\n'
           + f'#[path="{android}/intent/mod.rs"] mod intent;\n'
-          + "pub mod android { pub mod binder {pub use crate::{wire,bundle};pub(crate) use crate::MAX_PARCEL;}\n"
+          + "pub mod android { pub mod binder {pub use crate::{wire,bundle};pub(crate) use crate::MAX_PARCEL;\n"
+          + f'#[path="{binder}/refusal.rs"] pub mod refusal;}}\n'
           + "pub mod display {pub const MAX_WINDOWS:usize=8;} }\n"
           + "mod subsystems {pub use crate::android;} use intent::Intent;\n"
           + OBJECTS + "\n"
@@ -73,11 +74,13 @@ struct Info {
     document_launch_mode:i32,flags:i32,uid:i32,
 }
 #[derive(Default,Clone,Debug)]
-struct Config {seq:i32}
+struct Config {seq:i32,meter:CopyMeter}
 #[derive(Default,Clone,Debug)]
 pub(super) struct LaunchActivity {
     intent:Intent,info:Info,referrer:Option<String>,ident:i32,proc_state:i32,
-    meter:CopyMeter,override_config:Config,
+    config:Config,override_config:Config,device_id:i32,forward:bool,launched_from_bubble:bool,
+    token:Token,assist_token:Token,activity_client_controller:Token,shareable_activity_token:Token,
+    task_fragment_token:Token,initial_caller_info_access_token:Token,window:(),
 }
 fn launch(class:&str)->LaunchActivity {
     let mut a=LaunchActivity::default();
@@ -88,6 +91,7 @@ fn launch(class:&str)->LaunchActivity {
 }
 #[derive(Clone,Copy,PartialEq,Debug)]
 pub(super) enum Token {Node(u64)}
+impl Default for Token {fn default()->Self {Self::Node(0)}}
 #[derive(Debug)]
 enum Refusal {Exception(i32,String)}
 fn denied()->Refusal{Refusal::Exception(1,"denied".into())}
@@ -165,7 +169,7 @@ impl Owner {
     fn finish_covered(&mut self,id:u64,_:i32,_:Option<Box<Intent>>){self.task.finishing.push(id)}
     fn transfer(&mut self,_:WindowChange,_:u64,_:u64)->Result<bool,Refusal>{Ok(!self.busy)}
     fn reconfigure(&mut self,_:i32)->Option<Item>{Some(Item::Config)}
-    fn schedule(&mut self,items:&[Item])->Result<(),Refusal>{
+    fn schedule(&mut self,items:impl IntoIterator<Item=Item>)->Result<(),Refusal>{
         for i in items {
             let code=match i {
                 Item::Config=>1,

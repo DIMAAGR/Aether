@@ -30,7 +30,7 @@ pub(super) fn complex_entries(
     bytes: &[u8],
     resource: u32,
     mut visit: impl FnMut(&[u8], u32, &[u8]) -> io::Result<()>,
-) -> io::Result<()> {
+) -> io::Result<StringPool<'_>> {
     types(bytes, resource, |ty, header| {
         let Some(entry) = entry(ty, header, resource as u16)? else {
             return Ok(());
@@ -44,7 +44,31 @@ pub(super) fn complex_entries(
             .ok_or(InvalidData)?;
         visit(&ty[20..header], u32_at(entry, 8), map)
     })
-    .map(drop)
+}
+
+/// A string, or an array of them, that no configuration changes.
+pub(super) fn strings(bytes: &[u8], resource: u32) -> Option<Vec<String>> {
+    const TYPE_STRING: u8 = 0x03;
+    let plain = |config: &[u8]| config[4..].iter().all(|b| *b == 0);
+    let mut found = Vec::new();
+    let simple = lookup(bytes, resource, |config, kind, data| {
+        found.push((plain(config), vec![(kind, data)]));
+        Ok(())
+    });
+    let pool = simple.or_else(|_| {
+        found.clear();
+        complex_entries(bytes, resource, |config, _, map| {
+            let items = map.chunks_exact(12).map(|item| (item[7], u32_at(item, 8)));
+            found.push((plain(config), items.collect()));
+            Ok(())
+        })
+    });
+    let (Ok(pool), [(true, items)]) = (pool, &found[..]) else {
+        return None;
+    };
+    (items.iter())
+        .map(|&(kind, data)| (kind == TYPE_STRING).then(|| pool.get(data).ok())?)
+        .collect()
 }
 
 fn types(

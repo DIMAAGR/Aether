@@ -14,6 +14,8 @@ def exercise(body):
     sources = [p.read_text() for p in files if p.is_file()]
     method, = (function(s, "parse_install_options") for s in sources
                if "fn parse_install_options(" in s)
+    rules = (CLI / "natural/validation.rs").read_text()
+    sources_rule, = re.findall(r"^pub\(crate\) (const PACKAGE_SOURCES: .*;)$", rules, re.M)
     pilot(FRESH_COUNTER + r'''
 mod aether {pub mod activity {
     #[derive(Default)]
@@ -34,7 +36,8 @@ fn reject(words:&[&str]){
     assert!(result.is_none());
     assert_eq!(cost,0);
 }
-''' + method.replace("pub(super) fn", "fn") + "\nfn main(){\n" + body + "\n}")
+use std::ops::RangeInclusive;
+''' + sources_rule + "\n" + method.replace("pub(super) fn", "fn") + "\nfn main(){\n" + body + "\n}")
 
 
 class CommandsSplit(unittest.TestCase):

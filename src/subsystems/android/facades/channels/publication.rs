@@ -68,18 +68,22 @@ impl Channels {
     ) -> Result<(), Refusal> {
         let id = key.1;
         if !self.allowed {
-            eprintln!("notification: not posted, notifications are off");
+            note(format_args!(
+                "notification: not posted, notifications are off"
+            ));
             return Ok(());
         }
         let mut notice = match notification::read(request) {
             Ok((notice, rest)) => {
                 if let Some(reason) = rest {
-                    eprintln!("notification: id={id} read in part: {reason}");
+                    note(format_args!("notification: id={id} read in part: {reason}"));
                 }
                 notice
             }
             Err(reason) => {
-                eprintln!("notification: id={id} not shown, unknown form: {reason}");
+                note(format_args!(
+                    "notification: id={id} not shown, unknown form: {reason}"
+                ));
                 return Ok(());
             }
         };
@@ -93,7 +97,9 @@ impl Channels {
             Some(Some(importance)) => importance,
             // The app named a channel it never created.
             Some(None) => {
-                eprintln!("notification: id={id} not posted, no such channel");
+                note(format_args!(
+                    "notification: id={id} not posted, no such channel"
+                ));
                 return Ok(());
             }
             None => NOTICEABLE - 1,
@@ -109,7 +115,9 @@ impl Channels {
             notice.flags &= !notification::FOREGROUND_SERVICE;
         }
         if old.is_none() && self.active.len() >= MAX_ACTIVE {
-            eprintln!("notification: id={id} not posted, {MAX_ACTIVE} are active");
+            note(format_args!(
+                "notification: id={id} not posted, {MAX_ACTIVE} are active"
+            ));
             return Ok(());
         }
         let alert = importance >= NOTICEABLE && (old.is_none() || !notice.alerts_once());
@@ -121,9 +129,13 @@ impl Channels {
         // A notification without a text has nothing to say on the Mac.
         if (alert || !same) && !(notice.title.is_empty() && notice.text.is_empty()) {
             match present(ToastAction::Notify(number, &notice, alert)) {
-                Ok(true) => eprintln!("notification: posted id={id} number={number} alert={alert}"),
-                Ok(false) => eprintln!("notification: id={id} not shown, no launcher of the app"),
-                Err(error) => eprintln!("notification: id={id} not shown: {error}"),
+                Ok(true) => note(format_args!(
+                    "notification: posted id={id} number={number} alert={alert}"
+                )),
+                Ok(false) => note(format_args!(
+                    "notification: id={id} not shown, no launcher of the app"
+                )),
+                Err(error) => note(format_args!("notification: id={id} not shown: {error}")),
             }
         }
         self.active.insert(key, (number, notice));
@@ -257,7 +269,9 @@ impl Channels {
 
 pub(super) fn withdraw(present: &mut impl FnMut(ToastAction<'_>) -> io::Result<bool>, number: u64) {
     if let Err(error) = present(ToastAction::Withdraw(number)) {
-        eprintln!("notification: number={number} not withdrawn: {error}");
+        note(format_args!(
+            "notification: number={number} not withdrawn: {error}"
+        ));
     }
 }
 

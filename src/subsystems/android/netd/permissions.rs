@@ -2,7 +2,7 @@
 //! restricted networks is separate from INTERNET / UPDATE_DEVICE_STATS by
 //! appId in control::Lease. It never confers a host socket or network.
 use super::{
-    Call, DESCRIPTOR, EX_BAD_PARCELABLE, EX_ILLEGAL_STATE, EX_SECURITY, Reader, authorize,
+    Call, DESCRIPTOR, EX_BAD_PARCELABLE, EX_ILLEGAL_STATE, EX_SECURITY, Reader, authorize, refusal,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -73,7 +73,9 @@ impl Permissions {
                 self.0.insert(uid, access);
             }
         }
-        eprintln!("netd: uid network access {access:?} count={count} overrides={size}");
+        refusal::note(format_args!(
+            "netd: uid network access {access:?} count={count} overrides={size}"
+        ));
         Ok(())
     }
 }

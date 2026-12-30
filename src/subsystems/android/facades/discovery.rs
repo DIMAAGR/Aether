@@ -77,7 +77,7 @@ impl Discovery {
             return Err(unanswered("too many discovery clients"));
         }
         app.watch(callback).map_err(|error| {
-            eprintln!("discovery: callback not kept: {error}");
+            note(format_args!("discovery: callback not kept: {error}"));
             unanswered("discovery callback not watched")
         })?;
         if at == self.clients.len() {
@@ -105,7 +105,7 @@ impl Discovery {
         let mut w = Writer::default();
         w.interface(CALLBACK).i32(key).i32(FAILURE_INTERNAL_ERROR);
         if let Err(error) = app.send(callback, code, Parcel::new(w.bytes, Vec::new())) {
-            eprintln!("discovery: failure not told: {error}");
+            note(format_args!("discovery: failure not told: {error}"));
         }
         Ok(())
     }
@@ -116,7 +116,9 @@ impl Discovery {
             return false;
         };
         if let Err(error) = app.forget(handle, true) {
-            eprintln!("discovery: release dead callback failed: {error}");
+            note(format_args!(
+                "discovery: release dead callback failed: {error}"
+            ));
         }
         true
     }

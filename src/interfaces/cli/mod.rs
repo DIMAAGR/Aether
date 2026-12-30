@@ -58,6 +58,7 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether uninstall [--yes | --preview] <pacote> (build keystore)
      aether reset [--yes | --preview] <pacote> (build keystore)
      aether run <nome|pacote|pasta.aet|caminho.apk> [--env <nome> | --ephemeral] [--automation] [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold <segundos> | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] (build keystore)
+     aether run <nome|pacote|pasta.aet> --profile --profile-source core [--deep | --trace] [--profile-scope package] [--profile-min-duration <N>ns|us|ms|s] [--json] [--regime systemserver|hybrid|quickcore] (build keystore e telemetry)
      aether open <nome|pacote|pasta.aet> [-l] [--hold <segundos>] [--regime systemserver|hybrid|quickcore] (build keystore)
      aether stop <nome|pacote> [--env <nome>] (build keystore)
      aether policy <install|run|debug> [--env <nome> | --ephemeral] [--automation] [--tool <sha256>] <caminho.apk> (build keystore)
@@ -161,8 +162,8 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
         Ok(None) => raw_args,
         Err(msg) => return ExitCode::from(usage_error(&msg) as u8),
     };
+    // The runner and the help were answered above. No translation yields them.
     let code = match args.first().map(String::as_str) {
-        Some(RUNNER_MODE) => call::run_as_runner(&args[1..]),
         Some("dashboard" | "task") => {
             use std::os::unix::process::CommandExt;
             #[cfg(feature = "bundled-runtime")]
@@ -270,7 +271,7 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
                     let hold = match options {
                         [] => 0,
                         [flag, seconds] if flag == "--hold" => match seconds.parse::<u16>() {
-                            Ok(value @ 1..=300) => value,
+                            Ok(value) if natural::validation::HOLD_SECONDS.contains(&value) => value,
                             _ => {
                                 return ExitCode::from(
                                     usage_error("use --hold de 1 a 300 segundos") as u8,
@@ -317,14 +318,6 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
             Ok(request) => call::supervise(&request),
             Err(message) => usage_error(&message),
         },
-        Some("-h" | "--help" | "help") => {
-            println!("{USAGE}\n\n{}", natural::examples::NATURAL_OVERVIEW);
-            #[cfg(feature = "keystore")]
-            println!(
-                "perfil experimental: aether activity <install|open> <ambiente> <activity-probe.apk>"
-            );
-            exit::OK
-        }
         Some("-V" | "--version") => {
             println!("aether {}", release::label(env!("CARGO_PKG_VERSION")));
             exit::OK

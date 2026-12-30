@@ -263,6 +263,8 @@ fn main(){scope::check()}
         methods = "".join(method(src, n) for n in
                           ("dup_record", "dup_over", "duplicate", "publish_duplicate")
                           if f"fn {n}(" in src)
+        if "self.next_fd_from(" in methods:
+            methods += method((BASE / "mod.rs").read_text(), "next_fd_from")
         pilot(r"""
 use std::{collections::BTreeMap,sync::{Arc,atomic::{AtomicUsize,Ordering::Relaxed}}};
 const OPEN_FILES:i32=6; const EMFILE:i64=24; const O_PATH:u32=8; const O_DIRECTORY:u32=16;

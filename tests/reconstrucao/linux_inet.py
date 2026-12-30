@@ -14,10 +14,15 @@ def instrument():
     msg = (DIR / "inet/messages.rs").read_text()
     opts = (DIR / "inet/options.rs").read_text()
     # Keep the ABI and Linux netlink queue, replace just guest/host boundaries.
-    constants = sockets[sockets.index("const SOCK_RAW"):sockets.index("fn endpoint")]
+    constants = sockets[sockets.index("const SOCK_RAW"):sockets.index("/// What a call on a socket acts on")]
     queue = dedent(inet[inet.index("    fn netlink("):inet.index("\n}\n\n/// Whether")])
     setter = opts[opts.index("pub(in crate::subsystems::linux::sockets) fn set_option"):].replace(
-        "pub(in crate::subsystems::linux::sockets) ", "")
+        "pub(in crate::subsystems::linux::sockets) fn set_option(", "fn set_option_on(") + """
+fn set_option(args: [u64; 6]) -> Option<Result<i64, Pending>> {
+    let (socket, _) = find(args[0])?;
+    Some(set_option_on(&socket, args))
+}
+"""
     if "const ADDRESS_SIZE:" in inet:
         constants += next(line for line in inet.splitlines() if line.startswith("const ADDRESS_SIZE:"))
     constants += abi() + "\nuse iovec::{IOVEC_SIZE, MAX_IOVECS};\n"

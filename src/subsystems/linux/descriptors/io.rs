@@ -122,6 +122,31 @@ impl Descriptors {
         wake.clone()
     }
 
+    /// Decided by one look, so that every kind is not asked for in turn.
+    /// `None` is a number that is not open, or open as a path alone.
+    pub(in super::super) fn read_source(&self, number: i32) -> Option<super::super::file_syscalls::ReadSource> {
+        use super::super::{file_syscalls::ReadSource, sockets::Route};
+        let entry = self.opened.get(&number)?;
+        if entry.status_flags & O_PATH != 0 {
+            return None;
+        }
+        let waits = entry.status_flags & 0o4000 == 0;
+        Some(match &entry.content {
+            Content::Inet(socket) => ReadSource::Socket(Route::Inet((Arc::clone(socket), waits))),
+            Content::UnixPackets(stream) => {
+                ReadSource::Socket(Route::Packets((Arc::clone(stream), waits)))
+            }
+            Content::UnixStream(stream) => {
+                ReadSource::Socket(Route::Stream(Arc::clone(stream), waits))
+            }
+            Content::Pipe(pipe, _) => ReadSource::Pipe(Arc::clone(pipe), entry.status_flags & 3),
+            Content::Observer(observer) => ReadSource::Observer(Arc::clone(observer), !waits),
+            Content::Timer(timer) => ReadSource::Timer(Arc::clone(timer)),
+            Content::EventCounter(counter) => ReadSource::Counter(Arc::clone(counter), !waits),
+            _ => ReadSource::Table,
+        })
+    }
+
     pub(in super::super) fn materialize(
         &mut self,
         number: i32,

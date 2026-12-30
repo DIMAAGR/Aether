@@ -3,7 +3,29 @@
 //! No caller-supplied text, handle or session identity belongs in stderr.
 
 use super::wire::Writer;
-use std::io::Write as _;
+use std::{fmt, io::Write as _};
+
+/// One line of a service in one write. stderr has no buffer, so a formatted
+/// line would reach a log that several processes share piece by piece. A full
+/// or closed log never ends the service that writes to it.
+pub(crate) fn note(line: fmt::Arguments<'_>) {
+    let mut line = line.to_string();
+    line.push('\n');
+    let _ = std::io::stderr().write_all(line.as_bytes());
+}
+
+/// Answer with a standard exception that names the interface, after discarding
+/// the success header and any partial value. The service words its own line.
+pub(crate) fn reject(
+    reply: &mut Writer,
+    interface: &str,
+    exception: i32,
+    line: fmt::Arguments<'_>,
+) {
+    reply.bytes.clear();
+    reply.i32(exception).string(interface).i32(0);
+    note(line);
+}
 
 fn label(service: &'static str) -> (&'static str, &'static str) {
     match service {
@@ -17,10 +39,9 @@ fn label(service: &'static str) -> (&'static str, &'static str) {
 
 pub(crate) fn report_refusal(service: &'static str, code: u32, exception: i32) {
     let (domain, service) = label(service);
-    let _ = writeln!(
-        std::io::stderr(),
+    note(format_args!(
         "level=WARN event={domain}.refused service={service} code={code} exception={exception}"
-    );
+    ));
 }
 
 /// Only the response carries the exception text. Its contents may include
@@ -42,10 +63,9 @@ pub(crate) fn write_refusal(
 /// unknown transaction. The transport still owns the response flags.
 pub(crate) fn notice(service: &'static str, code: u32) {
     let (_, service) = label(service);
-    let _ = writeln!(
-        std::io::stderr(),
+    note(format_args!(
         "level=WARN event=binder.unanswered service={service} code={code}"
-    );
+    ));
 }
 
 pub(crate) fn report_io(operation: &'static str, error: &std::io::Error) {
@@ -64,8 +84,7 @@ pub(crate) fn report_io(operation: &'static str, error: &std::io::Error) {
         _ => ("binder", "unknown"),
     };
     let kind = error.kind();
-    let _ = writeln!(
-        std::io::stderr(),
+    note(format_args!(
         "level=WARN event={domain}.io operation={operation} kind={kind:?}"
-    );
+    ));
 }

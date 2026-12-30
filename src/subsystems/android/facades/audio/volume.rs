@@ -20,7 +20,7 @@ impl Holder {
         request.i32(change).string(&self.client);
         let parcel = Parcel::new(request.bytes, Vec::new());
         if let Err(error) = app.send(handle, DISPATCH_FOCUS_CHANGE, parcel) {
-            eprintln!("facades: audio focus change failed: {error}");
+            note(format_args!("facades: audio focus change failed: {error}"));
         }
         true
     }
@@ -129,7 +129,7 @@ impl Audio {
         let top = at + 1 == self.stack.len();
         let holder = self.stack.remove(at);
         if let Err(error) = self.drop_unused(app, &holder, dead) {
-            eprintln!("facades: audio focus release failed: {error}");
+            note(format_args!("facades: audio focus release failed: {error}"));
         }
         if top
             && signal
@@ -201,7 +201,9 @@ impl Audio {
                 if let Some(first) = acquired
                     && let Err(error) = app.forget(first, false)
                 {
-                    eprintln!("facades: audio focus rollback failed: {error}");
+                    note(format_args!(
+                        "facades: audio focus rollback failed: {error}"
+                    ));
                 }
                 return Err(unanswered("audio focus client not watched"));
             }

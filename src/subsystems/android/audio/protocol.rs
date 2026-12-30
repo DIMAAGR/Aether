@@ -115,7 +115,9 @@ pub(super) fn request(call: &Call<'_>) -> Result<Request, i32> {
                 return Err(EX_BAD_PARCELABLE);
             }
             if device == 0 && connection.is_empty() {
-                eprintln!("audio: no output code={code} stream={stream} index={value}");
+                note(format_args!(
+                    "audio: no output code={code} stream={stream} index={value}"
+                ));
             }
             let output = Output::parse(device, connection)?;
             if code == GET_STREAM_DB {
@@ -237,7 +239,10 @@ impl Policy<'_> {
         let mut out = Writer::default();
         out.i32(0);
         push_binder(&mut out, offsets, node);
-        eprintln!("audio: dose pid={} handle={handle} node={node}", call.pid);
+        note(format_args!(
+            "audio: dose pid={} handle={handle} node={node}",
+            call.pid
+        ));
         Ok(out)
     }
 
@@ -262,10 +267,10 @@ impl Policy<'_> {
                 // AudioPolicyService r1 initializes CaptureStateNotifier(false).
                 // No admitted capture path can transition it in this profile.
                 out.i32(0);
-                eprintln!(
+                note(format_args!(
                     "audio: capture listener pid={} handle={handle} active=false",
                     call.pid
-                );
+                ));
             }
             Request::Register(handle) => {
                 if self.capture_listener == Some(handle)
@@ -290,32 +295,34 @@ impl Policy<'_> {
                             sessions: identity::Sessions::default(),
                         },
                     );
-                    eprintln!(
+                    note(format_args!(
                         "audio: client uid={} pid={} handle={handle} node={}",
                         key.1, key.2, key.0
-                    );
+                    ));
                 }
             }
             Request::Ports(enabled) => {
                 self.clients.get_mut(&key).ok_or(EX_ILLEGAL_STATE)?.ports = enabled;
-                eprintln!("audio: ports={enabled}");
+                note(format_args!("audio: ports={enabled}"));
             }
             Request::Volumes(enabled) => {
                 self.clients.get_mut(&key).ok_or(EX_ILLEGAL_STATE)?.volumes = enabled;
-                eprintln!("audio: volumes={enabled}");
+                note(format_args!("audio: volumes={enabled}"));
             }
             Request::VolumeOutputs(group) => {
                 // No policy mixes, active clients or output devices. The
                 // SPEAKER_SAFE alias leaves the empty device set unchanged.
                 out.i32(0);
-                eprintln!("audio: volume group={group} has no admitted output");
+                note(format_args!(
+                    "audio: volume group={group} has no admitted output"
+                ));
             }
             Request::CommunicationOutputs => {
                 // This host endpoint is constituted without any device grants.
                 // No preferred client, policy mix or default can name an output.
                 // Engine::getDevicesForProductStrategy then returns an empty vector.
                 out.i32(0);
-                eprintln!("audio: voice route has no admitted output");
+                note(format_args!("audio: voice route has no admitted output"));
             }
             Request::StreamDb(stream, index, output) => {
                 let group = stream_group(stream)?;
@@ -330,11 +337,11 @@ impl Policy<'_> {
                     return Err(EX_UNSUPPORTED_OPERATION);
                 }
                 let db = stream_db(stream, index, &output, low, high);
-                eprintln!(
+                note(format_args!(
                     "audio: attenuation stream={stream} index={index} kind={} supported={}",
                     output.0,
                     db.is_ok()
-                );
+                ));
                 out.i32(db?.to_bits() as i32);
             }
             Request::StreamIndex(stream, index, output) => {
@@ -345,20 +352,22 @@ impl Policy<'_> {
                     .find(|v| v.0 == group)
                     .ok_or(EX_ILLEGAL_STATE)?;
                 if index > high || (index < low && !(index == 0 && matches!(stream, 0 | 6))) {
-                    eprintln!(
+                    note(format_args!(
                         "audio: outside range stream={stream} index={index} min={low} max={high}"
-                    );
+                    ));
                     return Err(EX_ILLEGAL_ARGUMENT);
                 }
                 // VolumeCurves::addCurrentVolumeIndex replaces only this pair.
                 if output.0 == OUT_DEFAULT {
-                    eprintln!("audio: default group={group} index={index}");
+                    note(format_args!("audio: default group={group} index={index}"));
                 }
                 set_index(&mut self.indices, group, output, index);
             }
             Request::InitVolume(stream, low, high) => {
                 let group = init_volume(self.ranges.to_mut(), stream, low, high)?;
-                eprintln!("audio: init stream={stream} group={group} min={low} max={high}");
+                note(format_args!(
+                    "audio: init stream={stream} group={group} min={low} max={high}"
+                ));
             }
             Request::Index { group, maximum } => {
                 let (_, low, high) = self
@@ -368,12 +377,14 @@ impl Policy<'_> {
                     .ok_or(EX_ILLEGAL_STATE)?;
                 let value = if maximum { *high } else { *low };
                 out.i32(value);
-                eprintln!("audio: group={group} maximum={maximum} index={value}");
+                note(format_args!(
+                    "audio: group={group} maximum={maximum} index={value}"
+                ));
             }
             Request::ForceUse(usage, config) => {
                 if let Some(config) = config {
                     self.force_use[usage] = config;
-                    eprintln!("audio: force use={usage} config={config}");
+                    note(format_args!("audio: force use={usage} config={config}"));
                 } else {
                     out.i32(self.force_use[usage]);
                 }
@@ -388,31 +399,40 @@ impl Policy<'_> {
                         count.i32(0);
                     })
                     .i32(0);
-                eprintln!("audio: topology code={} generation=1 count=0", call.code);
+                note(format_args!(
+                    "audio: topology code={} generation=1 count=0",
+                    call.code
+                ));
             }
             Request::ActiveAssistants(uids) => {
                 self.active_assistants = uids;
-                eprintln!("audio: active assistants={}", self.active_assistants.len());
+                note(format_args!(
+                    "audio: active assistants={}",
+                    self.active_assistants.len()
+                ));
             }
             Request::AccessibilityUids(uids) => {
                 self.accessibility_uids = uids;
-                eprintln!(
+                note(format_args!(
                     "audio: accessibility uids={}",
                     self.accessibility_uids.len()
-                );
+                ));
             }
             Request::SystemUsages(usages) => {
                 self.system_usages = usages;
-                eprintln!("audio: system usages={}", self.system_usages.len());
+                note(format_args!(
+                    "audio: system usages={}",
+                    self.system_usages.len()
+                ));
             }
             Request::Rtt(enabled) => {
                 self.rtt = enabled;
-                eprintln!("audio: rtt={}", self.rtt);
+                note(format_args!("audio: rtt={}", self.rtt));
             }
             Request::Mono(enabled) => {
                 // No offloaded or active outputs to close or reconfigure.
                 self.mono = enabled;
-                eprintln!("audio: master mono={}", self.mono);
+                note(format_args!("audio: master mono={}", self.mono));
             }
             Request::GetMono => {
                 out.i32(i32::from(self.mono));
@@ -421,24 +441,33 @@ impl Policy<'_> {
                 // AudioFlinger::getMicMute returns false if initCheck fails.
                 // This does not grant access to or query the host microphone.
                 out.i32(0);
-                eprintln!("audio: microphone mute unavailable without primary HAL");
+                note(format_args!(
+                    "audio: microphone mute unavailable without primary HAL"
+                ));
             }
             Request::CallScreenSupported => {
                 // AudioPolicyConfig.h defaults to false. The r1 globalConfiguration
                 // only enables speaker DRC. This profile admits no telephony route.
                 out.i32(i32::from(strategies::CALL_SCREEN_SUPPORTED));
-                eprintln!(
+                note(format_args!(
                     "audio: call screening supported={}",
                     strategies::CALL_SCREEN_SUPPORTED
-                );
+                ));
             }
             Request::VolumeGroups => {
                 write_volume_groups(&mut out);
-                eprintln!("audio: volume groups={}", strategies::VOLUME_GROUPS.len());
+                note(format_args!(
+                    "audio: volume groups={}",
+                    strategies::VOLUME_GROUPS.len()
+                ));
             }
             Request::Strategies => {
                 write_strategies(&mut out);
-                eprintln!("audio: strategies={} uid={}", STRATEGIES.len(), call.uid);
+                note(format_args!(
+                    "audio: strategies={} uid={}",
+                    STRATEGIES.len(),
+                    call.uid
+                ));
             }
         }
         Ok(out)

@@ -146,7 +146,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         if let Some(request) = request {
             self.deliver(token, request, 0, None)?;
         }
-        self.schedule(&[Item::NewIntent {
+        self.schedule([Item::NewIntent {
             token,
             intent: Box::new(launch.intent),
             referrer: launch.referrer,

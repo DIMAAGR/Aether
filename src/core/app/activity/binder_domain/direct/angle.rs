@@ -92,21 +92,24 @@ pub(super) fn acquire(
             .into_iter()
             .map(|(name, hash)| {
                 let angle = &angle;
-                scope.spawn(move || -> io::Result<()> {
-                    let path = angle.join(name);
-                    let file = File::options()
-                        .read(true)
-                        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                        .open(&path)?;
-                    let before = file.metadata()?;
-                    if !before.is_file() || !sha256_matches(file, 1..=before.len(), hash)? {
-                        return Err(io::Error::new(
-                            io::ErrorKind::InvalidData,
-                            format!("ANGLE: {name}"),
-                        ));
-                    }
-                    private_files::same_version(&before, &path.symlink_metadata()?)?;
-                    Ok(())
+                let link = stages::link();
+                scope.spawn(move || {
+                    link.run(move || -> io::Result<()> {
+                        let path = angle.join(name);
+                        let file = File::options()
+                            .read(true)
+                            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                            .open(&path)?;
+                        let before = file.metadata()?;
+                        if !before.is_file() || !sha256_matches(file, 1..=before.len(), hash)? {
+                            return Err(io::Error::new(
+                                io::ErrorKind::InvalidData,
+                                format!("ANGLE: {name}"),
+                            ));
+                        }
+                        private_files::same_version(&before, &path.symlink_metadata()?)?;
+                        Ok(())
+                    })
                 })
             })
             .collect();

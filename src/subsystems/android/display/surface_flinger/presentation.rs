@@ -1462,7 +1462,8 @@ fn accents_repeats_and_the_wheel_use_android_events() {
     // A repeat needs a held key and keeps its down time.
     assert!(keyboard(message(6, 127), 1, &mut held, 7).is_none());
     keyboard(message(4, 127), 1, &mut held, 7).unwrap();
-    for (count, flags) in [(1, 0x80), (2, 0)] {
+    // FLAG_LONG_PRESS on the first, and FLAG_KEEP_TOUCH_MODE on both.
+    for (count, flags) in [(1, 0x84), (2, 4)] {
         let again = key(keyboard(message(6, 127), 1, &mut held, 9).unwrap());
         assert_eq!((again.action, again.repeat_count), (0, count));
         assert_eq!((again.flags, again.down_time), (flags, 7));

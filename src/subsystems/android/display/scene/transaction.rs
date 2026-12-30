@@ -2,12 +2,13 @@
 use super::*;
 
 impl Scene {
+    /// Whether any layer now has another place, content of its own aside.
     pub(in super::super) fn apply(
         &mut self,
         owner: u32,
         changes: Vec<(LayerId, Update)>,
         display: super::super::DisplayConfiguration,
-    ) -> Result<(), Error> {
+    ) -> Result<bool, Error> {
         // A rejected transaction leaves all placements, including unchanged
         // layers on the dependency paths, intact.
         let mut placements = BTreeMap::new();
@@ -112,10 +113,10 @@ impl Scene {
         }
         // Each frame of an app's video layer comes with a transaction that
         // often moves nothing. Then the scene in place is the candidate.
-        let settled = self.projected == Some(display)
-            && placements
-                .iter()
-                .all(|(id, next)| *next == self.layers[id].placement);
+        let moved = placements
+            .iter()
+            .any(|(id, next)| *next != self.layers[id].placement);
+        let settled = self.projected == Some(display) && !moved;
         for &id in placements.keys().filter(|_| !settled) {
             for relative in [false, true] {
                 let mut cursor = Some(id);
@@ -144,9 +145,11 @@ impl Scene {
             self.windows = std::sync::Arc::new(windows);
         }
         self.projected = Some(display);
-        for (&id, placement) in &mut placements {
-            let layer = self.layers.get_mut(&id).expect("validated layer");
-            std::mem::swap(&mut layer.placement, placement);
+        if moved {
+            for (&id, placement) in &mut placements {
+                let layer = self.layers.get_mut(&id).expect("validated layer");
+                std::mem::swap(&mut layer.placement, placement);
+            }
         }
         for id in placements.into_keys() {
             let layer = &self.layers[&id];
@@ -162,7 +165,11 @@ impl Scene {
                 self.hidden_by_policy(id),
             );
         }
-        self.collect_detached();
-        Ok(())
+        // Releasing a handle collects at once, so only a new place can leave
+        // a dead layer without its parent here.
+        if moved {
+            self.collect_detached();
+        }
+        Ok(moved)
     }
 }

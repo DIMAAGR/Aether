@@ -25,7 +25,7 @@ use crate::android::{
     permissions::Permissions,
     settings::SettingsAuthority,
 };
-use crate::platforms::stages::{self, timed};
+use crate::platforms::stages::{self, timed_result};
 use crate::platforms::{confinement, unix_rights};
 use std::os::unix::net::UnixDatagram;
 #[cfg(test)]
@@ -48,6 +48,19 @@ use processes::{PreparedWorker, Worker, killed, test_profile as profile};
 
 /// The worker applies this profile to itself before loading the linker.
 pub(super) const CONFINEMENT: &str = "AETHER_HOST_CONFINEMENT";
+
+/// Gives `profile` to a hosted child. An environment built from nothing has no
+/// Darwin temporary directory hint, so the child also gets the canonical
+/// directory that the Core resolved for this profile.
+pub(super) fn confine(command: &mut Command, profile: &confinement::Profile) -> io::Result<()> {
+    command
+        .env(
+            "TMPDIR",
+            crate::platforms::memory::file::temporary_directory()?,
+        )
+        .env(CONFINEMENT, profile.text());
+    Ok(())
+}
 
 pub(super) const WAIT_FOR_ACTIVITY: &str = "AETHER_HOST_WAIT_FOR_ACTIVITY";
 const RUN_ACTIVITY: u8 = b'R';

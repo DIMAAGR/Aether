@@ -42,15 +42,8 @@ impl Direct {
         let mut command = Service::command(&profile, None, logs, manager)?;
         Service::manager_endpoints(&mut command, reader, address, properties);
         let confinement = app_worker::hosted_base(crate::platforms::runtime::root(), logs)?;
-        command
-            // env_clear removes the Darwin temporary directory hint. Use the
-            // same canonical directory the Core resolved for this profile.
-            .env(
-                "TMPDIR",
-                crate::platforms::memory::file::temporary_directory()?,
-            )
-            .env(app_worker::CONFINEMENT, confinement.text())
-            .stdin(Stdio::null());
+        app_worker::confine(&mut command, &confinement)?;
+        command.stdin(Stdio::null());
 
         Ok((
             Self {
@@ -93,7 +86,7 @@ impl Direct {
         .ok_or(io::ErrorKind::PermissionDenied)?;
         // SAFETY: the session owner retains the fixed-size clones through join.
         let readiness =
-            timed("session.properties", || unsafe { snapshot::visual_readiness(logs) })?;
+            timed_result("session.properties", 0, || unsafe { snapshot::visual_readiness(logs) })?;
         let control = if trace || measure {
             Some(binder::SessionControl::Observe {
                 output: trace.then(|| log(logs, "authority.stderr")).transpose()?,
@@ -103,18 +96,22 @@ impl Direct {
         } else {
             None
         };
-        let (evaluator, policy) = timed("session.policy", || binder_policy::direct(logs))?;
+        let (evaluator, policy) =
+            timed_result("session.policy", 0, || binder_policy::direct(logs))?;
         let result = std::thread::scope(move |scope| {
+            let link = stages::link();
             let broker = scope.spawn(move || {
-                binder::supervise(
-                    policy,
-                    self.participants,
-                    Some((self.manager, readiness)),
-                    vec![(self.properties, Principal::ServiceManager)],
-                    Some(self.display),
-                    None,
-                    control,
-                )
+                link.run(move || {
+                    binder::supervise(
+                        policy,
+                        self.participants,
+                        Some((self.manager, readiness)),
+                        vec![(self.properties, Principal::ServiceManager)],
+                        Some(self.display),
+                        None,
+                        control,
+                    )
+                })
             });
             // Consume all client ends before joining, including on spawn failure.
             let operation = consume();

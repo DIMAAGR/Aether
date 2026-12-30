@@ -2,7 +2,7 @@
 //! and the fast hidden `aether __complete` contextual engine.
 
 use crate::interfaces::cli::exit;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 mod bash;
 pub(crate) mod context;
@@ -76,26 +76,38 @@ fn install(shell: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+fn update_profile(path: &Path, block: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    match open_profile(path) {
+        Ok(file) => rewrite_profile(file, path, |existing| replace_block(existing, block)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // NotFound may also mean a dangling symlink. Never create its target.
+            std::fs::File::create_new(path)?.write_all(block.as_bytes())
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn open_profile(path: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::File::options().read(true).write(true).open(path)
+}
+
 /// Bash and Zsh profiles may be symlinks managed by the user. Keep the
 /// descriptor we read so a path replacement cannot redirect the write.
-fn update_profile(path: &std::path::Path, block: &str) -> std::io::Result<()> {
+fn rewrite_profile(
+    mut file: std::fs::File,
+    path: &Path,
+    edit: impl FnOnce(&str) -> String,
+) -> std::io::Result<()> {
     use std::io::{self, Read, Seek, Write};
     use std::os::unix::fs::MetadataExt;
-    let mut file = match std::fs::File::options().read(true).write(true).open(path) {
-        Ok(file) => file,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            // NotFound may also mean a dangling symlink. Never create its target.
-            return std::fs::File::create_new(path)?.write_all(block.as_bytes());
-        }
-        Err(e) => return Err(e),
-    };
     let before = file.metadata()?;
     if !before.is_file() {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut existing = String::new();
     file.read_to_string(&mut existing)?;
-    let updated = replace_block(&existing, block);
+    let updated = edit(&existing);
     // Detect changes during preparation. This is not a lock against a
     // concurrent editor writing the same inode after this observation.
     let version = |m: &std::fs::Metadata| {
@@ -104,7 +116,7 @@ fn update_profile(path: &std::path::Path, block: &str) -> std::io::Result<()> {
         )
     };
     if version(&before) != version(&path.metadata()?) {
-        return Err(io::Error::other("shell profile changed during completion installation"));
+        return Err(io::Error::other("shell profile changed while it was being edited"));
     }
     if existing != updated {
         file.rewind()?;
@@ -124,10 +136,18 @@ fn uninstall(shell: &str) -> Result<String, String> {
         return Ok(format!("completion removed for {shell}: {}", path.display()));
     }
     let existing = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let Some(cleaned) = strip_block(&existing) else {
+    // A profile without the block may be read-only. Only a removal opens it
+    // to write, and reads it again through the descriptor that it writes.
+    if strip_block(&existing).is_none() {
         return Ok(format!("no managed completion block found in {}", path.display()));
-    };
-    std::fs::write(&path, cleaned).map_err(|e| e.to_string())?;
+    }
+    open_profile(&path)
+        .and_then(|file| {
+            rewrite_profile(file, &path, |text| {
+                strip_block(text).unwrap_or_else(|| text.to_owned())
+            })
+        })
+        .map_err(|e| e.to_string())?;
     Ok(format!("completion removed for {shell}: {}", path.display()))
 }
 

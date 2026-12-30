@@ -240,7 +240,7 @@ impl Clipboard {
         let send = |handle, bytes| {
             let parcel = Parcel::new(bytes, Vec::new());
             if let Err(error) = app.send(handle, DISPATCH_CHANGED, parcel) {
-                eprintln!("facades: clipboard listener failed: {error}");
+                note(format_args!("facades: clipboard listener failed: {error}"));
             }
         };
         // Each send owns its bytes. Move the template into the final delivery.

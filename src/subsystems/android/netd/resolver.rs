@@ -3,7 +3,7 @@
 //! Binder availability has no bearing on reachability or DNS configuration.
 use super::{
     Call, EX_BAD_PARCELABLE, EX_SECURITY, EX_UNSUPPORTED_OPERATION, HostClient, HostService,
-    Parcel, Reader, Stability, Writer, io,
+    Parcel, Reader, Stability, Writer, io, refusal,
 };
 
 const NAME: &str = "dnsresolver";
@@ -68,18 +68,22 @@ pub(super) fn answer(resolver: Option<&Resolver>, call: &Call<'_>) -> Parcel {
         .ok_or(EX_SECURITY)
         .and_then(|service| service.dispatch(call, &mut reply));
     if let Err(code) = result {
-        eprintln!(
-            "dnsresolver: rejected transaction {} exception={code}",
-            call.code
+        refusal::reject(
+            &mut reply,
+            DESCRIPTOR,
+            code,
+            format_args!(
+                "dnsresolver: rejected transaction {} exception={code}",
+                call.code
+            ),
         );
-        reply.i32(code).string(DESCRIPTOR).i32(0);
     }
     Parcel::new(reply.bytes, Vec::new())
 }
 
 pub(super) fn observe(client: &HostClient) -> io::Result<()> {
     let Some(bytes) = client.call_by_name(NAME, DESCRIPTOR, INTERFACE_TRANSACTION)? else {
-        eprintln!("dnsresolver: absent");
+        refusal::note(format_args!("dnsresolver: absent"));
         return Ok(());
     };
     let mut descriptor = Reader::new(&bytes);
@@ -93,7 +97,7 @@ pub(super) fn observe(client: &HostClient) -> io::Result<()> {
     if reply.i32()? != 0 || reply.i32()? != 1 || !reply.is_empty() {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    eprintln!("dnsresolver: alive");
+    refusal::note(format_args!("dnsresolver: alive"));
     Ok(())
 }
 

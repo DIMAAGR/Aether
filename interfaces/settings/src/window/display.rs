@@ -1,6 +1,9 @@
 //! Keep the display controls and their tag decoding together.
 use super::*;
 
+/// What `aether display zoom` accepts, in the order of the control.
+const ZOOM_LEVELS: [u32; 4] = [100, 125, 150, 200];
+
 impl Controller {
     pub(super) fn display_page(
         &self,
@@ -9,7 +12,6 @@ impl Controller {
         graphics: Option<GraphicsEngine>,
     ) -> Vec<(Retained<NSView>, f64)> {
         let mtm = self.mtm();
-        let zoom_values = [100u32, 125, 150, 200];
         let active_scale = zoom.map_or("—".to_owned(), |v| format!("{v}%"));
         let active_engine = graphics.unwrap_or(GraphicsEngine::Legacy);
         let preview = display_preview(
@@ -23,7 +25,7 @@ impl Controller {
         let mut sections: Vec<(Retained<NSView>, f64)> = vec![(preview, 18.0)];
 
         if let Some(current) = zoom {
-            let labels: Vec<Retained<NSString>> = zoom_values
+            let labels: Vec<Retained<NSString>> = ZOOM_LEVELS
                 .iter()
                 .map(|v| NSString::from_str(&format!("{v}%")))
                 .collect();
@@ -38,7 +40,7 @@ impl Controller {
                     mtm,
                 )
             };
-            let selected = zoom_values.iter().position(|&v| v == current).unwrap_or(0) as isize;
+            let selected = ZOOM_LEVELS.iter().position(|&v| v == current).unwrap_or(0) as isize;
             seg.setSelectedSegment(selected);
             seg.setTag(self.target(Target::ZoomControl));
             seg.setAccessibilityLabel(Some(&NSString::from_str("Display scale")));
@@ -161,8 +163,7 @@ impl Controller {
         let selected = sender.selectedSegment();
         let job = match self.ivars().targets.borrow().get(sender.tag() as usize) {
             Some(Target::ZoomControl) => {
-                let values = [100u32, 125, 150, 200];
-                let Some(&value) = values.get(selected as usize) else {
+                let Some(&value) = ZOOM_LEVELS.get(selected as usize) else {
                     return;
                 };
                 Job::SetZoom(value)

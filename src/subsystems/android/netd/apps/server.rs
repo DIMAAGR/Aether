@@ -45,7 +45,7 @@ pub(super) fn serve_where(
                 let done = Wanted::decode(&request)
                     .and_then(|wanted| reply(&mut channel, open(wanted, &queries, refusal)));
                 if let Err(error) = done {
-                    eprintln!("network: app channel ended: {error}");
+                    let _ = writeln!(io::stderr(), "network: app channel ended: {error}");
                     return;
                 }
             }

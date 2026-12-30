@@ -1,4 +1,5 @@
 """CLI dispatch through the Core selector and the real one-shot store, in a private HOME."""
+import re
 import sys
 import unittest
 
@@ -16,10 +17,13 @@ def check(body):
     launch = cli[cli.index("struct Launch<'a>"):].split("\n}", 1)[0] + "\n}"
     arms = cli[cli.index('        ("open", args)'):cli.index('        _ => return usage_error(HELP),\n    };')]
     parser = "\n".join(function(cli, n) for n in ("parse_launch", "strip_bench_export"))
+    rules = (ROOT / "src/interfaces/cli/natural/validation.rs").read_text()
+    hold = "use std::ops::RangeInclusive;\n" + re.findall(
+        r"^pub\(crate\) (const HOLD_SECONDS: .*;)$", rules, re.M)[0] + "\n"
     run = source[source.index("pub fn launch_in("):source.index("pub(super) fn launch_request(")]
     show = control[control.index("pub fn open_or_show("):control.index("/// Asks the open session")]
     selector = function(source, "profile_request")
-    probe(BRIDGE.replace("@MODES@", modes).replace("@PARSER@", launch + parser)
+    probe(BRIDGE.replace("@MODES@", modes).replace("@PARSER@", hold + launch + parser)
           .replace("@ARMS@", arms).replace("@SHOW@", show.replace('#[cfg(feature = "telemetry")]', '')).replace("@RUN@", run.replace('#[cfg(feature = "telemetry")]', ''))
           .replace("@SELECT@", selector) + body)
 

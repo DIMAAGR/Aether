@@ -29,10 +29,12 @@ pub fn id(s: &str) -> bool {
 }
 pub fn safe(p: &Path) -> bool {
     p.canonicalize().is_ok_and(|q| {
-        ["target/differential", "tasks", "tests"]
-            .iter()
-            .any(|d| q.starts_with(std::env::current_dir().unwrap_or_default().join(d)))
-            && q.is_file()
+        let root = std::env::current_dir().unwrap_or_default();
+        q.strip_prefix(root).is_ok_and(|inside| {
+            ["target/differential", "tasks", "tests"]
+                .iter()
+                .any(|dir| inside.starts_with(dir))
+        }) && q.is_file()
     })
 }
 pub fn read(p: &Path) -> String {

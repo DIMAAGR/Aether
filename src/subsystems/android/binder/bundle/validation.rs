@@ -192,20 +192,18 @@ pub(crate) fn write(writer: &mut Writer, mut entries: Vec<(&str, Reply<'_>)>) ->
             }
             // Parcel.writeValue selects VAL_MAP before Serializable.
             Reply::StringMap(rows) => {
-                writer.i32(VAL_MAP);
-                let at = writer.bytes.len();
-                writer.i32(0).i32(rows.len() as i32);
-                for (name, value) in rows {
-                    writer.i32(VAL_STRING).string(name);
-                    if let Some(units) = value {
-                        writer.i32(VAL_STRING);
-                        string16(writer, units);
-                    } else {
-                        writer.i32(VAL_NULL);
+                writer.i32(VAL_MAP).sized(|map| {
+                    map.i32(rows.len() as i32);
+                    for (name, value) in rows {
+                        map.i32(VAL_STRING).string(name);
+                        if let Some(units) = value {
+                            map.i32(VAL_STRING);
+                            string16(map, units);
+                        } else {
+                            map.i32(VAL_NULL);
+                        }
                     }
-                }
-                let size = (writer.bytes.len() - at - 4) as i32;
-                writer.bytes[at..at + 4].copy_from_slice(&size.to_le_bytes());
+                });
             }
             Reply::Integer(value) => {
                 writer.i32(VAL_INTEGER).i32(value);
@@ -217,32 +215,24 @@ pub(crate) fn write(writer: &mut Writer, mut entries: Vec<(&str, Reply<'_>)>) ->
                 writer.i32(VAL_BOOLEAN).i32(value.into());
             }
             Reply::Uri(uri) => {
-                writer.i32(VAL_PARCELABLE);
-                let at = writer.bytes.len();
-                (writer.i32(0).string("android.net.Uri$StringUri").i32(1)).string8(Some(uri));
-                let size = (writer.bytes.len() - at - 4) as i32;
-                writer.bytes[at..at + 4].copy_from_slice(&size.to_le_bytes());
+                writer.i32(VAL_PARCELABLE).sized(|value| {
+                    (value.string("android.net.Uri$StringUri").i32(1)).string8(Some(uri));
+                });
             }
             Reply::Parcelable(class, fields) => {
-                writer.i32(VAL_PARCELABLE);
-                let at = writer.bytes.len();
-                writer.i32(0).string(class);
-                writer.bytes.extend_from_slice(fields);
-                let size = (writer.bytes.len() - at - 4) as i32;
-                writer.bytes[at..at + 4].copy_from_slice(&size.to_le_bytes());
+                writer.i32(VAL_PARCELABLE).sized(|value| {
+                    value.string(class).bytes.extend_from_slice(fields);
+                });
             }
             Reply::IntArray => {
-                writer.i32(VAL_PARCELABLE);
-                let prefix = writer.bytes.len();
-                writer
-                    .i32(-1)
-                    .string("android.util.MemoryIntArray")
-                    .string("android.os.ParcelFileDescriptor")
-                    .i32(0);
-                offsets.push(writer.bytes.len() as u64);
-                writer.i32(TYPE_FD as i32).i32(0).i64(0).i64(1);
-                let size = (writer.bytes.len() - prefix - 4) as i32;
-                writer.bytes[prefix..prefix + 4].copy_from_slice(&size.to_le_bytes());
+                writer.i32(VAL_PARCELABLE).sized(|value| {
+                    value
+                        .string("android.util.MemoryIntArray")
+                        .string("android.os.ParcelFileDescriptor")
+                        .i32(0);
+                    offsets.push(value.bytes.len() as u64);
+                    value.i32(TYPE_FD as i32).i32(0).i64(0).i64(1);
+                });
             }
         }
     }

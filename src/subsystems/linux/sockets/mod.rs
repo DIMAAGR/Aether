@@ -53,13 +53,6 @@ const SO_DOMAIN: u64 = 39;
 const SO_SNDBUF: u64 = 7;
 const SO_RCVBUF: u64 = 8;
 
-fn endpoint(fd: i32) -> Result<Arc<Endpoint>, i64> {
-    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-    files
-        .unix_stream(fd)
-        .ok_or_else(|| not_a_socket(&files, fd))
-}
-
 /// What a call on a socket acts on, and whether it waits.
 pub(super) enum Route {
     Inet(inet::Found),

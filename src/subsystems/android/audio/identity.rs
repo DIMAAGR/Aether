@@ -1,7 +1,7 @@
 //! Logical player and session identities of the device-free AudioFlinger.
 //! Android 15 r1 allocates these independently of tracks and hardware ports.
 
-use super::{Call, Clients, Reader, Writer, app, parameters, system_server};
+use super::{Call, Clients, Reader, Writer, app, note, parameters, system_server};
 use std::{collections::BTreeMap, collections::btree_map::Entry, num::NonZeroU32};
 
 pub(super) const ALLOCATE: u32 = 35;
@@ -187,38 +187,38 @@ pub(super) fn answer(
         Request::Allocate(kind) => {
             let id = unique_ids.allocate(kind)?;
             out.i32(id);
-            eprintln!(
+            note(format_args!(
                 "audio: unique id pid={} use={} id={id}",
                 call.pid, kind as u32
-            );
+            ));
         }
         Request::Acquire(session) => {
             // AudioFlinger::acquireAudioSessionId ignores requests without a
             // registered notification client. No ownership is created then.
             if let Some(sessions) = sessions {
                 let refs = sessions.acquire(session)?;
-                eprintln!(
+                note(format_args!(
                     "audio: session acquired pid={} id={session} refs={refs}",
                     call.pid
-                );
+                ));
             } else {
-                eprintln!(
+                note(format_args!(
                     "audio: session acquire ignored pid={} id={session}",
                     call.pid
-                );
+                ));
             }
         }
         Request::Release(session) => {
             if let Some(refs) = sessions.and_then(|sessions| sessions.release(session)) {
-                eprintln!(
+                note(format_args!(
                     "audio: session released pid={} id={session} refs={refs}",
                     call.pid
-                );
+                ));
             } else {
-                eprintln!(
+                note(format_args!(
                     "audio: session release ignored pid={} id={session}",
                     call.pid
-                );
+                ));
             }
         }
     }

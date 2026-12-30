@@ -271,9 +271,14 @@ impl SurfaceFlinger<'_> {
             .map(|(pid, ..)| pid)
             .or((call.pid != 0).then_some(call.pid));
         let scene = self.windows.scene();
+        // The parser asks once for each layer, before it reads any change.
+        let kinds = std::cell::RefCell::new(BTreeMap::new());
         let target = |id| {
             let target = match scene.app_layer(id, call.uid) {
-                Some((pid, _)) => Target::App(pid),
+                Some((pid, kind)) => {
+                    kinds.borrow_mut().insert(id, kind);
+                    Target::App(pid)
+                }
                 None => Target::Window(scene.window_producer(id, call.uid)?),
             };
             let (Target::App(pid) | Target::Window(pid)) = target;
@@ -300,20 +305,15 @@ impl SurfaceFlinger<'_> {
         // One caller, one process: the first layer names it for all of them.
         let mut owner = None;
         let mut updates = Vec::new();
-        let mut kinds = BTreeMap::new();
+        let kinds = kinds.into_inner();
         for state in &transaction.states {
-            let pid = match target(state.id).ok_or(io::ErrorKind::PermissionDenied)? {
-                Target::App(pid) | Target::Window(pid) => pid,
-            };
-            if *owner.get_or_insert(pid) != pid {
+            if *owner.get_or_insert(state.pid) != state.pid {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
-            if let Some((_, kind)) = scene.app_layer(state.id, call.uid) {
-                if let Some(frame) = &state.frame {
-                    self.app_layers.check(state.id, kind, frame)?;
-                }
-                kinds.insert(state.id, kind);
-            } else if let (Some(frame), Some(queue)) = (&state.frame, self.pending.get(&state.id)) {
+            let Some(frame) = &state.frame else { continue };
+            if let Some(&kind) = kinds.get(&state.id) {
+                self.app_layers.check(state.id, kind, frame)?;
+            } else if let Some(queue) = self.pending.get(&state.id) {
                 queue.check(frame)?;
             }
         }
@@ -337,13 +337,17 @@ impl SurfaceFlinger<'_> {
             }
             frames.push((state.id, state.content, state.frame, state.inline));
         }
-        self.windows
+        let moved = self
+            .windows
             .apply(self.binder, owner, display, updates, None, false)
             .map_err(|status| match status {
                 -1 | -2 => io::Error::from(io::ErrorKind::PermissionDenied),
                 -38 => io::ErrorKind::Unsupported.into(),
                 _ => io::ErrorKind::InvalidData.into(),
             })?;
+        if moved {
+            self.app_layers.touch();
+        }
         for (id, content, frame, inline) in frames {
             // A callback that a frame carries completes with that frame.
             if let Some(frame) = &frame {

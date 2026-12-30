@@ -1,6 +1,6 @@
 //! The device-free branch of AudioFlinger::setParameters, Android 15 r1.
 //! This endpoint has no HAL grants. No setting can reach a host device.
-use super::{Call, Reader, system_server};
+use super::{Call, Reader, note, system_server};
 
 pub(super) const NODE: u64 = 2;
 pub(super) const NAME: &str = "media.audio_flinger";
@@ -36,7 +36,10 @@ pub(super) fn without_hal(call: &Call<'_>, screen: &mut u32) -> i32 {
             return BAD_VALUE;
         }
         // AudioFlinger::initCheck fails before any changes without primary HAL.
-        eprintln!("audio: no primary HAL method={} NO_INIT", call.code);
+        note(format_args!(
+            "audio: no primary HAL method={} NO_INIT",
+            call.code
+        ));
         return NO_INIT;
     }
     let (Ok(io), Ok(parameters)) = (input.i32(), input.string()) else {
@@ -61,7 +64,7 @@ pub(super) fn without_hal(call: &Call<'_>, screen: &mut u32) -> i32 {
         _ => return INVALID_OPERATION,
     }
     // Global parameters update local state even when no HAL can accept them.
-    eprintln!("audio: {parameters} NO_INIT");
+    note(format_args!("audio: {parameters} NO_INIT"));
     NO_INIT
 }
 
@@ -108,7 +111,9 @@ pub(super) fn configure_memory(call: &Call<'_>, state: &mut Option<Memory>) -> R
         total,
         client_heap_bytes: mib << 20,
     });
-    eprintln!("audio: memory low_ram={low_ram} total={total} heap_mib={mib}");
+    note(format_args!(
+        "audio: memory low_ram={low_ram} total={total} heap_mib={mib}"
+    ));
     Ok(())
 }
 

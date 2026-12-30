@@ -211,7 +211,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         result: ActivityResult,
     ) -> Result<(), Refusal> {
         if self.token() == token && self.state == State::Resumed {
-            return self.schedule(&[Item::Result { token, result }]);
+            return self.schedule([Item::Result { token, result }]);
         }
         let Token::Node(node) = token else {
             return Err(unanswered("result for another process"));

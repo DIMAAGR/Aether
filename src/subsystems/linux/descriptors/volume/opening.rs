@@ -100,9 +100,15 @@ impl Volume {
         Ok(Found { entry, identity })
     }
 
-    /// The host file of an open the caller may make.
-    fn open_found(&self, parent: &Directory, name: &[u8], flags: u32) -> Outcome<File> {
-        let found = self.find(parent, name)?;
+    /// The host file of an open the caller may make. `found` is what the name
+    /// was a moment ago: the open follows no link and says what it opened.
+    fn open_found(
+        &self,
+        parent: &Directory,
+        name: &[u8],
+        flags: u32,
+        found: &Found,
+    ) -> Outcome<File> {
         if found.is_directory() {
             if flags & 3 != 0 || flags & (O_CREAT | O_TRUNC) != 0 {
                 return Err(EISDIR);
@@ -152,7 +158,7 @@ impl Volume {
             Err(ENOENT) if flags & O_CREAT != 0 && path.ends_with(b"/") => Err(EISDIR),
             Err(ENOENT) if flags & O_CREAT != 0 => self.create_file(&parent, name, flags, mode),
             Ok(_) if flags & (O_CREAT | O_EXCL) == O_CREAT | O_EXCL => Err(EEXIST),
-            Ok(_) => self.open_found(&parent, name, flags),
+            Ok(found) => self.open_found(&parent, name, flags, &found),
             Err(errno) => Err(errno),
         }
     }
@@ -162,6 +168,17 @@ impl Volume {
         let found = self.find(&parent, &name)?;
         self.require(&found.identity.label, found.class(), GETATTR)?;
         Ok(status(found.entry.metadata, &found.identity))
+    }
+
+    /// The inode that a watch follows, for a caller who may read it.
+    fn observed(&self, path: &[u8]) -> Outcome<Metadata> {
+        self.beyond_passage(path)?;
+        let (parent, name) = self.parent(path)?;
+        let found = self.find(&parent, &name)?;
+        self.permit(&found.identity, 4)?;
+        self.require(&found.identity.label, found.class(), READ)?;
+        self.require(&found.identity.label, found.class(), GETATTR)?;
+        Ok(found.entry.metadata)
     }
 
     fn access(&self, path: &[u8], wanted: u32) -> Outcome<i64> {
@@ -422,6 +439,11 @@ impl Descriptors {
         path.into()
     }
 
+    /// Whether a volume answers for the path, without looking the name up.
+    pub(in crate::subsystems::linux) fn on_volume(&self, path: &[u8]) -> Result<bool, Pending> {
+        Ok(self.volume_at(path)?.is_some())
+    }
+
     pub(in crate::subsystems::linux) fn volume_status(
         &self,
         path: &[u8],
@@ -477,14 +499,11 @@ impl Descriptors {
         path: &[u8],
         only_directory: bool,
     ) -> Result<Option<Outcome<(u64, u64)>>, Pending> {
-        const READ: u32 = 4;
         let Some(volume) = self.volume_at(path)? else {
             return Ok(None);
         };
         let watched = || {
-            volume.beyond_passage(path)?;
-            volume.access(path, READ)?;
-            let metadata = volume.status(path)?.metadata;
+            let metadata = volume.observed(path)?;
             if only_directory && !metadata.is_dir() {
                 return Err(-20); // ENOTDIR
             }

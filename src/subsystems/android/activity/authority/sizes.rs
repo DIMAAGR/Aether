@@ -130,6 +130,26 @@ impl Sizes {
             None => diff,
         }
     }
+
+    /// The configuration of the process with this Activity on top, and whether
+    /// the process does not have it yet. `bound` is the one of the bind.
+    fn process(
+        &mut self,
+        bound: &Configuration,
+        global: &Configuration,
+        activity: &Configuration,
+    ) -> (Configuration, bool) {
+        let mut wanted = process_configuration(global, activity);
+        let last = self.process.as_ref().unwrap_or(bound);
+        let seq = last.seq;
+        wanted.seq = seq;
+        let new = wanted != *last;
+        if new {
+            wanted.seq = seq.saturating_add(1).max(global.seq);
+            self.process = Some(wanted.clone());
+        }
+        (wanted, new)
+    }
 }
 
 impl<A: App> ActivityAuthority<'_, A> {
@@ -196,26 +216,32 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// These items with the configuration of the process as r1 has it. The app
     /// takes one only with a later sequence, and gets that for a new one only.
-    pub(super) fn with_process(&mut self, items: &[Item]) -> Vec<Item> {
-        let mut out = Vec::with_capacity(items.len() + 1);
-        for item in items {
-            let mut item = item.clone();
+    pub(super) fn with_process(&mut self, items: impl IntoIterator<Item = Item>) -> Vec<Item> {
+        let items = items.into_iter();
+        let mut out = Vec::with_capacity(items.size_hint().0 + 1);
+        let (sizes, start) = (&mut self.sizes, &self.start);
+        let bound = &start.bind.config;
+        for mut item in items {
             match &mut item {
                 Item::Launch(launch) => {
-                    launch.config = self.process(&launch.config, &launch.override_config).0;
+                    launch.config = sizes
+                        .process(bound, &launch.config, &launch.override_config)
+                        .0;
                 }
-                Item::Relaunch { global, config, .. } => **global = self.process(global, config).0,
+                Item::Relaunch { global, config, .. } => {
+                    **global = sizes.process(bound, global, config).0;
+                }
                 Item::Configuration { config, .. } => {
-                    let activity = self.start.launch.override_config.clone();
-                    **config = self.process(config, &activity).0;
+                    **config = sizes
+                        .process(bound, config, &start.launch.override_config)
+                        .0;
                 }
                 Item::ActivityConfiguration { config, .. } => {
-                    let global = self.start.bind.config.clone();
-                    let (process, new) = self.process(&global, config);
+                    let (process, new) = sizes.process(bound, bound, config);
                     if new {
                         out.push(Item::Configuration {
                             config: Box::new(process),
-                            device_id: self.start.launch.device_id,
+                            device_id: start.launch.device_id,
                         });
                     }
                 }
@@ -224,20 +250,6 @@ impl<A: App> ActivityAuthority<'_, A> {
             out.push(item);
         }
         out
-    }
-
-    /// And whether the process does not have it yet.
-    fn process(&mut self, global: &Configuration, activity: &Configuration) -> (Configuration, bool) {
-        let mut wanted = process_configuration(global, activity);
-        let last = (self.sizes.process.as_ref()).unwrap_or(&self.start.bind.config);
-        let seq = last.seq;
-        wanted.seq = seq;
-        let new = wanted != *last;
-        if new {
-            wanted.seq = seq.saturating_add(1).max(global.seq);
-            self.sizes.process = Some(wanted.clone());
-        }
-        (wanted, new)
     }
 
     pub(super) fn change_size(&mut self, size: [i32; 2], half: bool) -> Result<(), Refusal> {

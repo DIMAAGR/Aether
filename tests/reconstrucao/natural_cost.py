@@ -3,6 +3,7 @@ from itertools import product
 import json
 import unittest
 
+from .cli_language import display
 from .selecao import ROOT, pilot
 from .wire_text import HARNESS
 
@@ -10,12 +11,18 @@ from .wire_text import HARNESS
 def run(body):
     modules = ROOT / "src/interfaces/cli/natural"
     code = HARNESS.split("const VALUES:")[0].replace("use wire::{Reader, Writer};", "")
-    code += """
+    code += "extern crate self as aether;\n" + display() + """
 static FOCUS:AtomicUsize=AtomicUsize::new(0);
 static DURATION:AtomicUsize=AtomicUsize::new(0);
 """
     for name in ("grammar", "parser", "suggestions", "validation", "vocabulary"):
-        src = (modules / f"{name}.rs").read_text()
+        if name == "parser":
+            src = (modules / "parser/mod.rs").read_text()
+            for part in ("launch", "permissions"):
+                text = (modules / f"parser/{part}.rs").read_text()
+                src = src.replace(f"mod {part};", f"mod {part} {{\n{text}\n}}")
+        else:
+            src = (modules / f"{name}.rs").read_text()
         if name == "vocabulary":
             for func, counter in (("canonical_focus", "FOCUS"), ("parse_duration_unit", "DURATION")):
                 pos = src.index("{", src.index("fn " + func + "(")) + 1

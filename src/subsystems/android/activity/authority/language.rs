@@ -145,7 +145,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             .change_language(self.window.as_ref(), self.handoff.node(), &global, sequence)
             .map_err(|e| Refusal::Exception(EX_ILLEGAL_STATE, format!("language: {e}")))?;
         self.start.bind.config = global.clone();
-        self.schedule(&[Item::Configuration {
+        self.schedule([Item::Configuration {
             config: Box::new(global),
             device_id: self.start.launch.device_id,
         }])?;
@@ -161,7 +161,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             self.window_drawn = false;
             self.window_presented = false;
             let token = self.token();
-            self.schedule(&[
+            self.schedule([
                 item,
                 Item::Resume {
                     token,
@@ -172,7 +172,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 },
             ])
         } else {
-            self.schedule(&[item])
+            self.schedule([item])
         }
     }
 

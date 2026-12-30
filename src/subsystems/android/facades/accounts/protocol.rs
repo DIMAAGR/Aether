@@ -29,7 +29,7 @@ pub(super) fn put(
 }
 
 fn write_accounts<'a>(reply: &mut Writer, accounts: impl Iterator<Item = &'a AccountRecord>) {
-    write_filtered(reply, accounts, |reply, rec| {
+    reply.counted(accounts, |reply, rec| {
         // Account.writeToParcel: presence(1), name, type, accessId(null)
         reply
             .i32(1)
@@ -37,23 +37,6 @@ fn write_accounts<'a>(reply: &mut Writer, accounts: impl Iterator<Item = &'a Acc
             .string(&rec.account_type)
             .i32(-1);
     });
-}
-
-// A filtered array or map has no known count until the final item.
-// Use an index across reallocations and evaluate each visibility exactly once.
-fn write_filtered<T>(
-    reply: &mut Writer,
-    items: impl Iterator<Item = T>,
-    mut emit: impl FnMut(&mut Writer, T),
-) {
-    let start = reply.bytes.len();
-    reply.i32(0);
-    let mut count = 0usize;
-    for item in items {
-        emit(reply, item);
-        count += 1;
-    }
-    reply.bytes[start..start + 4].copy_from_slice(&(count as i32).to_le_bytes());
 }
 
 fn read_account(request: &mut Reader<'_>) -> Result<(String, String), Refusal> {
@@ -165,7 +148,7 @@ pub(in super::super) fn answer(
             finish(request)?;
             this_user(user_id)?;
             let visible = types.0.iter().filter(|known| known.visible);
-            write_filtered(reply, visible, |reply, known| {
+            reply.counted(visible, |reply, known| {
                 let authenticator = &known.authenticator;
                 reply
                     .i32(1)
@@ -440,18 +423,14 @@ pub(in super::super) fn answer(
             let target = target.unwrap_or_default();
             let of_type = |rec: &&AccountRecord| rec.account_type == account_type;
             let found = accounts.read()?.values().filter(of_type);
-            write_filtered(reply, found, |reply, rec| {
-                // Parcel.writeValue counts only the payload after this length.
-                reply.i32(VAL_PARCELABLE);
-                let start = reply.bytes.len();
-                reply
-                    .i32(0)
-                    .string("android.accounts.Account")
-                    .string(&rec.name)
-                    .string(&rec.account_type)
-                    .i32(-1);
-                let len = (reply.bytes.len() - start - 4) as i32;
-                reply.bytes[start..start + 4].copy_from_slice(&len.to_le_bytes());
+            reply.counted(found, |reply, rec| {
+                reply.i32(VAL_PARCELABLE).sized(|value| {
+                    value
+                        .string("android.accounts.Account")
+                        .string(&rec.name)
+                        .string(&rec.account_type)
+                        .i32(-1);
+                });
                 reply.i32(VAL_INTEGER).i32(match target == package {
                     true => VISIBILITY_VISIBLE,
                     false => resolved(Some(rec), &target),

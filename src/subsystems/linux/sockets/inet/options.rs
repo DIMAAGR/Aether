@@ -3,8 +3,8 @@ use super::super::{
     SO_DOMAIN, SO_ERROR, SO_LINGER, SO_RCVBUF, SO_SNDBUF, SO_TYPE, SOL_SOCKET, read_u64,
 };
 use super::{
-    EINVAL, EPERM, IPPROTO_TCP, IPPROTO_UDP, Pending, SOCK_DGRAM, SOCK_STREAM, address_bytes, find,
-    write_sized,
+    EINVAL, EPERM, IPPROTO_TCP, IPPROTO_UDP, Pending, SOCK_DGRAM, SOCK_STREAM, Socket,
+    address_bytes, write_sized,
 };
 use crate::{
     platforms::inet::{self, Setting},
@@ -53,15 +53,16 @@ fn known(stream: bool, option: (u64, u64)) -> bool {
 }
 
 pub(in crate::subsystems::linux::sockets) fn get_option(
+    socket: &Socket,
     args: [u64; 6],
-) -> Option<Result<i64, Pending>> {
-    let [fd, level, option, output, length, ..] = args;
-    let (socket, _) = find(fd)?;
+) -> Result<i64, Pending> {
+    let [_, level, option, output, length, ..] = args;
     let mut state = socket.state();
     let duration = |timeout: Option<Duration>| {
         let timeout = timeout.unwrap_or_default();
-        let mut bytes = (timeout.as_secs() as i64).to_le_bytes().to_vec();
-        bytes.extend_from_slice(&i64::from(timeout.subsec_micros()).to_le_bytes());
+        let mut bytes = [0; 16];
+        bytes[..8].copy_from_slice(&(timeout.as_secs() as i64).to_le_bytes());
+        bytes[8..].copy_from_slice(&i64::from(timeout.subsec_micros()).to_le_bytes());
         bytes
     };
     let kept = state.options.get(&(level, option)).copied();
@@ -73,13 +74,14 @@ pub(in crate::subsystems::linux::sockets) fn get_option(
                 state.send_timeout
             });
             drop(state);
-            return Some(write_sized(output, length, &bytes));
+            return write_sized(output, length, &bytes);
         }
         (SOL_SOCKET, SO_LINGER) => {
-            let mut bytes = i32::from(kept.is_some()).to_le_bytes().to_vec();
-            bytes.extend_from_slice(&kept.unwrap_or(0).to_le_bytes());
+            let mut bytes = [0; 8];
+            bytes[..4].copy_from_slice(&i32::from(kept.is_some()).to_le_bytes());
+            bytes[4..].copy_from_slice(&kept.unwrap_or(0).to_le_bytes());
             drop(state);
-            return Some(write_sized(output, length, &bytes));
+            return write_sized(output, length, &bytes);
         }
         (SOL_SOCKET, SO_TYPE) if socket.stream => SOCK_STREAM as i32,
         (SOL_SOCKET, SO_TYPE) => SOCK_DGRAM as i32,
@@ -105,21 +107,21 @@ pub(in crate::subsystems::linux::sockets) fn get_option(
         (0, 2) | (41, 16) => kept.unwrap_or(64),
         (0, 33 | 34 | 49) | (41, 18 | 19 | 29) => kept.unwrap_or(1),
         other if known(socket.stream, other) => kept.unwrap_or(0),
-        _ => return Some(Ok(-ENOPROTOOPT)),
+        _ => return Ok(-ENOPROTOOPT),
     };
     drop(state);
-    Some(write_sized(output, length, &value.to_le_bytes()))
+    write_sized(output, length, &value.to_le_bytes())
 }
 
 pub(in crate::subsystems::linux::sockets) fn set_option(
+    socket: &Socket,
     args: [u64; 6],
-) -> Option<Result<i64, Pending>> {
+) -> Result<i64, Pending> {
     const SO_BINDTODEVICE: u64 = 25;
     const SO_SNDBUFFORCE: u64 = 32;
     const SO_RCVBUFFORCE: u64 = 33;
     const SO_MARK: u64 = 36;
-    let [fd, level, option, value, length, ..] = args;
-    let (socket, _) = find(fd)?;
+    let [_, level, option, value, length, ..] = args;
     let timeout = matches!((level, option), (SOL_SOCKET, SO_RCVTIMEO | SO_SNDTIMEO));
     let linger = (level, option) == (SOL_SOCKET, SO_LINGER);
     if level == SOL_SOCKET
@@ -128,10 +130,10 @@ pub(in crate::subsystems::linux::sockets) fn set_option(
             SO_BINDTODEVICE | SO_SNDBUFFORCE | SO_RCVBUFFORCE | SO_MARK
         )
     {
-        return Some(Ok(-EPERM));
+        return Ok(-EPERM);
     }
     if !timeout && !linger && !known(socket.stream, (level, option)) {
-        return Some(Ok(-ENOPROTOOPT));
+        return Ok(-ENOPROTOOPT);
     }
     // The options of IP also come in one byte.
     let byte = level == 0 && (1..4).contains(&length);
@@ -142,14 +144,12 @@ pub(in crate::subsystems::linux::sockets) fn set_option(
         _ => 4,
     };
     if length < size {
-        return Some(Ok(-EINVAL));
+        return Ok(-EINVAL);
     }
     // A one-byte IP option is zero-extended when int(0) reads four bytes.
     let mut bytes = [0; 16];
-    match address_bytes(value, size, &mut bytes) {
-        Ok(Ok(_)) => {}
-        Ok(Err(errno)) => return Some(Ok(errno)),
-        Err(pending) => return Some(Err(pending)),
+    if let Err(errno) = address_bytes(value, size, &mut bytes)? {
+        return Ok(errno);
     }
     let int = |at: usize| i32::from_le_bytes(bytes[at..at + 4].try_into().expect("option"));
     let mut state = socket.state();
@@ -157,7 +157,7 @@ pub(in crate::subsystems::linux::sockets) fn set_option(
         let seconds = read_u64(&bytes, 0) as i64;
         let micros = read_u64(&bytes, 8) as i64;
         if !(0..1_000_000).contains(&micros) {
-            return Some(Ok(-33)); // EDOM
+            return Ok(-33); // EDOM
         }
         let timeout = Duration::new(seconds.max(0) as u64, micros as u32 * 1000);
         let timeout = (!timeout.is_zero()).then_some(timeout);
@@ -166,7 +166,7 @@ pub(in crate::subsystems::linux::sockets) fn set_option(
         } else {
             state.send_timeout = timeout;
         }
-        return Some(Ok(0));
+        return Ok(0);
     }
     if linger {
         // The host closes on its own time. The value is only read back.
@@ -175,12 +175,12 @@ pub(in crate::subsystems::linux::sockets) fn set_option(
         } else {
             state.options.remove(&(level, option));
         }
-        return Some(Ok(0));
+        return Ok(0);
     }
     state.options.insert((level, option), int(0));
     if let (Some(host), Some(setting)) = (&state.host, setting((level, option))) {
         // A size above the limit of the Mac is a hint, as on Linux.
         let _ = inet::set_option(host.as_fd(), setting, int(0));
     }
-    Some(Ok(0))
+    Ok(0)
 }

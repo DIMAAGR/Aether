@@ -162,7 +162,7 @@ impl ReservedLaunch<'_> {
         egl: impl FnOnce() -> io::Result<UnixStream>,
     ) -> io::Result<RunningActivity> {
         let binding = self.launch.lease.binding;
-        let mut installer = timed("open.installd_spawn", || {
+        let mut installer = timed_result("open.installd_spawn", 0, || {
             start_service(self.installd(store, channels.installd)?, logs, "installd")
         })?;
         self.start(
@@ -259,7 +259,7 @@ impl ReservedLaunch<'_> {
             |code| {
                 let installed = code.installed();
                 host.check()?;
-                timed("open.app_projection", || {
+                timed_result("open.app_projection", 0, || {
                     reuse::measure(trace, logs, "app", || {
                         let libraries =
                             visual_request::installed_libraries(&launch.lease.root, app.package())?;

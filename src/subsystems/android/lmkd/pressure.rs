@@ -10,6 +10,7 @@ use super::{
     protocol::{self, EVENT_KILL, EVENT_STATISTICS, Statistics},
     registry::{self, Kill, Process},
 };
+use crate::android::binder::refusal::note;
 use crate::platforms::memory_pressure::{HostMemory, PressureLevel};
 use std::{
     io,
@@ -49,7 +50,10 @@ impl Shared {
             return;
         }
         if let Some(kill) = self.registry.kill(0, false) {
-            eprintln!("lmkd: watchdog ended {} at {}", kill.pid, kill.adj);
+            note(format_args!(
+                "lmkd: watchdog ended {} at {}",
+                kill.pid, kill.adj
+            ));
         }
     }
 }
@@ -125,14 +129,14 @@ impl Service {
     }
 
     fn announce(&mut self, min_adj: i32, kill: &Kill<Admitted>, memory: &HostMemory) {
-        eprintln!(
+        note(format_args!(
             "lmkd: ended '{}' ({}), uid {}, priority {} to free {} kB",
             kill.process.name,
             kill.pid,
             kill.uid,
             kill.adj,
             kill.usage.footprint / 1024
-        );
+        ));
         let statistics = Statistics {
             uid: kill.uid,
             adj: kill.adj,

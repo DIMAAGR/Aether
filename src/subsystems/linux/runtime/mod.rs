@@ -25,6 +25,63 @@ pub(super) fn uname(address: usize) -> Result<i64, Pending> {
     write_result(address, &encoded, 0)
 }
 
+/// `sysinfo(2)`, with the memory that `/proc/meminfo` shows.
+pub(super) fn sysinfo(address: usize) -> Result<i64, Pending> {
+    let memory = crate::platforms::memory_pressure::HostMemory::current()
+        .map_err(|_| Pending("estatísticas de memória do Darwin indisponíveis"))?;
+    let (seconds, nanos) =
+        crate::platforms::process::clock_time(crate::platforms::process::Clock::BootTime)
+            .map_err(|_| Pending("relógio Darwin indisponível"))?;
+    let mut loads = [0.0; 3];
+    // SAFETY: the array has the three places that the call may write.
+    if unsafe { libc::getloadavg(loads.as_mut_ptr(), 3) } != 3 {
+        return Err(Pending("carga do Darwin indisponível"));
+    }
+    let free = (memory.free)
+        .checked_sub(memory.speculative)
+        .ok_or(Pending("contagem de páginas especulativas inconsistente"))?;
+    let swap = (memory.swap_free + memory.swap_used, memory.swap_free);
+    let data = system_information(
+        // Linux counts a second that has begun.
+        seconds as u64 + u64::from(nanos != 0),
+        loads,
+        (memory.total, free),
+        swap,
+    );
+    write_result(address, &data, 0)
+}
+
+/// `struct sysinfo` of a 64-bit kernel, with sizes in bytes.
+fn system_information(
+    uptime: u64,
+    loads: [f64; 3],
+    (total, free): (u64, u64),
+    (swap, swap_free): (u64, u64),
+) -> [u8; 112] {
+    // Darwin tells no shared pages nor buffers apart, and arm64 has no high
+    // memory. An app sees no process but its own, here as in `/proc`.
+    let [one, five, fifteen] = loads.map(|load| (load * 65536.0) as u64);
+    let words = [
+        uptime, one, five, fifteen, total, free, 0, 0, swap, swap_free, 1, 0, 0, 1,
+    ];
+    let mut data = [0; 112];
+    for (word, bytes) in words.iter().zip(data.chunks_exact_mut(8)) {
+        bytes.copy_from_slice(&word.to_le_bytes());
+    }
+    data
+}
+
+#[test]
+fn system_information_has_the_layout_of_linux() {
+    let data = system_information(7, [1.0, 0.5, 0.0], (8 << 30, 1 << 30), (3 << 20, 1 << 20));
+    let word = |at: usize| u64::from_le_bytes(data[at..at + 8].try_into().unwrap());
+    assert_eq!([word(0), word(8), word(16), word(24)], [7, 65536, 32768, 0]);
+    assert_eq!([word(32), word(40)], [8 << 30, 1 << 30]);
+    assert_eq!([word(64), word(72)], [3 << 20, 1 << 20]);
+    assert_eq!(data[80..82], [1, 0], "procs");
+    assert_eq!(data[104..108], [1, 0, 0, 0], "mem_unit");
+}
+
 pub(super) fn getrlimit(resource: u64, address: usize) -> Result<i64, Pending> {
     const RLIMIT_STACK: u64 = 3;
     const RLIMIT_NOFILE: u64 = 7;

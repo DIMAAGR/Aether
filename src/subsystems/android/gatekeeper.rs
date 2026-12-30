@@ -2,6 +2,7 @@
 use super::binder::{
     Domain, FixturePrincipal,
     host_service::{Call, HostClient, HostService, Stability},
+    refusal,
     wire::{Reader, Writer},
 };
 use crate::platforms::private_files;
@@ -58,8 +59,12 @@ pub fn serve(channel: UnixStream, directory: File) -> io::Result<()> {
                     out.i32(0).i64(sid);
                 }
                 Err(code) => {
-                    eprintln!("gatekeeper: rejected method={} exception={code}", call.code);
-                    out.i32(code).string(NAME).i32(0);
+                    refusal::reject(
+                        &mut out,
+                        NAME,
+                        code,
+                        format_args!("gatekeeper: rejected method={} exception={code}", call.code),
+                    );
                 }
             },
         }

@@ -31,7 +31,9 @@ impl Visible {
             let mut request = Writer::default();
             request.interface(CALLBACK);
             if let Err(error) = app.send(handle, code, Parcel::new(request.bytes, vec![])) {
-                eprintln!("notification: toast callback {code} failed: {error}");
+                note(format_args!(
+                    "notification: toast callback {code} failed: {error}"
+                ));
             }
         }
     }
@@ -48,7 +50,7 @@ impl Visible {
         for slot in [&mut self.token, &mut self.callback] {
             if let Some(handle) = slot.take_if(|h| u64::from(*h) == cookie) {
                 if let Err(error) = app.forget(handle, true) {
-                    eprintln!("notification: dead toast handle: {error}");
+                    note(format_args!("notification: dead toast handle: {error}"));
                 }
                 self.deadline = Instant::now();
             }
@@ -168,7 +170,9 @@ impl<A: App> Facades<'_, A> {
             reply.i32(1);
         } else {
             if let Err(error) = shown {
-                eprintln!("notification: toast presentation failed: {error}");
+                note(format_args!(
+                    "notification: toast presentation failed: {error}"
+                ));
             }
             toast
                 .release(self.app)

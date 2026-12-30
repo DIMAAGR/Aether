@@ -454,6 +454,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         // O perfil não aceita endereços etiquetados cruzando a fronteira.
         PRCTL if args[0] == 55 => Ok(-22),
         169 => gettimeofday(args),
+        179 => runtime::sysinfo(args[0] as usize),
         // The worker's host parent launched it, as Zygote launches an app.
         173 => Ok(i64::from(std::os::unix::process::parent_id())),
         129 => {

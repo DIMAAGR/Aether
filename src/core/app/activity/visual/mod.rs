@@ -5,7 +5,7 @@ use crate::android::package::settings::initial::{Application, ImageApk, Product,
 use crate::android::package::{self, signature};
 use crate::core::app::policy::{self, Mode, Operation, Origin, Place, Signature};
 use crate::platforms::session_control::{self, Request, SessionControl};
-use crate::platforms::stages::{self, timed};
+use crate::platforms::stages::{self, timed_result};
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;

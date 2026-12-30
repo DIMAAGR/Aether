@@ -32,7 +32,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             // Activity on top does not change, not even in a transition.
             let token = request.token;
             let result = self.request_result(request.about, false)?;
-            self.schedule(&[Item::Result { token, result }])?;
+            self.schedule([Item::Result { token, result }])?;
         } else {
             self.requests.waiting.push_back(request);
         }

@@ -1,5 +1,6 @@
 //! Decode provider calls and preserve the distinction between exceptions and status.
 use super::*;
+use crate::android::binder::refusal::note;
 
 impl Table {
     fn of(method: &str) -> Option<Self> {
@@ -127,10 +128,10 @@ impl SettingsAuthority {
                 })
                 .collect();
             #[cfg(feature = "counter-audit")]
-            eprintln!(
+            note(format_args!(
                 "settings-authority: code={} uid={} LIST_config prefix={prefix} tracking={tracking}",
                 call.code, call.uid
-            );
+            ));
             return Ok(Self::reply(
                 Reply::StringMap(rows),
                 tracking
@@ -223,10 +224,10 @@ impl SettingsAuthority {
 impl Service for SettingsAuthority {
     fn answer(&mut self, call: &Call<'_>) -> Parcel {
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
-            eprintln!(
+            note(format_args!(
                 "settings-authority: unknown code={} uid={}",
                 call.code, call.uid
-            );
+            ));
             return Parcel::new(UNKNOWN_TRANSACTION.to_le_bytes().to_vec(), Vec::new());
         }
         let mut reply = Writer::default();
@@ -255,17 +256,17 @@ impl Service for SettingsAuthority {
         match refusal {
             None => {}
             Some(Refusal::Exception(exception, reason)) => {
-                eprintln!(
+                note(format_args!(
                     "settings-authority: refused code={} uid={} exception={exception}",
                     call.code, call.uid
-                );
+                ));
                 reply.i32(exception).string(&reason).i32(0);
             }
             Some(Refusal::Database(code, reason)) => {
-                eprintln!(
+                note(format_args!(
                     "settings-authority: unanswered code={} uid={} database={code}",
                     call.code, call.uid
-                );
+                ));
                 reply.i32(code).string(&reason);
             }
         }
@@ -278,10 +279,10 @@ impl Service for SettingsAuthority {
         } else {
             "unknown"
         };
-        eprintln!(
+        note(format_args!(
             "settings-authority: {kind} oneway code={} uid={}",
             call.code, call.uid
-        );
+        ));
     }
 
     fn reply_flags(&self, node: u64, code: u32) -> u32 {

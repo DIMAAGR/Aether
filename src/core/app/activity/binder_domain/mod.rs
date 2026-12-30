@@ -68,7 +68,7 @@ fn log_reader(logs: &Path, name: &str, output: &File) -> io::Result<File> {
 
 /// Pass on what `source` sets and what it removes. The child inherits the rest
 /// from this process, so a removal is a decision as much as a value is.
-fn copy_env<'a>(
+pub(super) fn copy_env<'a>(
     command: &mut Command,
     source: impl IntoIterator<Item = (&'a OsStr, Option<&'a OsStr>)>,
 ) {
@@ -81,7 +81,7 @@ fn copy_env<'a>(
 }
 
 /// The value of one option of the pinned profile. `option` ends in a space.
-fn profile_path(option: &str) -> io::Result<&'static str> {
+pub(super) fn profile_path(option: &str) -> io::Result<&'static str> {
     PROFILE
         .lines()
         .find_map(|line| line.strip_prefix(option))

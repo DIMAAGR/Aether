@@ -66,9 +66,17 @@ impl<A: App> ActivityAuthority<'_, A> {
             eprintln!("services: no service of the app matches the Intent");
             return Ok(None);
         };
+        self.service_record(class, info).map(Some)
+    }
+
+    pub(super) fn service_record(
+        &mut self,
+        class: String,
+        info: ServiceInfo,
+    ) -> Result<usize, Refusal> {
         let services = &mut self.services;
         if let Some(at) = services.live.iter().position(|r| r.class == class) {
-            return Ok(Some(at));
+            return Ok(at);
         }
         if services.live.len() >= MAX_SERVICES {
             return Err(unanswered("too many services"));
@@ -92,6 +100,6 @@ impl<A: App> ActivityAuthority<'_, A> {
             bindings: Vec::new(),
         });
         services.issued += 1;
-        Ok(Some(services.live.len() - 1))
+        Ok(services.live.len() - 1)
     }
 }

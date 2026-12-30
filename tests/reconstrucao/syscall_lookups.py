@@ -64,8 +64,33 @@ def route():
     return production("sockets/mod.rs", "/// What a call on a socket acts on", "fn transport_error(")
 
 
+# The table answers for every kind that is not a file with one lookup.
+SOURCES = r"""
+    pub mod timerfd{pub use super::eventfd::Timer;}
+    impl super::Descriptors{
+        pub(in super::linux) fn read_source(&self,fd:i32)->Option<file_syscalls::ReadSource>{
+            use file_syscalls::ReadSource::*;use sockets::Route;
+            Some(match kind(fd)?{
+                Kind::Path=>return None,
+                Kind::Inet=>Socket(Route::Inet((Arc::new(()),true))),
+                Kind::Packets=>Socket(Route::Packets((Arc::new(()),true))),
+                kind @ (Kind::Paired|Kind::Adopted)=>
+                    Socket(Route::Stream(Arc::new(sockets::Endpoint{paired:kind==Kind::Paired}),true)),
+                kind @ (Kind::PipeRead|Kind::PipeWrite)=>
+                    Pipe(Arc::new(std::fs::File::open("pilot.rs").unwrap().into()),u32::from(kind==Kind::PipeWrite)),
+                Kind::Observer=>Observer(Arc::new(inotify::Observer),false),
+                Kind::Timer=>Timer(Arc::new(eventfd::Timer)),
+                kind @ (Kind::Waiting|Kind::Ready)=>Counter(Arc::new(()),kind==Kind::Ready),
+                Kind::File|Kind::Proc|Kind::Null=>Table,
+            })
+        }
+    }
+"""
+
+
 def reader(case):
     body = production("file_syscalls/io.rs", "/// What one read moves", "pub(in super::super) fn private_unlink(")
+    classified = "enum ReadSource" in body
     return TABLE + r"""
 impl Descriptors{
     pub fn is_file(&self,fd:i32)->bool{matches!(kind(fd),Some(File|Path))}
@@ -159,7 +184,7 @@ mod linux {
     }
     pub mod eventfd{
         use super::super::*;
-        pub struct Timer;
+        pub struct Timer;pub type Counter=();
         impl Timer{pub fn read(&self,_:usize)->Result<i64,Pending>{free();log("timer");Ok(8)}}
         pub fn wait_read(_:&(),_:usize)->Result<i64,Pending>{free();log("counter wait");Ok(8)}
     }
@@ -168,15 +193,16 @@ mod linux {
         pub fn read_stdin(_:&(),_:usize,len:usize)->Result<i64,Pending>{free();log(format!("stdin {len}"));Ok(5)}
     }
     pub fn read(a:[u64;6],p:bool)->Result<i64,Pending>{file_syscalls::read(a,p)}
+""" + (SOURCES if classified else "") + r"""
     mod file_syscalls{
         use super::super::*;
         const EBADF:i64=9;const EFAULT:i64=14;
         mod copy{pub unsafe fn write(_:usize,_:&[u8])->bool{assert!(super::SPACE.held()&&super::FILES.held());true}}
         mod io{
-            use super::*;
+            use super::*;use std::os::fd::OwnedFd;
 """ + body + r"""
         }
-        pub(super) use io::read;
+        pub(super) use io::*;
     }
 }
 fn run(fd:i32,at:u64,len:u64,offset:Option<u64>)->(Result<i64,Pending>,Vec<String>,[usize;3]){
@@ -261,7 +287,8 @@ class SyscallLookups(unittest.TestCase):
 
 
 def sockets(case):
-    lookup = production("sockets/mod.rs", "fn endpoint(", "fn transport_error(")
+    old = "fn endpoint(" in (LINUX / "sockets/mod.rs").read_text()
+    lookup = production("sockets/mod.rs", "fn endpoint(" if old else "/// What a call on a socket acts on", "fn transport_error(")
     calls = production("sockets/mod.rs", "pub(super) fn receive_from(", "fn wait(")
     message = production("sockets/mod.rs", "pub(super) fn message(", "    // libbase passes both truncation flags")
     source = r"""

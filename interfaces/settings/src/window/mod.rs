@@ -1234,10 +1234,16 @@ impl Content {
 /// The worker thread. Every change is followed by a fresh reading, also when it
 /// was refused, so the window always returns to what is recorded.
 fn work(cli: &Cli, jobs: &mpsc::Receiver<Job>) {
-    for job in jobs {
+    let mut next = None;
+    while let Some(job) = next.take().or_else(|| jobs.recv().ok()) {
         let mut revoked = None;
         let (what, result) = match job {
-            Job::Load => ("", Ok(())),
+            Job::Load => {
+                // Activations queued behind a slow command ask for the same
+                // reading. A change among them keeps its place.
+                next = jobs.try_iter().find(|job| !matches!(job, Job::Load));
+                ("", Ok(()))
+            }
             Job::Profile(request) => {
                 let result = cli.profile_next(&request.package, request.action);
                 deliver(Answer::Profile(request, result));

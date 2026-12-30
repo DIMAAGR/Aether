@@ -87,6 +87,8 @@ pub(in crate::subsystems::android::display) struct State {
     pub(in crate::subsystems::android::display) id: LayerId,
     /// The layer is the app's window. It carries a frame and nothing else.
     pub(in crate::subsystems::android::display) window: bool,
+    /// The process that `target` named for it.
+    pub(in crate::subsystems::android::display) pid: u32,
     pub(in crate::subsystems::android::display) update: Update,
     pub(in crate::subsystems::android::display) content: Content,
     pub(in crate::subsystems::android::display) frame: Option<Frame>,
@@ -276,6 +278,7 @@ fn state(
     Ok(State {
         id,
         window,
+        pid,
         update: Update {
             parent: (what & REPARENT != 0).then_some(parent),
             z: (what & (Z | RELATIVE_Z) != 0)

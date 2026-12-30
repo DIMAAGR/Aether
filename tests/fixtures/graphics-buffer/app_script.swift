@@ -359,10 +359,26 @@ final class AppScript {
                 advance(window)
                 if index < steps.count, case .wait = steps[index] { continue }
                 return
-            case .key, .type, .chord:
+            case .key(let text, let code):
+                guard press(window, text, code, [.keyDown]) else { fail(window, "key focus step=\(step)"); return }
+                print("script step=\(step) keys frame=\(frame) at_ms=\(ms())")
+                // A person takes about this long to let go of a key, and what
+                // the press opens may take the release.
+                reading = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(80)) { [weak self, weak window] in
+                    guard let self, let window, !self.finished else { return }
+                    self.reading = false
+                    guard self.press(window, text, code, [.keyUp]) else {
+                        self.fail(window, "key focus step=\(step)")
+                        return
+                    }
+                    self.advance(window)
+                    self.run(window)
+                }
+                return
+            case .type, .chord:
                 let sent: Bool
                 switch steps[index] {
-                case .key(let text, let code): sent = press(window, text, code)
                 case .type(let text): sent = text.allSatisfy { press(window, String($0), 0) }
                 case .chord(let text): sent = press(window, text, 0, chord: true)
                 default: sent = false
@@ -671,9 +687,9 @@ final class AppScript {
     /// The moment one event is handed to AppKit, on the clock of `presented=`.
     private func sent(_ kind: String) { print("input=\(kind) time=\(CACurrentMediaTime())") }
 
-    private func press(_ window: NSWindow, _ text: String, _ code: UInt16, chord: Bool = false, repeats: Int = 0) -> Bool {
+    private func press(_ window: NSWindow, _ text: String, _ code: UInt16, _ parts: [NSEvent.EventType] = [.keyDown, .keyUp], chord: Bool = false, repeats: Int = 0) -> Bool {
         let flags: NSEvent.ModifierFlags = chord ? .command : text != text.lowercased() ? .shift : []
-        let kinds = Array(repeating: NSEvent.EventType.keyDown, count: repeats + 1) + (chord ? [] : [.keyUp])
+        let kinds = Array(repeating: NSEvent.EventType.keyDown, count: repeats) + (chord ? [.keyDown] : parts)
         for (index, kind) in kinds.enumerated() {
             guard aside || NSApp.isActive && window.isKeyWindow, window.isVisible,
                   let view = window.contentView,

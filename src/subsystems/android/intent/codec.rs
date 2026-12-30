@@ -1,5 +1,6 @@
 //! Preserve the distinct Parcel profiles for queries, private relay and activity delivery.
 use super::{ErrorKind, Intent, Reader, Writer, bundle, io};
+use crate::android::binder::refusal::note;
 
 fn unsupported() -> io::Error {
     ErrorKind::Unsupported.into()
@@ -27,7 +28,7 @@ impl Intent {
         let tag = reader.i32()?;
         // The action names an operation, never its data.
         #[cfg(feature = "counter-audit")]
-        eprintln!("intent: action={action:?} URI tag={tag}");
+        note(format_args!("intent: action={action:?} URI tag={tag}"));
         let uri = match tag {
             0 => None,
             1..=3 => {

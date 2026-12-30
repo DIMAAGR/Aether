@@ -157,16 +157,20 @@ impl Category {
             let Ok(permissions) = &app.permissions else {
                 continue;
             };
-            let mut seen = [false; Self::ALL.len()];
-            for name in permissions.keys() {
-                let index = Self::of(name) as usize;
-                if !seen[index] {
-                    counts[index] += 1;
-                    seen[index] = true;
-                }
+            for (count, asked) in counts.iter_mut().zip(Self::asked(permissions.keys())) {
+                *count += usize::from(asked);
             }
         }
         counts
+    }
+
+    /// Classifies each permission once, by discriminant like `app_counts`.
+    fn asked<'a>(names: impl Iterator<Item = &'a String>) -> [bool; Self::ALL.len()] {
+        let mut asked = [false; Self::ALL.len()];
+        for name in names {
+            asked[Self::of(name) as usize] = true;
+        }
+        asked
     }
 
     pub fn of(permission: &str) -> Self {
@@ -488,9 +492,10 @@ impl App {
     }
 
     pub fn categories(&self) -> Vec<Category> {
+        let asked = Category::asked(self.permissions.iter().flat_map(BTreeMap::keys));
         Category::ALL
             .into_iter()
-            .filter(|&category| self.requested(category).next().is_some())
+            .filter(|&category| asked[category as usize])
             .collect()
     }
 

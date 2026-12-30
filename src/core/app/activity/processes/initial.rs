@@ -175,7 +175,7 @@ impl InitialActivity {
         if let Some(server) = code_server {
             grant_neighbor_code(&mut prepared.command, server)?;
         }
-        let mut worker = timed("open.worker_spawn", || prepared.spawn_observed(record))?;
+        let mut worker = timed_result("open.worker_spawn", 0, || prepared.spawn_observed(record))?;
         worker.require_live()?;
         let mut start = Start::visual(
             app,

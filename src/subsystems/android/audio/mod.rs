@@ -23,6 +23,7 @@ use volume::{init_volume, set_index, stream_db, stream_group};
 use super::binder::{
     Domain, FixturePrincipal, Parcel, STATUS_CODE,
     host_service::{Call, HeldHandle, HostClient, HostService, Service, Stability, push_binder},
+    refusal::note,
     wire::{Reader, Writer},
 };
 use std::{borrow::Cow, collections::BTreeMap, io, os::unix::net::UnixStream};
@@ -231,7 +232,7 @@ pub fn observe(channel: UnixStream, role: FixturePrincipal) -> io::Result<()> {
         if descriptor.string()? != parameters::DESCRIPTOR || !descriptor.is_empty() {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        eprintln!("audio: flinger visible");
+        note(format_args!("audio: flinger visible"));
     }
     if let Some(bytes) = client.call_by_name(NAME, DESCRIPTOR, STRATEGY_LIST)? {
         let mut reader = Reader::new(&bytes);

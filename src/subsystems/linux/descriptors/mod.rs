@@ -32,6 +32,9 @@ pub(super) const OPEN_FILES: i32 = 32768;
 const EMFILE: i64 = 24;
 const NO_ENTRY: i64 = 2;
 const O_NONBLOCK: u32 = 0o4000;
+/// Says something of the opening alone: `do_dentry_open` forgets it, and no
+/// file here is the terminal of anybody.
+const O_NOCTTY: u32 = 0o400;
 const O_NOFOLLOW: u32 = 0o100000;
 const O_LARGEFILE: u32 = 0o400000;
 const O_CLOEXEC: u32 = 0o2000000;
@@ -450,7 +453,7 @@ impl Descriptors {
     ) -> Result<i64, super::Pending> {
         let started = super::scan_io::visual::start_open();
         const SUPPORTED: u32 =
-            O_CLOEXEC | O_LARGEFILE | O_NOFOLLOW | O_PATH | O_DIRECTORY | O_NONBLOCK;
+            O_CLOEXEC | O_LARGEFILE | O_NOFOLLOW | O_PATH | O_DIRECTORY | O_NONBLOCK | O_NOCTTY;
         let null = matches!(
             virtual_file,
             Some(Content::CharacterDevice(CharacterDevice::Null))
@@ -847,10 +850,11 @@ mod tests {
         ds.publish(b"/system/etc/fonts.xml", File::open("Cargo.toml").unwrap(), None)
             .unwrap();
         let fd = ds
-            .open(b"/system/etc/fonts.xml", O_NONBLOCK | O_CLOEXEC)
+            .open(b"/system/etc/fonts.xml", O_NONBLOCK | O_NOCTTY | O_CLOEXEC)
             .unwrap() as i32;
         let flags = ds.fcntl(fd, 3).unwrap();
         assert_ne!(flags & i64::from(O_NONBLOCK), 0);
+        assert_eq!(flags & i64::from(O_NOCTTY), 0);
         // Clearing O_NONBLOCK via F_SETFL succeeds while write flags stay rejected.
         assert_eq!(ds.set_status_flags(fd, (flags as u32 & !O_NONBLOCK) as u64), Ok(0));
         assert_eq!(ds.fcntl(fd, 3).unwrap() & i64::from(O_NONBLOCK), 0);

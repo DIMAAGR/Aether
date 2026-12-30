@@ -6,6 +6,7 @@ mod store;
 use super::binder::{
     Domain, FixturePrincipal, Parcel,
     host_service::{Call, HostService, NODE, Service, Stability, push_stable_binder},
+    refusal::note,
     wire::{Reader, Writer},
 };
 use std::{
@@ -158,12 +159,12 @@ impl Service for Store {
 
     fn answer(&mut self, call: &Call<'_>) -> Parcel {
         let result = self.dispatch(call);
-        eprintln!(
+        note(format_args!(
             "keystore: node={} method={} status={}",
             call.node,
             call.code,
             result.as_ref().err().copied().unwrap_or(0)
-        );
+        ));
         result.unwrap_or_else(|code| {
             let mut out = Writer::default();
             out.i32(-8).string(SERVICE).i32(0).i32(code);
