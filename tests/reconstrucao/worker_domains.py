@@ -3,6 +3,7 @@ import unittest
 
 from .selecao import ROOT, function
 from .constant_modules import pilot
+from .proof_inputs import ALLOC
 from .unix_retire import host
 
 ACTIVITY = ROOT / "src/core/app/activity"
@@ -62,7 +63,10 @@ fn main() {
         keys = source[source.index("fn key("):source.index("impl Binding")]
         method = source[source.index("    pub(super) fn native_fresh_settings("):
                         source.index("    /// Only the admitted session")]
-        pilot(SETTINGS + keys.replace("std::fs::Metadata", "Metadata")
+        pilot("mod allocations {\n" + ALLOC + """
+pub fn count()->usize { ALLOCS.load(SeqCst) }
+}
+""" + SETTINGS + keys.replace("std::fs::Metadata", "Metadata")
               + "impl Lease {\n" + method + "}\n}")
 
 
@@ -215,7 +219,9 @@ mod private_files{
     let i=SCAN.fetch_add(1,SeqCst);
     let table=["global","secure","system","config"][i/4];
     let suffix=["",".bak",".new",".fallback"][i%4];
-    assert_eq!(name,format!("settings_{table}.xml{suffix}").as_bytes());
+    let ending=name.strip_prefix(b"settings_").unwrap()
+        .strip_prefix(table.as_bytes()).unwrap().strip_prefix(b".xml").unwrap();
+    assert_eq!(ending,suffix.as_bytes());
     if mode()==8 {return Err(DENIED.into());}
     if mode()==10+i {return Ok(true);}
     Ok(false)
@@ -234,7 +240,10 @@ fn main(){
  for m in (1..=8).chain(10..26).chain([0]){
     MODE.store(m,SeqCst);
     for c in [&SCAN,&STATS,&BIND,&PROOF]{c.store(0,SeqCst);}
+    let before=allocations::count();
     let r=lease.native_fresh_settings(Path::new("."),&visual::NativeFreshSettingsProof);
+    let allocated=allocations::count()-before;
+    if m==0 {assert_eq!(allocated,0,"allocations for 16 name checks");}
     let expected=match m {0=>None,4|5=>Some(InvalidData),10.. =>Some(Unsupported),_=>Some(DENIED)};
     assert_eq!(r.err().map(|e|e.kind()),expected);
     assert_eq!(SCAN.load(SeqCst),match m{1..=3=>0,8=>1,10.. =>m-9,_=>16});

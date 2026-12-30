@@ -1,8 +1,8 @@
 //! One private volume per hosted application. The directory flock is on
 //! the store, never on data (whose independent writer is owned by Linux).
-use crate::core::constants::android::storage as storage_paths;
 use super::*;
 use crate::android::settings::Store;
+use crate::core::constants::android::storage as storage_paths;
 use std::os::fd::AsFd;
 
 const DENIED: io::ErrorKind = io::ErrorKind::PermissionDenied;
@@ -24,6 +24,27 @@ fn checked_key(m: &std::fs::Metadata) -> io::Result<(u64, u64)> {
         return Err(DENIED.into());
     }
     Ok((m.dev(), m.ino()))
+}
+
+const GLOBAL_SETTINGS: &str = "settings_global.xml";
+const CONFIG_SETTINGS: &str = "settings_config.xml";
+
+/// All four table names have the same length. A longer future name or
+/// suffix fails the bounded write before the filesystem sees a partial path.
+fn probe_settings_files(
+    name: &str,
+    suffixes: &[&str],
+    mut probe: impl FnMut(&[u8]) -> io::Result<()>,
+) -> io::Result<()> {
+    use std::io::Write;
+
+    let mut path = [0; GLOBAL_SETTINGS.len() + ".fallback".len()];
+    path.as_mut_slice().write_all(name.as_bytes())?;
+    for suffix in suffixes {
+        (&mut path[name.len()..]).write_all(suffix.as_bytes())?;
+        probe(&path[..name.len() + suffix.len()])?;
+    }
+    Ok(())
 }
 
 impl Binding {
@@ -137,19 +158,20 @@ impl Lease {
         // directory after all table and recovery names have been probed.
         checked_key(&before)?;
         for name in [
-            "settings_global.xml",
+            GLOBAL_SETTINGS,
             storage_paths::SECURE_SETTINGS,
             storage_paths::SYSTEM_SETTINGS,
-            "settings_config.xml",
+            CONFIG_SETTINGS,
         ] {
-            for suffix in ["", ".bak", ".new", ".fallback"] {
-                if private_files::entry_exists(&user, format!("{name}{suffix}").as_bytes())? {
+            probe_settings_files(name, &["", ".bak", ".new", ".fallback"], |path| {
+                if private_files::entry_exists(&user, path)? {
                     return Err(io::Error::new(
                         io::ErrorKind::Unsupported,
                         "origem nativa de Settings com tabela ou recuperação concorrente",
                     ));
                 }
-            }
+                Ok(())
+            })?;
         }
         private_files::same_version(&before, &user_directory(&self.root)?.metadata()?)?;
         self.binding.checked(store)?;
@@ -164,26 +186,20 @@ impl Lease {
         let before = user.metadata()?;
         let mut versions = Vec::with_capacity(4);
         let mut read = |name: &'static str| -> io::Result<Store> {
-            for suffix in [".bak", ".new"] {
-                match private_files::open(
-                    &user,
-                    format!("{name}{suffix}").as_bytes(),
-                    true,
-                    false,
-                    false,
-                ) {
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => (),
-                    Err(error) => return Err(error),
-                    Ok(_) => return Err(io::ErrorKind::Unsupported.into()),
+            probe_settings_files(name, &[".bak", ".new"], |path| {
+                match private_files::open(&user, path, true, false, false) {
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                    Err(error) => Err(error),
+                    Ok(_) => Err(io::ErrorKind::Unsupported.into()),
                 }
-            }
+            })?;
             match private_files::read_versioned_object(&user, name.as_bytes(), 1 << 20) {
                 Ok((bytes, version)) => {
                     versions.push((name, version));
                     Store::read(&bytes)
                 }
                 Err(error)
-                    if name == "settings_config.xml" && error.kind() == io::ErrorKind::NotFound =>
+                    if name == CONFIG_SETTINGS && error.kind() == io::ErrorKind::NotFound =>
                 {
                     Ok(Store::default())
                 }
@@ -191,10 +207,10 @@ impl Lease {
             }
         };
         let tables = SettingsTables {
-            global: read("settings_global.xml")?,
+            global: read(GLOBAL_SETTINGS)?,
             secure: read(storage_paths::SECURE_SETTINGS)?,
             system: read(storage_paths::SYSTEM_SETTINGS)?,
-            config: read("settings_config.xml")?,
+            config: read(CONFIG_SETTINGS)?,
         };
         for (name, version) in versions {
             let file = private_files::open(&user, name.as_bytes(), true, false, false)?;
@@ -294,6 +310,17 @@ mod tests {
         let parent = File::open(&dir.0)?;
         let lease = Lease::acquire(&parent, true)?;
         Ok((dir, parent, lease))
+    }
+
+    #[test]
+    fn settings_probes_never_expose_partial_names() {
+        for (name, suffix) in [
+            ("settings_global.xml", ".fallback.extra"),
+            ("settings_table_longer_than_the_buffer.xml", ""),
+        ] {
+            let result = probe_settings_files(name, &[suffix], |_| panic!("partial path"));
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::WriteZero);
+        }
     }
 
     #[test]
