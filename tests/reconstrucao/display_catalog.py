@@ -236,7 +236,9 @@ class DisplayCatalog(unittest.TestCase):
     def test_launcher_selection(self):
         source = (APP / "activity/catalog.rs").read_text()
         methods = source[source.index("pub(in crate::core::app) fn admit("):source.index("/// Whether a stored")]
-        pilot(ADMIT + methods.replace("pub(in crate::core::app) ", ""))
+        apk = (ROOT / "src/core/constants/android/apk.rs").read_text()
+        abi = "\n".join(line for line in apk.splitlines() if "const ARM64_ABI:" in line)
+        pilot(ADMIT + abi + "\n" + methods.replace("pub(in crate::core::app) ", ""))
 
     def test_launcher_record(self):
         source = (APP / "activity/catalog.rs").read_text()

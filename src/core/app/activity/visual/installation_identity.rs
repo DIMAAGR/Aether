@@ -290,7 +290,8 @@ impl InstallationIdentity {
             package_cache::PRODUCT,
         );
         if let SettingsOrigin::NativeFreshR1(scheme) = self.settings {
-            record.push_str(&format!(" 10009 {scheme} native-fresh-r1"));
+            use std::fmt::Write;
+            write!(record, " 10009 {scheme} native-fresh-r1").expect("writing to String");
         }
         record.push('\n');
         record
@@ -301,8 +302,16 @@ impl InstallationIdentity {
     /// actual APK and committed Android state as a separate step.
     pub(super) fn parse(record: &[u8]) -> io::Result<Self> {
         let text = std::str::from_utf8(record).map_err(|_| INVALID)?;
-        let fields: Vec<_> = text.strip_suffix('\n').ok_or(INVALID)?.split(' ').collect();
-        let (fields, settings) = match fields.as_slice() {
+        // AETP1 has eleven fields and AETP2 adds three. Keep empty fields
+        // visible and reject excess input without allocating a field vector.
+        let mut slots = [""; 14];
+        let mut count = 0;
+        for field in text.strip_suffix('\n').ok_or(INVALID)?.split(' ') {
+            *slots.get_mut(count).ok_or(INVALID)? = field;
+            count += 1;
+        }
+        let fields = &slots[..count];
+        let (fields, settings) = match fields {
             ["AETP1", ..] if fields.len() == 11 => (&fields[..], SettingsOrigin::Legacy),
             ["AETP2", .., "10009", scheme, "native-fresh-r1"] if fields.len() == 14 => {
                 let scheme = match *scheme {
