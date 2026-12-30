@@ -44,17 +44,17 @@ mod platforms { pub mod stages {
 }}
 mod doctor {
     use super::*;
-    pub struct Check;
+    pub struct Finding;
     pub fn check_bytes_with_digest(b: &[u8], digest: Option<&str>)
-        -> Result<(Inventory, Vec<Check>), &'static str> {
+        -> Result<(Inventory, Vec<Finding>), &'static str> {
         READS.fetch_add(1, Relaxed);
         assert_eq!(digest, (b == [6]).then_some("original"));
         if b == [2] { return Err("inspection"); }
         let sha256 = if b == [3] { "different" } else { "original" }.into();
-        Ok((Inventory { manifest: Manifest, sha256 }, if b == [4] { vec![Check] } else { vec![] }))
+        Ok((Inventory { manifest: Manifest, sha256 }, if b == [4] { vec![Finding] } else { vec![] }))
     }
 }
-fn report(_: Inventory, checks: Vec<doctor::Check>, signature: VerifiedSignature) -> Preflight {
+fn report(_: Inventory, checks: Vec<doctor::Finding>, signature: VerifiedSignature) -> Preflight {
     Preflight { signature, registered: checks.is_empty(),
         incompatibilities: checks.iter().map(|_| String::from("unsupported")).collect() }
 }

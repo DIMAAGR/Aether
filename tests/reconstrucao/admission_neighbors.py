@@ -91,6 +91,7 @@ mod platforms{pub mod stages{pub fn timed_bytes<T>(n:&str,b:u64,f:impl FnOnce()-
 }}}
 mod doctor{
  use super::*;
+ pub type Finding = u8;
  pub fn check_bytes_with_digest(b:&[u8],hint:Option<&str>)->Result<(Inventory,Vec<u8>),&'static str>{
   assert_eq!(hint,Some("hint"));
   if b[0]==0{return Err("inspect")}
@@ -108,7 +109,7 @@ pub fn remember(tag:&Tag){
 fn report(i:Inventory,c:Vec<u8>,s:signature::VerifiedSignature)->Preflight{
  assert_eq!(i.sha256.0,s.sha256.0);assert_eq!(c.is_empty(),s.sha256.0==3);Preflight(i.sha256.0)
 }
-''' + function(ADMIT,"verified_profile_with_digest") + r'''
+''' + function(ADMIT,"inspect_verified") + "\n" + function(ADMIT,"verified_profile_with_digest") + r'''
 fn main(){
  for n in 0..=3{
   let sig=signature::VerifiedSignature{sha256:Tag(n.max(2))};
@@ -182,7 +183,7 @@ fn static_profile(o:&Outline,s:&signature::VerifiedSignature)->Result<(),&'stati
 fn install_rules(m:&u8,s:&signature::VerifiedSignature)->io::Result<()>{
  assert_eq!((*m,s.0),(7,9));step(7).map_err(io::Error::other)
 }
-''' + function(ADMIT,"opening_profile").replace("pub(super) ","") + r'''
+''' + function(ADMIT,"inspection_size") + "\n" + function(ADMIT,"opening_profile").replace("pub(super) ","") + r'''
 fn main(){
  assert!(opening_profile(b"abcde","synthetic").is_err());assert_eq!(ORDER.load(Relaxed),0);
  for cached in [0,1]{

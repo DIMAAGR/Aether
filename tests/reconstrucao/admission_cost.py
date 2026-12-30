@@ -19,7 +19,18 @@ def check(body):
     entry = "fn registry() -> &'static [Row] {"
     assert source.count(entry) == 1
     source = source.replace(entry, entry + " crate::VISITS.fetch_add(1,crate::Relaxed);")
-    pilot("#[path=" + json.dumps(str(android / "visual_fixture.rs")) + "] mod visual_fixture;\n" + r"""
+    core = ROOT / "src/core"
+    owners = f"""
+mod core {{
+    pub mod constants {{ pub mod android {{
+        #[path="{core}/constants/android/probe.rs"] pub mod probe;
+    }} }}
+    pub mod foundation {{
+        #[path="{core}/foundation/identity.rs"] pub mod identity;
+    }}
+}}
+"""
+    pilot(owners + "#[path=" + json.dumps(str(android / "visual_fixture.rs")) + "] mod visual_fixture;\n" + r"""
 use std::sync::atomic::{AtomicUsize,Ordering::Relaxed};
 static PREFIXES:AtomicUsize=AtomicUsize::new(0);
 static VISITS:AtomicUsize=AtomicUsize::new(0);

@@ -9,6 +9,7 @@ use crate::subsystems::android::package::{self, ApkError};
 use crate::subsystems::execution::elf::{self, ErrorKind};
 
 pub use crate::core::domain::diagnosis::{Check, State};
+pub(in crate::core) use crate::core::domain::diagnosis::Finding;
 
 /// Verifica cada condição estática dentro do orçamento de inspeção do APK.
 /// As informações de bibliotecas somente são publicadas após a validação
@@ -34,13 +35,14 @@ pub fn inspect_file(path: &Path) -> Result<package::Inventory, ApkError> {
 }
 
 pub(crate) fn check_bytes(bytes: &[u8]) -> Result<(package::Inventory, Vec<Check>), ApkError> {
-    check_bytes_with_digest(bytes, None)
+    let (inventory, findings) = check_bytes_with_digest(bytes, None)?;
+    Ok((inventory, findings.into_iter().map(Finding::into_check).collect()))
 }
 
-pub(crate) fn check_bytes_with_digest(
+pub(in crate::core) fn check_bytes_with_digest(
     bytes: &[u8],
     precomputed_sha256: Option<&str>,
-) -> Result<(package::Inventory, Vec<Check>), ApkError> {
+) -> Result<(package::Inventory, Vec<Finding>), ApkError> {
     let mut libraries = Vec::new();
     let inventory = package::inspect_with_arm64_native_compat_and_digest(
         bytes,
@@ -51,7 +53,7 @@ pub(crate) fn check_bytes_with_digest(
             }
             let path = &library.path;
             let check = match compat {
-            Ok(elf::LibraryCompatibility::Native16k(segments)) => Check::new(
+            Ok(elf::LibraryCompatibility::Native16k(segments)) => Finding::new(
                 State::Verified,
                 "elf",
                 format!("{path}: AArch64, {segments} PT_LOAD compatíveis com páginas de 16 KiB"),
@@ -60,9 +62,7 @@ pub(crate) fn check_bytes_with_digest(
                 strict_reason,
                 segments,
                 relro,
-            }) => Check::new(
-                State::Incompatible,
-                "elf",
+            }) => Finding::native_warning(
                 format!(
                     "{path}: {strict_reason} (AET-061: {segments} PT_LOAD, layout 4 KiB compatível W^X via {})",
                     if relro.is_some() {
@@ -75,9 +75,7 @@ pub(crate) fn check_bytes_with_digest(
             Ok(elf::LibraryCompatibility::Compat4kWxConflict {
                 strict_reason,
                 conflict_reason,
-            }) => Check::new(
-                State::Incompatible,
-                "elf",
+            }) => Finding::native_warning(
                 format!("{path}: {strict_reason} (AET-061: {conflict_reason})"),
             ),
             Err(error) => {
@@ -87,7 +85,7 @@ pub(crate) fn check_bytes_with_digest(
                     }
                     ErrorKind::Unsupported | ErrorKind::Symbol => State::Indeterminate,
                 };
-                Check::new(state, "elf", format!("{path}: {error}"))
+                Finding::new(state, "elf", format!("{path}: {error}"))
             }
         };
         libraries.push(check);
@@ -100,7 +98,7 @@ pub(crate) fn check_bytes_with_digest(
         State::Incompatible
     };
     let mut checks = vec![
-        Check::new(
+        Finding::new(
             host_state,
             "host",
             format!(
@@ -108,7 +106,7 @@ pub(crate) fn check_bytes_with_digest(
                 elf::PAGE_SIZE
             ),
         ),
-        Check::new(
+        Finding::new(
             State::Verified,
             "apk",
             format!(
@@ -118,14 +116,14 @@ pub(crate) fn check_bytes_with_digest(
         ),
     ];
     if inventory.dex.is_empty() {
-        checks.push(Check::new(
+        checks.push(Finding::new(
             State::Verified,
             "dex",
             "nenhuma entrada DEX declarada no APK",
         ));
     }
     for dex in &inventory.dex {
-        checks.push(Check::new(
+        checks.push(Finding::new(
             State::Verified,
             "dex",
             format!(
@@ -137,13 +135,13 @@ pub(crate) fn check_bytes_with_digest(
 
     if libraries.is_empty() {
         let check = if inventory.native.is_empty() {
-            Check::new(
+            Finding::new(
                 State::Verified,
                 "abi",
                 "nenhuma biblioteca nativa declarada no APK",
             )
         } else {
-            Check::new(
+            Finding::new(
                 State::Incompatible,
                 "abi",
                 format!(

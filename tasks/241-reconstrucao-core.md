@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Core 427–455](../docs/research/reconstrucao/core_onda2.md#core-427-a-455). A chegada à última linha não prova revisão integral. Sem crédito duplicado nas revisitas de 431–439, 443, 446 e 453.
+
 [418–426](../docs/research/reconstrucao/core_onda2.md#core-418-a-426). Observação não bloqueante unificada no serviço do Core.
 
 [Segunda onda 410–417](../docs/research/reconstrucao/core_onda2.md#core-410-a-417). O supervisor transporta o evento tipado até a coleta.

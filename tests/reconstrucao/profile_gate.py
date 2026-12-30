@@ -14,6 +14,7 @@ COMMON = r"""
 mod core {
     pub mod constants {
         #[path="@SRC@/core/constants/environment/mod.rs"] pub mod environment;
+        #[path="@SRC@/core/constants/gates.rs"] pub mod gates;
         #[path="@SRC@/core/constants/units/mod.rs"] pub mod units;
         #[path="@SRC@/core/constants/telemetry/mod.rs"] pub mod telemetry;
     }

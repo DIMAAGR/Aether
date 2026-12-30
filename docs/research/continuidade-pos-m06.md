@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+[Linhas 427–455](reconstrucao/core_onda2.md#core-427-a-455). Fim físico da fila Core, 454 entradas mais cabeçalho. Conferir lacunas até 239 e revisitas antes de fechar cobertura. As outras sete filas seguem abertas.
+
 [Core 418–426](reconstrucao/core_onda2.md#core-418-a-426). Próximo 427 em telemetry/aggregate. Preservada a fila original.
 
 [Core até 417](reconstrucao/core_onda2.md#core-410-a-417). Próximo item 418, services/configuration::preference.

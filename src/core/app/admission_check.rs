@@ -37,35 +37,35 @@ pub fn preflight(path: &Path) -> Result<Preflight, (FailureClass, String)> {
 }
 
 pub(super) fn preflight_bytes(bytes: &[u8]) -> Result<Preflight, (FailureClass, String)> {
-    if bytes.len() as u64 > visual::SOURCE_LIMIT {
-        return Err((
-            FailureClass::Rejected,
-            "APK acima do limite de inspeção".into(),
-        ));
-    }
-    let signature = signature::verify_bytes(bytes).map_err(|error| {
-        let class = match &error {
-            signature::SignatureError::Rejected(_) => FailureClass::Rejected,
-            signature::SignatureError::Host(_) => FailureClass::Host,
-        };
-        (class, error.to_string())
-    })?;
-    verified_profile_with_digest(bytes, signature, None)
+    preflight_input(bytes, None)
 }
 
 pub(super) fn preflight_bytes_with_digest(
     bytes: &[u8],
     digest: &str,
 ) -> Result<Preflight, (FailureClass, String)> {
-    if bytes.len() as u64 > visual::SOURCE_LIMIT {
-        return Err((
-            FailureClass::Rejected,
-            "APK acima do limite de inspeção".into(),
-        ));
+    preflight_input(bytes, Some(digest))
+}
+
+fn inspection_size(size: u64) -> Result<(), &'static str> {
+    if size > visual::SOURCE_LIMIT {
+        return Err("APK acima do limite de inspeção");
     }
-    let signature = crate::platforms::stages::timed_bytes("select.signature", bytes.len() as u64, || {
-        signature::verify_bytes_with_digest(bytes, digest)
-    })
+    Ok(())
+}
+
+fn preflight_input(
+    bytes: &[u8],
+    digest: Option<&str>,
+) -> Result<Preflight, (FailureClass, String)> {
+    let size = bytes.len() as u64;
+    inspection_size(size).map_err(|reason| (FailureClass::Rejected, reason.into()))?;
+    let signature = match digest {
+        Some(digest) => crate::platforms::stages::timed_bytes("select.signature", size, || {
+            signature::verify_bytes_with_digest(bytes, digest)
+        }),
+        None => signature::verify_bytes(bytes),
+    }
     .map_err(|error| {
         let class = match &error {
             signature::SignatureError::Rejected(_) => FailureClass::Rejected,
@@ -73,7 +73,7 @@ pub(super) fn preflight_bytes_with_digest(
         };
         (class, error.to_string())
     })?;
-    verified_profile_with_digest(bytes, signature, Some(digest))
+    verified_profile_with_digest(bytes, signature, digest)
 }
 
 pub(super) fn verified_profile(
@@ -110,10 +110,8 @@ pub(super) fn opening_profile(
     digest: &str,
 ) -> io::Result<(Outline, signature::VerifiedSignature)> {
     use crate::platforms::stages::{timed, timed_bytes};
-    if bytes.len() as u64 > visual::SOURCE_LIMIT {
-        return Err(io::Error::other("APK acima do limite de inspeção"));
-    }
     let size = bytes.len() as u64;
+    inspection_size(size).map_err(io::Error::other)?;
     let signature = timed_bytes("select.signature", size, || {
         signature::verify_bytes_with_digest(bytes, digest)
     })
@@ -143,9 +141,7 @@ pub(super) fn split_profile(
     bytes: &[u8],
     digest: &str,
 ) -> io::Result<(Outline, signature::VerifiedSignature)> {
-    if bytes.len() as u64 > visual::SOURCE_LIMIT {
-        return Err(io::Error::other("APK acima do limite de inspeção"));
-    }
+    inspection_size(bytes.len() as u64).map_err(io::Error::other)?;
     let signature =
         signature::verify_bytes_with_digest(bytes, digest).map_err(io::Error::other)?;
     let outline = package::outline(bytes, digest).map_err(io::Error::other)?;
@@ -174,7 +170,7 @@ fn inspect_verified(
     bytes: &[u8],
     signature: &signature::VerifiedSignature,
     precomputed_sha256: Option<&str>,
-) -> Result<(Inventory, Vec<doctor::Check>), (FailureClass, String)> {
+) -> Result<(Inventory, Vec<doctor::Finding>), (FailureClass, String)> {
     let (inventory, checks) = crate::platforms::stages::timed_bytes("select.inspect", bytes.len() as u64, || {
         doctor::check_bytes_with_digest(bytes, precomputed_sha256)
     })
@@ -252,20 +248,16 @@ pub(super) fn reserved_install_package_for(package: &str, single_signer_sha256: 
     })
 }
 
-/// ADR 109 / AET-061: separate APK admission from per-library 4 KiB native
-/// compatibility so optional `.so` files never block opening an app whose
-/// executed path does not `dlopen` them.
-fn deferred(check: &doctor::Check) -> bool {
-    check.phase == "elf" && check.evidence.contains("(AET-061:")
-}
-
-fn blocking(checks: &[doctor::Check]) -> impl Iterator<Item = &doctor::Check> {
-    (checks.iter()).filter(|check| check.state != doctor::State::Verified && !deferred(check))
+fn blocking(checks: &[doctor::Finding]) -> impl Iterator<Item = &doctor::Check> {
+    checks.iter().filter_map(|finding| match finding {
+        doctor::Finding::Blocking(check) => Some(check),
+        doctor::Finding::Verified(_) | doctor::Finding::NativeWarning(_) => None,
+    })
 }
 
 fn report(
     inventory: Inventory,
-    checks: Vec<doctor::Check>,
+    checks: Vec<doctor::Finding>,
     signature: signature::VerifiedSignature,
 ) -> Preflight {
     let registered = AdmittedApp::from_digest(&inventory.sha256).is_some_and(|app| {
@@ -275,16 +267,13 @@ fn report(
     });
     let mut incompatibilities = Vec::new();
     let mut native_warnings = Vec::new();
-    for check in checks
-        .into_iter()
-        .filter(|check| check.state != doctor::State::Verified)
-    {
-        let entry = format!("[{}] {}", check.phase, check.evidence);
-        if deferred(&check) {
-            native_warnings.push(entry);
-        } else {
-            incompatibilities.push(entry);
-        }
+    for finding in checks {
+        let (target, check) = match finding {
+            doctor::Finding::Verified(_) => continue,
+            doctor::Finding::Blocking(check) => (&mut incompatibilities, check),
+            doctor::Finding::NativeWarning(check) => (&mut native_warnings, check),
+        };
+        target.push(format!("[{}] {}", check.phase, check.evidence));
     }
     if let Err(reason) = static_profile(&inventory, &signature) {
         incompatibilities.push(reason.into());
@@ -363,6 +352,39 @@ mod tests {
     use super::*;
     use crate::android::package::{ActivityDeclaration, Manifest, NativeLibrary};
 
+    #[test]
+    fn inspection_budget_and_invalid_input_match_both_preflight_paths() {
+        assert_eq!(inspection_size(visual::SOURCE_LIMIT), Ok(()));
+        assert_eq!(
+            inspection_size(visual::SOURCE_LIMIT + 1),
+            Err("APK acima do limite de inspeção")
+        );
+        let bytes = b"not an APK";
+        let digest = crate::shared::algorithms::digest::sha256_hex(bytes);
+        let direct = preflight_bytes(bytes).unwrap_err();
+        assert_eq!(direct.0, FailureClass::Rejected);
+        assert_eq!(preflight_bytes_with_digest(bytes, &digest).unwrap_err(), direct);
+    }
+
+    #[test]
+    fn diagnostic_text_does_not_classify_native_warnings() {
+        for state in [doctor::State::Incompatible, doctor::State::Indeterminate] {
+            let checks = vec![doctor::Finding::new(state, "elf", "diagnóstico (AET-061: exemplo)")];
+            assert_eq!(blocking(&checks).count(), 1);
+            let (inventory, signature) = candidate();
+            let result = report(inventory, checks, signature);
+            assert_eq!(result.incompatibilities.len(), 1);
+            assert!(result.native_warnings.is_empty());
+        }
+        let warning = doctor::Finding::native_warning("optional library".into());
+        let checks = [warning];
+        assert_eq!(blocking(&checks).count(), 0);
+        let [warning] = checks;
+        let strict = warning.into_check();
+        assert_eq!(strict.state, doctor::State::Incompatible);
+        assert_eq!(strict.phase, "elf");
+    }
+
     fn candidate() -> (Inventory, signature::VerifiedSignature) {
         let package = "org.example.external";
         let launcher = "org.example.external.Main";
@@ -421,7 +443,7 @@ mod tests {
         inventory.manifest.activity_declarations[0].name = app.launcher().into();
         signature.sha256 = inventory.sha256.clone();
         signature.signers = vec![app.signer().into()];
-        let checks = vec![doctor::Check::new(
+        let checks = vec![doctor::Finding::new(
             doctor::State::Incompatible,
             "elf",
             "fixture incompatível",
@@ -532,10 +554,8 @@ mod tests {
         assert!(static_profile(&with_global, &sig).is_ok());
         // 4 KiB ELF alignment diagnostic is separated into `native_warnings`
         // rather than blocking APK admission (ADR 109 / AET-061).
-        let checks = vec![doctor::Check::new(
-            doctor::State::Incompatible,
-            "elf",
-            "lib/arm64-v8a/libopt.so: alinhamento: PT_LOAD em 0x0: p_align 0x1000 menor que 16 KiB (AET-061: 3 PT_LOAD, layout 4 KiB compatível W^X via PT_GNU_RELRO)",
+        let checks = vec![doctor::Finding::native_warning(
+            "lib/arm64-v8a/libopt.so: alinhamento: PT_LOAD em 0x0: p_align 0x1000 menor que 16 KiB (AET-061: 3 PT_LOAD, layout 4 KiB compatível W^X via PT_GNU_RELRO)".into(),
         )];
         let pref = report(with_global, checks, sig);
         assert!(pref.incompatibilities.is_empty());

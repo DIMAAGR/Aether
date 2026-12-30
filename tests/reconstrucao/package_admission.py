@@ -64,6 +64,28 @@ class PackageAdmission(unittest.TestCase):
         return next(m[2] for m in METHOD.finditer(self.owner(path)) if m[3] == name)
 
     def before_literal_moves(self, unit, source):
+        if unit == ("app_data", "creation"):
+            storage = self.owner(CONSTANTS / "android/storage.rs")
+            moved = "        use crate::core::constants::android::storage::{APK_DATA as DATA, APK_TEMP as TEMP};"
+            self.assertEqual(source.count(moved), 1)
+            original = []
+            for name, label in (("DATA", "apk_data_file"), ("TEMP", "apk_tmp_file")):
+                literal = f'"u:object_r:{label}:s0";'
+                self.assertIn(f"pub(crate) const APK_{name}: &str = {literal}", storage.splitlines())
+                original.append(f"        const {name}: &str = {literal}")
+            source = source.replace(moved, "\n".join(original))
+        if unit == ("visual", "reservation"):
+            storage = self.owner(CONSTANTS / "android/storage.rs")
+            self.assertIn("pub(crate) const MAX_SETTINGS_XML: usize = crate::core::constants::units::MIB as usize;",
+                          storage.splitlines())
+            moved = """    match private_files::read_object(
+        user,
+        storage_paths::SYSTEM_SETTINGS.as_bytes(),
+        storage_paths::MAX_SETTINGS_XML,
+    ) {"""
+            self.assertEqual(source.count(moved), 1)
+            source = source.replace(moved,
+                "    match private_files::read_object(user, storage_paths::SYSTEM_SETTINGS.as_bytes(), 1 << 20) {")
         for expression, value, count in LITERAL_MOVES.get(unit, ()):
             symbol = expression.removesuffix(".as_bytes()")
             alias, _, name = symbol.partition("::")
@@ -71,12 +93,14 @@ class PackageAdmission(unittest.TestCase):
             line = f"use crate::core::constants::{binding};"
             self.assertEqual(source.splitlines().count(line), 1, unit)
             module = binding.split(" as ")[0] if name else binding.rsplit("::", 1)[0]
-            owner = self.owner(CONSTANTS / (module.replace("::", "/") + ".rs"))
             if symbol == "MIB":
+                self.assertIn("pub use bytes::MIB;", self.owner(CONSTANTS / "units/mod.rs").splitlines())
+                owner = self.owner(CONSTANTS / "units/bytes.rs")
                 self.assertIn("pub(crate) const KIB: u64 = 1024;", owner.splitlines())
                 self.assertIn("pub const MIB: u64 = 1024 * KIB;", owner.splitlines())
                 literal = value
             else:
+                owner = self.owner(CONSTANTS / (module.replace("::", "/") + ".rs"))
                 self.assertRegex(owner, rf'(?m)^pub\(crate\) const {name or alias}: &str =\s*"{re.escape(value)}";$')
                 literal = ('b' if expression.endswith(".as_bytes()") else '') + f'"{value}"'
             # Exclude direct imports from the replacement count.
@@ -116,6 +140,14 @@ class PackageAdmission(unittest.TestCase):
         return source
 
     def daemon_history(self, content, tests):
+        storage = self.owner(CONSTANTS / "android/storage.rs")
+        self.assertIn("pub(crate) const INSTALL_RECEIPT_HEADER_BYTES: usize =\n"
+                      "    4 + size_of::<u32>() + size_of::<i32>() + 2 * size_of::<u64>();", storage)
+        moved = """    use crate::core::constants::android::storage::INSTALL_RECEIPT_HEADER_BYTES;
+    let mut record = Vec::with_capacity(INSTALL_RECEIPT_HEADER_BYTES + package.len());"""
+        self.assertEqual(content.count(moved), 1)
+        content = content.replace(moved, """    const HEADER: usize = 4 + 4 + 4 + 8 + 8;
+    let mut record = Vec::with_capacity(HEADER + package.len());""")
         # cf1171a4 added this boundary test. Verify it separately before
         # comparing the remaining test module to the d2642f2a fingerprint.
         case, = [m for m in METHOD.finditer(tests)

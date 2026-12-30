@@ -1,5 +1,45 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Core 427 a 455
+
+A fila compactada verificada tem 455 linhas com cabeçalho. Os números são endereços históricos. Oito filas originais preservadas. Este recorte inclui revisitas já documentadas em [fachada](#fachada-e-leituras-do-container) e [prévia](#identidade-da-prévia). O fim do arquivo não equivale a 454 revisões comprovadas.
+
+| Linha | Responsabilidade e custo por chamada |
+|---|---|
+| 427 default | Totals inicializa contadores por grupo. Some(0) distingue cobertura exclusiva inicial de tempo desconhecido. |
+| 428 adopt | Transfere o Arc de Handoff à nova thread e recomeça a profundidade sem perder trace e pai. |
+| 429 settled | Executa trabalho uma vez. Preserva retorno sem classificação, sucesso e erro explícitos. |
+| 430 handoff | Só o vínculo proprietário pode atravessar threads. Uma referência forte por passagem. |
+| 431 invalid | Concentra formatação de erros do container no caminho de falha. |
+| 432 random | Solicita 16 bytes ao host por nonce. Não reutilizar identidade entre operações. |
+| 433 recover | A fachada chama transaction::recover uma vez e relata falhas sem tomar posse do diretório. |
+| 434 install_source | A projeção lê origem do recibo em location.rs. Preserva padrão manual para recibos antigos ou ausentes. |
+| 435 installed_signers | Empresta signatários atuais e linhagem sem cópia. |
+| 436 launcher_name | Lê dica de exibição limitada a 255 bytes. Não seleciona código executável. |
+| 437 install_confirmed | Move o digest esperado para opções próprias antes da instalação. |
+| 438 install_with_options | Lê o conjunto uma vez e transfere Received ao consumidor. |
+| 439 install_received | Confere confirmação, splits, identidade e política antes de publicar. Preserva recusa do alvo silencioso obsoleto. |
+| 440 preflight | Leitura limitada pela fonte. Erros do host continuam distintos de rejeição. |
+| 441 preflight_bytes | Encaminha bytes sem digest ao verificador comum. |
+| 442 preflight_bytes_with_digest | Reutiliza o digest e mantém a medição select.signature. |
+| 443 verified_profile | Reaproveita a assinatura da instalação, sem nova leitura. |
+| 444 opening_profile | Limita antes de verificar. Reavalia assinatura, manifesto e regras inclusive ao reutilizar a inspeção de conteúdo. |
+| 445 split_profile | Confere a parte e para no primeiro bloqueio. Só memoriza a inspeção elegível. |
+| 446 verified_profile_with_digest | Confere inventário com a assinatura antes de entregar o relatório. |
+| 447 install_profile | Rejeita incompatibilidades antes das regras de instalação. Só concatena texto no erro. |
+| 448 install_rules | Preserva ordem de namespace, tamanho, signatário e SDK. |
+| 449 reserved_install_package | Encaminha consulta sem identidade à mesma política. |
+| 450 reserved_install_package_for | Compara limites de namespace e catálogo sem normalizar por alocação. Mantém exceções condicionadas ao signatário. |
+| 451 deferred | Removida a procura por texto na evidência. Doctor fornece o resultado tipado das duas variantes AET-061. |
+| 452 blocking | Filtra Finding::Blocking por referência e permite curto-circuito em split_profile e inspect_verified. |
+| 453 report | Consome as mesmas variantes. Só formata avisos e bloqueios e preserva a ordem. |
+| 454 sdk_level | Recusa prefixo não canônico antes de interpretar u16. |
+| 455 static_profile | Verifica signatário, namespace, versão, SDK, configuração e launcher. Sem relaxar as condições do perfil. |
+
+**Indicadores independentes.** Revisão de 29 posições, incluindo revisitas. Reconstrução do Core em `domain/diagnosis`, que passa a representar o efeito do diagnóstico na admissão. A API pública Check e o resultado estrito do Doctor permanecem. Consumidores migrados são a filtragem e o relatório, incluindo prévia, splits e memorização. Duplicação eliminada em duas rotas de preflight e quatro comparações do tamanho. Otimização remove buscas por substring, sem reivindicar redução de latência. O Doctor projeta os resultados internos de volta para Vec<Check> sem clonar as mensagens. QGK inalterado. Observabilidade preserva as etapas de verificação. O piloto de atribuição passou a importar as constantes de gates.
+
+**Validação.** ezk6Tmlb encontrou o import ausente, tfvn2b8z passou 23 casos de telemetria. Q2q5zF40 reproduziu classificação por mensagem, crNPziYs passou oito casos após a mudança. DnpKA3qv apontou dependências antigas dos pilotos de inspeção, identidade e migração de constantes. Y0XRKJSt e 2vqZ1LdE confirmaram os ajustes, preservando os hashes históricos. OrEpzOWI mostrou a ausência do verificador compartilhado de limite. xVheen9m passou 22 casos nativos em macOS Apple Silicon, cargo test --lib com keystore,telemetry. XGi2psDb passou 32 pilotos de admissão e instalação. As repetições não são somadas. Sem validação integrada, M00 ou alteração de autorização de carga nativa.
+
 ## Core 418 a 426
 
 | Nº | Revisão individual |

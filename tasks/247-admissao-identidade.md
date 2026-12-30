@@ -1,5 +1,9 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+[Diagnóstico e inspeção](../docs/research/reconstrucao/core_onda2.md#core-427-a-455). Classificação tipada usada por admissão e relatório. Quatro portas usam o mesmo orçamento de entrada.
+
+Plano 431–455. Mover a classificação de diagnósticos para core/domain/diagnosis. Doctor deve identificar explicitamente os dois resultados de compatibilidade AET-061, preservando Check e State públicos. Relatório, splits e memorização devem consumir a mesma classificação sem interpretar a mensagem. Provar que a redação de evidência não altera o bloqueio e preservar as decisões sobre ABI, digest, assinatura, namespace e carregamento efetivo. Reversão conjunta de Doctor, domínio e admissão.
+
 30/12/2026 · [R247-INPUT1/2/3](../docs/research/reconstrucao/core_onda2.md#volumes-e-entrada-única-do-apk). Fluxo não regular preserva o prefixo. Arquivo regular mantém o descritor selecionado mesmo após renomeação. Baterias focais aprovadas.
 
 30/12/2026 · Plano Core 372–386. Consolidar leitura de APK de diagnóstico e Native Probe no Core app. Passar o descritor já aberto e o prefixo lido. Preservar mapeamento desde zero, limite global e conferência posterior do tamanho. Para fluxos não regulares, usar a leitura limitada do pacote sem segunda abertura. Testar arquivo renomeado, prefixo de fluxo e arquivo vazio. Manter chamada ELF e interpretação do conteúdo nos donos atuais. Não alterar admissão nem publicação do pacote.
