@@ -167,6 +167,22 @@ if __name__ == "__main__":
     parser.add_argument("report", type=Path, help="new directory outside the source tree")
     parser.add_argument("--site-decisions", type=Path, help="reviewed site decisions JSON")
     parser.add_argument("--require-sites", action="store_true", help="require complete site review")
+    parser.add_argument("--requirements-base", help="incremental AET-241 review since a Git revision")
+    parser.add_argument("--graph", type=Path, help="local GitNexus edge snapshot")
+    parser.add_argument("--answers", type=Path, help="semantic evidence references by unit and requirement")
     args = parser.parse_args()
+    if args.requirements_base:
+        if args.require_sites or args.site_decisions:
+            parser.error("site validation requires the full report")
+        if __package__:
+            from . import requirements
+        else:
+            import requirements
+        sys.exit(requirements.report(Path(__file__).resolve().parents[2], args.report.absolute(),
+                                     args.requirements_base,
+                                     json.loads(args.graph.read_text()) if args.graph else None,
+                                     json.loads(args.answers.read_text()) if args.answers else None))
+    if args.graph or args.answers:
+        parser.error("--graph and --answers require --requirements-base")
     sys.exit(collect(Path(__file__).resolve().parents[2], args.report.absolute(),
                      site_decisions=args.site_decisions, require_sites=args.require_sites))

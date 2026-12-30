@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+30/12 · [Governança incremental](../docs/research/reconstrucao/requisitos.md#piloto-de-governança). Catálogo de 34 requisitos. Duas provas determinísticas, 32 sem comprovação no piloto. Três permissões excedentes retiradas da política de arquitetura. As oito filas permanecem abertas.
+
 30/12 · [Core 291 e 292, Arquivos 35, 36 e 38](../docs/research/reconstrucao/core_onda2.md#recuperação-de-diretórios-temporários). Cinco posições adicionais. Três consumidores de visit_staged e controle concorrente de isolamento das fixtures.
 
 30/12 · [Raiz e listagem de ambientes](../docs/research/reconstrucao/core_onda2.md#raiz-de-ambientes). 12 posições adicionais. O proprietário da hierarquia confere UID e modo para os dois caminhos. Sem nova divisão.

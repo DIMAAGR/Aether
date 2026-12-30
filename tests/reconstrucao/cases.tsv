@@ -1666,3 +1666,17 @@ R247-ENV2	python	tests.reconstrucao.environment_root.EnvironmentRoot.test_filter
 R247-RCV1	python	tests.reconstrucao.recovery_scan.RecoveryScan.test_owned_candidates	-
 R247-RCV2	lib	platforms::macos::private_files::directory::reconstrucao_diretorios::staged_scan_releases_each_lock	keystore,telemetry
 R247-RCV3	lib	core::app::activity::visual::container::transaction::reconstrucao_staging::concurrent_fixtures_have_distinct_roots	keystore,telemetry
+R242-REQ1	python	tools.architecture.test_requirements.Requirements.test_catalog	-
+R242-REQ2	python	tools.architecture.test_requirements.Requirements.test_roots	-
+R242-REQ3	python	tools.architecture.test_requirements.Requirements.test_policy	-
+R242-REQ4	python	tools.architecture.test_requirements.Requirements.test_selection	-
+R242-REQ5	python	tools.architecture.test_requirements.Requirements.test_context	-
+R242-REQ6	python	tools.architecture.test_requirements.Requirements.test_response	-
+R242-REQ7	python	tools.architecture.test_requirements.Requirements.test_unproven	-
+R242-REQ8	python	tools.architecture.test_requirements.Requirements.test_graph	-
+R242-REQ9	python	tools.architecture.test_requirements.Requirements.test_summary	-
+R242-REQ10	python	tools.architecture.test_requirements.Requirements.test_policy_file	-
+R242-REQ11	python	tools.architecture.test_requirements.Requirements.test_relocation_is_not_a_method	-
+R242-REQ12	python	tools.architecture.test_requirements.Requirements.test_impacted	-
+R242-REQ13	python	tools.architecture.test_requirements.Requirements.test_local_criteria	-
+R242-REQ14	tool:architecture	layers::tests::core_policy_keeps_services_and_domain_within_rules	-

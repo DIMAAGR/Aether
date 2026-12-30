@@ -1,5 +1,25 @@
 # Runtime boundaries and focused tests
 
+## Incremental requirements
+
+Use [the AET-241 register](requirements.tsv) and [source map](../../docs/research/reconstrucao/requisitos.md). Pick the Git revision immediately before the unit. Keep the checkout stable. Build the existing scanner first. Use a fresh private output directory under target and keep receipts outside version control.
+
+```sh
+evidence="$HOME/.local/share/aether-context-tools/bin/evidence-run"
+"$evidence" cargo build --offline --locked --manifest-path tools/architecture/Cargo.toml --target-dir tools/architecture/target --bin architecture
+"$evidence" python3 -B tools/architecture/governance.py "$out" --requirements-base "$base" --graph "$graph"
+```
+
+Read requirements.json through Context Mode. A completed report with unresolved questions exits 1. A missing report is a failed run. A report cannot close the campaign. Site decisions and the existing full report stay separate. Use the full graph, cycle, metrics, clone, site and test checks at their authorized phases. A check name in the register identifies the appropriate evidence source. Only roots and policy are adjudicated automatically in this increment.
+
+Supply local JSON from GitNexus MCP. Use the full indexed commit from list_repos as `revision`, the reviewed paths as `paths` and distinct directed pairs of repository paths as `edges`. Query both directions per path with cypher, returning x.filePath and y.filePath for CALLS. Check row counts, paginate and discard incomplete snapshots. Compare against the preceding graph for removed consumers and verify macros, FFI and indirect calls in source. Missing or stale graph data leaves evidence open. Never export source contents or credentials.
+
+The scanner takes all Rust methods in changed files of the four supported crates and Python functions via AST. It conservatively includes unchanged siblings. Other files get file-level questions. Lexical signals, method starts and wait sites are hints. Inspect nested declarations and opaque calls explicitly. The complete calls receipt is regenerated once per affected crate. Only selected bodies join the historical ledger. Relocation records are separate. Revisit recheck_neighbors even if those files have no textual diff.
+
+Optional `--answers FILE` accepts an object keyed by exact unit key and requirement ID. Each reference has a technical `reason`, 1-based source `line`, repository-relative local `receipt`, full receipt `sha256` and the unit's `context`. Reuse the same references when context is unchanged. Changed sources, observed peers, edge directions, policy, ADRs, catalog or analyzer invalidate earlier bindings. Rejections and valid references remain visible. Human or agent review must verify relevance and independence. References never override a failed test or turn a pending question into a pass. Null counters mean unmeasured. Keep reviewed work and architectural results in their own ledgers.
+
+The first register is pinned at 339cc232. Keep decisions append-only with stable IDs and explicit sources for amendments. The validator checks original and HEAD criteria. Declared implementation status has no bearing on proof. Review changes to the validator and its controls independently.
+
 Run from the repository root. These are development tools. They do not link into the Android runtime.
 
 * `python3 -B tools/architecture/focused.py R242-01` requests one registered Rust test. Preserve raw output with evidence-run. The case ID selects a fixed target, features and exact name from [cases.tsv](../../tests/reconstrucao/cases.tsv). Python entries document the corresponding exact unittest invocations separately. Unknown or duplicate IDs, zero tests and unexpected fatal messages fail the check.

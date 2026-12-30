@@ -1,5 +1,23 @@
 # AET-241 · Origem e vigência dos requisitos
 
+## Piloto de governança
+
+30/12/2026 · Fase 3, AET-242. [Operação](../../../tools/architecture/README.md#incremental-requirements). Base 722fc880, recuperação em f2d5629c, catálogo 339cc232 e alterações locais do piloto. As 79 linhas de relações antes de deduplicar entre consultas vêm do GitNexus em 339cc232 para directory.rs, environment.rs e transaction.rs. A consulta não indicou as três arestas excedentes em produção e a busca qualificada na fonte não encontrou referências diretas. Isso não exclui aliases ou variantes.
+
+A revisão independente distinguiu o preenchimento de complete() de prova e questionou services → domain. O relatório inicial IcRFkfKI detectou permissões para services → domain, services → constants e domain → contracts. Removidas somente essas permissões em policy.tsv. A função allowed de layers.rs incorpora o arquivo na compilação. O teste preserva também duas arestas permitidas. Não mudou o runtime.
+
+| Evidência local de evidence-run | Resultado |
+| --- | --- |
+| Jn71zz5C, MLSPzXfD, 20De9Wau | Falhas de criação da API, agregação, reabertura de vizinhos e validação de estados. |
+| GwYEgZHI e gXXMnAG2 | Política divergente reproduzida em Python e Rust. A contagem inicial também incluía entradas a relocalizar. |
+| 3e3tHhy7, V4Ss23dm, IAOqgN0J, BJOTgkyn, Dk5oYm5k | Etapas verdes de 13, 15 e 17 testes Python e três Rust. Segundo piloto com 104 métodos atuais, 21 relocalizações e pendências abertas. |
+| TKPCWWCV, LUAk3HvJ, Ot9BXseI, tH7hhtaH | Build offline, 19 Python, três testes de camadas e rustfmt focal aprovados. Casos R242-REQ1 a R242-REQ14. |
+| Vz8R6x0o | Terceiro piloto em 20 arquivos, antes de atualizar os textos. Saída 1 intencional. A02a e A06a comprovados no recorte. Nenhuma violação desses dois controles. Demais 32 sem prova automática. Cinco IDs pedem leitura independente. |
+
+A lista de 107 métodos atuais inclui 47 Python e 60 Rust. No cruzamento Rust, 33 pedem nova leitura por mudança de versão e 27 estão pendentes. As 21 posições históricas sem correspondência e os 60 vizinhos do grafo ficam separados. O caso visit_staged registrou sete locais de chamada, quatro em laço. Frequência dinâmica não medida. Não creditar nova cobertura individual, redução de custo, migração de consumidor, reconstrução do Core, consolidação QGK, eliminação de duplicação ou instrumentação por essa enumeração. A validação foi focal. Nenhuma nova capacidade para Settings ou Android.
+
+Revisões anteriores continuam no inventário original. Verificar os vizinhos do grafo anterior, macros, contratos e decisões de revisão sem sobrescrever as oito filas. O classificador é conservador por arquivo. Uma referência válida não resolve a avaliação semântica. Os próximos controles devem consumir provas de clones, perfis e variantes existentes nas fases autorizadas. O recorte não aprova a suíte integral, diferenciais ou M00.
+
 [Catálogo](../../../tools/architecture/requirements.tsv) · [Plano](plano_core.md) · [Mapa por origem](indices/core.tsv) · [Autoridades QGK](governo.md) · [ADR](../../decisions/decisoes.md)
 
 Os identificadores são estáveis. As seções são as dos documentos do mantenedor. Prefixos SHA-256 identificam os textos locais em UTF-8. As condições no catálogo são cumulativas, inclusive quando o estado ainda é parcial. Não publicar os anexos brutos.

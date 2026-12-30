@@ -381,6 +381,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn core_policy_keeps_services_and_domain_within_rules() {
+        assert!(allowed("core/services", "core/contracts"));
+        assert!(allowed("core/domain", "core/constants"));
+        assert!(!allowed("core/services", "core/domain"));
+        assert!(!allowed("core/services", "core/constants"));
+        assert!(!allowed("core/domain", "core/contracts"));
+    }
+
+    #[test]
     fn follows_alias_and_reexport_without_importing_tests() {
         let file = syn::parse_file(
             r#"

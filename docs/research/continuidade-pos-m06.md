@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12 · [Governança incremental](reconstrucao/requisitos.md#piloto-de-governança). Catálogo de 34 requisitos. Duas provas determinísticas, 32 sem comprovação no piloto. Três permissões excedentes retiradas da política de arquitetura. As oito filas permanecem abertas. Pausa pedida após o piloto. Último recorte de execução em f2d5629c. Próxima posição Core 293. Conferir pendências e nova revisão antes de retomar.
+
 30/12 · [Core 291–292 e Arquivos 35, 36 e 38](reconstrucao/core_onda2.md#recuperação-de-diretórios-temporários) sobre 722fc880. Fase 3. R247-RCV1 a RCV3 verdes. Próximo recorte em Core 293–299, autenticação e associação de perfil. Preservar conferência por abertura, controles de identidade e as oito filas.
 
 30/12 · [Core 278–290](reconstrucao/core_onda2.md#raiz-de-ambientes) sobre 847f913d. ENV1 e ENV2 verdes. Próximos na fila em 291 e seguintes, recuperação de ambientes e custo por entrada. Fase 3. Não dispensar o período de estabilização nem a posse para remoção.

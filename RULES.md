@@ -8,6 +8,8 @@ O Aether usa um pacote Cargo com biblioteca e CLI. Escolha o destino de cada imp
 
 ## Core
 
+Na AET-241, a [árvore ilustrativa e seus destinos](docs/research/reconstrucao/requisitos.md) orientam responsabilidades sob as seis divisões existentes. Verificar as fronteiras com [governance.py](tools/architecture/README.md#incremental-requirements). Alterações de critérios exigem decisão rastreável com histórico. Uma decisão semântica não substitui a prova determinística disponível.
+
 O core tem seis grupos conceituais. A árvore física aprovada e as decisões internas seguem o [ADR 017](docs/decisions/decisoes.md#adr-017--cinco-pilares-físicos-e-composição-estática-do-quickcore).
 
 | Grupo | Responsabilidade |
