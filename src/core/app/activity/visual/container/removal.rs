@@ -18,7 +18,7 @@ pub(super) fn storage_of(home: &Path, package: &str) -> io::Result<PathBuf> {
         let area = files::ensure_directory(&android, name)?;
         files::ensure_directory(&area, package.as_bytes())?;
     }
-    Ok(home.join("Library/Application Support/Aether/Storage"))
+    Ok(home.join(APPLICATION_SUPPORT).join("Storage"))
 }
 
 pub(in super::super) fn storage_root() -> io::Result<File> {

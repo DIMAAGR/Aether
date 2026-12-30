@@ -1755,5 +1755,7 @@ R241-REGIME1	python	tests.reconstrucao.regime_manifest.RegimeManifest.test_manif
 R248-USER1	lib	core::app::activity::user_settings::reconstrucao::secure_settings_follow_writes_but_not_directory_replacement	keystore,telemetry
 R249-SRV-ARGS	python	tests.reconstrucao.authority_services.AuthorityServices.test_arguments	-
 R248-AW3	python	tests.reconstrucao.app_worker.AppWorker.test_applied_limit	-
+R241-SUP1	lib	core::constants::paths::reconstrucao::application_support_matches_managed_components	keystore,telemetry
+R241-SUP2	python	tests.reconstrucao.android_support_paths.AndroidSupportPaths.test_paths	-
 R241-GZ1	python	tests.reconstrucao.procfs_gzip.ProcfsGzip.test_single_block	-
 R249-DS-PATHS	python	tests.reconstrucao.display_scene.DisplayScene.test_window_paths	-

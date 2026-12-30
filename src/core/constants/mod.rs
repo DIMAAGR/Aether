@@ -5,6 +5,7 @@ pub(crate) mod environment;
 pub(crate) mod gates;
 #[cfg(feature = "keystore")]
 pub(crate) mod logs;
+pub(crate) mod paths;
 pub(crate) mod profile;
 pub(crate) mod session;
 #[cfg(feature = "telemetry")]

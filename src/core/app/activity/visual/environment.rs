@@ -6,7 +6,8 @@ use crate::platforms::private_files as files;
 use files::Held;
 use std::io::ErrorKind;
 
-const PLACE: &[u8] = b"Environments";
+use crate::core::constants::paths::APPLICATION_SUPPORT;
+const PLACE: &str = "Environments";
 use crate::core::constants::session::REMOVE_PREFIX as REMOVING;
 /// A directory exists for an instant before its owner locks it.
 const SETTLING: std::time::Duration = std::time::Duration::from_secs(5);
@@ -67,14 +68,14 @@ fn valid(name: &str) -> io::Result<&str> {
 fn root(create: bool) -> io::Result<(File, PathBuf)> {
     let home = container::home()?;
     let (parent, _) = container::application_directories(&home, create)?;
-    let path = home.join("Library/Application Support/Aether/Environments");
-    Ok((child(&parent, PLACE, create)?, path))
+    let path = home.join(APPLICATION_SUPPORT).join(PLACE);
+    Ok((child(&parent, PLACE.as_bytes(), create)?, path))
 }
 
 /// What this user declared for automation and tools. The file belongs to the
 /// person who uses the Mac: no session and no app can reach it.
 pub(super) fn declaration() -> io::Result<policy::Declaration> {
-    match package_cache::directory(&container::home()?.join("Library/Application Support/Aether")) {
+    match package_cache::directory(&container::home()?.join(APPLICATION_SUPPORT)) {
         Ok(directory) => policy::Declaration::read(&directory),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(policy::Declaration::default()),
         Err(e) => Err(e),

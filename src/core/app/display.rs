@@ -133,7 +133,7 @@ pub(crate) fn opening(
 fn preference_dir() -> io::Result<std::path::PathBuf> {
     Ok(std::env::home_dir()
         .ok_or(io::ErrorKind::NotFound)?
-        .join("Library/Application Support/Aether"))
+        .join(crate::core::constants::paths::APPLICATION_SUPPORT))
 }
 
 /// Only a write creates the directory. Reading an absent one has a default.

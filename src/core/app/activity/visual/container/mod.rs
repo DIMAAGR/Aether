@@ -59,6 +59,8 @@ pub(super) use removal::{forget_storage, storage_root};
 #[cfg(test)]
 use removal::{remove, storage_of};
 
+use crate::core::constants::paths::APPLICATION_SUPPORT;
+#[cfg(test)]
 const PLACE: &str = "Library/Application Support/Aether/Applications";
 /// Work in progress inside the managed folder, never listed as an app.
 const INSTALLING: &str = ".install-";
@@ -237,7 +239,9 @@ fn install_received(
         ErrorKind::StorageFull => io::Error::new(e.kind(), "disco cheio. Nada foi instalado"),
         ErrorKind::PermissionDenied => io::Error::new(
             e.kind(),
-            format!("sem permissão ou assinatura incompatível em ~/{PLACE} ({e}). Nada foi alterado"),
+            format!(
+                "sem permissão ou assinatura incompatível em ~/{APPLICATION_SUPPORT}/Applications ({e}). Nada foi alterado"
+            ),
         ),
         _ => e,
     };

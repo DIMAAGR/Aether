@@ -14,7 +14,6 @@ const MAX_ACCOUNTS: usize = 64;
 pub(super) const MAX_ENTRIES: usize = 512;
 const MAX_FIELD_LEN: usize = 512;
 pub(super) const MAX_SECRET_LEN: usize = 8192;
-const ACCOUNTS_REL_DIR: &str = "Library/Application Support/Aether/accounts";
 #[cfg(feature = "keystore")]
 const SECRETS_BINDING: &[u8] = b"Aether AccountManager secrets v1";
 

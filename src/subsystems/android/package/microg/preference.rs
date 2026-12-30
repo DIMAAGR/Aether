@@ -1,7 +1,8 @@
 use super::*;
 
 pub fn settings_path(home: &Path) -> PathBuf {
-    home.join(SETTINGS_REL_PATH)
+    home.join(crate::core::constants::paths::APPLICATION_SUPPORT)
+        .join("microg-signature-compatibility")
 }
 
 /// Fail-closed loader: missing, malformed or unexpected content always reads `false`.

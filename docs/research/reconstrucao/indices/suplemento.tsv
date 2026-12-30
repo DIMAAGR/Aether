@@ -86,6 +86,7 @@ src/core/constants/environment/mod.rs	AET-246	Fachada de chaves de ambiente entr
 src/core/constants/environment/session.rs	AET-246	Chaves de sessão e entrega de descritores
 src/core/constants/gates.rs	AET-246	Vocabulário de eventos de snapshot do QGK
 src/core/constants/logs.rs	AET-246	Nomes e limites dos logs coletados
+src/core/constants/paths.rs	AET-241	Prefixo relativo de suporte do Aether
 src/core/constants/profile.rs	AET-246	Caminhos e bibliotecas do perfil Android
 src/core/constants/session.rs	AET-246	Arquivos da sessão, snapshot e volume
 src/core/constants/telemetry/mod.rs	AET-246	Orçamentos de captura de eventos
@@ -165,5 +166,6 @@ tools/architecture/test_requirements.py	AET-242	Controles do verificador increme
 tools/architecture/test_review.py	AET-242	Análise estrutural e oráculos imutáveis da campanha
 tools/profile/concurrency.py	AET-241	Medição da concorrência de inicialização
 tools/profile/observe.c	AET-241	Observação de processos no perfil de inicialização
+tests/reconstrucao/android_support_paths.py	AET-241	Caminhos relativos de contas e microg
 tests/reconstrucao/procfs_gzip.py	AET-241	Enquadramento gzip de procfs e delegação do CRC32 compartilhado
 tools/profile/openings.py	AET-244	Leitura e comparação de aberturas perfiladas

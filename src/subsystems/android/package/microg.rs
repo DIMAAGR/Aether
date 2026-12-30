@@ -96,9 +96,6 @@ pub const GOOGLE_SIGNER_DER: &[u8] = &[
     0x62, 0x14, 0x10, 0xc0, 0x69, 0x30, 0x8a,
 ];
 
-const SETTINGS_REL_PATH: &str =
-    "Library/Application Support/Aether/microg-signature-compatibility";
-
 /// Mandatory warning required by ADR 104 before enabling this option.
 pub const WARNING_PT_BR: &str = "\
 AVISO IMPORTANTE (ADR 104 — Compatibilidade de assinatura para microG):

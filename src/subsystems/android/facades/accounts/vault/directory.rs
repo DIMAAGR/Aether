@@ -3,7 +3,8 @@ use crate::core::constants::android::storage as storage_paths;
 use super::*;
 
 pub(in super::super) fn accounts_dir(home: &Path) -> PathBuf {
-    home.join(ACCOUNTS_REL_DIR)
+    home.join(crate::core::constants::paths::APPLICATION_SUPPORT)
+        .join("accounts")
 }
 
 pub(super) fn ensure_private_dir(dir: &Path) -> io::Result<()> {

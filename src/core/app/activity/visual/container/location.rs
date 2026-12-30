@@ -58,8 +58,8 @@ pub(super) fn managed(home: &Path, leaf: &[u8], create: bool) -> io::Result<File
 fn managed_pair(home: &Path, leaf: &[u8], create: bool) -> io::Result<(File, File)> {
     let mut parent = package_cache::directory(home)?;
     let owner = parent.metadata()?.uid();
-    for name in [b"Library".as_slice(), b"Application Support", b"Aether"] {
-        parent = managed_entry(&parent, name, create, owner)?;
+    for name in APPLICATION_SUPPORT.split('/') {
+        parent = managed_entry(&parent, name.as_bytes(), create, owner)?;
     }
     let directory = managed_entry(&parent, leaf, create, owner)?;
     Ok((parent, directory))
@@ -293,7 +293,10 @@ pub(in super::super) fn path(app: AdmittedApp) -> io::Result<PathBuf> {
 
 pub(in super::super) fn path_of(package: &str) -> io::Result<PathBuf> {
     let home = home()?;
-    let managed = home.join(PLACE).join(folder(package));
+    let managed = home
+        .join(APPLICATION_SUPPORT)
+        .join("Applications")
+        .join(folder(package));
     if managed.symlink_metadata().is_ok() {
         return Ok(managed);
     }

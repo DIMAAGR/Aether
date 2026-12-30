@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+**Plano 278–292.** Consolidar o prefixo relativo de suporte em core/constants/paths.rs após consulta a Shared, Platforms e Subsystems. Consumidores em display, environment, container, accounts e microg mantêm resolução de HOME, folhas, criação, erros, propriedade e locks. Testar bytes e componentes contra o caminho anterior, abertura e troca de diretório, ausência e publicação. Manter fixtures independentes e abertura componente a componente. Reverter juntos o valor e seus usos se houver divergência. Sem mudança de contrato Android.
+
 [Core 266–277](../docs/research/reconstrucao/core_onda2.md#reservas-e-recuperação). Mantido o protocolo de reserva no container. Linux conserva o enquadramento gzip e delega o CRC32 ao Shared. R241-GZ1 e seis testes nativos passaram. Revisão cruzada em andamento.
 
 [Resultado 252–265](../docs/research/reconstrucao/core_onda2.md#publicação-e-armazenamento). Contrato do ambiente reutilizado em dez pontos. R241-LW1 consolidou leituras little endian de Linux em Shared mantendo índice de campo no Binder. BtVZoDIF vermelho, vFcvs053 revelou falta de UNIT_CONTRACT no piloto e 3dVBjUkV passou dez testes. O alias de sockets não duplica o algoritmo.
