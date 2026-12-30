@@ -1,5 +1,7 @@
 # AET-248 · Supervisão, eventos e IPC de sessão
 
+30/12 · [R248-ACH4](../docs/research/reconstrucao/core_onda2.md#ativação-de-artd). Falha ao instalar leitor revoga a geração oferecida. Reutilização da ocupada preservada.
+
 30/12 · [R248-DIR1](../docs/research/reconstrucao/core_onda2.md#binder-direto). Terceiro consumidor de collect_scoped. Recusa da thread preserva fim do avaliador e dispensa o cliente.
 
 30/12 · [BDM4 e OBS4](../docs/research/reconstrucao/core_onda2.md#coordenação-de-monitores-por-operação). Avaliador e broker consomem collect_scoped. Recusa parcial e pânicos múltiplos verificados.

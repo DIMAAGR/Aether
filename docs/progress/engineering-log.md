@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+30 Dec 2026 · [AET-248 artd activation](../research/reconstrucao/core_onda2.md#ativação-de-artd). Six controls passed with local sockets and a simulated listener refusal. Formatting passed and cargo check emitted 24 warnings. No Android service was launched.
+
 30 Dec 2026 · [AET-249 Binder completion](../research/reconstrucao/core_onda2.md#resultado-compartilhado-entre-binder-e-core). The failing pilot recorded one of six explicit joins. Eleven targeted cases passed after consolidation. Formatting passed. Keystore checks with and without telemetry passed with 24 and 14 warnings.
 
 30 Dec 2026 · [AET-248 direct Binder](../research/reconstrucao/core_onda2.md#binder-direto). Nine controls verified rejected startup, cleanup, trace links and worker confinement. Formatting passed. Cargo check with keystore and telemetry passed with 24 warnings.

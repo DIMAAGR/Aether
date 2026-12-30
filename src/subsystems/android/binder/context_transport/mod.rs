@@ -120,6 +120,23 @@ fn policy_error(error: io::Error) -> u8 {
     }
 }
 
+// The supervisor has already launched the child when it returns an endpoint.
+// If no thread can serve it, close admission to this generation and let the
+// supervisor reap on disconnect. A busy generation keeps its original reader.
+fn activate_artd(
+    slot: &mut Option<UnixStream>,
+    start: impl FnOnce(UnixStream) -> io::Result<()>,
+) -> io::Result<()> {
+    let Some(endpoint) = request_artd(slot)? else {
+        return Ok(());
+    };
+    start(endpoint).inspect_err(|_| {
+        if let Some(control) = slot.take() {
+            crate::platforms::unix_stream::retire(&control);
+        }
+    })
+}
+
 // The supervisor serializes starts and owns the child. Each generation gets
 // a fresh Binder connection. A live child retains its original endpoint.
 fn request_artd(slot: &mut Option<UnixStream>) -> io::Result<Option<UnixStream>> {
@@ -574,23 +591,23 @@ pub(crate) fn supervise_observed(
                             {
                                 return 0x20;
                             }
-                            return match request_artd(&mut supervisor) {
-                                Ok(Some(endpoint)) => {
-                                    scope.spawn(move || {
-                                        if let Err(error) = serve(
-                                            authority,
-                                            endpoint,
-                                            FixturePrincipal::Artd,
-                                            None,
-                                            None,
-                                            None,
-                                        ) {
-                                            let _ = writeln!(io::stderr(), "artd Binder: {error}");
-                                        }
-                                    });
-                                    0
-                                }
-                                Ok(None) => 0,
+                            let started = activate_artd(&mut supervisor, |endpoint| {
+                                std::thread::Builder::new().spawn_scoped(scope, move || {
+                                    if let Err(error) = serve(
+                                        authority,
+                                        endpoint,
+                                        FixturePrincipal::Artd,
+                                        None,
+                                        None,
+                                        None,
+                                    ) {
+                                        let _ = writeln!(io::stderr(), "artd Binder: {error}");
+                                    }
+                                })?;
+                                Ok(())
+                            });
+                            return match started {
+                                Ok(()) => 0,
                                 Err(error) => {
                                     let _ = writeln!(io::stderr(), "artd control: {error}");
                                     0x20

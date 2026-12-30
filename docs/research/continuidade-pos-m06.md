@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12 · [Ativação de artd](reconstrucao/core_onda2.md#ativação-de-artd). Revisada Serviços 94. Próxima entrada Core 122, verificar a diferença entre enfileirar Arrival e instalar o leitor antes de liberar o processo. Preservar protocolo dos vizinhos, prazos, isolamento e cancelamento.
+
 30/12 · [Resultado de monitores](reconstrucao/core_onda2.md#resultado-compartilhado-entre-binder-e-core) sobre 42c31092. Serviços 101, Linux 950–951 e AND-561. Preservar as filas. Revisar posse, cancelamento e coleta de chegadas tardias e artd, sem importar services no subsistema. Não antecipar integração ou M00.
 
 30/12 · [Binder direto](reconstrucao/core_onda2.md#binder-direto) sobre f771bbf9. Três consumidores da coleta com escopo. Seguir pela fila Serviços 101 e supervise_observed, preservando as dependências de RULES.md e a posse de emissores.

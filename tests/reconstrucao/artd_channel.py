@@ -9,7 +9,10 @@ SOURCE = ANDROID / "binder/context_transport/mod.rs"
 
 
 def exercise(body):
-    source = function(SOURCE.read_text(), "request_artd")
+    text = SOURCE.read_text()
+    source = function(text, "request_artd")
+    if "fn activate_artd(" in text:
+        source += "\n" + function(text, "activate_artd")
     # The initial single-borrow API permits reuse of the same socket.
     argument = ("slot.as_ref().unwrap()" if "mut control: &UnixStream" in source else "slot")
     pilot(host() + r"""
@@ -61,6 +64,26 @@ fn ended(slot: &mut Option<UnixStream>, mut peer: UnixStream, mut duplicate: Uni
 
 
 class ArtdChannel(unittest.TestCase):
+    def test_listener_refusal_is_terminal(self):
+        exercise(r"""
+let (mut slot,mut peer,duplicate)=setup();
+peer.write_all(&[2,1]).unwrap();
+activate_artd(&mut slot, |_| panic!("busy generation needs no listener")).unwrap();
+let err=activate_artd(&mut slot, |_endpoint|Err(ErrorKind::WouldBlock.into())).unwrap_err();
+assert_eq!(err.kind(), ErrorKind::WouldBlock);
+assert_eq!(*CALLS.lock().unwrap(),2);
+ended(&mut slot,peer,duplicate);
+
+let (mut slot,mut peer,_duplicate)=setup();
+peer.write_all(&[1,2]).unwrap();
+let mut active=None;
+activate_artd(&mut slot, |endpoint|{active=Some(endpoint);Ok(())}).unwrap();
+activate_artd(&mut slot, |_| panic!("second listener")).unwrap();
+active.unwrap().write_all(b"A").unwrap();
+let mut reply=[0];PEERS.lock().unwrap()[0].read_exact(&mut reply).unwrap();
+assert_eq!(&reply,b"A");
+""")
+
     def test_terminal_read(self):
         exercise(r"""
 for eof in [true,false] {
