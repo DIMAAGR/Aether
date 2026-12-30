@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12 · [Core 293–299](reconstrucao/core_onda2.md#leitura-de-apk-por-descritor). Leitura posicional e conferência de versão de APK consolidadas para worker e idiomas em 301d7255. Três testes Rust e nove Python aprovados. Próxima posição Core 300. Preservar revisões abertas no relatório tFPIYxJR.
+
 30/12 · [Governança incremental](reconstrucao/requisitos.md#piloto-de-governança). Catálogo de 34 requisitos. Duas provas determinísticas, 32 sem comprovação no piloto. Três permissões excedentes retiradas da política de arquitetura. As oito filas permanecem abertas. Pausa pedida após o piloto. Último recorte de execução em f2d5629c. Próxima posição Core 293. Conferir pendências e nova revisão antes de retomar.
 
 30/12 · [Core 291–292 e Arquivos 35, 36 e 38](reconstrucao/core_onda2.md#recuperação-de-diretórios-temporários) sobre 722fc880. Fase 3. R247-RCV1 a RCV3 verdes. Próximo recorte em Core 293–299, autenticação e associação de perfil. Preservar conferência por abertura, controles de identidade e as oito filas.

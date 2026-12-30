@@ -1,5 +1,27 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Leitura de APK por descritor
+
+Em 3ca275e3, a fila preservada aponta para visual/external.rs. Os números identificam posições históricas. Frequências abaixo são estruturais por operação, sem amostragem dinâmica.
+
+| Core | Método e consumidores | Trabalho e decisão |
+| --- | --- | --- |
+| 293 | authenticate_with_digest em admitted | Um preflight por invocação com digest disponível. O vetor vazio não reserva splits. Manter o caminho de perfil completo. |
+| 294 | authenticate_opening em external_app_with_data | Um perfil de abertura e autenticação dos splits antes de bind_signed. Extração consome os objetos dos splits. O instalador também usa os manifestos e ABIs. Reavaliar retenção por split sem alterar ordem, validação do conjunto ou erros. |
+| 295 | from_profile em 293 e install_received | install_profile aplica política sobre perfil existente antes de vincular. Abertura tem outra prova de entrada. |
+| 296 | bind_signed em 294 e 295 | Confronta esquema e certificado com resultado verificado. A identidade não pode vir do recibo de instalação. Preservar a comparação independente e PermissionDenied. |
+| 297 | bind em 296 e no worker | Monta dados, processos declarados e sessão antes de admitir no catálogo. Não paralelizar publicação dependente nem compartilhar identidade entre processos. |
+| 298 | check_regime em launch_installed e launch_request | Dois pontos de entrada, decisão comum sem I/O. Preservar Unsupported para externo com system server. |
+| 299 | bind_installed_worker em launch e run | Um descritor do supervisor. Preservar tipo, links, limite, leitura, versão, hash esperado, manifesto, certificado e identidade nessa ordem. Liberar bytes após certificado antes da vinculação. |
+
+O seletor app_languages::prepare já recebia um descritor limitado e a versão de verified_code. Sua closure lê apenas com recurso configurado. A conferência via package_cache era uma reexportação de private_files::same_version. O novo visual_request::code::read_apk_snapshot pertence ao proprietário de provas de APK instalado e usa a primitiva existente. Dois consumidores substituíram alocação, leitura posicional e conferência repetidas. O estágio opcional mantém bind.read apenas no worker e exclui o segundo metadata do intervalo. O seletor libera o buffer antes de filtrar idiomas. Nenhum cache global, alteração de afinidade ou nova política QGK.
+
+A prova R247-SNAP1 usa arquivo privado desvinculado, cursor ao fim, leitura com e sem estágio, crescimento e truncagem. Red D8VWWFPe, green d436pxo1, repetição o7LG2y9k. Idiomas 0D1dMBYw, dois casos. O piloto isolado 6mV80lde usava timed no lugar do timed_result já presente em quickcore/binding.rs na base. A simulação passou a exigir quickcore.languages com zero bytes e propagação de Result. UkxryVFp aprovou nove casos. Checks offline TU9DAmQY e GLMBxbBp com 24 e 14 avisos. Testes Rust com 16 avisos. NF7wLbgC confirmou as mesmas quatro linhas de diferença de formatação em visual_request/mod.rs e três arquivos limpos.
+
+Sete posições investigadas, uma responsabilidade consolidada, dois consumidores, duas cópias locais substituídas. Antecipação da liberação constatada no código, sem medição de pico, RSS ou tempo. Não creditar avanço de QGK ou cobertura de Traces. Sem novo contrato Android ou opção para Settings. Critérios sem comprovação continuam abertos.
+
+Governança tFPIYxJR em 301d7255 contra 3ca275e3. GitNexus confirmou os dois consumidores e o teste. O relatório registrou 46 métodos atuais em escopo, 28 posições a relocalizar e 34 vizinhos para conferência. A02a e A06a aprovados. Saída 1 mantém 32 requisitos sem prova automática suficiente. Esses números não substituem a revisão individual. Próximo item Core 300.
+
 ## Recuperação de diretórios temporários
 
 30/12 · Sobre 722fc880. A abertura visual chama environment::recover em dois ramos de launch_request. O grafo não mostrou essa ligação, conferida na fonte. GitNexus apontou 38 alcançados por entries antes da mudança. O contrato geral continua devolvendo todas as entradas exceto ponto e ponto duplo. A seleção específica de recuperação acontece durante a leitura, antes de alocar o nome. A enumeração termina antes de visitar ou remover diretórios.

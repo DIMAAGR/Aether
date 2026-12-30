@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+30/12 · [Core 293–299](../docs/research/reconstrucao/core_onda2.md#leitura-de-apk-por-descritor). Leitura posicional e conferência de versão de APK consolidadas para worker e idiomas em 301d7255. Três testes Rust e nove Python aprovados.
+
 30/12 · [Governança incremental](../docs/research/reconstrucao/requisitos.md#piloto-de-governança). Catálogo de 34 requisitos. Duas provas determinísticas, 32 sem comprovação no piloto. Três permissões excedentes retiradas da política de arquitetura. As oito filas permanecem abertas.
 
 30/12 · [AET-241 e AET-247](../docs/research/reconstrucao/core_onda2.md#recuperação-de-diretórios-temporários). Recuperação de ambientes, reservas e limpeza simples compartilham enumeração e aquisição exclusiva. Corrigida a colisão de nomes temporários em testes simultâneos.
