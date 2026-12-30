@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "aether-dashboard"
-version = "0.23.72+230"
+version = "0.23.73+231"
 dependencies = [
  "aether-admin",
  "crossterm",
