@@ -17,7 +17,7 @@ class PackageAdmission(unittest.TestCase):
     def method(self, path, name):
         return next(m[2] for m in METHOD.finditer(self.owner(path)) if m[3] == name)
 
-    def split(self, root, owners, count, digest, tail_hash, block=None, revised=()):
+    def split(self, root, owners, count, digest, tail_hash, block=None, revised=(), relocated=()):
         self.assertFalse(root.with_suffix(".rs").exists())
         front = self.owner(root / "mod.rs")
         marker = "#[test]\nfn aliases_are" if root.name == "visual" else "#[cfg(test)]\nmod tests {"
@@ -39,6 +39,12 @@ class PackageAdmission(unittest.TestCase):
         # The digest covers the bodies that are still those of the move in
         # d2642f2a. A revised one is named here and has a case of its own.
         methods = [m for text in units for m in METHOD.finditer(text)]
+        # Keep relocated bodies in the original digest and reject local copies.
+        for path, names in relocated:
+            self.assertTrue(set(names).isdisjoint(m[3] for m in methods))
+            moved = [m for m in METHOD.finditer(self.owner(path)) if m[3] in names]
+            self.assertCountEqual([m[3] for m in moved], names)
+            methods.extend(moved)
         self.assertEqual({m[3] for m in methods} & set(revised), set(revised))
         bodies = sorted(m[2] for m in methods if m[3] not in revised)
         self.assertEqual(len(bodies), count)
@@ -46,12 +52,15 @@ class PackageAdmission(unittest.TestCase):
         return content
 
     def test_catalog(self):
+        identity = ROOT / "src/core/foundation/identity.rs"
+        digest = self.owner(ANDROID / "admission/digest.rs")
+        self.assertIn("pub(crate) use crate::core::foundation::identity::{hex, hex_text};", digest)
         front = self.split(ANDROID / "admission", {
             "digest": ("file", "split_file", "set_digest", "split_name", "short_component", "java_name"),
             "registry": ("registry", "decimal", "row", "parse"),
         }, 38, "04b44bccfebece88a8a06976869709a21e781cee95f690326f6d8f8efac96263",
            "b2cb0f2aa7816666cd3566bfc0b4393966ef33feafaac1a8abd63c72cd3fed26",
-           revised=("registered_launch",))
+           revised=("registered_launch",), relocated=((identity, ("hex", "hex_text")),))
         for name in ["signed.lock", "verified.lock"]:
             self.assertIn(f'include_str!("../../../../tests/fixtures/visual-probes/{name}")', front)
         self.assertIn('include_str!("../admitted-apps.lock")', front)

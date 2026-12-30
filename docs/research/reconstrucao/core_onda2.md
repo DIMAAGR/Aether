@@ -1,5 +1,9 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Catálogo e identidade
+
+30/12/2026 · AET-247 · O controle do catálogo agora inclui os corpos físicos de `hex` e `hex_text` em `core/foundation/identity.rs` e exige a reexportação em `admission/digest.rs`. Preservados os 38 corpos e o resumo original. Controle anterior vermelho em `St8rmzRs`, extensão inicial em `jJXQyRMV`, catálogo e identidade 2/2 em `UA15eLYA`. Quatro mutações em memória rejeitadas em `aN2SKR8Y` (corpo alterado, cópia local, função ausente e fachada incompleta). Resultado `rv69JHkA` de 14/18. Cache, daemon, dados e visual seguem divergentes. Apenas validação, sem avanço na fila de métodos ou novas migrações.
+
 ## Candidata 230 e instalação pendente
 
 30/12/2026 · AET-241/247 · `24a9303c` e `c30cf9c8`. Segunda onda em `src/core/app/activity/visual/pending.rs`.
