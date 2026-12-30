@@ -1,5 +1,7 @@
 # AET-242 · Governança do código e inventário das provas
 
+30/12 · Fase 3, extensão [requisitos da AET-241](../tools/architecture/requirements.tsv). Reutilizar governance, inventário de chamadas, decisões e GitNexus. Antes da alteração do coletor, testar raiz adicional, permissões de camada excedentes, substituição ou retirada de critérios, laudo genérico e expiração por consumidor. Exercitar o caminho real sobre a recuperação de diretórios em f2d5629c. Relatório incremental independente da bateria do marco. Manter o comando anterior e as oito filas sem mutação. Ausência de prova e conflito entre política e regra bloqueiam o aceite. Reversão pela retirada da opção incremental.
+
 Em andamento desde 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Ferramentas de engenharia. Dependências — Aprovação do plano.
 
 ## Fronteira e execução
