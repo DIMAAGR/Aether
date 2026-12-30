@@ -1,5 +1,33 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Partes do APK e recuperação de código
+
+30/12/2026 · AET-241/247, `c4406b17` e `718230fb`. Revisão individual em `visual/splits.rs` e `visual/update.rs`. Frequência por chamada, sem extrapolação para uso real.
+
+| Core | Consumidores, custo e decisão |
+| --- | --- |
+| 346 refused | Construção do erro apenas em rejeições de autenticação, requisitos ou leitura. Manter InvalidInput local. |
+| 347 authenticate | Entrada externa e aprovação. Reservar a capacidade da lista após conferir o limite. Manter assinatura por APK, detecção de duplicata sem distinção de caixa antes de ordenar e validação de ABI. Busca de duplicatas quadrática limitada a 64 partes. |
+| 348 member | Por parte. Nome, pacote, versão, signatários e componentes antes da aceitação. Erro de identidade distinto. |
+| 349 complete | Aprovação após autenticação. Quando a base dispensa partes, evitar criar listas de tipos que não participam do resultado. Preservar faltas e sua ordem nos demais casos. |
+| 350 read | Por arquivo ou pasta. Dimensionar a lista de partes após conferir que há de 1 a 65 APKs. Manter ordenação, identificação de uma única base e propagação de erros de leitura. |
+| 351 of | with_code. Consultar uma vez a lista do app. Reutilizar os mapas do container validado e preservar a inspeção nativa por parte. |
+| 352 settle | Recuperação e fim da troca de código. Reler o registro da versão corrente antes da seleção, sem reutilizar estado anterior à publicação. |
+| 353 leave_only | Por reconciliação. Selecionar diretórios com prefixo ~~ antes de copiar o nome. Manter todos os nomes internos para distinguir diretórios mistos. Fixar e reconferir arquivo e diretórios antes de remover alternativas. |
+| 354 installed | Por atualização. Preservar a leitura limitada da versão anterior e verificação independente do caminho atual, metadados, conteúdo e assinatura. Não compartilhar autorização entre descritores. |
+| 355 replace_code | Em troca de versão. Preservar ordem das provas de origem, versão e dados, publicação, nova reconciliação e limpeza do cache. |
+
+Indicadores independentes
+
+- Revisão de dez métodos. Próximo 356, visual_request/code.rs::app.
+- Otimização medida no piloto de uma base e uma parte opcional. Leituras de tipos de 2 para 0, duas assinaturas verificadas. Base obrigatória e duas partes continuam com três leituras. Duas varreduras com 64 pastas alheias e um arquivo ~~file passaram de 130 nomes irrelevantes copiados para zero. Sem medição de latência.
+- Duplicação removida na seleção posterior à cópia. Limite do manifesto de ambiente e cota do PackageInstaller são decisões diferentes, apesar do valor atual coincidir.
+- Arquitetura do Core com seleção semântica em leave_only e enumeração física pelo mecanismo existente de macOS. Nenhuma nova raiz ou fila de execução.
+- QGK sem alteração. A ordem de publicação e a reserva do volume permanecem requisitos locais.
+- Migração de um consumidor para private_files::entries_matching. Preservar entries para as pastas internas.
+- Instrumentação dos pilotos por TYPE_READS e UNRELATED. Sem alteração no Aether Traces.
+- Validação de partes em `1pWSO86S` (duas leituras desnecessárias e dois pilotos sem constantes), `ZnNlaohs` (6/6 após importar BASE_APK e APP_DIR_PREFIX dos proprietários), `JqXkXPkV` (26/26) e `IhLhrTRN` (40 aprovados, um ignorado). Formatação de `OoYYwTLJ` para `2tN8ZlS5`. Atualização em `mTqYaaBc` (130 nomes), `58MkNp1T` (2/2), `tCfTQWlx` (26/26), `h6k5ms6H` (40 aprovados, sealed_app_data_matches_the_installed_directories ignorado, 16 avisos). O filtro inicial não selecionou os testes de diretórios. Rerun por reconstrucao_diretorios em `jmeTi5CK` passou 3/3. Formatação de `uPVMMlUM` para `AYmqfZhC`. Sem M00.
+
 ## Recuperação e publicação do runtime
 
 30/12/2026 · Segunda onda, `core/app/activity/visual/recovery.rs` em `7240934a` e `8c736913`. Chamadas diretas e indiretas conferidas no GitNexus e na fonte, inclusive as importações da fachada em launch. Frequências por ramo da operação.

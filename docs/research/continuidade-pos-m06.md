@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12/2026 · [Core 346–355](reconstrucao/core_onda2.md#partes-do-apk-e-recuperação-de-código) em `c4406b17` e `718230fb`. Próximo Core 356 em `visual_request/code.rs::app`. Manter a conferência independente do arquivo instalado e da cópia lida.
+
 30/12/2026 · [Core 339–345](reconstrucao/core_onda2.md#recuperação-e-publicação-do-runtime) em `7240934a` e `8c736913`. Próximo 346 em `visual/splits.rs::refused`. Controles históricos de admissão passaram. Builds locais de teste convivem com trabalho paralelo de manifestos.
 
 30/12/2026 · [Core 333–338](reconstrucao/core_onda2.md#abertura-da-sessão-do-sistema) em `f9064a17`. Retomar 339, `visual/recovery.rs::create`. Preservar as quatro divergências de admissão para análise.

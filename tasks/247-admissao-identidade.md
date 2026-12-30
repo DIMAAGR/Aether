@@ -1,5 +1,7 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+30/12/2026 · [Partes e atualização](../docs/research/reconstrucao/core_onda2.md#partes-do-apk-e-recuperação-de-código). Pilotos 26/26, visual 40 aprovados e um ignorado, diretórios 3/3. Nenhum ganho de latência inferido.
+
 30/12/2026 · Plano 352–355. Em leave_only, usar entries_matching ao selecionar diretórios de código de primeiro nível. Manter todos os nomes internos para não remover pastas mistas e preservar a revalidação de identidade antes da limpeza. Piloto com 64 diretórios estranhos e um arquivo com prefixo de diretório. Exigir zero cópias desses nomes e preservar os casos de troca de diretório e arquivo corrente.
 
 30/12/2026 · Plano 346–351. Medir split_types nos pacotes opcionais e obrigatórios. Antecipar apenas o predicado needs_splits em complete, depois da autenticação. Manter a ordem de erros e a exigência de assinaturas iguais. Dimensionar listas de partes após os limites e testar pasta cheia, excesso, duplicação e assinatura divergente. Reversão local em visual/splits.rs.

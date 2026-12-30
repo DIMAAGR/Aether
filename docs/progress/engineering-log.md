@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 2026-12-30 · [Core 346–355](../research/reconstrucao/core_onda2.md#partes-do-apk-e-recuperação-de-código). Optional split type reads fell from two to zero with two signatures still checked. Two recovery scans copied zero unrelated names instead of 130. `tCfTQWlx` passed 26 pilots, `h6k5ms6H` passed 40 visual tests with one ignored, `jmeTi5CK` passed three directory tests.
+
 - 30 Dec 2026 · [AET-246 Android constants](../../tasks/246-bases-core.md#quinta-rodada) · Verified 175 distinct manifest attribute names and IDs. The offline counter-audit check passed. Rust passed 346 focused cases with 4 ignored. All 135 selected reconstruction tests passed. The separate inspector selector still rejected catalog line 1592.
 
 - 2026-12-30 · [Core 339–345](../research/reconstrucao/core_onda2.md#recuperação-e-publicação-do-runtime). `R8Qc5360` passed 22 focused checks. `45bBNLTY` passed 40 visual tests with one ignored. The temporary path reused its existing workspace across both provisioning modes. No latency measurement.

@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+30/12/2026 · [Core 346–355](../docs/research/reconstrucao/core_onda2.md#partes-do-apk-e-recuperação-de-código). Dez métodos revisados. Um consumidor adicional do filtro da plataforma. Próximo 356.
+
 30/12/2026 · [Core 339–345](../docs/research/reconstrucao/core_onda2.md#recuperação-e-publicação-do-runtime). Publicação compartilhada em finish_runtime e uma resolução de raiz a menos no caminho temporário. Próximo 346.
 
 30/12/2026 · Core 339/345. Para o diretório temporário, passar a raiz da sessão já resolvida a create_admitted. Para instalação permanente, manter a resolução dentro do preparo. Contar chamadas de workspace no piloto de ambos os regimes, inclusive recusas. Verificar a raiz recebida no provisionamento. Não compartilhar descritores nem armazenar caminhos entre aberturas.
