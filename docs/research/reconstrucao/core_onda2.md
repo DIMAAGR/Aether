@@ -1,5 +1,11 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Candidata local 231
+
+30/12/2026 · Versão 0.23.73+231 em `3a29d37d`, conforme ADR 078. Candidata local de correções compatíveis, sem tag, instalador ou publicação. Compilação na árvore principal com edições paralelas, sem reivindicar reprodução exata de um commit isolado. Plano de release 7/7 em `Uie57jMD`. CLI por `cargo build --release --locked --offline --features keystore --target-dir "$PWD/target" -j 3` em `boKv7iC4` (14 avisos), dashboard no mesmo destino por manifesto próprio em `WBo9uePm`. Assinaturas estritas verificadas em `5Tn3rWIx` e `t6u5FKbw`. Versões confirmadas em `EK1nBmBv`, `Dg4lxncm` e `oWF6bCXW`.
+
+Prova `./target/release/aether run org.fossify.math on quickcore --hold 5 -l` com ANDROID_HOME do host e cópias privadas de manifest.json e package/base.apk em HOME descartável sob target. As execuções `jhqEUyOs` e `i5IfkPKo` saíram com 0, seis e sete quadros visíveis. Sem sinal fatal identificado nos logs inspecionados. Ambas registraram ZipException: zip END header not found. Não demonstra interação completa. Em /tmp, `YC4jBpx4` falhou com invalid data e `AVhCRfzT` com máscara 077 chegou a shared storage: Operation not permitted. A causa não foi isolada. Nenhuma permissão do runtime foi relaxada. O ambiente rejeitou limpeza por comando recursivo e a prova usou TemporaryDirectory com escopo automático. Sincronização local retomada após espaço livre voltar a superar 1 GiB. A fila 356 permanece aberta.
+
 ## Partes do APK e recuperação de código
 
 30/12/2026 · AET-241/247, `c4406b17` e `718230fb`. Revisão individual em `visual/splits.rs` e `visual/update.rs`. Frequência por chamada, sem extrapolação para uso real.

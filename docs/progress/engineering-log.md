@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 2026-12-30 · [Local release candidate 0.23.73, build 231](../research/reconstrucao/core_onda2.md#candidata-local-231). CLI `boKv7iC4` and dashboard `WBo9uePm` built and passed strict signature checks. Seven release plan tests passed. With private homes under target, Fossify Math displayed six and seven frames on QuickCore. Both runs logged a ZIP exception. Separate temporary homes under /tmp failed.
+
 - 30 Dec 2026 · [AET-246 Binder identities](../../tasks/246-bases-core.md#sexta-rodada) · Offline library and counter-audit checks passed. All 187 focused Rust tests and 79 reconstruction tests passed, including the Rust check for a single trailing NUL in three Binder contexts.
 
 - 2026-12-30 · [Core 346–355](../research/reconstrucao/core_onda2.md#partes-do-apk-e-recuperação-de-código). Optional split type reads fell from two to zero with two signatures still checked. Two recovery scans copied zero unrelated names instead of 130. `tCfTQWlx` passed 26 pilots, `h6k5ms6H` passed 40 visual tests with one ignored, `jmeTi5CK` passed three directory tests.
