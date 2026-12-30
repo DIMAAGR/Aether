@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from . import health_cost, suspend_broker
 from .broker_wire import APP, append_helper
-from .selecao import pilot
+from .constant_modules import pilot
 from .unix_retire import module
 
 
@@ -146,7 +146,7 @@ def broker_program():
                + section(policy, "    pub(super) fn suspend_blocker", "    pub(super) fn change_keystore_user")
                + section(policy, "    fn query(", "/// Check the property access"))
     helper = (append_helper() + f"#[path={json.dumps(str(APP / 'broker_trace.rs'))}] mod trace;\n"
-              + methods + POLICY)
+              + "use crate::core::constants::android::identity::SYSTEM_UID;\n" + methods + POLICY)
     source = once(source, "struct Authority{members:Members}", helper)
     source = once(source, "mod platforms {pub mod idle_sleep {",
                   "mod platforms {" + module() + "pub mod idle_sleep {")

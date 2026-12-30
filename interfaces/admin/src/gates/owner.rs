@@ -4,9 +4,9 @@
 use super::{Definition, Gate, Session, State, worker_step};
 use serde_json::Value;
 
-pub(super) const ID: &str = "power.health.notifications";
-const POLICY: &str = "last_consumer";
-const RESOURCE: &str = "power_notification";
+pub(super) const ID: &str = crate::gate_keys::HEALTH_ID;
+const POLICY: &str = crate::gate_keys::POLICY;
+const RESOURCE: &str = crate::gate_keys::HEALTH_RESOURCE;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Snapshot {

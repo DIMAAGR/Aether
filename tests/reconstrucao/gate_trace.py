@@ -33,7 +33,8 @@ class Trace(unittest.TestCase):
 
     def test_bounded_writer(self):
         from .allocations import FRESH_COUNTER
-        from .selecao import function, pilot
+        from .selecao import function
+        from .constant_modules import pilot
         src = (ROOT / "src/core/app/activity/gate_trace.rs").read_text()
         pilot(FRESH_COUNTER + r"""
 use std::io::{self,Write};

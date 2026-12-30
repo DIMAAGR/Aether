@@ -20,6 +20,8 @@ pub mod builds;
 pub mod catalog;
 pub mod faults;
 pub mod format;
+#[path = "../../../src/core/constants/gates.rs"]
+mod gate_keys;
 pub mod gates;
 pub mod history;
 pub mod host;

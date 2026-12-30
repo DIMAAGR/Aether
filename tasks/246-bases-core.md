@@ -24,6 +24,15 @@ Um cache geral confundiria versões. Desligar o novo leitor, recompor adaptadore
 
 ### Constantes compartilhadas · 30/12/2026
 
+#### Décima segunda rodada
+
+O inventário chegou a 573 constantes. O alocador e o compositor controlam separadamente as concessões e a retenção de texturas. Os dois tetos continuam em 512 MiB, com limite de 64 MiB por buffer e 512 concessões simultâneas. O runtime e os leitores administrativos compilam o mesmo vocabulário de política, recurso e identificador dos eventos qgk.snapshot. O formato dos registros permanece o mesmo.
+
+- Gráficos e Binder passaram em 331 testes Rust (`130440.5IvyWBp4`) e 18 provas de reconstrução (`130414.OFxDGmVv`). Compilação e formatação focais aprovadas em `130413.kwnMfWjr` e `130440.vPvi4qGi`.
+- Eventos passaram em 23 testes Rust (`130707.JhHIT3Li`) e 81 testes administrativos (`130643.VgMXZTGE`). Compilação e formatação focais aprovadas em `130645.x9xKacwI` e `130706.0zUqJR5s`.
+- Em `130821.YfGTiXPh`, 19 de 20 provas passaram. O seletor de R165-ADM1 recusa o registro R248-VOL1 na linha 921 de cases.tsv. Persistem 17 registros fora do padrão aceito. Nenhuma regra de seleção foi flexibilizada.
+- A análise `130750.QfEzEPvG` mantém zero menções a core/constants entre 1.820 diagnósticos. A M00 ainda para em cargo fmt --check (`130709.vuFehR1t`). Os arquivos desta rodada passam na formatação focal. GitNexus voltou a responder após a atualização do índice. O Context Mode conferiu os recibos e o RTK confirmou o escopo Git.
+
 #### Décima primeira rodada
 
 As 564 constantes incluem o tamanho do cabeçalho do recibo do installd. O emissor e o verificador reservam os mesmos 28 bytes antes do nome do pacote. A prova monta os bytes de referência de forma independente. O leitor de ícones importa os atributos de manifesto diretamente e os comentários de seis limites voltaram a acompanhar suas declarações.

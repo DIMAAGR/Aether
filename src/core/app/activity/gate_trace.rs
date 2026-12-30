@@ -40,12 +40,13 @@ fn emit(out: &mut impl Write, observation: Observation, at: u64, pid: i32) -> io
     // Even maximum-width fields fit. If the schema grows beyond this
     // buffer, formatting fails before a single byte reaches the journal.
     let mut storage = [0u8; 384];
+    use crate::core::constants::gates::{HEALTH_ID, HEALTH_RESOURCE, POLICY};
     let mut line = io::Cursor::new(&mut storage[..]);
     write!(
         line,
         "{{\"event\":\"qgk.snapshot\",\"schema\":1,\"monotonic_ns\":{at},\"pid\":{pid},\
-        \"gate\":\"power.health.notifications\",\"state\":\"{state}\",\"consumers\":{consumers},\
-        \"generation\":{generation},\"policy\":\"last_consumer\",\"resource\":\"power_notification\",\
+        \"gate\":\"{HEALTH_ID}\",\"state\":\"{state}\",\"consumers\":{consumers},\
+        \"generation\":{generation},\"policy\":\"{POLICY}\",\"resource\":\"{HEALTH_RESOURCE}\",\
         \"reason\":\"{reason}\",\"resources\":{resources}}}\n"
     )?;
     let len = line.position() as usize;

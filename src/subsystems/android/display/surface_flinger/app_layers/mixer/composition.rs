@@ -1,5 +1,6 @@
 //! Schedule GPU work without waiting for a device on the first frame.
 use super::*;
+use crate::core::constants::android::memory::MIXER_TEXTURE_BYTES;
 
 impl Mixing {
     pub(in super::super) fn new(hub: Arc<IosurfaceHub>) -> Self {
@@ -58,7 +59,7 @@ impl Mixing {
                     Some(mixer) => mixer,
                     None => {
                         let prepared = self.prepared.clone().ok_or(io::ErrorKind::NotConnected)?;
-                        let gpu = prepared.gpu(BUDGET)?;
+                        let gpu = prepared.gpu(MIXER_TEXTURE_BYTES)?;
                         self.mixer.insert(Mixer::new(Arc::clone(&self.hub), gpu))
                     }
                 };

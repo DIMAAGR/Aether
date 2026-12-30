@@ -2,6 +2,7 @@
 
 pub(crate) mod android;
 pub(crate) mod environment;
+pub(crate) mod gates;
 #[cfg(feature = "keystore")]
 pub(crate) mod logs;
 pub(crate) mod profile;

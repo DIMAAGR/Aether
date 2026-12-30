@@ -73,12 +73,13 @@ pub(super) fn emit(
         _ => return Err(io::ErrorKind::InvalidData.into()),
     };
     let mut storage = [0u8; 512];
+    use crate::core::constants::gates::{POLICY, SUSPEND_ID, SUSPEND_RESOURCE};
     let mut line = io::Cursor::new(&mut storage[..]);
     write!(
         line,
         "{{\"event\":\"qgk.snapshot\",\"schema\":2,\"monotonic_ns\":{at},\"pid\":{pid},\
-        \"gate\":\"power.suspend.blockers\",\"state\":\"{state}\",\"consumers\":{consumers},\
-        \"generation\":{generation},\"policy\":\"last_consumer\",\"resource\":\"idle_sleep_assertion\",\
+        \"gate\":\"{SUSPEND_ID}\",\"state\":\"{state}\",\"consumers\":{consumers},\
+        \"generation\":{generation},\"policy\":\"{POLICY}\",\"resource\":\"{SUSPEND_RESOURCE}\",\
         \"reason\":\"{reason}\",\"resources\":{resources},\"launch\":{launch},\
         \"endpoint\":{endpoint},\"sequence\":{sequence}}}\n"
     )?;

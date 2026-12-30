@@ -1,8 +1,6 @@
 //! Mixes the window and its layers on the GPU (AET-213), when all of them are
 //! pictures there. The result is one more picture that the window shows.
 
-use crate::core::constants::units::MIB;
-
 mod composition;
 mod gpu;
 pub(super) use gpu::on_gpu;
@@ -23,10 +21,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// All that the mixer may keep in textures. They are the surfaces of the apps
-/// and two canvases, of at most 4096 by 4096 pixels.
-
-const BUDGET: u64 = 512 * MIB;
 /// A frame of layers takes a few milliseconds. The GPU gives up on one before
 /// this ends.
 const LIMIT: Duration = Duration::from_secs(5);

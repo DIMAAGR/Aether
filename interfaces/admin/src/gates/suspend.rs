@@ -4,9 +4,9 @@ use super::{Session, State};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-pub const SUSPEND_ID: &str = "power.suspend.blockers";
-const RESOURCE: &str = "idle_sleep_assertion";
-const POLICY: &str = "last_consumer";
+pub const SUSPEND_ID: &str = crate::gate_keys::SUSPEND_ID;
+const RESOURCE: &str = crate::gate_keys::SUSPEND_RESOURCE;
+const POLICY: &str = crate::gate_keys::POLICY;
 
 /// Last report in an endpoint's verified prefix. For an incomplete series
 /// this is historical evidence only. Closing an endpoint ends the series,

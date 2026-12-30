@@ -3,14 +3,16 @@
 
 use crate::core::constants::android::binder::{INTERFACE, INTERFACE_HASH, INTERFACE_VERSION, PING};
 use crate::core::constants::android::identity::{SYSTEM_APP_CONTEXT, SYSTEM_UID};
-use crate::core::constants::android::memory::SHM_ALIGNMENT;
+pub(crate) use crate::core::constants::android::memory::MAX_BUFFER_BYTES as MAX_SIZE;
+use crate::core::constants::android::memory::{
+    ALLOCATOR_BYTES, MAX_OUTSTANDING_BUFFERS, SHM_ALIGNMENT,
+};
 use crate::core::constants::android::parcel::{
     EX_BAD_PARCELABLE as BAD_PARCEL, EX_SECURITY as SECURITY,
     EX_UNSUPPORTED_OPERATION as UNSUPPORTED,
 };
 use crate::core::constants::android::probe as probe_ids;
 use crate::core::constants::android::window::MAX_BUFFER_EDGE;
-use crate::core::constants::units::MIB;
 
 use super::binder::{
     Domain, FixturePrincipal, Parcel, SharedRegion, TYPE_FD,
@@ -31,14 +33,6 @@ const NAME: &str = "android.hardware.graphics.allocator.IAllocator/default";
 const HASH: &str = "9499fec09c544e9de5be3c87125721600f8ade66";
 use crate::core::constants::android::parcel::EX_SERVICE_SPECIFIC as SERVICE_SPECIFIC;
 const NO_RESOURCES: i32 = 1;
-/// r1 has no such limit. Windows take up to 124 MiB, and an app that keeps
-/// its images in hardware bitmaps has one buffer for each. Pages are only
-/// taken from the Mac once something draws on them.
-const BUDGET: u64 = 512 * MIB;
-const MAX_OUTSTANDING: usize = 512;
-/// One buffer, which has to fit a single texture upload of the GL driver.
-pub(crate) const MAX_SIZE: u64 = 64 * MIB;
-
 /// Both Binder and ashmem must admit the exact size granted by IAllocator.
 /// Descriptor rights, backing lengths and credits are checked separately.
 pub(crate) fn valid_buffer_size(size: u64) -> bool {
@@ -76,7 +70,7 @@ pub fn serve_with_registration(
     // HOME remains cumulative. Visual applications retain credit until the
     // last producer mapping and compositor reference are both gone.
     binder.run(&mut Allocator {
-        remaining: BUDGET,
+        remaining: ALLOCATOR_BYTES,
         outstanding: Vec::new(),
     })
 }
@@ -151,7 +145,7 @@ impl Allocator {
                     true
                 }
             });
-            if self.outstanding.len() >= MAX_OUTSTANDING {
+            if self.outstanding.len() >= MAX_OUTSTANDING_BUFFERS {
                 return Err(io::ErrorKind::OutOfMemory.into());
             }
         }

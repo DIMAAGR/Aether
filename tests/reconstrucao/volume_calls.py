@@ -16,7 +16,7 @@ def transport():
 }
 use wire::{Reader,Writer};
 use crate::core::constants::{
-    units::MIB,
+    android::memory::{ALLOCATOR_BYTES, MAX_BUFFER_BYTES as MAX_SIZE, MAX_OUTSTANDING_BUFFERS},
     android::{
         binder::{INTERFACE, INTERFACE_VERSION, INTERFACE_HASH, PING},
         identity::{SYSTEM_APP_CONTEXT, SYSTEM_SERVER_CONTEXT, SYSTEM_UID},

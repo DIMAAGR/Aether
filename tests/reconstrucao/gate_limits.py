@@ -22,7 +22,8 @@ def run(body):
     # unrelated journals and worker lookup. Count formats before allocating.
     trace = between(suspend, "pub(crate) fn trace_text", "fn follows")
     trace = trace.replace("format!(", "super::count(); format!(")
-    pilot(r"""
+    keys = ROOT / "src/core/constants/gates.rs"
+    pilot(f'#[path="{keys}"] mod gate_keys;\n' + r"""
 use std::{path::PathBuf, cell::Cell};
 thread_local! {
     static READS: Cell<usize> = Cell::new(0);

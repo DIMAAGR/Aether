@@ -17,7 +17,8 @@ def run(case):
     sessions = (admin / "sessions/decode.rs").read_text()
     worker = sessions.split("pub fn worker_step", 1)[1].split("\n}", 1)[0]
     millis = (admin / "format.rs").read_text().split("pub fn millis", 1)[1].split("\n}", 1)[0]
-    pilot(r"""
+    keys = ROOT / "src/core/constants/gates.rs"
+    pilot(f'#[path="{keys}"] mod gate_keys;\n' + r"""
 use std::{cell::Cell, sync::atomic::{AtomicUsize, Ordering::Relaxed}};
 static PARSES: AtomicUsize = AtomicUsize::new(0);
 mod format {

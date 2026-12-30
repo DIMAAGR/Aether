@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 
 from .rights_cost import probe
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 APP = ROOT / "src/core/app/activity"
 

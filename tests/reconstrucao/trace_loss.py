@@ -1,7 +1,8 @@
 """AET-165. Diagnostic sinks can fail together while Health is serving."""
 import unittest
 
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 
 class Loss(unittest.TestCase):
