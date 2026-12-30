@@ -1,0 +1,125 @@
+# AET-241 · Interfaces e plataformas
+
+Base de leitura `2312598f`. GitNexus `678366da`, sem diferença rastreada em
+`src/interfaces` e `src/platforms` até a base. O inventário e os pareceres
+são separados. Cada linha em [interfaces](indices/fase_interfaces.tsv) ou
+[platforms](indices/fase_platforms.tsv) identifica uma decisão de propriedade.
+Os testes citados são referências anteriores. Nenhuma bateria, prova de
+desempenho ou aprovação independente nesta rodada. A revisão incremental
+dos [requisitos](requisitos.md) e o recibo de consumidores continuam abertos.
+
+## Inventário
+
+Os objetos locais `wave2/*.queue.tsv` do catálogo da campanha passaram pela
+comparação SHA-256 após descompressão. Cruzamento por arquivo, posição e
+método com [revisoes.tsv](indices/revisoes.tsv), sem somar revisitas.
+
+| Caminho | Originais | Mesma posição | Outras revisões registradas | Pareceres desta fase |
+|---|---:|---:|---:|---:|
+| src/interfaces | 139 | 103 | 26 | 45 |
+| src/platforms | 722 | 686 | 159 | 5 |
+
+Os 861 originais têm referência histórica. Dos 72 deslocados, 64 têm nome
+único no arquivo. Em `macos/iosurface_hub/mod.rs` os dois conjuntos de
+`drop`, `id`, `try_wait` e `wait` estão 13 linhas abaixo das posições
+273/318/322/326 e 369/381/384/387. Conferir o receptor antes de aceitar a
+decisão. A fila [interfaces da segunda onda](frentes_onda2.md) também cobre
+entradas fora de `src/interfaces`, sob coordenação geral.
+
+| Subpasta de origem | Posições | Pareceres |
+|---|---:|---:|
+| interfaces/cli | 66 | 0 |
+| cli/completion | 16 | 16 |
+| cli/gapps | 3 | 3 |
+| cli/inspect | 4 | 4 |
+| cli/natural | 22 | 21 |
+| cli/natural/parser | 27 | 0 |
+| cli/profile | 1 | 1 |
+| platforms/macos | 275 | 5 |
+| macos/app_launcher | 1 | 0 |
+| macos/iosurface_hub | 35 | 0 |
+| macos/memory | 73 | 0 |
+| macos/metal | 32 | 0 |
+| macos/private_files | 49 | 0 |
+| macos/process | 49 | 0 |
+| macos/signals | 25 | 0 |
+| macos/thread_pointer | 87 | 0 |
+| macos/window | 80 | 0 |
+| macos/window/state | 16 | 0 |
+
+O perímetro físico inclui 39 arquivos Rust e um Java na CLI. No hospedeiro
+há 82 Rust, 12 Swift, seis fontes assembler, um cabeçalho e um shader Metal.
+Fachadas, installer, alloc_profile e fontes fora da fila precisam de revisão
+suplementar. A localização física por si só não atribui identidade original.
+
+### Interfaces externas
+
+Contagem separada das filas acima. [Settings](indices/settings.tsv) registra
+146 métodos em nove arquivos, [Studio](indices/revisoes_studio.tsv) 382 em
+39 e [Admin](indices/revisoes_admin.tsv) 415 em 29. Há 38 arquivos Rust em
+Admin. Confrontar os nove adicionais com os suplementos antes de criar IDs.
+[Traces](rodada_traces.md) tem quatro arquivos Swift em disco. Preservar as
+revisões anteriores e verificar também as pontes Swift do Studio, Objective-C
+do Settings e os pontos de entrada de empacotamento. Nenhum crédito de CLI
+para essas quatro filas.
+
+## Fronteiras examinadas
+
+* `cli/natural/validation.rs:8,52` valida `PACKAGE_SOURCES` para
+  `parse_install` e compartilha a faixa com `cli/launch.rs:389`.
+  `subsystems/environment/manifest.rs:461` aceita o mesmo domínio de
+  inteiros, mas admite ausência com valor zero e valida a estrutura JSON.
+  A coordenação identificou também normalização por saturação em
+  `core/app/activity/visual/container/approval.rs:150` e
+  `subsystems/android/activity/authority/package_installer/staging.rs:125`.
+  A fonte numérica única interessa aos quatro donos. Shared descarta
+  propriedade. Subsystems considera Environment ou constantes Android.
+  A coordenação propõe constantes Android. A política atual de Environment
+  permite Android e Shared, sem Core direto. Falta resolver a fronteira
+  com o binário sem ampliar a API. Preservar erros, valor ausente e clamp
+  por consumidor. Provar 0, 5, -1, 6, texto inválido e ausência antes do corte.
+
+* `cli/mod.rs:227,308` e `cli/inspect.rs:13–14` selecionam rotas. A CLI
+  possui apresentação, erros e argumentos. A inspeção de assinatura,
+  inventário de distribuição e validação de container pertencem aos seus
+  contratos de domínio. Preservar a diferença entre inspeção estática e
+  verificação explícita. Ver [CX2 e CX3](tdd_cli_inspection.md).
+* `macos/stages.rs:292` tem revisão suplementar em [tdd_profile_tree](tdd_profile_tree.md).
+  GitNexus não resolveu chamadores de `timed_result`. A fonte inclui
+  `visual_request/code.rs:21,406`, `visual/profiling.rs:75`,
+  `visual/container/location.rs:418` e `quickcore/settings.rs:29` no Core.
+  O adaptador de host encaminha um veredito opcional por `observed`,
+  mantém relógios e aninhamento legados e garante execução única mesmo
+  quando o destino declina. O produtor do Core classifica `Outcome` por
+  `Site`. O Core compõe o destino em `core/app/profile.rs:132–144`.
+  Core, Shared e Subsystems concordam em manter a separação. Unificar as
+  funções por nome inverteria a dependência ou perderia a rota sem produtor.
+  As sete passagens de `link` em QuickCore e abertura direta correspondem a
+  sete chamadas de `link.run` na fonte. Sem extrapolar para outros regimes.
+* `shared/testing.rs:11,29` usa `platforms::process::sealed` em testes.
+  Shared e Platforms propõem o destino `platforms::process` sob `cfg(test)`.
+  Há 13 referências nominais em Platforms e 17 em Subsystems. Validar
+  também consumidores por importação. `eventually` não requer processo.
+  `tests/common/mod.rs` atende à compilação de integração separada.
+  A proteção explícita de `src/shared/testing.rs` em
+  `tools/architecture/inventory.py:30` exige arbitragem antes do corte.
+  Preservar selagem, marcador do filho, filtro exato, uma execução e
+  diagnóstico com stdout e stderr inclusive se nenhum teste executar.
+* A proposta de Shared para codificação de digest não cobre
+  `alloc_profile/report.rs::push_hex`. O relatório escreve endereço
+  `usize` em JSON com prefixo, tamanho variável e buffer local. A inspeção
+  de assinatura da CLI tampouco implementa o leitor de blocos APK. Parecer
+  favorável ao dono Android para o bloco e a Execution para a regra ELF
+  compartilhada, sem confundir alinhamento convidado com `page_size` do host.
+
+## Continuidade
+
+Continuar nas posições sem parecer das filas acima, distinguindo decisões
+anteriores de custo, dependência e ciclo de vida. A regra de dependências
+está em [policy.tsv](../../../tools/architecture/policy.tsv). A ausência
+de uma aresta no grafo exige conferência de chamadas qualificadas, macros,
+traits, callbacks e FFI. O índice local foi consultado por Context Mode
+stdio com `--agent codex` após a indisponibilidade do conector direto.
+O primeiro `ctx_resume` da sessão não tinha histórico. As buscas demoradas
+foram separadas do processamento dos originais. A coordenação centraliza
+sincronização, recibos, validação e publicação.

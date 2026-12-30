@@ -24,6 +24,14 @@ Testes e materiais de evidência permanecem com o responsável pelo código test
 
 Recuperar a posição de cada fila após compactação. Context Mode MCP para investigação, GitNexus para grafo e RTK para comandos compatíveis. A conexão MCP integrada expirou em 300 s. A conexão local stdio context-mcp --agent codex respondeu. O anexo de instruções externo à árvore exigiu leitura direta. Uma chamada com parâmetro ausente trouxe build.rs por engano, sem uso como evidência. A otimização experimental da prévia foi guardada separadamente no stash identificado por “AET-241 preview memory pilot”, sem publicação.
 
+## Inventário arquitetural
+
+O [relatório incremental](../../../tools/architecture/README.md#phase-ledgers) cruza as 6.930 identidades de revisoes.tsv com os pareceres novos. A seleção de 5.471 posições em oito filas da segunda onda contém 11 deslocamentos documentados em posicoes_onda2.tsv. Uma posição deslocada conserva a identidade. A fila original do Core até 239 continua como evidência anterior. O responsável pela raiz também cobre entradas e responsabilidades do Core em outras filas, totalizando 985 origens no registro comum.
+
+Primeiro checkpoint conjunto com 404 decisões submetidas, duas origens explicitamente pendentes e 6.524 ainda sem linha. Os 404 incluem registros à espera de revisão independente. Há uma criação suplementar. Não somar contadores de pendências, pois podem coincidir. [Shared](shared_continuo.md), [Subsystems](subsystems_arquitetura.md), [Interfaces e Platforms](interfaces_continuo.md) e [Core](indices/fase_core.tsv). Interfaces externas e declarações suplementares devem ser reconciliadas separadamente antes da estabilização.
+
+EWTtJsCp e B9DOhn8w registram os vermelhos de governança. 1vOSpU9c passou 33 testes. O relatório parcial khyTG8IX manteve 37 requisitos sem prova de 39, sem violação determinística dos requisitos anteriores. v6nkM6dm e HCILJzLO passaram migração e consumidores. A atualização bVm6Dbnd confirmou no GitNexus a aresta entre o consumidor Android e o diretório ZIP via leitor APK no commit fefb1b58.
+
 ## ZIP e APK
 
 Decisão conjunta dos três responsáveis e da coordenação. A origem shared/codecs/zip/directory.rs#206:19#apk_sig_block_from_file interpretava estrutura específica do APK. A leitura genérica do deslocamento do diretório permanece em ZipArchive::directory_offset_from_file. Android settings/signing/file.rs recebe a interpretação do bloco e verified_signing_info_from_file passa a chamá-la. Removido o método específico de Shared. O Core não decide o formato Android, Platforms não deve interpretar o arquivo e Interfaces só apresentam o resultado. Não foi criada dependência de Shared para Android.

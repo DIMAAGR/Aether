@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- [AET-241 · Phase ledgers](../research/reconstrucao/fases.md#inventário-arquitetural) · 33 governance tests passed. The incremental report kept the optimization gate closed. The initial 404 decisions are submissions awaiting reconciliation and review.
+
 - [AET-241 · ZIP6](../research/reconstrucao/fases.md#zip-e-apk) · 19 native tests passed, one ignored. Seven focused pilots and seven inventory tests passed. The 16 earlier inventory differences remain open.
 
 - [AET-241 · Core 231–239](../research/reconstrucao/core_onda2.md#reset-e-vínculo-visual) · Nine pilots and five native tests passed. Matching request lists now yield three name reads instead of six in the fixture. Both registries still check each distinct name.

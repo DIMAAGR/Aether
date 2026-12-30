@@ -1,5 +1,13 @@
 # Runtime boundaries and focused tests
 
+## Phase ledgers
+
+The incremental command also writes `phases.json`. Its denominator is the original `revisoes.tsv` ledger. The eleven reviewed offsets in `posicoes_onda2.tsv` map wave-two references back to that ledger. Retain the original ID for a moved function. Write one tab-separated record per original in `docs/research/reconstrucao/indices/fase_<source owner>.tsv`. Use the header from `fase_core.tsv`. Files directly under src belong to the coordinator. Use `relative/path.rs#line:column#method` without the src prefix. Current locations are observations, never new identities.
+
+Decisions are keep, move, merge, rewrite, remove, create or pending. Use merge for multiple original implementations consolidated at one destination. Record a truly new method separately as create. Use a dash for absent references and the current location of a removal. Counters record unresolved consumers, duplicate implementations and forbidden dependencies. Record peer owners as comma-separated names. Reference the rationale, callers, tests, evidence, patch revision and remaining work. Record performance opportunities separately. The optimized flag records new optimization work after the phase change only. It must remain zero during reconstruction.
+
+Counts describe submitted decisions, including those awaiting review. Missing IDs remain pending. The structural check alone cannot authorize optimization. G02–G06 require independent review of actual callers, semantics, supplementary inventories including external interfaces, governance receipts and phase sequencing. Compare the same checkout and graph revision. Preserve original logs. Do not count a moved case twice or treat a reported zero as proof.
+
 ## Incremental requirements
 
 Use [the AET-241 register](requirements.tsv) and [source map](../../docs/research/reconstrucao/requisitos.md). Pick the Git revision immediately before the unit. Keep the checkout stable. Build the existing scanner first. Use a fresh private output directory under target and keep receipts outside version control.

@@ -1,4 +1,6 @@
 destino	tarefa	responsabilidade
+tools/architecture/phases.py	AET-241	Reconciliação de identidades e impedimentos por fase
+tools/architecture/test_phases.py	AET-241	Controles de progresso, evidência e fechamento prematuro
 src/subsystems/android/package/settings/signing/file.rs	AET-241	Interpretação do bloco APK no leitor de arquivos Android
 tests/reconstrucao/android_signing_file.py	AET-241	Contrato entre diretório ZIP e leitura Android
 .agents/skills/gitnexus-cli/SKILL.md	AET-241	Instruções locais de gitnexus-cli

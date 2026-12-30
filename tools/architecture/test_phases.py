@@ -1,0 +1,66 @@
+"""Controls for the phase boundary, independent of the developer's worktree."""
+import unittest
+from tools.architecture import phases
+
+
+class Phases(unittest.TestCase):
+    a = "shared/a.rs#11:2#read"
+    b = "shared/b.rs#22:3#view"
+
+    def record(self, **changes):
+        data = dict(id=self.a, current=self.a, decision="keep", owner="shared",
+                    rationale="Pure data conversion", consumers="decode", pending_consumers="0",
+                    duplicates="0", dependencies="0", peers="-", tests="T1", evidence="review.md",
+                    commit="fefb1b58", opportunity="-", optimized="0", pending="-")
+        data.update(changes)
+        return data
+
+    def test_missing_and_early_optimization(self):
+        report = phases.audit([self.a, self.b], [self.record(optimized="1")])
+        self.assertEqual(report["issues"]["missing"], [self.b])
+        self.assertIn("premature", report["issues"])
+        self.assertFalse(report["ready"])
+
+    def test_revisit_and_shift_cannot_inflate_progress(self):
+        alias = self.a.replace("11:", "14:")
+        report = phases.audit([self.a], [self.record(), self.record(id=alias)], {alias: self.a})
+        self.assertEqual(report["originals"], 1)
+        self.assertEqual(report["issues"]["duplicate_id"], [self.a])
+        self.assertFalse(report["ready"])
+
+    def test_move_requires_receipts_and_coordination(self):
+        report = phases.audit([self.a], [self.record(decision="move", current="core/b.rs#3:1#read",
+            owner="core", rationale="-", tests="-", evidence="-", pending_consumers="1",
+            dependencies="1", duplicates="2", commit="-")])
+        for key in ("rationale", "tests", "evidence", "pending_consumers", "duplicates",
+                    "dependencies", "commit", "peers"):
+            self.assertIn(key, report["issues"])
+
+    def test_many_to_one_and_created_are_separate(self):
+        c = "core/c.rs#8:1#read"
+        rows = [self.record(id=i, current=c, owner="core", decision="merge", peers="core,shared")
+                for i in (self.a, self.b)]
+        rows.append(self.record(id="shared/d.rs#1:1#extra", current="shared/d.rs#1:1#extra", decision="create"))
+        report = phases.audit([self.a, self.b], rows)
+        self.assertEqual((report["originals"], report["created"], report["decisions"]), (2, 1, 2))
+        self.assertTrue(report["ready"])
+        rows[1]["decision"] = "move"
+        rows[0]["decision"] = "move"
+        self.assertIn("collision", phases.audit([self.a, self.b], rows)["issues"])
+
+    def test_unknown_is_not_a_new_method(self):
+        report = phases.audit([self.a], [self.record(id=self.b)])
+        self.assertIn("unknown", report["issues"])
+        self.assertEqual(report["created"], 0)
+        self.assertFalse(phases.audit([], [])["ready"])
+
+    def test_all_phase_questions_are_required_even_after_a_green_audit(self):
+        with self.assertRaises(ValueError):
+            phases.require_questions({"G02": {}})
+        phases.require_questions({f"G{i:02}": {} for i in range(2, 7)})
+
+    def test_missing_baseline_and_false_migration(self):
+        invalid = phases.audit([self.a, self.a], [self.record(decision="move")])
+        self.assertIn("duplicate_origin", invalid["issues"])
+        self.assertIn("unchanged_move", invalid["issues"])
+        self.assertIn("pending", phases.audit([self.a], [self.record(pending="review")])["issues"])

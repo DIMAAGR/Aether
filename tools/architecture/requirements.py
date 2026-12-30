@@ -8,8 +8,9 @@ import re
 import subprocess
 
 if __package__:
-    from . import review
+    from . import phases, review
 else:
+    import phases
     import review
 
 
@@ -246,6 +247,7 @@ def report(root, out, base, graph=None, answers=None):
     base = git(root, "rev-parse", "--verify", "--end-of-options", base + "^{commit}").strip()
     data = (root / CATALOG).read_text()
     checks = catalog(data, git(root, "show", BASELINE + ":" + CATALOG))
+    phases.require_questions(checks)
     if git(root, "ls-tree", "HEAD", "--", CATALOG):
         catalog(data, git(root, "show", "HEAD:" + CATALOG))
     changed, tracked = files(root, base)
@@ -303,10 +305,16 @@ def report(root, out, base, graph=None, answers=None):
                     row["rejected"].append(key)
             units[unit] = row
 
+    phase_report = phases.report(root)
     if git(root, "rev-parse", "HEAD").strip() != head or files(root, base) != (changed, tracked):
         raise ValueError("checkout changed during report")
     result = dict(base=base, head=head, catalog=checks, units=units, summary=summary(checks, units),
                   graph_revision=graph.get("revision"), changed=paths,
                   recheck_neighbors=impacted(graph, head, changed))
+    phase_report["head"] = head
+    phase_report["base"] = base
+    result["summary"]["phase_inventory_ready"] = phase_report["ready"]
+    result["summary"]["complete"] &= phase_report["ready"]
+    (out / "phases.json").write_text(json.dumps(phase_report, ensure_ascii=False, indent=2) + "\n")
     (out / "requirements.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
     return 0 if result["summary"]["complete"] else 1

@@ -22,6 +22,8 @@
 
 ## Investigação local e agentes
 
+Na AET-241 seguir a [ordem decidida em 30/12](docs/research/reconstrucao/fases.md) e o [controle de fases](tools/architecture/README.md#phase-ledgers). Recuperar as filas anteriores. Coordenador mantém Core e integração, três agentes mantêm respectivamente Subsystems, Interfaces e Platforms em conjunto, e Shared. Não reiniciar a revisão nem encerrar por bloco. Consultar pares e destino antes de migrar. Somente coordenação aprova mudanças entre áreas, publica, atualiza índices e executa builds pesadas. Não iniciar otimizações novas antes de estabilização arquitetural global com evidência independente. Registrar correções necessárias separadamente.
+
 Ao limpar caches, preserve os diretórios de saída de builds em uso. A CLI local referencia pelo caminho absoluto os auxiliares de `OUT_DIR`, incluindo `aether-window` e `aether-web.dylib`. Não classifique `target/{debug,release}/build/aether/<hash>/out` como descartável pelo nome. Confira presença e correspondência com a build após a limpeza. `aether --version` sozinho não exercita o apresentador.
 
 Na AET-241, recuperar [origens e vigência](docs/research/reconstrucao/requisitos.md) e aplicar o [relatório incremental](tools/architecture/README.md#incremental-requirements) antes de encerrar cada unidade. Preservar a fila e os critérios, confrontar o GitNexus atual com os consumidores anteriores e justificar cada pendência por código e recibo. Resposta sem prova, revisão independente pendente ou conflito determinístico impede declarar conclusão. A validação focal não antecipa baterias.

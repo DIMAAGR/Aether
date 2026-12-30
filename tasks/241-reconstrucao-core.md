@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Inventário por responsável](../docs/research/reconstrucao/fases.md#inventário-arquitetural). G02–G06 adicionados aos requisitos anteriores e saída phases.json vinculada ao relatório incremental. Revisão semântica e suplementares em aberto.
+
 [Ordem vigente e decisões entre áreas](../docs/research/reconstrucao/fases.md). Arquitetura antes das otimizações. ZIP6 com leitor APK migrado para Android e diretório genérico em Shared. Estabilização pendente.
 
 [Resultado 231–239](../docs/research/reconstrucao/core_onda2.md#reset-e-vínculo-visual). R249-P1 com três projeções em vez de seis para listas iguais. XBM9WqCI com cinco testes nativos aprovados.
