@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 2026-12-30 · [Core 339–345](../research/reconstrucao/core_onda2.md#recuperação-e-publicação-do-runtime). `R8Qc5360` passed 22 focused checks. `45bBNLTY` passed 40 visual tests with one ignored. The temporary path reused its existing workspace across both provisioning modes. No latency measurement.
+
 - 2026-12-30 · [AET-247 admission](../research/reconstrucao/core_onda2.md#controles-de-admissão). All 22 focused checks passed in `3jV9AZGi`, including 18 admission and opening checks. Two native installd tests passed in `1878uEMl`. Ten in-memory changes were rejected.
 
 - 2026-12-30 · [Core 333–338](../research/reconstrucao/core_onda2.md#abertura-da-sessão-do-sistema) at `f9064a17`. System snapshot opening is shared across five more callers. `jIhcxoct` passed 15 tests with one archived recovery check ignored. No new rustfmt differences. The local build 230 predates this refactor.

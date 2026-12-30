@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12/2026 · [Core 339–345](reconstrucao/core_onda2.md#recuperação-e-publicação-do-runtime) em `7240934a` e `8c736913`. Próximo 346 em `visual/splits.rs::refused`. Controles históricos de admissão passaram. Builds locais de teste convivem com trabalho paralelo de manifestos.
+
 30/12/2026 · [Core 333–338](reconstrucao/core_onda2.md#abertura-da-sessão-do-sistema) em `f9064a17`. Retomar 339, `visual/recovery.rs::create`. Preservar as quatro divergências de admissão para análise.
 
 30/12/2026 · [Core 329–332 e candidata 230](reconstrucao/core_onda2.md#candidata-230-e-instalação-pendente) em `24a9303c` e `c30cf9c8`. Retomar Core 333 em `install_visual`. Cinco controles históricos de admissão seguem abertos.

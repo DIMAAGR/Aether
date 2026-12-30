@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+30/12/2026 · AET-241/247 [Core 339–345](../docs/research/reconstrucao/core_onda2.md#recuperação-e-publicação-do-runtime). Dois caminhos migrados. Passaram 22 testes focais e 40 nativos, um ignorado.
+
 30/12/2026 · AET-241 [Core 333–338](../docs/research/reconstrucao/core_onda2.md#abertura-da-sessão-do-sistema). Cinco consumidores migrados. Quinze testes passaram, um ignorado.
 
 30/12/2026 · AET-241/247 em andamento. [Core 329–332 e candidata 230](../docs/research/reconstrucao/core_onda2.md#candidata-230-e-instalação-pendente). QuickCore exibiu o primeiro quadro do Fossify Math.

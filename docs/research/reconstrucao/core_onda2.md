@@ -1,5 +1,29 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Recuperação e publicação do runtime
+
+30/12/2026 · Segunda onda, `core/app/activity/visual/recovery.rs` em `7240934a` e `8c736913`. Chamadas diretas e indiretas conferidas no GitNexus e na fonte, inclusive as importações da fachada em launch. Frequências por ramo da operação.
+
+| Core | Caminho e decisão |
+| --- | --- |
+| 339 create | Uma pasta privada por abertura temporária. Reusar a raiz de workspace no provisionamento. Manter reserva e remoção por descritor após o uso. |
+| 340 prepare_installed | Por instalação registrada. Diretório verificado e caminho têm usos distintos. Manter ambos. |
+| 341 prepare | Uma coleta de estágios e uma administrativa antes de decidir se há volume preservado. Não paralelizar coleta e escolha do caminho. |
+| 342 stage | Por preparo ou restauração. Nome aleatório e criação relativa ao pai. Nenhuma reserva compartilhada entre volumes. |
+| 343 restore_runtime | Com dados existentes. Sob lease, executar settle, verificar código e estado e repetir a verificação após troca. Preservar exclusividade antes de remover o runtime antigo. |
+| 344 prepare_runtime | Por novo volume. Conferir a identidade do diretório antes da prova, mover volume e sincronizar os dois diretórios antes da publicação. Recusa não publica. |
+| 345 create_admitted | SystemServer ou QuickCore. Emprestar a raiz temporária e resolver a permanente localmente. Manter verificação do código, identidade, resolução do catálogo e liberação dos bytes antes da abertura. |
+
+- Revisão individual de sete métodos existentes. Novo método finish_runtime conferido separadamente, sem inflar a fila original. Próximo 346, splits::refused.
+- Otimização computacional de uma resolução por abertura temporária. O piloto contou zero resoluções adicionais nesse ramo e uma no permanente. Sem inferir tempo ou RSS.
+- Duplicações eliminadas na publicação, limpeza e sincronização. Os dois ramos mantêm preparação e comprovações próprias.
+- Reconstrução no proprietário de recuperação do Core. finish_runtime renomeia sem substituir, limpa pelo descritor em recusa ou falha anterior à publicação e sincroniza o pai após sucesso. Falha nessa sincronização não remove a pasta já publicada.
+- QGK sem alteração. Nenhum executor novo. A sequência depende da reserva, do volume e da ordem de persistência.
+- Migração de restore_runtime e prepare_runtime para finish_runtime. create e prepare_runtime agora explicitam se há raiz temporária disponível.
+- Instrumentação do piloto com contador e conferência da raiz nos dois regimes. Sem mudança em Traces.
+- Validação da publicação em `bVz2HuwZ` (vermelho), `7PdcfKfN` (piloto aprovado, histórico pendente), `NMxYRgVW` (2/2) e `xlZTOPa6` (40 aprovados, um ignorado). Formatação corrigida de `vlzpRYjA` para `DrOqtC01`. Reuso da raiz em `vzf5JjHq`, `apeB0Dg3`, `R8Qc5360` (22/22) e `45bBNLTY` (40 aprovados, 16 avisos, sealed_app_data_matches_the_installed_directories ignorado por depender de fixture local). Formatação final `NytjhgJY`. Quatro mutações rejeitadas em `HkQ2eP0x`. Os resumos históricos continuam os originais, com substituições delimitadas verificadas antes da comparação e pilotos executando os corpos atuais.
+- Sincronização local recusada abaixo de 1 GiB. Remoção de um cache incremental de teste inativo após conferir ausência de compiladores. Nova sincronização em `8c736913` com 5186/5186 elegíveis. Binário de release, processos e evidências preservados. Sem M00 ou bateria integral.
+
 ## Controles de admissão
 
 30/12/2026 · AET-247 · Fechadas as quatro divergências de `rv69JHkA` no escopo dos testes estruturais. Os controles de visual, app_data e package_cache falharam em `eB88KTDp`. Verificação de importações, valores e contagem de usos das constantes antes de comparar os corpos com os resumos originais em `kWGTcpf6`. Em `Da7fDnKm` restou apenas installd.

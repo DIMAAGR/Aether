@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+30/12/2026 · [Core 339–345](../docs/research/reconstrucao/core_onda2.md#recuperação-e-publicação-do-runtime). Publicação compartilhada em finish_runtime e uma resolução de raiz a menos no caminho temporário. Próximo 346.
+
 30/12/2026 · Core 339/345. Para o diretório temporário, passar a raiz da sessão já resolvida a create_admitted. Para instalação permanente, manter a resolução dentro do preparo. Contar chamadas de workspace no piloto de ambos os regimes, inclusive recusas. Verificar a raiz recebida no provisionamento. Não compartilhar descritores nem armazenar caminhos entre aberturas.
 
 30/12/2026 · Plano Core 339–345 em visual/recovery.rs. Unificar publicação de runtime novo e restaurado em finish_runtime, dono do rename sem substituição, limpeza pelo descritor e sync do pai. Manter a preparação do volume, a reserva, settle e revalidação em seus respectivos caminhos. Testar recusa, erro de preparação, rename, limpeza e sync após publicação. Preservar resumos anteriores por comparação dos segmentos históricos e testar a nova sequência diretamente. Reversão conjunta dos dois consumidores.
