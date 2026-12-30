@@ -1,5 +1,32 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Transferência única por geração
+
+30/12/2026 · AET-241/248 · `6a69bbf9`, `6d832550` e `cae88e5f`. Segunda onda em visual_request. GitNexus atualizado em `TvKYzvNI` para recuperar métodos ausentes do índice anterior. A fonte complementou as referências indiretas.
+
+| Core | Evidência de responsabilidade e decisão |
+| --- | --- |
+| 356 InstalledCode::app | Worker, sessão direta e cache consultam o mesmo descritor lógico do app. Acesso por valor sem clonar arquivo. |
+| 357 installed | A preparação direta toma o arquivo emprestado. Manter o descritor vivo e a propriedade em InstalledCode. |
+| 358 admit_direct | Antes do comprovante, depois da espera e após a projeção, reconferir alvo e raízes. Uma única sequência local, executada três vezes. O preparado é descartado se a última validação falhar. |
+| 359 selector | Selecionar pelo pedido de 81 bytes, geração, digest e modo. Manter os seletores 5 e 9 do adaptador. |
+| 360 read_dispatch | Um quadro completo de 17 bytes por transição. Quatro chamadas condicionadas pelo regime. Leituras parciais não autorizam progresso. |
+| 361 check_dispatch | Por recibo, exigir geração, seletor e vínculo vivo do APK. Não reutilizar metadata entre etapas. |
+| 362 check_storage | Decodificar os cinco campos do comprovante, conferir sequência, tag, APK e raízes distintas. Comparar o par de inodes pelo mesmo método usado pela abertura direta. |
+| 363 supervise_finish | Canal com ordem A/F/D, PID estável e perda de dono tratada à parte. Preservar a espera interativa e o prazo após F. Sem tráfego por quadro. |
+| 364 bind_packages | Por geração, registrar uma única entrega mesmo durante o preparo. A publicação da resposta é independente da retirada do recurso. |
+| 365 cache_decision | Checar identidade antes da retirada. Soltar a trava antes do preparo e publicar o resultado uma vez. Após falha do preparo, a geração continua consumida. |
+| 366 acquire | O adaptador resolve o digest e adquire código e partes antes de usar dados CE. Manter as verificações físicas e de identidade. |
+
+- Revisão individual de onze métodos. Próximo 367 em volume.rs. Os métodos novos não avançam a fila original.
+- Otimização de concorrência com escopo de trava limitado à transferência. Sem alegação de ganho de latência. Uma geração não reabre durante a preparação.
+- Duplicação eliminada nos protocolos de entrega e na comparação de raízes. Nenhuma das revalidações obrigatórias foi removida.
+- Reconstrução do Core em `foundation/synchronization.rs`. LaunchSlot compõe OnceLock e Mutex da biblioteca padrão. A invariante de propriedade por geração não faz E/S. Uma nova geração usa outra instância. Comprovante, volume, canal, log e decisão de cache permanecem especializados.
+- QGK sem novo registro ou executor. A espera por recibo continua no dono da sessão, com a mesma afinidade e ordem.
+- Migrações de Grant e Decisions para LaunchSlot, e de admit_direct e check_storage para require_data_inodes. O piloto reproduziu uma segunda vinculação na própria chamada de preparo antes da mudança. Não foi observada uma segunda vinculação no fluxo normal.
+- Instrumentação preservada em open.installd_receipt. Pilotos contam revalidações, consumo, descarte e inicialização.
+- Validação inicial `ZRlK1RGl` e `0bFqhOgA` expôs constantes e temporizador ausentes dos pilotos. `ZHQTn4mv` passou 9/9. R248-ROOT2 vermelho `PNxQmlwI`, ajuste de visibilidade do piloto após `5RTqG41J`, 10/10 `pSmQmAOa`, nativos 12/12 `vX6aIIDA`, formatação corrigida de `K9tDEQxe` para `WNWKnccW`. R248-SLOT1 vermelho `q7tGReDO`, verde `P2gqAZ4K`. R248-SLOT2 e conjunto nativo 15/15 `qKQv6BKX` com 16 avisos, formatação `uqpMkoH2`. Dois grupos de quatro participantes concorrentes tiveram um vencedor por operação e geração. `ks5TTPRd` indicou mudança paralela do limite do APK e formatação de late_apk. O piloto agora aceita o caminho novo para o mesmo limite sintético. O resumo original do teste inline segue exigido, com normalização somente da quebra de linha identificada. `VsMqgIsO` passou 12/12. Mudanças paralelas de produção mantidas fora dos commits. Sem integração completa, M00 ou atualização do binário local.
+
 ## Candidata local 231
 
 30/12/2026 · Versão 0.23.73+231 em `3a29d37d`, conforme ADR 078. Candidata local de correções compatíveis, sem tag, instalador ou publicação. Compilação na árvore principal com edições paralelas, sem reivindicar reprodução exata de um commit isolado. Plano de release 7/7 em `Uie57jMD`. CLI por `cargo build --release --locked --offline --features keystore --target-dir "$PWD/target" -j 3` em `boKv7iC4` (14 avisos), dashboard no mesmo destino por manifesto próprio em `WBo9uePm`. Assinaturas estritas verificadas em `5Tn3rWIx` e `t6u5FKbw`. Versões confirmadas em `EK1nBmBv`, `Dg4lxncm` e `oWF6bCXW`.

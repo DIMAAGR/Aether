@@ -1,5 +1,7 @@
 # AET-248 · Supervisão, eventos e IPC de sessão
 
+30/12/2026 · [R248-ROOT1/2 e R248-SLOT1/2](../docs/research/reconstrucao/core_onda2.md#transferência-única-por-geração). Revalidação nos dois regimes e entrega única do recurso durante toda a geração. Os consumidores continuam responsáveis pela E/S.
+
 30/12/2026 · Plano R248-SLOT1, Core 364–366. Em cada geração, a entrega do leitor installd e o preparo de pacotes têm um produtor vencedor e uma única retirada. Compartilhar essa invariante sem I/O em core/foundation/synchronization.rs. Compor OnceLock e Mutex da biblioteca padrão. Manter os erros, volume e protocolo em app/activity. Testar vínculo repetido durante preparo, falha após consumo, concorrência, descarte e independência entre gerações. Não alterar executor ou agendamento. Reverter o recorte em conjunto se mudar ordem de recibos ou propriedade.
 
 30/12/2026 · Plano Core 356–363. Consolidar no InstalledCode a comparação das raízes CE/DE nos caminhos direto e gerenciado, mantendo o metadado da versão recebida por cada um. Revalidar código e raízes antes do comprovante, depois dele e após preparar a projeção. Testar troca das raízes em cada etapa, descarte do preparado, contagens de revalidação e erros de recibo. Preservar a ordem, o dono dos descritores, o canal e as medições de open.installd_receipt. Reversão conjunta em code.rs e dispatch.rs.

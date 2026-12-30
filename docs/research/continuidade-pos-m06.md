@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12/2026 · [Core 356–366](reconstrucao/core_onda2.md#transferência-única-por-geração) em `6a69bbf9`, `6d832550` e `cae88e5f`. Próximo 367 em `activity/volume.rs::settings`. Aether Traces em frente paralela a pedido do mantenedor.
+
 30/12/2026 · [Candidata local 231](reconstrucao/core_onda2.md#candidata-local-231) em `target/release/aether`. Duas aberturas do Fossify Math no QuickCore com HOME privado em target. Investigar separadamente falhas em /tmp. Próximo Core 356.
 
 30/12/2026 · [Core 346–355](reconstrucao/core_onda2.md#partes-do-apk-e-recuperação-de-código) em `c4406b17` e `718230fb`. Próximo Core 356 em `visual_request/code.rs::app`. Manter a conferência independente do arquivo instalado e da cópia lida.

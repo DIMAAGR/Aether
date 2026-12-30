@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+30/12/2026 · AET-241/248 [Core 356–366](../docs/research/reconstrucao/core_onda2.md#transferência-única-por-geração). LaunchSlot entre o installd e a fila de pacotes. Quinze testes nativos e doze pilotos passaram.
+
 30/12/2026 · AET-241/247 [Core 346–355](../docs/research/reconstrucao/core_onda2.md#partes-do-apk-e-recuperação-de-código). Leitura de tipos opcional evitada e filtro de diretórios compartilhado com a recuperação.
 
 30/12/2026 · AET-241/247 [Core 339–345](../docs/research/reconstrucao/core_onda2.md#recuperação-e-publicação-do-runtime). Dois caminhos migrados. Passaram 22 testes focais e 40 nativos, um ignorado.
