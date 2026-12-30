@@ -1,5 +1,15 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Android Shared e Platforms em paralelo
+
+Base 5a7f3261. Resultados dos agentes registrados por método em [Android](rodada_android.md), [Platforms](rodada_platforms.md) e [Shared](rodada_shared.md). Os intervalos são checkpoints das filas com sobreposição entre arquivos e host. Não somar linhas como cobertura única.
+
+- Android, pacotes 67–86. Em cleanup_invalid_package_dirs percorrer os caminhos sob demanda, sem vetor de nomes nem clone no erro de enumeração. No controle de falha inicial CE e DE, quatro formatações passaram a uma. Ordem de sandbox e diretórios preservada.
+- Platforms, display e linux. Liberar referências CoreFoundation iniciais em falha parcial e conferir a vida útil no sucesso. Reutilizar o executável como argv[0]. Para o caso sem argumentos adicionais, cinco alocações e uma realocação passaram a quatro e zero. A restauração dos portos após spawn exige decisão própria sobre o filho vivo e a comunicação do erro.
+- Shared, arquivos e host. Após admitted, entry.size já respeita limit. A multiplicação saturada por três em u64 nunca diminui a entrada. Removidas duas comparações de reserva de ZIP. O piloto confere 1.470 combinações admitidas e preserva os controles de integridade.
+- Core, consumidores e QGK sem nova migração nestas três alterações. A gestão de referências é do hospedeiro, a ordem de limpeza é do Android e a reserva é própria do codec. Sem nova configuração ou evento por chamada. Nenhuma inferência de tempo ou RSS.
+- Validação macOS. DBUhubB5 passou quatro controles de plataforma, incluindo referências vivas durante IOSurfaceCreate. TLLxpEpM antecedeu a edição de Android. rDcOzSFx após essa edição passou 40 casos de installd, 15 de ZIP e sete do hub. k5u3D5su passou sete pilotos. Não somar reexecuções. Sem integração completa ou M00.
+
 ## Core 98 a 105 e leitura dos pins
 
 Base 7f4b1b22, fila core, package_cache/product.rs. GitNexus confirmado em 7f4b1b22 após xsAzOWM2. Conferência de fonte necessária em catalog e no adapter, inclusive para os dois construtores com mesmo nome. Frequência estimada pelo fluxo.

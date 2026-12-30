@@ -212,8 +212,9 @@ unsafe extern "C" {
 /// A BGRA surface that only this process knows, or null. The caller owns it.
 #[cfg(any(test, feature = "zephyr-core"))]
 fn create(width: i32, height: i32, row: i32) -> *mut c_void {
-    // SAFETY: plain CoreFoundation construction. The dictionary keeps what it
-    // holds, and every reference made here is released here.
+    // SAFETY: CFNumberCreate copies each i32. Release only the initialized
+    // prefix on failure. Keep the dictionary and numbers live throughout
+    // IOSurfaceCreate. Only the resulting surface passes to the caller.
     unsafe {
         let keys = [
             kIOSurfaceWidth,
@@ -223,8 +224,15 @@ fn create(width: i32, height: i32, row: i32) -> *mut c_void {
             kIOSurfacePixelFormat,
         ];
         let format = i32::from_be_bytes(*b"BGRA");
-        let values =
-            [width, height, 4, row, format].map(|n| CFNumberCreate(std::ptr::null(), 9, &n));
+        let mut values = [std::ptr::null(); 5];
+        for (index, n) in [width, height, 4, row, format].into_iter().enumerate() {
+            let value = CFNumberCreate(std::ptr::null(), 9, &n);
+            if value.is_null() {
+                values[..index].iter().for_each(|value| CFRelease(*value));
+                return std::ptr::null_mut();
+            }
+            values[index] = value;
+        }
         let dictionary = CFDictionaryCreate(
             std::ptr::null(),
             keys.as_ptr(),
@@ -233,8 +241,13 @@ fn create(width: i32, height: i32, row: i32) -> *mut c_void {
             &raw const kCFTypeDictionaryKeyCallBacks,
             &raw const kCFTypeDictionaryValueCallBacks,
         );
-        let surface = IOSurfaceCreate(dictionary);
-        CFRelease(dictionary);
+        let surface = if dictionary.is_null() {
+            std::ptr::null_mut()
+        } else {
+            let surface = IOSurfaceCreate(dictionary);
+            CFRelease(dictionary);
+            surface
+        };
         values.iter().for_each(|value| CFRelease(*value));
         surface
     }
@@ -405,20 +418,27 @@ pub(crate) fn spawn_sealed_with_port(
     send_port: u32,
 ) -> io::Result<SpawnedProc> {
     let prog = CString::new(command.get_program().as_bytes())?;
-    let mut c_args = vec![prog.clone()];
+    let mut c_args = Vec::with_capacity(command.get_args().len() + 1);
+    c_args.push(prog);
     for a in command.get_args() {
         c_args.push(CString::new(a.as_bytes())?);
     }
-    let mut argv: Vec<*mut c_char> = c_args.iter().map(|s| s.as_ptr().cast_mut()).collect();
-    argv.push(std::ptr::null_mut());
-
-    let mut c_envs = Vec::new();
+    let prog = &c_args[0];
+    let mut c_envs = Vec::with_capacity(command.get_envs().len());
     for (k, v) in command.get_envs() {
         let Some(v) = v else { continue };
         c_envs.push(CString::new([k.as_bytes(), b"=", v.as_bytes()].concat())?);
     }
-    let mut envp: Vec<*mut c_char> = c_envs.iter().map(|s| s.as_ptr().cast_mut()).collect();
-    envp.push(std::ptr::null_mut());
+    // Both owners outlive posix_spawn. The executable and argv[0] borrow
+    // the same immutable bytes and each vector includes its terminator.
+    let terminated = |values: &[CString]| {
+        let mut pointers: Vec<*mut c_char> = Vec::with_capacity(values.len() + 1);
+        pointers.extend(values.iter().map(|s| s.as_ptr().cast_mut()));
+        pointers.push(std::ptr::null_mut());
+        pointers
+    };
+    let argv = terminated(&c_args);
+    let envp = terminated(&c_envs);
 
     let c_cwd = (command.get_current_dir())
         .map(|p| CString::new(p.as_os_str().as_bytes()))

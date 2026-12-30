@@ -126,10 +126,7 @@ impl<'a> ZipArchive<'a> {
             Method::Deflated => {
                 // Bomb-safe initial reservation: cap by 3x compressed size while never
                 // exceeding declared entry.size or caller limit.
-                let initial = (entry.compressed_size.saturating_mul(3))
-                    .max(entry.compressed_size)
-                    .min(entry.size)
-                    .min(limit) as usize;
+                let initial = entry.compressed_size.saturating_mul(3).min(entry.size) as usize;
                 let mut inflated = Vec::with_capacity(initial);
                 let mut state = InflateState::new_boxed(DataFormat::Raw);
                 let mut in_pos = 0usize;

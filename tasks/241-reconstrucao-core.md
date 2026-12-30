@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Revisão contínua](../docs/research/reconstrucao/core_onda2.md#android-shared-e-platforms-em-paralelo) · Limpeza de recursos na criação de IOSurface, preparação de argumentos, reserva ZIP e caminhos de installd.
+
 [Core 98–105](../docs/research/reconstrucao/core_onda2.md#core-98-a-105-e-leitura-dos-pins) · Prova de custo do parser. Revisão de publicação e das validações em ambos os lados da troca de manifesto.
 
 [Core 85–97](../docs/research/reconstrucao/core_onda2.md#core-85-a-97-e-réplicas-de-pacotes) · Revisão de package_cache, platforms 16–29 de display e shared 65–67 de arquivos. Sem somar revisitas à cobertura única.

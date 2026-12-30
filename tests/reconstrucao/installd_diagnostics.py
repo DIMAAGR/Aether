@@ -38,6 +38,13 @@ impl Failure {
 """ + next(line for line in inode.splitlines() if line.startswith("const DELETED:")) + function(
         inode, "is_deleted_name") + r"""
 mod app_data {
+thread_local! { static FORMATS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+macro_rules! format {
+    ($($args:tt)*) => {{
+        FORMATS.set(FORMATS.get()+1);
+        std::format!($($args)*)
+    }};
+}
 use super::*;
 """ + owner[owner.index("pub(super) const STORAGE_DE"):owner.index("pub(super) struct AppData")] + (
         through_function(paths, "pub(in super::super) fn valid_package", "pub(super) fn subdirectories")
@@ -131,8 +138,19 @@ pub fn cleanup(){
     run("cleanup",7).unwrap();
     assert_eq!(calls(),["misc_ce/7/sdksandbox","!PRIVATE_OPEN","!PRIVATE_DELETE",
         "delete !PRIVATE_DELETE","!after","delete !after","misc_de/7/sdksandbox","user/7","user_de/7"]);
+    for (flags, paths) in [
+        (0,vec![]),
+        (STORAGE_CE,vec!["misc_ce/7/sdksandbox","user/7"]),
+        (STORAGE_DE,vec!["misc_de/7/sdksandbox","user_de/7"]),
+        (STORAGE_CE|STORAGE_DE,vec!["misc_ce/7/sdksandbox","misc_de/7/sdksandbox","user/7","user_de/7"]),
+    ] {
+        AppData{data:Directory("empty")}.cleanup_invalid_package_dirs(&None,7,flags).unwrap();
+        assert_eq!(calls(),paths);
+    }
+    FORMATS.set(0);
     assert!(run("listing",7).is_err());
     assert_eq!(calls(),["misc_ce/7/sdksandbox"]);
+    assert_eq!(FORMATS.get(),1);
 }
 }
 fn main(){
@@ -160,7 +178,7 @@ class InstalldDiagnostics(unittest.TestCase):
                             child = subprocess.run(args, cwd=directory, stderr=sink, stdout=subprocess.PIPE)
                     else:
                         child = subprocess.run(args, cwd=directory, capture_output=True)
-                    self.assertEqual(child.returncode, 0)
+                    self.assertEqual(child.returncode, 0, child.stderr)
                     self.assertEqual(child.stdout, b"")
                     if not broken:
                         self.assertEqual(child.stderr, lines)

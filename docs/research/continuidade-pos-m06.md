@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241 · [Rodada paralela](reconstrucao/core_onda2.md#android-shared-e-platforms-em-paralelo) sobre 5a7f3261. Core continua em 106. Preservar as filas por pasta até reconciliar também métodos novos e repetidos. Revalidar antes de agregar cobertura.
+
 AET-241/247 · [Core 98–105](reconstrucao/core_onda2.md#core-98-a-105-e-leitura-dos-pins) sobre 7f4b1b22. Seguir em 106, package_cache/records.rs. Android, platforms e shared em revisão contínua por pasta. Blocos servem para registrar progresso, sem encerrar a frente.
 
 AET-241/247 · [Core 85–97](reconstrucao/core_onda2.md#core-85-a-97-e-réplicas-de-pacotes) sobre 31ba87f8. Retomar em 98, product.rs. Platforms continua em display 30 e shared em arquivos 68. O build da biblioteca sem keystore voltou a passar.

@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+2026-12-30 · [AET-241](../research/reconstrucao/core_onda2.md#android-shared-e-platforms-em-paralelo). 62 native tests passed after the Android change, including 40 installd, 15 ZIP and 7 IOSurface hub tests. Seven focused pilots passed. The ZIP capacity comparison covered 1,470 admitted combinations.
+
 2026-12-30 · [AET-247](../research/reconstrucao/core_onda2.md#core-98-a-105-e-leitura-dos-pins). Four temporary allocations dropped to zero across four pin rows. 33 pilots and 15 native tests passed, one archived fixture ignored. The separate shared baseline passed 48 tests.
 
 2026-12-30 · [AET-247](../research/reconstrucao/core_onda2.md#core-85-a-97-e-réplicas-de-pacotes). The library check without default features passed after restoring the public APK size limit. 15 native tests passed, one archived case ignored. All 32 focused pilots passed.

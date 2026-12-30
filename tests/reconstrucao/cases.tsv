@@ -1704,3 +1704,6 @@ R247-INPUT4	lib	core::app::apk_input::reconstrucao::diagnostic_digest_checks_lim
 R247-ENV4	python	tests.reconstrucao.session_transfer.SessionTransfer.test_environment_name_cost	-
 R247-REPLICAS1	python	tests.reconstrucao.package_admission.PackageAdmission.test_package_replica_paths	-
 R247-PINS1	python	tests.reconstrucao.package_admission.PackageAdmission.test_pin_fields	-
+R241-SPAWN2	python	tests.reconstrucao.platforms_spawn.SpawnInputs.test_program_and_vectors	-
+R241-SURFACE2	python	tests.reconstrucao.platforms_surface.SurfaceCreation.test_partial_creation	-
+R241-ZIPCAP1	python	tests.reconstrucao.shared_zip_reservation.SharedZipReservation.test_initial_capacity	-

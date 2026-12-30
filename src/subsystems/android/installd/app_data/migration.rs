@@ -112,20 +112,21 @@ impl AppData<'_> {
     ) -> Result<(), Failure> {
         let user = check_user(user)?;
         check_volume(uuid)?;
-        let mut paths: Vec<String> = sandbox_paths(user, flags).collect();
-        if flags & STORAGE_CE != 0 {
-            paths.push(ce_path(user));
-        }
-        if flags & STORAGE_DE != 0 {
-            paths.push(de_path(user));
-        }
-        for path in paths {
+        let homes = [STORAGE_CE, STORAGE_DE]
+            .into_iter()
+            .filter(|flag| flags & flag != 0)
+            .map(|flag| {
+                if flag == STORAGE_CE {
+                    ce_path(user)
+                } else {
+                    de_path(user)
+                }
+            });
+        for path in sandbox_paths(user, flags).chain(homes) {
             let Ok(parent) = self.data.walk(&path) else {
                 continue;
             };
-            let entries = parent
-                .entries()
-                .map_err(|e| Failure::io(&e, path.clone()))?;
+            let entries = parent.entries().map_err(|e| Failure::io(&e, path))?;
             for (name, is_directory) in entries {
                 if !is_directory || (!is_deleted_name(name.as_bytes()) && valid_package(&name)) {
                     continue;
@@ -148,7 +149,11 @@ impl AppData<'_> {
     }
 
     /// Give each cache the group its quota is counted against.
-    pub(in super::super) fn fixup_app_data(&self, uuid: &Option<String>, flags: i32) -> Result<(), Failure> {
+    pub(in super::super) fn fixup_app_data(
+        &self,
+        uuid: &Option<String>,
+        flags: i32,
+    ) -> Result<(), Failure> {
         check_volume(uuid)?;
         // The only user of the session.
         for path in [ce_path(0), de_path(0)] {

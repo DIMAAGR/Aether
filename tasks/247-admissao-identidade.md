@@ -1,5 +1,7 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+[Limpeza de diretórios de installd](../docs/research/reconstrucao/core_onda2.md#android-shared-e-platforms-em-paralelo) · Quatro formatações caem para uma na falha inicial com CE e DE. Mantidos ordem e erro.
+
 [Pending::bind](../docs/research/reconstrucao/core_onda2.md#core-98-a-105-e-leitura-dos-pins) · Leitura limitada a cinco campos para validar aridade quatro. Sem alteração do arquivo de pins.
 
 Plano sobre 7f4b1b22 · Core 98–105. Medir as alocações temporárias de Pending::bind para as quatro linhas de package_cache.lock. Exigir equivalência de campos, rejeição de coluna ausente ou excedente, preservação de espaços ASCII e ausência de alocações no recorte de parsing. Manter a ordem de validação e publicação e o fingerprint de todo o restante do método.
