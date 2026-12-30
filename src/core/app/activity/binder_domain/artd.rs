@@ -1,4 +1,6 @@
 //! Only Binder's authorized activation channel can start a generation.
+use crate::core::constants::profile as profile_paths;
+use crate::core::constants::session as session_files;
 use crate::core::constants::environment as env_keys;
 use super::*;
 use crate::core::contracts::diagnostic_event::{ArtdPhase, ChildEvent};
@@ -124,14 +126,14 @@ impl Supervisor {
             .args(["__hosted", "linux-launch", "artd", "--no-trace"]);
         process::inherit_adapter_endpoint(&mut command, endpoint);
         command
-            .arg(root.join("target/store/sha256"))
+            .arg(root.join(profile_paths::SHA256_STORE))
             .arg(root.join(framework))
             .env_remove(env_keys::VERIFIED_FRAMEWORK_CACHE)
             .env_remove("AETHER_TEST_ARTD_VERIFY")
             .env(env_keys::TEST_SESSION_PROPERTIES, self.logs.join("session"))
             .env("AETHER_TEST_ARTD_DATA", self.store.join("data"))
             .env(env_keys::TEST_TETHERING_APEX, "1")
-            .env(env_keys::TEST_ROLE_APEX, self.logs.join("role-apex.tsv"));
+            .env(env_keys::TEST_ROLE_APEX, self.logs.join(session_files::ROLE_APEX));
         app_worker::confine(&mut command, &profile)?;
         command
             .stdin(Stdio::piped())

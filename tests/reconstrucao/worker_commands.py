@@ -57,5 +57,7 @@ fn main(){
 
     def test_store(self):
         """The Store root is opened, and an object is named in it, by one owner."""
-        self.assertEqual(owners(r'directory\([^;]*"target/store/sha256"'), [("package_cache/mod.rs", 1)])
+        profile = (ROOT / "src/core/constants/profile.rs").read_text()
+        self.assertIn('const SHA256_STORE: &str = "target/store/sha256";', profile)
+        self.assertEqual(owners(r'directory\([^;]*(?:"target/store/sha256"|profile_paths::SHA256_STORE)'), [("package_cache/mod.rs", 1)])
         self.assertEqual(owners(r"&(?:digest|pin|hash)\[\.\.2\]\)"), [("package_cache/mod.rs", 1), ("system_profile/mod.rs", 1)])

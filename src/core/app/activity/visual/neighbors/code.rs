@@ -1,4 +1,5 @@
 //! The worker uses this endpoint only for code visible to its session.
+use crate::core::constants::units::KIB;
 use crate::core::constants::android::apk::BASE_APK;
 use super::*;
 
@@ -10,7 +11,7 @@ impl CodeServer {
         let shared = Arc::clone(&self.0);
         std::thread::Builder::new()
             .name("neighbor-code".into())
-            .stack_size(256 * 1024)
+            .stack_size(256 * KIB as usize)
             .spawn(move || {
                 let mut len_buf = [0u8; 2];
                 let mut path_buf = vec![0u8; 512];

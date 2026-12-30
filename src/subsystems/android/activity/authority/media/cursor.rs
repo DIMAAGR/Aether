@@ -1,3 +1,4 @@
+use crate::core::constants::android::intent as intent_keys;
 use super::*;
 
 // The original MediaStore fixture resolves this node through cursor::.
@@ -112,7 +113,7 @@ impl Media {
                 Some(uri) => bundle::Reply::Uri(uri),
                 None => bundle::Reply::String(None),
             };
-            bundle::write(&mut reply, vec![("android.intent.extra.STREAM", stream)]);
+            bundle::write(&mut reply, vec![(intent_keys::EXTRA_STREAM, stream)]);
             return Ok(Parcel::new(reply.bytes, Vec::new()));
         }
         let uri = read_uri(&mut request)?;

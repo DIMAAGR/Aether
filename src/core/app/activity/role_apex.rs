@@ -1,6 +1,9 @@
 //! Fixed role APEX profile. The laboratory checks the protobuf exports and
 //! signing identities before freezing the input hashes in role_apex.lock.
 //! Any change, including revocation, requires repeating that verification.
+use crate::core::constants::units::MIB;
+use crate::core::constants::profile as profile_paths;
+use crate::core::constants::session as session_files;
 use super::*;
 use app_snapshot::source;
 use private_files as files;
@@ -22,7 +25,7 @@ fn pinned(root: &File, path: &str, expected: &str) -> io::Result<()> {
 fn verified_inventory(dir: &File, hash: &str) -> io::Result<Vec<u8>> {
     let mut list = Vec::new();
     source(dir, "/entries.tsv")?
-        .take(1024 * 1024 + 1)
+        .take(MIB + 1)
         .read_to_end(&mut list)?;
     if sha256_hex(&list) != hash {
         return Err(BAD.into());
@@ -43,7 +46,7 @@ pub(super) fn documents(base: &Path, directory: &str) -> io::Result<Vec<String>>
 /// its sysconfig document first. Only the inventory walk is shared.
 pub(super) fn library_documents(base: &Path) -> io::Result<impl Iterator<Item = String>> {
     Ok(
-        document_groups(base, ["/etc/permissions/", "/etc/sysconfig/"])?
+        document_groups(base, [profile_paths::PERMISSIONS_DIR, "/etc/sysconfig/"])?
             .into_iter()
             .flatten(),
     )
@@ -278,7 +281,7 @@ pub(super) fn stage(logs: &Path) -> io::Result<app_snapshot::Projection> {
     let apex = files::open_directory(&session, b"apex")?;
     let (tsv, xml) = inventory();
     let mut text = String::new();
-    source(&session, "/manifest.txt")?.read_to_string(&mut text)?;
+    source(&session, session_files::MANIFEST_PATH)?.read_to_string(&mut text)?;
     let mut kept = String::new();
     let mut old = String::new();
     let mut listed = false;
@@ -291,7 +294,7 @@ pub(super) fn stage(logs: &Path) -> io::Result<app_snapshot::Projection> {
             listed = true;
             writeln!(kept, "file {path} {}", sha256_hex(xml.as_bytes())).unwrap();
         } else if path
-            .strip_prefix("/apex/")
+            .strip_prefix(profile_paths::APEX_PREFIX)
             .and_then(|p| p.split('/').next())
             .is_some_and(|name| MODULES.contains(&name))
         {
@@ -345,10 +348,10 @@ pub(super) fn stage(logs: &Path) -> io::Result<app_snapshot::Projection> {
     }
     check()?;
     replace(&apex, b"apex-info-list.xml", &xml)?;
-    replace(&session, b"manifest.txt", &kept)?;
+    replace(&session, session_files::MANIFEST_NAME.as_bytes(), &kept)?;
     write_new(&parent, b"replaced-base-apex.txt", &old)?;
-    write_new(&parent, b"role-apex.tsv", &roles)?;
-    write_new(&parent, b"projected-apex.tsv", &tsv)?;
+    write_new(&parent, session_files::ROLE_APEX.as_bytes(), &roles)?;
+    write_new(&parent, session_files::PROJECTED_APEX.as_bytes(), &tsv)?;
     app_snapshot::Projection::freeze(&kept)
 }
 

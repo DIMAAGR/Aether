@@ -1,3 +1,4 @@
+use crate::core::constants::android::permission as permission_names;
 use super::*;
 
 impl App for HostService {
@@ -219,11 +220,11 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             // AlarmManager's changes start at S and, for USE_EXACT_ALARM, T.
             let exact = facades::ExactAlarms {
                 restricted: target >= 31,
-                granted: target >= 33 && holds("android.permission.USE_EXACT_ALARM"),
+                granted: target >= 33 && holds(permission_names::USE_EXACT_ALARM),
             };
-            let wake_lock = holds("android.permission.WAKE_LOCK");
+            let wake_lock = holds(permission_names::WAKE_LOCK);
             // Nobody needed the permission before Q.
-            let full_screen = target < 29 || holds("android.permission.USE_FULL_SCREEN_INTENT");
+            let full_screen = target < 29 || holds(permission_names::USE_FULL_SCREEN_INTENT);
             self.facades = Some(
                 Facades::new(self.app, config.density_dpi(), profile)
                     .with_grants(exact, wake_lock)
@@ -236,9 +237,9 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                         self.start.permissions.battery_optimization(uid) == Some(true),
                     )
                     .with_network(facades::NetworkGrants {
-                        access: holds("android.permission.ACCESS_NETWORK_STATE"),
-                        change: holds("android.permission.CHANGE_NETWORK_STATE"),
-                        internet: holds("android.permission.INTERNET"),
+                        access: holds(permission_names::ACCESS_NETWORK_STATE),
+                        change: holds(permission_names::CHANGE_NETWORK_STATE),
+                        internet: holds(permission_names::INTERNET),
                     }),
             );
         }

@@ -1,5 +1,6 @@
 //! r1 `Configuration`, `WindowConfiguration` and `CompatibilityInfo`, as
 //! their `writeToParcel` lay them out.
+use crate::core::constants::android::permission as permission_names;
 use crate::subsystems::android::binder::wire::{Reader, Writer};
 use std::io::{self, ErrorKind};
 
@@ -187,7 +188,7 @@ impl GrammaticalGender {
         }
         if system_terms_enabled
             && permissions.check(
-                Some("android.permission.READ_SYSTEM_GRAMMATICAL_GENDER"),
+                Some(permission_names::READ_SYSTEM_GRAMMATICAL_GENDER),
                 uid,
                 0,
                 uid,

@@ -1,5 +1,6 @@
 //! Read and allocate the reviewed system image for a fresh scan. The
 //! caller owns publication and decides when to supply split permissions.
+use crate::core::constants::profile as profile_paths;
 use crate::core::constants::android::apk::{ARM64_ABI, FRAMEWORK_RES_APK};
 use crate::core::constants::android::identity::{SHELL_UID, SYSTEM_UID};
 use crate::core::constants::android::identity::{
@@ -72,9 +73,9 @@ fn image_entry<'a>(apk: &'a ImageApk, platform: Option<&[u8]>) -> io::Result<Sca
     } else {
         let (dir, _) = path.rsplit_once('/').ok_or(bad)?;
         let partition = dir
-            .strip_prefix("/system/")
+            .strip_prefix(profile_paths::SYSTEM_PREFIX)
             .or_else(|| dir.strip_prefix("/product/"))
-            .or_else(|| dir.strip_prefix("/apex/")?.split_once('/').map(|(_, p)| p))
+            .or_else(|| dir.strip_prefix(profile_paths::APEX_PREFIX)?.split_once('/').map(|(_, p)| p))
             .ok_or(bad)?;
         let (kind, leaf) = partition.split_once('/').ok_or(bad)?;
         if !matches!(kind, "app" | "priv-app") || leaf.contains('/') {

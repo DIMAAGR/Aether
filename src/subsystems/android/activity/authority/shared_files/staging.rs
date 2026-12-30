@@ -1,3 +1,4 @@
+use crate::core::constants::android::apk as apk_entries;
 use super::*;
 
 impl Folder {
@@ -77,7 +78,7 @@ impl Folder {
                 "staged content is not a valid APK archive",
             ));
         }
-        self.add("package.apk", file, limit)
+        self.add(apk_entries::STAGED_APK, file, limit)
     }
 
     pub(in super::super) fn path(&self) -> &Path {

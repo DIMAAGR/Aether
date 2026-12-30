@@ -1,5 +1,7 @@
 //! Configure adapter observation and publish session evidence after collection.
 //! Drop the command before admission so the parent keeps no remote endpoints.
+use crate::core::constants::logs as log_files;
+use crate::core::constants::session as session_files;
 use super::*;
 use crate::core::services::concurrency::ObservedChild;
 
@@ -65,7 +67,7 @@ pub(super) fn collect(
             Phase::Preview(_, Some(launch)) => regime.visual_manifest(launch.entry.app),
             _ => regime.manifest(),
         };
-        fs::write(session_logs.join("regime.json"), manifest)
+        fs::write(session_logs.join(log_files::REGIME), manifest)
     } else {
         Ok(())
     };
@@ -80,9 +82,9 @@ pub(super) fn collect(
     let terminal = if hosted
         && logging == LaunchLogs::Full
         && !(collected && authorized.is_ok() && published.is_ok())
-        && session_logs.join("activation.jsonl").is_file()
+        && session_logs.join(log_files::ACTIVATION).is_file()
     {
-        binder_domain::child_sample::mark(session_logs, "session.core.collected")
+        binder_domain::child_sample::mark(session_logs, session_files::CORE_COLLECTED)
     } else {
         Ok(())
     };
@@ -100,7 +102,7 @@ pub(super) fn collect(
             && collected
         {
             diagnostics::check_managed(session_logs)?;
-            r.collect(session_logs, "authority.stdout")?;
+            r.collect(session_logs, log_files::AUTHORITY_STDOUT)?;
         }
         Ok(())
     });

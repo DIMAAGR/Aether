@@ -1,6 +1,7 @@
 //! The part of `/data` that init and vold prepare before installd starts, for
 //! the only user of the session. Owner, mode and label as the pinned reference
 //! lists them.
+use crate::core::constants::android::storage as storage_paths;
 use super::storage::Directory;
 use crate::subsystems::android::inode::Identity;
 use std::io;
@@ -27,7 +28,7 @@ const APP: Row = ("app", SYSTEM, SYSTEM, 0o771, "u:object_r:apk_data_file:s0");
 const DIRECTORIES: [Row; 21] = [
     ("data", SYSTEM, SYSTEM, 0o771, USER_DATA),
     ("user_de", SYSTEM, SYSTEM, 0o511, USER_PARENT),
-    ("user_de/0", SYSTEM, SYSTEM, 0o771, USER_DATA),
+    (storage_paths::USER_DE, SYSTEM, SYSTEM, 0o771, USER_DATA),
     ("system", SYSTEM, SYSTEM, 0o775, SYSTEM_DATA),
     ("system/users", SYSTEM, SYSTEM, 0o775, SYSTEM_DATA),
     ("system/users/0", SYSTEM, SYSTEM, 0o700, SYSTEM_DATA),
@@ -38,14 +39,14 @@ const DIRECTORIES: [Row; 21] = [
     ("misc", SYSTEM, MISC, 0o1771, SYSTEM_DATA),
     ("misc/profiles", SYSTEM, SYSTEM, 0o771, SYSTEM_DATA),
     ("misc/profiles/cur", SYSTEM, SYSTEM, 0o771, PROFILE_ROOT),
-    ("misc/profiles/cur/0", SYSTEM, SYSTEM, 0o771, PROFILE_USER),
-    ("misc/profiles/ref", SYSTEM, SYSTEM, 0o771, PROFILE_DATA),
+    (storage_paths::CURRENT_PROFILES, SYSTEM, SYSTEM, 0o771, PROFILE_USER),
+    (storage_paths::REFERENCE_PROFILES, SYSTEM, SYSTEM, 0o771, PROFILE_DATA),
     ("misc_ce", SYSTEM, MISC, 0o551, USER_PARENT),
     ("misc_ce/0", SYSTEM, MISC, 0o1771, SYSTEM_DATA),
-    ("misc_ce/0/sdksandbox", SYSTEM, SYSTEM, 0o771, SANDBOX),
+    (storage_paths::CE_SDK_SANDBOX, SYSTEM, SYSTEM, 0o771, SANDBOX),
     ("misc_de", SYSTEM, MISC, 0o551, USER_PARENT),
     ("misc_de/0", SYSTEM, MISC, 0o1771, SYSTEM_DATA),
-    ("misc_de/0/sdksandbox", SYSTEM, SYSTEM, 0o771, SANDBOX),
+    (storage_paths::DE_SDK_SANDBOX, SYSTEM, SYSTEM, 0o771, SANDBOX),
 ];
 
 // Android 15 r1 init.rc, FsCrypt.cpp and vold_prepare_subdirs.cpp.
@@ -60,7 +61,7 @@ const CE: [Row; 14] = [
     ("media/0", 1023, 1023, 0o2770, "u:object_r:media_rw_data_file:s0"),
     ("misc_ce/0/vold", 0, 0, 0o700, "u:object_r:vold_data_file:s0"),
     ("misc_ce/0/storaged", 0, 0, 0o700, "u:object_r:storaged_data_file:s0"),
-    ("misc_ce/0/rollback", 0, 0, 0o700, "u:object_r:rollback_data_file:s0"),
+    (storage_paths::CE_ROLLBACK, 0, 0, 0o700, "u:object_r:rollback_data_file:s0"),
     ("misc_ce/0/apexrollback", 0, 0, 0o700, "u:object_r:apex_rollback_data_file:s0"),
     ("misc_ce/0/apexdata", 0, 0, 0o711, "u:object_r:apex_module_data_file:s0"),
     ("misc_ce/0/apexdata/com.android.permission", 0, SYSTEM, 0o771, "u:object_r:apex_system_server_data_file:s0"),

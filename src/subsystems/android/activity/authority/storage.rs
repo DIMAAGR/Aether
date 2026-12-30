@@ -1,5 +1,6 @@
 //! r1 StorageManagerService for the visual session: the one primary volume.
 //! The entry describes the volume and never authorizes a filesystem path.
+use crate::core::constants::android::storage as storage_paths;
 use super::*;
 use crate::platforms::private_files;
 
@@ -154,7 +155,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 for _ in 0..3 {
                     reply.string8(None);
                 }
-                reply.string8(Some("/data")).string8(None);
+                reply.string8(Some(storage_paths::DATA_DIR)).string8(None);
                 reply
                     .i32(1)
                     .string8(Some("emulated;0"))

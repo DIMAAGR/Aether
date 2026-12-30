@@ -1,4 +1,5 @@
 //! Display settings and the receipt returned to the opening owner.
+use crate::core::constants::android::window::MAX_BUFFER_EDGE;
 use super::*;
 
 #[cfg(any(feature = "keystore", test))]
@@ -55,8 +56,8 @@ impl DisplayConfiguration {
         self.density_dpi
     }
     pub fn new(width: u32, height: u32, density_dpi: u32) -> io::Result<Self> {
-        if !(1..=16384).contains(&width)
-            || !(1..=16384).contains(&height)
+        if !(1..=MAX_BUFFER_EDGE as u32).contains(&width)
+            || !(1..=MAX_BUFFER_EDGE as u32).contains(&height)
             || !(1..=1280).contains(&density_dpi)
         {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -69,5 +70,22 @@ impl DisplayConfiguration {
             initial_task: None,
             desktop_scale: 0,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DisplayConfiguration;
+
+    #[test]
+    fn accepts_only_buffer_edges_in_the_admitted_range() {
+        for edge in [1, 16_384] {
+            assert!(DisplayConfiguration::new(edge, 1, 160).is_ok());
+            assert!(DisplayConfiguration::new(1, edge, 160).is_ok());
+        }
+        for edge in [0, 16_385, u32::MAX] {
+            assert!(DisplayConfiguration::new(edge, 1, 160).is_err());
+            assert!(DisplayConfiguration::new(1, edge, 160).is_err());
+        }
     }
 }

@@ -1,4 +1,5 @@
 //! Read and commit the verified settings replicas while the lease is held.
+use crate::core::constants::android::storage as storage_paths;
 use super::*;
 
 /// The bytes that `packages.xml` and its reserve copy agree on.
@@ -73,12 +74,12 @@ pub(in super::super) fn publish_checked(
         &[
             (
                 PACKAGES,
-                b"/data/system/packages.xml.reservecopy",
+                storage_paths::PACKAGE_RESERVE.as_bytes(),
                 &files.packages,
             ),
             (
                 RESTRICTIONS,
-                b"/data/system/users/0/package-restrictions.xml.reservecopy",
+                storage_paths::RESTRICTIONS_RESERVE.as_bytes(),
                 &files.restrictions,
             ),
         ],
@@ -210,8 +211,8 @@ pub(super) fn commit_component_use(
     }
     store.replace_replicas(
         RESTRICTIONS,
-        b"/data/system/users/0/package-restrictions.xml.reservecopy",
-        b"/data/system/users/0/package-restrictions-backup.xml",
+        storage_paths::RESTRICTIONS_RESERVE.as_bytes(),
+        storage_paths::RESTRICTIONS_BACKUP.as_bytes(),
         0o660,
         &updated,
     )

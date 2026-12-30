@@ -1,4 +1,5 @@
 //! Observe the selected window process until the producer and its receipts settle.
+use crate::core::constants::logs as log_files;
 use super::*;
 
 pub(super) use super::super::Spawned as ViewProc;
@@ -179,8 +180,8 @@ impl WindowSide<'_> {
             // Only posix_spawn carries the port of the shared pictures.
             Some(port) => {
                 cmd.env("AETHER_IOSURFACE", "1");
-                let output = log(self.logs, "preview.stdout")?;
-                let errors = log(self.logs, "preview.stderr")?;
+                let output = log(self.logs, log_files::PREVIEW_STDOUT)?;
+                let errors = log(self.logs, log_files::PREVIEW_STDERR)?;
                 let mut fds = vec![self.frames.as_raw_fd(), self.actions.as_raw_fd()];
                 fds.extend(self.pages.as_ref().map(|pages| pages.as_raw_fd()));
                 fds.extend(chosen.as_ref().map(|chosen| chosen.as_raw_fd()));

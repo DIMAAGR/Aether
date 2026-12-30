@@ -7,7 +7,7 @@ use files::Held;
 use std::io::ErrorKind;
 
 const PLACE: &[u8] = b"Environments";
-const REMOVING: &str = ".remove-";
+use crate::core::constants::session::REMOVE_PREFIX as REMOVING;
 /// A directory exists for an instant before its owner locks it.
 const SETTLING: std::time::Duration = std::time::Duration::from_secs(5);
 

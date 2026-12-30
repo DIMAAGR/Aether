@@ -1,5 +1,6 @@
 //! Each worker receives one private Binder client and only its named grants.
 //! No process identifiers or executable paths are accepted from the adapter.
+use crate::core::constants::session as session_files;
 use crate::core::constants::environment as env_keys;
 use super::*;
 use crate::core::contracts::diagnostic_event::ChildEvent;
@@ -81,10 +82,10 @@ impl Service {
                         env_keys::TEST_PROJECTED_APEX,
                         crate::platforms::runtime::root().join(archive),
                     )
-                    .env(env_keys::TEST_ROLE_APEX, logs.join("role-apex.tsv"))
+                    .env(env_keys::TEST_ROLE_APEX, logs.join(session_files::ROLE_APEX))
                     .env(
                         "AETHER_TEST_APEX_INVENTORY",
-                        logs.join("projected-apex.tsv"),
+                        logs.join(session_files::PROJECTED_APEX),
                     )
                     .env(env_keys::TEST_TETHERING_APEX, "1");
             }

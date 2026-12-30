@@ -1,6 +1,7 @@
 //! Per-worker property snapshots. Only the two readiness areas are copied
 //! from the running session into the independent shell projection.
 
+use crate::core::constants::session as session_files;
 use crate::core::constants::units::KIB;
 
 use super::*;
@@ -54,7 +55,7 @@ pub(super) fn set_time_zone(logs: &Path) -> io::Result<()> {
     let area = read_area(&dir, ZONE.as_bytes())?;
     let area = crate::android::properties::with_property(&area, "persist.sys.timezone", &zone)?;
     let mut manifest = String::new();
-    app_snapshot::source(&root, "/manifest.txt")?.read_to_string(&mut manifest)?;
+    app_snapshot::source(&root, session_files::MANIFEST_PATH)?.read_to_string(&mut manifest)?;
     let prefix = format!("file /dev/__properties__/{ZONE} ");
     // Remember the insertion boundary in LF-normalized bytes. Hash only
     // after proving there is exactly one row for the property area.
@@ -75,7 +76,7 @@ pub(super) fn set_time_zone(logs: &Path) -> io::Result<()> {
     rows.insert_str(position, &format!("{prefix}{} 0 0\n", sha256_hex(&area)));
     rows.push_str(ALIAS);
     private_files::publish(&dir, ZONE.as_bytes(), &area, true)?;
-    private_files::publish(&root, b"manifest.txt", rows.as_bytes(), true)?;
+    private_files::publish(&root, session_files::MANIFEST_NAME.as_bytes(), rows.as_bytes(), true)?;
     Ok(())
 }
 
@@ -144,7 +145,11 @@ pub(super) fn create(logs: &Path, role: Role) -> io::Result<()> {
         let entry = format!("u:object_r:{context}:s0");
         private_files::open(&target, entry.as_bytes(), false, true, true)?.write_all(&data)?;
         if entry.as_bytes() != READY {
-            let mut manifest = private_files::open_for_append(&snapshot, b"manifest.txt", false)?;
+            let mut manifest = private_files::open_for_append(
+                &snapshot,
+                session_files::MANIFEST_NAME.as_bytes(),
+                false,
+            )?;
             writeln!(manifest, "file /dev/__properties__/{entry} {digest} 0 0")?;
         }
     }

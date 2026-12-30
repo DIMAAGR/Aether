@@ -1,6 +1,7 @@
 //! Aether Traces for the IHealth notification gate. The session owner
 //! grants one append-only output at worker startup. The reader has no route
 //! back into IHealth and no way to register a callback through this journal.
+use crate::core::constants::logs as log_files;
 use super::*;
 use crate::android::health::{self, Observation};
 
@@ -8,7 +9,7 @@ use crate::android::health::{self, Observation};
 /// the worker never resolves a path supplied by a caller or by an APK.
 pub(super) fn destination(logs: &Path) -> io::Result<File> {
     let directory = private_files::open_search_root(logs)?;
-    let file = private_files::open_for_append(&directory, b"activation.jsonl", false)?;
+    let file = private_files::open_for_append(&directory, log_files::ACTIVATION.as_bytes(), false)?;
     let metadata = file.metadata()?;
     if !metadata.is_file()
         || metadata.nlink() != 1

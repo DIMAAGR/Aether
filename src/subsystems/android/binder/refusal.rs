@@ -14,6 +14,11 @@ pub(crate) fn note(line: fmt::Arguments<'_>) {
     let _ = std::io::stderr().write_all(line.as_bytes());
 }
 
+/// Write a complete static diagnostic, including its newline, without formatting.
+pub(crate) fn note_static(line: &'static [u8]) {
+    let _ = std::io::stderr().write_all(line);
+}
+
 /// Answer with a standard exception that names the interface, after discarding
 /// the success header and any partial value. The service words its own line.
 pub(crate) fn reject(

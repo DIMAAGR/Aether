@@ -218,6 +218,8 @@ class ManagedDrain(unittest.TestCase):
             events = f'#[path="{contract}"] mod diagnostic_event;\nuse diagnostic_event::ChildEvent;\n'
             keys = ROOT / "src/core/constants/environment/session.rs"
             events += f'#[path="{keys}"] mod env_keys;\n'
+            logs = ROOT / "src/core/constants/logs.rs"
+            events += f'#[path="{logs}"] mod log_files;\n'
             probe.write_text(COMMON + events + template.replace("/* BODY */", body))
             binary = root / "probe"
             subprocess.run(["rustc", "--edition=2024", probe, "-o", binary], check=True)

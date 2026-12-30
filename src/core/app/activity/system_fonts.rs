@@ -3,6 +3,8 @@
 //! FontManagerService serializes the map and `bindApplication` hands it to the app, which then
 //! opens a font file only when it draws with it. QuickCore has no FontManagerService, so it
 //! hands out the map the original service made from the same pinned fonts (AET-043).
+use crate::core::constants::android::memory::SHM_ALIGNMENT;
+use crate::core::constants::profile as profile_paths;
 use crate::{platforms::memory::file, shared::algorithms::digest::sha256_hex};
 use std::{
     fs::File,
@@ -17,7 +19,7 @@ const SIZE: u64 = 554_962;
 
 /// A read-only memory object with the map, and its exact size.
 pub(super) fn map() -> io::Result<(Arc<File>, u64)> {
-    let store = crate::platforms::runtime::root().join("target/store/sha256");
+    let store = crate::platforms::runtime::root().join(profile_paths::SHA256_STORE);
     let path = store.join(&DIGEST[..2]).join(DIGEST);
     share(&path, DIGEST, SIZE)
         .map_err(|error| io::Error::new(error.kind(), format!("system font map: {error}")))
@@ -38,7 +40,7 @@ fn share(path: &Path, digest: &str, size: u64) -> io::Result<(Arc<File>, u64)> {
     if bytes.len() as u64 != size || sha256_hex(&bytes) != digest {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let length = size.next_multiple_of(16384);
+    let length = size.next_multiple_of(SHM_ALIGNMENT);
     let (writer, reader) = file::shared_memory(length, true)?;
     let mut view = file::Pixels::canvas(&writer, length)?;
     for (word, chunk) in view.pixels().iter_mut().zip(bytes.chunks(4)) {

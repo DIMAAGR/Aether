@@ -62,7 +62,8 @@ fn check_attrs(tag: &'static str, attributes: &[Attribute], allowed: &[AndroidAt
         let known = allowed.iter().any(|attr| match attribute.resource_id {
             Some(id) => id == attr.id,
             None => {
-                attribute.namespace.as_deref() == Some("http://schemas.android.com/apk/res/android")
+                attribute.namespace.as_deref()
+                    == Some(crate::core::constants::android::resources::ANDROID_NS)
                     && attribute.name == attr.name
             }
         });

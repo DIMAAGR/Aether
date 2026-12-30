@@ -1,4 +1,5 @@
 //! Observe routes only for jobs and subscriptions, retaining one watch per messenger.
+use crate::core::constants::android::permission as permission_names;
 use super::*;
 
 impl Networks {
@@ -180,7 +181,7 @@ impl Networks {
             return Ok(());
         }
         if !self.grants.access {
-            return Err(denied("android.permission.ACCESS_NETWORK_STATE"));
+            return Err(denied(permission_names::ACCESS_NETWORK_STATE));
         }
         // The legacy type, or the network, that is asked for.
         let mut asked = None;
@@ -269,7 +270,7 @@ impl Networks {
         const REQUEST: i32 = 3;
         let listening = call.code == LISTEN_FOR_NETWORK;
         if !listening && r.i32().map_err(malformed)? != INVALID_UID {
-            return Err(denied("android.permission.NETWORK_SETTINGS"));
+            return Err(denied(permission_names::NETWORK_SETTINGS));
         }
         let asked = match r.i32().map_err(malformed)? {
             0 => None,
@@ -315,10 +316,10 @@ impl Networks {
             }
             (REQUEST, Some(asked)) if self.grants.change => (asked, "REQUEST"),
             (1 | TRACK_DEFAULT, _) if !self.grants.access => {
-                return Err(denied("android.permission.ACCESS_NETWORK_STATE"));
+                return Err(denied(permission_names::ACCESS_NETWORK_STATE));
             }
             (REQUEST, _) if !self.grants.change => {
-                return Err(denied("android.permission.CHANGE_NETWORK_STATE"));
+                return Err(denied(permission_names::CHANGE_NETWORK_STATE));
             }
             _ => return Err(unanswered("network request type")),
         };

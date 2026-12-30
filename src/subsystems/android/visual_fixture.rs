@@ -2,6 +2,7 @@
 //! audit, the Input panel and the TextClassifier omission. Their identity,
 //! digest, signer and zygote tag are rows of the admission registry
 //! (`admission::AdmittedApp`), like any admitted app.
+use crate::core::constants::android::probe as probe_ids;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum VisualFixture {
     Hello,
@@ -26,12 +27,12 @@ impl VisualFixture {
 
     pub fn package(self) -> &'static str {
         match self {
-            Self::Hello => "dev.aether.probes.hello",
-            Self::Counter => "dev.aether.probes.counter",
-            Self::Input => "dev.aether.probes.input",
-            Self::Layout => "dev.aether.probes.layout",
-            Self::Isolation => "dev.aether.probes.isolation",
-            Self::Media => "dev.aether.probes.media",
+            Self::Hello => probe_ids::HELLO,
+            Self::Counter => probe_ids::COUNTER,
+            Self::Input => probe_ids::INPUT,
+            Self::Layout => probe_ids::LAYOUT,
+            Self::Isolation => probe_ids::ISOLATION,
+            Self::Media => probe_ids::MEDIA,
         }
     }
 

@@ -1,4 +1,5 @@
 //! Confinement and command projection precede transfer to a worker owner.
+use crate::core::constants::session as session_files;
 use crate::core::constants::android::apk::BASE_APK;
 use crate::core::constants::environment as env_keys;
 use super::*;
@@ -149,7 +150,7 @@ impl WorkerSpec<'_> {
                 env_keys::TEST_WINDOW_MANAGER_PROFILE,
                 option("--window-manager-profile ")?,
             )
-            .env(env_keys::TEST_ROLE_APEX, logs.join("role-apex.tsv"))
+            .env(env_keys::TEST_ROLE_APEX, logs.join(session_files::ROLE_APEX))
             .env(env_keys::TEST_TETHERING_APEX, "1")
             .env(
                 "AETHER_TEST_PROBE_DEVICE_DATA",

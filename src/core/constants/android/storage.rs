@@ -1,3 +1,26 @@
 pub(crate) const EMULATED_ROOT: &str = "/storage/emulated/0";
 pub(crate) const SYSTEM_DATA: &str = "u:object_r:system_data_file:s0";
 pub(crate) const PROFILE_DATA: &str = "u:object_r:user_profile_data_file:s0";
+
+#[cfg(feature = "keystore")]
+pub(crate) const APP_DIR_PREFIX: &str = "/data/app/";
+pub(crate) const CE_ROLLBACK: &str = "misc_ce/0/rollback";
+pub(crate) const CE_SDK_SANDBOX: &str = "misc_ce/0/sdksandbox";
+pub(crate) const CURRENT_PROFILES: &str = "misc/profiles/cur/0";
+pub(crate) const DE_SDK_SANDBOX: &str = "misc_de/0/sdksandbox";
+#[cfg(feature = "keystore")]
+pub(crate) const PACKAGE_RESERVE: &str = "/data/system/packages.xml.reservecopy";
+pub(crate) const REFERENCE_PROFILES: &str = "misc/profiles/ref";
+#[cfg(feature = "keystore")]
+pub(crate) const RESTRICTIONS_BACKUP: &str = "/data/system/users/0/package-restrictions-backup.xml";
+#[cfg(feature = "keystore")]
+pub(crate) const RESTRICTIONS_RESERVE: &str =
+    "/data/system/users/0/package-restrictions.xml.reservecopy";
+#[cfg(feature = "keystore")]
+pub(crate) const SECURE_SETTINGS: &str = "settings_secure.xml";
+pub(crate) const SYSTEM_DATA_DIR: &str = "/data/system";
+#[cfg(feature = "keystore")]
+pub(crate) const SYSTEM_SETTINGS: &str = "settings_system.xml";
+pub(crate) const USER_DE: &str = "user_de/0";
+pub(crate) const DATA_DIR: &str = "/data";
+pub(crate) const ACCOUNTS_INDEX: &str = "index.tsv";

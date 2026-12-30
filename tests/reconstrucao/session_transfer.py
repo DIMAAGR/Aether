@@ -23,12 +23,12 @@ def run(case, *, scenarios=None):
             (cwd / "session" / (unit + ".rs")).write_text(text)
         (cwd / "session/assets.rs").write_text(ASSETS)
         (cwd / "profile").write_bytes(BASE.with_suffix(".args").read_bytes())
-        keys = ROOT / "src/core/constants/environment/mod.rs"
+        keys = ROOT / "src/core/constants/mod.rs"
         services = services_source().replace("pub(in crate::core)", "pub(crate)")
-        services += f'pub mod constants {{ #[path="{keys}"] pub mod environment; }} }}\n'
+        services += f'#[path="{keys}"] pub mod constants; }}\n'
         (cwd / "main.rs").write_text(PEERS + services + case)
         subprocess.run(["rustc", "--edition=2024", "--cfg", 'feature="telemetry"',
-                        "--cfg", 'feature="counter-audit"', "main.rs"], cwd=cwd, check=True)
+                        "--cfg", 'feature="counter-audit"', "--cfg", 'feature="keystore"', "main.rs"], cwd=cwd, check=True)
         env = {
             "AETHER_TEST_POISON": "no", "AETHER_LAB_MOCK": "no",
             "AETHER_APP_SCRIPT": "/synthetic", "AETHER_BINDER_COUNT": "1",

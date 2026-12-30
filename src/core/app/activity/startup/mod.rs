@@ -73,7 +73,7 @@ impl Record {
         let pid = self.process.get().ok_or_else(invalid)?.2;
         // Both writers have retired. The managed preview inherits the host
         // umask, so requiring the direct broker's exact 0600 would reject it.
-        const PREVIEW: &str = "preview.stdout";
+        use crate::core::constants::logs::PREVIEW_STDOUT as PREVIEW;
         let dir = package_cache::directory(logs)?;
         let owner = dir.metadata()?;
         let read = |name: &str| -> io::Result<(String, fs::Metadata)> {

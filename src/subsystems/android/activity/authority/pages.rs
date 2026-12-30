@@ -1,5 +1,6 @@
 //! The WebView of the app: which package it is, and the way to its pages
 //! (AET-226). `WebViewUpdateServiceImpl` and the messages of `android::web`.
+use crate::core::constants::android::permission as permission_names;
 use super::*;
 use crate::android::{
     facades::WEB_UPDATE_NODE,
@@ -139,7 +140,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         if !request.is_empty() {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let internet = (self.start).holds("android.permission.INTERNET", self.start.uid);
+        let internet = (self.start).holds(permission_names::INTERNET, self.start.uid);
         let pages = (self.start.pages.as_mut()).ok_or(io::ErrorKind::NotConnected)?;
         self.app.watch(app)?;
         pages.attach(app, internet).inspect_err(|_| {

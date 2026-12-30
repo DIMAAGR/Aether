@@ -1,5 +1,6 @@
 //! Binder channels of an installed visual opening. Preparing a socket
 //! transfers no permission to start a process or publish a service.
+use crate::core::constants::logs as log_files;
 use super::*;
 use crate::android::activity::authority::FinishRequest;
 use crate::android::{
@@ -86,10 +87,10 @@ fn run(
     let logs = session.logs;
     let projection = stage(logs, session.trace)?;
     if session.trace {
-        log(logs, "activation.jsonl")?;
+        log(logs, log_files::ACTIVATION)?;
         stages::attach(log(logs, "stages.jsonl")?)?;
     }
-    log(logs, "regime.json")?.write_all(
+    log(logs, log_files::REGIME)?.write_all(
         Regime::QuickCore
             .manifest_with_offers(&profile.offers().map(|(name, _)| name).collect::<Vec<_>>())
             .as_bytes(),

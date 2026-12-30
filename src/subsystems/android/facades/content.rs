@@ -2,6 +2,7 @@
 //! DeviceConfig multiplexes listeners in-process. The sole provider cannot
 //! change beneath this session, so only Binder lifetime needs to be retained.
 //! The media and the providers of the apps do change, and their observers hear.
+use crate::core::constants::android::content as content_types;
 use super::*;
 
 /// The system or secure table of the settings provider, or one key of it. That provider is
@@ -125,7 +126,7 @@ pub(crate) fn named(call: &Call<'_>) -> io::Result<Vec<String>> {
 }
 
 fn authority(uri: &str) -> &str {
-    let name = uri.strip_prefix("content://").unwrap_or_default();
+    let name = uri.strip_prefix(content_types::URI_PREFIX).unwrap_or_default();
     name.split(['/', '?', '#']).next().unwrap_or_default()
 }
 
@@ -268,7 +269,7 @@ impl<A: App> Facades<'_, A> {
                         && settings.can_observe_global(call.uid, key)
                 });
             // Any app may observe the media, as in r1.
-            let media = uri == "content://media" || uri.starts_with("content://media/");
+            let media = uri == "content://media" || uri.starts_with(content_types::MEDIA_PREFIX);
             let provider = self.knows_authority(&uri);
             if !(config || global || media || provider || settings_table(&uri)) {
                 return Err(if authority(&uri) == "settings" {

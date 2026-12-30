@@ -63,7 +63,7 @@ const GET_APPLICATION_ENABLED_SETTING: u32 = 90;
 const IS_INSTANT_APP: u32 = 150;
 const CAN_REQUEST_PACKAGE_INSTALLS: u32 = 160;
 /// Asking whether an app may install others needs this in its manifest.
-use crate::core::constants::android::identity::REQUEST_INSTALL_PACKAGES;
+use crate::core::constants::android::permission::REQUEST_INSTALL_PACKAGES;
 /// The codes `named` answers.
 const NAMED: [u32; 8] = [
     CAN_REQUEST_PACKAGE_INSTALLS,
@@ -226,7 +226,7 @@ fn own_user_only(uid: u32, user: i32, flags: i64, store: bool) -> Result<i64, Re
     if flags & MATCH_ANY_USER == 0 || store {
         return Ok(flags & !MATCH_ANY_USER);
     }
-    const ACROSS: &str = "android.permission.INTERACT_ACROSS_USERS";
+    use crate::core::constants::android::permission::INTERACT_ACROSS_USERS as ACROSS;
     let reason = format!(
         "MATCH_ANY_USER flag requires INTERACT_ACROSS_USERS permission: \
          UID {uid} requires {ACROSS}_FULL or {ACROSS} to access user {user}."

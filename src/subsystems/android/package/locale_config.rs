@@ -1,5 +1,6 @@
 //! On-demand base APK LocaleConfig, Android 15 r1. This reader accepts one
 //! XML file, and variants of it by SDK version only. It never guesses among configuration variants.
+use crate::core::constants::units::KIB;
 use crate::core::constants::android::apk::RESOURCES_ENTRY;
 use super::{
     DEVICE_SDK, MAX_ENTRY_SIZE,
@@ -27,7 +28,7 @@ pub(crate) fn languages(apk: &[u8], resource: i32) -> io::Result<Vec<String>> {
     };
     let entry = archive.find(&path).ok_or(InvalidData)?;
     // A flat language list must not exhaust the budget for an entire manifest.
-    let xml = archive.read(entry, 64 * 1024).map_err(|_| InvalidData)?;
+    let xml = archive.read(entry, 64 * KIB).map_err(|_| InvalidData)?;
     if xml.len() < 8 || u32_at(&xml, 4) as usize != xml.len() {
         return Err(InvalidData.into());
     }

@@ -1,6 +1,8 @@
 //! Reuse the parser cache only for the pinned system packages on this product.
 //! Run after the Core locks the volume, before installd or SystemServer opens it.
 
+use crate::core::constants::android::storage as storage_paths;
+use crate::core::constants::profile as profile_paths;
 use crate::core::constants::units::MIB;
 
 mod code;
@@ -47,7 +49,7 @@ pub(super) fn directory(path: &Path) -> io::Result<File> {
 pub(super) fn image(name: &str) -> io::Result<File> {
     directory(
         &crate::platforms::runtime::root()
-            .join("target/m05-aosp-profile")
+            .join(profile_paths::AOSP_PROFILE)
             .join(name),
     )
 }
@@ -55,7 +57,7 @@ pub(super) fn image(name: &str) -> io::Result<File> {
 /// The Store, where each object is named by its own SHA-256. The name proves
 /// nothing: every reader still compares the bytes with its pin.
 pub(super) fn store() -> io::Result<File> {
-    directory(&crate::platforms::runtime::root().join("target/store/sha256"))
+    directory(&crate::platforms::runtime::root().join(profile_paths::SHA256_STORE))
 }
 
 /// Where an object is in the Store, as a path from its root.
@@ -258,13 +260,13 @@ const RESTRICTIONS: &[u8] = b"/data/system/users/0/package-restrictions.xml";
 const PACKAGE_REPLICAS: [(&[u8], &[u8], &[u8]); 2] = [
     (
         PACKAGES,
-        b"/data/system/packages.xml.reservecopy",
+        storage_paths::PACKAGE_RESERVE.as_bytes(),
         b"/data/system/packages-backup.xml",
     ),
     (
         RESTRICTIONS,
-        b"/data/system/users/0/package-restrictions.xml.reservecopy",
-        b"/data/system/users/0/package-restrictions-backup.xml",
+        storage_paths::RESTRICTIONS_RESERVE.as_bytes(),
+        storage_paths::RESTRICTIONS_BACKUP.as_bytes(),
     ),
 ];
 

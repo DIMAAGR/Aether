@@ -1,5 +1,6 @@
 //! Session-owned property areas and the Android 15 init request profile.
 
+use crate::core::constants::android::properties as property_keys;
 use super::{
     Area, Publisher, VALUE_CAPACITY, find_property, info::PropertyInfo, persistent::Persistent,
 };
@@ -225,7 +226,8 @@ impl SessionAreas {
                 // publication already visible to Android readers.
                 if status == 0
                     && durable
-                    && (name.starts_with("persist.") || name.starts_with("next_boot."))
+                    && (name.starts_with(property_keys::PERSIST_PREFIX)
+                        || name.starts_with(property_keys::NEXT_BOOT_PREFIX))
                     && let Some(store) = &mut self.persistent
                     && let Err(error) = store.set(name, value)
                 {

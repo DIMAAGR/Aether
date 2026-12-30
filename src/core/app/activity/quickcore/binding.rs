@@ -1,5 +1,6 @@
 //! Build a worker from the admitted package and its checked installation.
 //! Only the subsequent release may commit the pending first use.
+use crate::core::constants::android::properties as property_keys;
 #[cfg(feature = "counter-audit")]
 use crate::core::constants::environment as env_keys;
 use super::super::{
@@ -132,7 +133,7 @@ pub(super) fn prepare<'a>(
     })?;
     let low_ram = configuration::low_ram(
         |key| reader.checked_value(key),
-        || Ok(reader.get_int("ro.debuggable")? == Some(1)),
+        || Ok(reader.get_int(property_keys::DEBUGGABLE)? == Some(1)),
     )?;
     let mut rules = None;
     let uid = u32::try_from(info.uid).map_err(|_| io::ErrorKind::InvalidData)?;

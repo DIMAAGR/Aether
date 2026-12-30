@@ -1,5 +1,6 @@
 //! The presenter and the hosted adapter authorize different launch modes.
 //! Once authorized, both must compare the selected file with the same build.
+use crate::core::constants::units::KIB;
 use std::{fs, io, path::Path};
 #[cfg(feature = "bundled-runtime")]
 use std::{path::PathBuf, sync::OnceLock};
@@ -176,7 +177,7 @@ impl Asset {
         if !meta.is_file() || meta.len() != self.expected.len() as u64 {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let mut buffer = [0; 16 * 1024];
+        let mut buffer = [0; 16 * KIB as usize];
         for chunk in self.expected.chunks(buffer.len()) {
             let block = &mut buffer[..chunk.len()];
             if let Err(e) = file.read_exact(block) {

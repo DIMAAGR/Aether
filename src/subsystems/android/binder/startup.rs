@@ -1,5 +1,6 @@
 //! First successful dispatch of each visual launch transaction. Observations
 //! carry no parcel fields and grant no authority to the worker.
+use crate::core::constants::units::NANOS_PER_SECOND;
 use super::{FixturePrincipal, parcel::Endpoint, wire::Reader};
 use crate::{
     android::activity::{
@@ -68,7 +69,7 @@ impl Startup {
             startup: self,
             pid,
             index,
-            time: s * 1_000_000_000 + ns,
+            time: s * NANOS_PER_SECOND as i64 + ns,
         })
     }
 }

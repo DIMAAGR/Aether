@@ -1,4 +1,5 @@
 //! Stage the APKs and clear code derived from the previous version.
+use crate::core::constants::android::storage as storage_paths;
 use crate::core::constants::android::apk::BASE_APK;
 use super::*;
 
@@ -94,7 +95,7 @@ fn write_code(
     let native = application.extracted_libraries()?;
     let (bucket, leaf) = application
         .code_path()
-        .strip_prefix("/data/app/")
+        .strip_prefix(storage_paths::APP_DIR_PREFIX)
         .and_then(|s| s.split_once('/'))
         .ok_or(INVALID)?;
     let apps = private_files::open_directory(data, b"app")?;

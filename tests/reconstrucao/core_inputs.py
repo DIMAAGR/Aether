@@ -3,7 +3,8 @@ import os
 import unittest
 
 from .allocations import FRESH_COUNTER
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 ACTIVITY = ROOT / "src/core/app/activity"
 
@@ -28,7 +29,7 @@ class CoreInputs(unittest.TestCase):
     def test_package_rows(self):
         text = (ACTIVITY / "package_list.rs").read_text()
         body = text[text.index("const LIMIT:"):text.index("pub(super) fn verify(")]
-        pilot(FRESH_COUNTER + PACKAGE + "\nmod package {use super::*;\n" + body + "}")
+        pilot(FRESH_COUNTER + "use crate::core::constants::units::MIB;\n" + PACKAGE + "\nmod package {use super::*;\n" + body + "}")
 
     def test_memory(self):
         pilot(MEMORY + memory() + MEMORY_CASE + "}")
@@ -39,11 +40,11 @@ class CoreInputs(unittest.TestCase):
     def test_asset(self):
         text = (ACTIVITY / "session/assets.rs").read_text()
         body = text[text.index("impl Asset {"):].replace("pub(in super::super)", "pub(crate)")
-        pilot(FIFO + ASSET + body, fifo)
+        pilot("use crate::core::constants::units::KIB;\n" + FIFO + ASSET + body, fifo)
 
     def test_fonts(self):
         text = (ACTIVITY / "system_fonts.rs").read_text()
-        pilot(FIFO + FONTS + function(text, "share"), fifo)
+        pilot("use crate::core::constants::android::memory::SHM_ALIGNMENT;\n" + FIFO + FONTS + function(text, "share"), fifo)
 
 
 PACKAGE = r"""

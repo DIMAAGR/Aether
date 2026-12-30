@@ -4,6 +4,7 @@
 //! Based on Android 15 r1 (system/memory/lmkd).
 //! Copyright (C) The Android Open Source Project, Apache License 2.0.
 
+use crate::core::constants::units::KIB;
 use super::{
     Admitted, Dying, Service, Shared, deadline,
     policy::{self, Pressure},
@@ -135,7 +136,7 @@ impl Service {
             kill.pid,
             kill.uid,
             kill.adj,
-            kill.usage.footprint / 1024
+            kill.usage.footprint / KIB
         ));
         let statistics = Statistics {
             uid: kill.uid,

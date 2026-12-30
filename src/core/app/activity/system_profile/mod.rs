@@ -5,6 +5,8 @@
 //! manifests alone. Keep their pin traversal and file checks together without
 //! sharing an open session directory or mutable permission state.
 
+use crate::core::constants::android::identity as package_names;
+use crate::core::constants::profile as profile_paths;
 use crate::core::constants::android::apk::FRAMEWORK_RES_APK;
 use crate::core::constants::units::MIB;
 
@@ -71,13 +73,13 @@ const STORE: [(&str, &str); 4] = [
 /// library declared via `<uses-library android:name="org.apache.http.legacy">`).
 /// Projected whenever its pinned SHA-256 blob is present in `target/store/sha256`.
 const LEGACY_HTTP: (&str, &str) = (
-    "/system/framework/org.apache.http.legacy.jar",
+    profile_paths::LEGACY_HTTP_JAR,
     "28bce4aa9791c7ae6f0945fd78303e047db18ff6b4d2d73d1d1a70ab90b401c6",
 );
 
 fn has_stored_blob(digest: &str) -> bool {
     crate::platforms::runtime::root()
-        .join("target/store/sha256")
+        .join(profile_paths::SHA256_STORE)
         .join(&digest[..2])
         .join(digest)
         .is_file()
@@ -104,8 +106,8 @@ fn reviewed_packages(pins: &[u8]) -> Option<crate::android::package::authority::
     // Regenerate only after reviewing every APK with the pinned image test.
     (sha256_hex(pins) == "bab3cee1a7017bc3c72af24c0eb4910b34d33e11f3a0c0c941ac4edad63ec71b")
         .then_some(crate::android::package::authority::SystemPackages {
-            sdk_sandbox: "com.android.sdksandbox",
-            permission_controller: "com.android.permissioncontroller",
+            sdk_sandbox: package_names::SDK_SANDBOX,
+            permission_controller: package_names::PERMISSION_CONTROLLER,
             properties: &["android.internal.PROPERTY_NO_APP_DATA_STORAGE"],
             // One entry per filter action in scan order, checked by review_packages.
             provider_actions: &[

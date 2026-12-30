@@ -26,7 +26,7 @@ use cadence::{acquired_limit, monotonic_ns};
 pub(super) use cadence::{latest, max_acquired_buffers};
 pub(super) use subscriptions::connect;
 
-const NANOS_PER_SECOND: u64 = 1_000_000_000;
+use crate::core::constants::units::NANOS_PER_SECOND;
 const MAX_CONNECTIONS: usize = 16;
 const REQUEST_NEXT: u8 = 1;
 const CLIENT: usize = 1;

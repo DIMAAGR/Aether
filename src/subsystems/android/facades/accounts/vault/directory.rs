@@ -1,4 +1,5 @@
 //! Publish the account index only after the required secrets have been stored.
+use crate::core::constants::android::storage as storage_paths;
 use super::*;
 
 pub(in super::super) fn accounts_dir(home: &Path) -> PathBuf {
@@ -31,7 +32,7 @@ pub(super) fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 pub(super) fn load_index(dir: &Path) -> io::Result<Records> {
     let mut records = BTreeMap::new();
-    let text = match fs::read_to_string(dir.join("index.tsv")) {
+    let text = match fs::read_to_string(dir.join(storage_paths::ACCOUNTS_INDEX)) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(records),
         Err(error) => return Err(error),
@@ -109,7 +110,7 @@ pub(super) fn save_all(dir: &Path, records: &Records) -> io::Result<()> {
     let secrets_path = dir.join("secrets.bin");
     // The index goes last: until it is there, the accounts are the old ones.
     if !records.values().any(AccountRecord::has_secrets) {
-        write_private(&dir.join("index.tsv"), index.as_bytes())?;
+        write_private(&dir.join(storage_paths::ACCOUNTS_INDEX), index.as_bytes())?;
         return match fs::remove_file(&secrets_path) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
@@ -121,7 +122,7 @@ pub(super) fn save_all(dir: &Path, records: &Records) -> io::Result<()> {
         let sealed = encrypt_secrets(dir, &plain);
         plain.fill(0);
         write_private(&secrets_path, &sealed?)?;
-        write_private(&dir.join("index.tsv"), index.as_bytes())
+        write_private(&dir.join(storage_paths::ACCOUNTS_INDEX), index.as_bytes())
     }
     #[cfg(not(feature = "keystore"))]
     {

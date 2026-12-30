@@ -24,7 +24,7 @@ const SCHEME: AndroidAttr = AndroidAttr {
     name: "scheme",
     id: 0x0101_0027,
 };
-const QUERY_ALL_PACKAGES: &str = "android.permission.QUERY_ALL_PACKAGES";
+use crate::core::constants::android::permission::QUERY_ALL_PACKAGES;
 /// `PackageManager.FILTER_APPLICATION_QUERY` is enabled since this target.
 const FILTERED_SINCE: i32 = 30;
 const WILDCARD: &str = "*";

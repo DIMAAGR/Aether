@@ -15,7 +15,7 @@ use super::binder::{
 use crate::platforms::private_files;
 use std::{fs::File, io, os::unix::net::UnixStream};
 
-const NAME: &str = "android.service.gatekeeper.IGateKeeperService";
+use crate::core::constants::android::interfaces::GATEKEEPER as NAME;
 const GET_SECURE_USER_ID: u32 = 4;
 use crate::core::constants::android::parcel::EX_BAD_PARCELABLE as MALFORMED;
 use crate::core::constants::android::parcel::EX_ILLEGAL_STATE as STATE;

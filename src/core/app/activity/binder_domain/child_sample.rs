@@ -1,4 +1,5 @@
 //! Transition-only observations for children owned by the hosted supervisor.
+use crate::core::constants::logs as log_files;
 use super::*;
 use crate::core::contracts::diagnostic_event::ChildEvent;
 use std::fmt::Write as _;
@@ -103,7 +104,7 @@ fn append(logs: &Path, mut line: String) -> io::Result<()> {
     let mut trace = File::options()
         .append(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(logs.join("activation.jsonl"))?;
+        .open(logs.join(log_files::ACTIVATION))?;
     if !trace.metadata()?.is_file() || trace.write(line.as_bytes())? != line.len() {
         return Err(io::ErrorKind::WriteZero.into());
     }

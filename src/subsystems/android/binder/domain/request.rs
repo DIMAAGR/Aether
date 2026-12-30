@@ -1,4 +1,5 @@
 //! Transfer first, then commit observations only for a successful post.
+use crate::core::constants::android::interfaces as descriptors;
 use super::*;
 
 /// The answer to one question for every object of a parcel: the policy stays
@@ -184,7 +185,7 @@ impl Authority {
                 || code != 8
                 || flags != 0x11
                 || super::wire::Reader::new(&parcel.bytes)
-                    .interface("android.ui.ISurfaceComposer")
+                    .interface(descriptors::SURFACE_COMPOSER)
                     .is_err()
             {
                 return Err(ErrorKind::PermissionDenied.into());

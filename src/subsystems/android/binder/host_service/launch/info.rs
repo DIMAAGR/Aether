@@ -1,6 +1,7 @@
 //! Android 15 r1 PackageItemInfo → ApplicationInfo → ComponentInfo → ActivityInfo.
 //! Only an admitted single-APK app at its admitted version. Reject unknown optional payloads
 //! rather than recovering offsets from strings within an untrusted parcel.
+use crate::core::constants::android::probe as probe_ids;
 use super::*;
 
 struct Info<'a>(Reader<'a>);
@@ -88,7 +89,7 @@ impl<'a> Info<'a> {
         self.empty()?;
         self.empty()?; // no shared library records
         self.strings(3)?; // storage paths
-        if self.int()? != 10009 {
+        if self.int()? != probe_ids::APP_UID as i32 {
             return Err(DENIED.into());
         }
         self.words(2)?; // min, target SDK

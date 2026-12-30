@@ -31,3 +31,5 @@ pub(crate) const VAL_SERIALIZABLE: i32 = 21;
 
 pub(crate) const INTENT_CLASS: &str = "android.content.Intent";
 pub(crate) const ACCOUNT_CLASS: &str = "android.accounts.Account";
+
+pub(crate) const BITMAP_CLASS: &str = "android.graphics.Bitmap";

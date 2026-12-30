@@ -2,7 +2,8 @@
 import unittest
 
 from .allocations import FRESH_COUNTER
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 from .unix_retire import host
 
 
@@ -20,7 +21,8 @@ def fixture(*, transport=True):
               + front[front.index("#[derive(Default)]"):front.index("/// Name the caller")]
               + wire[wire.index("/// Read and rewrite"):] + front[front.index("/// Name the caller"):front.index("#[cfg(test)]")]
               + child("lifecycle") + child("outgoing") + front[front.index("#[cfg(test)]"):])
-    part = source[source.index("use std::{"):source.index("/// Name the caller")]
+    part = "use crate::core::constants::android::binder::{TYPE_HANDLE, TYPE_BINDER};\n"
+    part += source[source.index("use std::{"):source.index("/// Name the caller")]
     if not transport:
         end = part.rindex("\n    }", 0, part.index("    fn write("))
         part = part[:end] + "\n    }\n}\n" + part[part.index("#[derive(Default)]"):]

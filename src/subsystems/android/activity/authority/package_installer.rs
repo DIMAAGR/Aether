@@ -11,6 +11,8 @@
 //! does. That intent leads to **Aether Installer**, and to the settings first
 //! when the user has not allowed this source.
 
+use crate::core::constants::android::apk as apk_entries;
+use crate::core::constants::units::KIB;
 use crate::core::constants::units::GIB;
 
 use super::{
@@ -109,8 +111,7 @@ pub(super) const STATUS_FAILURE_INVALID: i32 = 4;
 pub(super) const STATUS_FAILURE_INCOMPATIBLE: i32 = 7;
 
 pub(super) const USER_ACTION_NOT_REQUIRED: i32 = 2;
-const UPDATE_PACKAGES_WITHOUT_USER_ACTION: &str =
-    "android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION";
+use crate::core::constants::android::permission::UPDATE_PACKAGES_WITHOUT_USER_ACTION;
 const SOURCE_METADATA_FILE: &str = ".aether-source.json";
 
 const EXTRA_SESSION_ID: &str = "android.content.pm.extra.SESSION_ID";
@@ -118,7 +119,7 @@ const EXTRA_STATUS: &str = "android.content.pm.extra.STATUS";
 const EXTRA_STATUS_MESSAGE: &str = "android.content.pm.extra.STATUS_MESSAGE";
 const EXTRA_PACKAGE_NAME: &str = "android.content.pm.extra.PACKAGE_NAME";
 const CONFIRM_INSTALL: &str = "android.content.pm.action.CONFIRM_INSTALL";
-const INSTALLER_PACKAGE: &str = "com.android.packageinstaller";
+use crate::core::constants::android::identity::PACKAGE_INSTALLER as INSTALLER_PACKAGE;
 const REJECTED: &str = "INSTALL_FAILED_ABORTED: User rejected permissions";
 const EXTRA_LEGACY_STATUS: &str = "android.content.pm.extra.LEGACY_STATUS";
 const EXTRA_PRE_APPROVAL: &str = "android.content.pm.extra.PRE_APPROVAL";
@@ -266,7 +267,7 @@ impl Session {
                 continue;
             }
             let target = if single.is_some() {
-                Cow::Borrowed("package.apk")
+                Cow::Borrowed(apk_entries::STAGED_APK)
             } else {
                 Cow::Owned(format!("{name}.apk"))
             };
@@ -717,7 +718,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 use std::io::{Read, Seek, SeekFrom, Write};
                 dest.seek(SeekFrom::Start(offset))
                     .map_err(|e| unanswered(format!("write(fd) seek: {e}")))?;
-                let mut buf = vec![0u8; 64 * 1024];
+                let mut buf = vec![0u8; 64 * KIB as usize];
                 let mut written: u64 = 0;
                 while written < limit {
                     let want = (limit - written).min(buf.len() as u64) as usize;

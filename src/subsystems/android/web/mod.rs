@@ -2,6 +2,7 @@
 //! and speak to a service of the session, which speaks to the window. This is
 //! the way between them: it checks each message and reads none.
 
+use crate::core::constants::units::KIB;
 use crate::core::constants::units::MIB;
 
 pub(crate) mod provider;
@@ -151,7 +152,7 @@ impl Pages {
         let (writer, pieces) = channel::<Pending>();
         std::thread::Builder::new()
             .name("web-writer".into())
-            .stack_size(128 * 1024)
+            .stack_size(128 * KIB as usize)
             .spawn(move || {
                 for piece in pieces {
                     if stream.write_all(&piece.bytes).is_err() {

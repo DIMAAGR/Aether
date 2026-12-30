@@ -1,3 +1,4 @@
+use crate::core::constants::android::content as content_types;
 use super::*;
 
 impl Collection {
@@ -64,7 +65,7 @@ pub(super) fn target(uri: &str) -> Result<Target, Refusal> {
             "Unknown or unsupported URL".to_string(),
         )
     };
-    let path = (uri.strip_prefix("content://media/")).ok_or_else(unknown)?;
+    let path = (uri.strip_prefix(content_types::MEDIA_PREFIX)).ok_or_else(unknown)?;
     let path = path.split(['?', '#']).next().unwrap_or_default();
     let mut parts = path.trim_end_matches('/').split('/');
     let empty = match parts.next() {

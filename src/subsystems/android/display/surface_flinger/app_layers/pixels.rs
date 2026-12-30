@@ -1,4 +1,5 @@
 //! Read pixels only when required by the selected composition path.
+use crate::core::constants::android::memory::SHM_ALIGNMENT;
 use super::*;
 
 impl Image {
@@ -38,7 +39,7 @@ impl Image {
             return Ok(self);
         }
         let bytes = self.bytes();
-        let source = Pixels::source(&self.file, (bytes / 2).next_multiple_of(16384))?;
+        let source = Pixels::source(&self.file, (bytes / 2).next_multiple_of(SHM_ALIGNMENT))?;
         let (writer, reader) = shared_memory(bytes, true)?;
         let mut canvas = Pixels::canvas(&writer, bytes)?;
         // Two pixels in each word, and a stride that is a multiple of four.
@@ -65,7 +66,7 @@ impl Image {
     }
 
     pub(super) fn bytes(&self) -> u64 {
-        (self.stride as u64 * self.size[1] as u64 * 4).next_multiple_of(16384)
+        (self.stride as u64 * self.size[1] as u64 * 4).next_multiple_of(SHM_ALIGNMENT)
     }
 }
 

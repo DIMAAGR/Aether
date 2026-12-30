@@ -10,6 +10,7 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
+use crate::core::constants::android::permission as permission_names;
 use super::{
     DEVICE_SDK, Manifest,
     axml::{Attribute, Value},
@@ -294,9 +295,9 @@ pub(crate) struct Requested {
 
 /// `CompatibilityPermissionInfo.COMPAT_PERMS`, in r1 order.
 const COMPAT_PERMISSIONS: [(&str, i32); 3] = [
-    ("android.permission.POST_NOTIFICATIONS", 33),
-    ("android.permission.WRITE_EXTERNAL_STORAGE", 4),
-    ("android.permission.READ_PHONE_STATE", 4),
+    (permission_names::POST_NOTIFICATIONS, 33),
+    (permission_names::WRITE_EXTERNAL_STORAGE, 4),
+    (permission_names::READ_PHONE_STATE, 4),
 ];
 
 /// The requested permissions of a manifest with the given target SDK.

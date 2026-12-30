@@ -1,7 +1,8 @@
 """Observe inventory work per operation with tiny authenticated-input stand-ins."""
 import unittest
 
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 from .system_split import cache_source, profile_source
 
 APP = ROOT / "src/core/app/activity"
@@ -160,7 +161,8 @@ mod profile {
     use super::*;
     const BAD:io::ErrorKind=io::ErrorKind::InvalidData;
     const STORE:[(&str,&str);2]=[("/system/framework/f.jar","1"),("/system/app/a.apk","2")];
-    const LEGACY_HTTP:(&str,&str)=("/system/framework/http.jar","3");
+    use crate::core::constants::android::apk::FRAMEWORK_RES_APK;
+const LEGACY_HTTP:(&str,&str)=("/system/framework/http.jar","3");
     fn packages()->Option<()> {Some(())}
     fn check_library_config(_: &())->io::Result<()> {Ok(())}
     fn has_stored_blob(_: &str)->bool {

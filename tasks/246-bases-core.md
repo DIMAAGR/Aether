@@ -24,6 +24,18 @@ Um cache geral confundiria versões. Desligar o novo leitor, recompor adaptadore
 
 ### Constantes compartilhadas · 30/12/2026
 
+#### Quarta rodada
+
+O Core passou de 140 para 314 constantes. Perfil, sessão e logs têm módulos próprios. Android separa permissões, propriedades, conteúdo, memória, Probe, ações do Settings e diagnósticos. Os consumidores reutilizam unidades e valores de contrato. Limites independentes mantêm nomes distintos mesmo quando coincidem. Fixtures preservam referências literais para detectar desvios.
+
+Conferência de 136 consumidores por substituição inversa sem divergência. O caminho estático do Binder preserva os bytes e a quebra de linha. Os dois resultados de `vold.needsCheckpoint` respeitam o teto de uma alocação. O teste de geometria cobre as bordas de 1 a 16.384 e rejeita valores externos.
+
+Recibos locais de 30/12/2026 em `run-20261230-*` do evidence-run
+
+- Compilação offline da biblioteca e dos testes com counter-audit em `105016.BFRrXANi` e `105022.RZZ63q12`. Formatação das constantes em `105259.0GxN44GH`.
+- Rust focal em `105037.y6oRiqVD` com 248 aprovados e 10 ignorados. Reconstrução em `105300.tI66yLFB` com 131 aprovados de 132. Os três pânicos pertencem aos controles negativos declarados.
+- O seletor de `gate_trace.Trace.test_isolated_inspector_target` rejeita a entrada R247-IPT3 de `cases.tsv` na linha 1592. Reprodução isolada em `a4c758de` com o mesmo erro em `105313.LebMAPEC`. Catálogo e seletor preservados. Pendentes a correção no contrato responsável, a repetição do caso e a regressão de encerramento com M00.
+
 #### Terceira rodada
 
 O Core reúne 140 constantes. [Ambiente](../src/core/constants/environment/mod.rs) define 22 nomes compartilhados por produtores e consumidores. A sessão e a instrumentação opcional seguem as respectivas features. [APK](../src/core/constants/android/apk.rs) define a ABI ARM64 e os nomes do APK base, do manifesto, da tabela de recursos e do APK de recursos da plataforma. Comparação por arquivo e valor contra o Git confirmou as 102 substituições em 50 consumidores Rust. Os testes que compilam fragmentos recebem os módulos reais. Os valores esperados continuam independentes.

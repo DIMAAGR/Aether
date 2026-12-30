@@ -2,7 +2,8 @@
 import unittest
 
 from .private_objects import ENTRY
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 from .system_split import profile_source
 
 APP = ROOT / "src/core/app/activity"

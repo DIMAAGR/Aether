@@ -1,5 +1,6 @@
 //! Session-private backing for init's persistent_properties.proto.
 
+use crate::core::constants::android::properties as property_keys;
 use crate::core::constants::units::MIB;
 
 use crate::android::binder::refusal::note;
@@ -72,10 +73,10 @@ impl Persistent {
         let staged: std::collections::BTreeMap<_, _> = self
             .records
             .iter()
-            .filter_map(|(name, value)| Some((name.strip_prefix("next_boot.")?, value.as_str())))
+            .filter_map(|(name, value)| Some((name.strip_prefix(property_keys::NEXT_BOOT_PREFIX)?, value.as_str())))
             .collect();
         self.records.iter().filter_map(move |(name, value)| {
-            if let Some(target) = name.strip_prefix("next_boot.") {
+            if let Some(target) = name.strip_prefix(property_keys::NEXT_BOOT_PREFIX) {
                 return (!self.records.iter().any(|(name, _)| name == target))
                     .then_some((target, value.as_str()));
             }
@@ -90,7 +91,7 @@ impl Persistent {
         if self
             .records
             .iter()
-            .any(|(name, _)| name.starts_with("next_boot."))
+            .any(|(name, _)| name.starts_with(property_keys::NEXT_BOOT_PREFIX))
         {
             let records: Vec<_> = self
                 .boot_records()
@@ -181,7 +182,8 @@ fn decode(mut input: &[u8]) -> Option<Vec<(String, String)>> {
         let name = std::str::from_utf8(read_field(&mut entry, 0x0a)?).ok()?;
         let value = std::str::from_utf8(read_field(&mut entry, 0x12)?).ok()?;
         if !entry.is_empty()
-            || !(name.starts_with("persist.") || name.starts_with("next_boot.persist."))
+            || !(name.starts_with(property_keys::PERSIST_PREFIX)
+                || name.starts_with("next_boot.persist."))
         {
             return None;
         }

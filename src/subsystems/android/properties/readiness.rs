@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-pub(crate) const NAME: &str = "servicemanager.ready";
+pub(crate) use crate::core::constants::session::SERVICE_MANAGER_READY as NAME;
 const SETPROP2: u32 = 0x0002_0001;
 const ERROR_PERMISSION_DENIED: u32 = 0x0018;
 const ERROR_INVALID_CMD: u32 = 0x001b;

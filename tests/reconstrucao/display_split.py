@@ -2,7 +2,8 @@
 import unittest
 
 from .display_scene import DISPLAY, exercise
-from .selecao import function, pilot
+from .selecao import function
+from .constant_modules import pilot
 
 
 def source(name, child="mod"):

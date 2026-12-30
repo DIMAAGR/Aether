@@ -39,7 +39,7 @@ use std::{collections::BTreeMap, io, os::fd::AsFd, os::unix::net::UnixStream};
 
 pub(super) const NAME: &str = "SurfaceFlingerAIDL";
 const COMPOSER: &str = "android.gui.ISurfaceComposer";
-const LEGACY: &str = "android.ui.ISurfaceComposer";
+use crate::core::constants::android::interfaces::SURFACE_COMPOSER as LEGACY;
 const CONNECTION: &str = "android.gui.ISurfaceComposerClient";
 const PUBLISHER: &str = "android.gui.IWindowInfosPublisher";
 const LISTENER: &str = "android.gui.IWindowInfosListener";

@@ -1,12 +1,13 @@
 //! What an open session hears when the user installs, updates or removes an
 //! app: the broadcasts of r1 and the end of the sessions of a store.
+use crate::core::constants::android::intent as intent_keys;
 use super::*;
 use crate::android::binder::bundle::{self, PrivateExtras, Reply};
 
-const ADDED: &str = "android.intent.action.PACKAGE_ADDED";
-const REPLACED: &str = "android.intent.action.PACKAGE_REPLACED";
-const REMOVED: &str = "android.intent.action.PACKAGE_REMOVED";
-const FULLY_REMOVED: &str = "android.intent.action.PACKAGE_FULLY_REMOVED";
+use crate::core::constants::android::intent::ACTION_PACKAGE_ADDED as ADDED;
+use crate::core::constants::android::intent::ACTION_PACKAGE_REPLACED as REPLACED;
+use crate::core::constants::android::intent::ACTION_PACKAGE_REMOVED as REMOVED;
+use crate::core::constants::android::intent::ACTION_PACKAGE_FULLY_REMOVED as FULLY_REMOVED;
 /// What `BroadcastHelper` sends here.
 pub(super) const ACTIONS: [&str; 4] = [ADDED, REPLACED, REMOVED, FULLY_REMOVED];
 /// `FLAG_RECEIVER_REGISTERED_ONLY_BEFORE_BOOT` and, as no manifest receiver
@@ -31,19 +32,19 @@ pub(crate) struct ChangedPackage {
 fn intent(action: &str, changed: &ChangedPackage) -> io::Result<Intent> {
     let mut entries = vec![
         (
-            "android.intent.extra.UID",
+            intent_keys::EXTRA_UID,
             Reply::Integer(changed.uid as i32),
         ),
-        ("android.intent.extra.user_handle", Reply::Integer(0)),
+        (intent_keys::EXTRA_USER_HANDLE, Reply::Integer(0)),
     ];
     if changed.change == Change::Updated {
-        entries.push(("android.intent.extra.REPLACING", Reply::Boolean(true)));
+        entries.push((intent_keys::EXTRA_REPLACING, Reply::Boolean(true)));
     }
     if [REMOVED, FULLY_REMOVED].contains(&action) {
         let gone = changed.change == Change::Removed;
-        entries.push(("android.intent.extra.DATA_REMOVED", Reply::Boolean(gone)));
+        entries.push((intent_keys::EXTRA_DATA_REMOVED, Reply::Boolean(gone)));
         entries.push((
-            "android.intent.extra.REMOVED_FOR_ALL_USERS",
+            intent_keys::EXTRA_REMOVED_FOR_ALL_USERS,
             Reply::Boolean(gone),
         ));
     }

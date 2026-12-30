@@ -3,6 +3,7 @@
 //! descriptor. Here the host creates the shared memory, keeps the only
 //! writable mapping, and exports a read-only descriptor the broker carries
 //! as `SharedRegion::Settings`.
+use crate::core::constants::units::KIB;
 use crate::{
     android::{binder::refusal::note, uuid::random_v4},
     platforms::memory,
@@ -22,7 +23,7 @@ use std::{
 const SLOTS: usize = 1024;
 /// The host object behind the 4 KiB ashmem region: one 16 KiB page, the
 /// size the broker requires of a settings region.
-const REGION_BYTES: usize = 16384;
+const REGION_BYTES: usize = 16 * KIB as usize;
 
 /// The writable mapping, private to the authority.
 struct Array(usize);

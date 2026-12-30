@@ -2,6 +2,7 @@
 //! Layout and ordering follow bionic android-15.0.0_r1's prop_area, prop_info
 //! and SystemProperties::Update. Guests only receive read-only descriptors.
 
+use crate::core::constants::session as session_files;
 use crate::core::constants::units::KIB;
 
 use crate::platforms::{memory, wait_address::SharedWake};
@@ -207,7 +208,7 @@ impl SessionProperty {
     /// Their size must remain fixed, the guest may receive only read-only
     /// mappings, and any other publisher must honor the lock on the serial file.
     pub unsafe fn open(context: File, serial: File, name: &str) -> io::Result<Self> {
-        if name.starts_with("ro.") || name == "servicemanager.ready" {
+        if name.starts_with("ro.") || name == session_files::SERVICE_MANAGER_READY {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         // SAFETY: the caller supplies the private and fixed-size backing described above.

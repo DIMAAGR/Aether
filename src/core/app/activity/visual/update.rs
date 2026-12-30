@@ -4,6 +4,7 @@
 //! record starts to name it in one step, and only then the old code goes away.
 //! A stop between two steps leaves both directories and one record, which
 //! says which of them is the app.
+use crate::core::constants::android::storage as storage_paths;
 use crate::core::constants::android::apk::BASE_APK;
 use super::*;
 use crate::android::package::settings;
@@ -22,7 +23,7 @@ fn leave_only(apps: &File, current: &str, package: &str) -> io::Result<()> {
     let mut old = Vec::new();
     let mut kept = None;
     let target = current
-        .strip_prefix("/data/app/")
+        .strip_prefix(storage_paths::APP_DIR_PREFIX)
         .and_then(|s| s.split_once('/'));
     let prefix = format!("{package}-");
     for (bucket, directory) in private_files::entries(apps)? {

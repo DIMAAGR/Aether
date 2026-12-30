@@ -1,4 +1,5 @@
 //! Own the scratch tree and publish only the selected session diagnostics.
+use crate::core::constants::logs as log_files;
 use super::*;
 use std::io::{Seek, SeekFrom};
 use std::os::unix::fs::DirBuilderExt;
@@ -161,7 +162,7 @@ impl Scratch {
             reason = printable(host.lines().last().unwrap_or("session failed"));
             let prefix = "presentation failed or revoked at ";
             let preview = if staged {
-                tail(&self.work, "preview.stdout")
+                tail(&self.work, log_files::PREVIEW_STDOUT)
             } else {
                 String::new()
             };

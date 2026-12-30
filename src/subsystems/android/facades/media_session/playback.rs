@@ -1,4 +1,5 @@
 //! Playback state and controller operations share a single session timeline.
+use crate::core::constants::android::intent as intent_keys;
 use super::*;
 
 /// Where a playing session is by now (`getStateWithUpdatedPosition`).
@@ -389,7 +390,7 @@ impl Session {
 fn media_button(key: &[u8]) -> Intent {
     let mut body = Writer::default();
     body.i32(1)
-        .string("android.intent.extra.KEY_EVENT")
+        .string(intent_keys::EXTRA_KEY_EVENT)
         .i32(bundle::VAL_PARCELABLE);
     let mut event = Writer::default();
     event.string("android.view.KeyEvent");
@@ -397,7 +398,7 @@ fn media_button(key: &[u8]) -> Intent {
     body.bytes.extend(event.bytes);
     body.bytes.extend_from_slice(key);
     Intent {
-        action: Some("android.intent.action.MEDIA_BUTTON".into()),
+        action: Some(intent_keys::ACTION_MEDIA_BUTTON.into()),
         flags: FLAG_RECEIVER_FOREGROUND,
         content_user_hint: -2,
         extras: Some(bundle::PrivateExtras::of(body.bytes)),

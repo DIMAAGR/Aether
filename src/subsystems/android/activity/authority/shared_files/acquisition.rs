@@ -1,3 +1,4 @@
+use crate::core::constants::android::content as content_types;
 use super::*;
 
 /// The last segment of the URI. An encoded slash belongs to a path inside the
@@ -112,7 +113,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     /// The file, and its name when a system provider answers: there the last
     /// segment is only a number.
     fn open_shared(&mut self, uri: &str) -> io::Result<(Arc<File>, Option<String>)> {
-        let authority = (uri.strip_prefix("content://"))
+        let authority = (uri.strip_prefix(content_types::URI_PREFIX))
             .and_then(|rest| rest.split('/').next())
             .ok_or(io::ErrorKind::InvalidInput)?;
         if authority == documents::AUTHORITY {

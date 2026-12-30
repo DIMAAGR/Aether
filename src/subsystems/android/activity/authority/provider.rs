@@ -1,4 +1,6 @@
 //! `IContentProvider` as the providers of this authority speak it.
+use crate::core::constants::android::content as content_types;
+use crate::core::constants::android::interfaces as descriptors;
 use super::*;
 pub(super) use crate::core::constants::android::provider::{
     CALL, CANONICALIZE, CHECK_URI_PERMISSION, CREATE_CANCELLATION_SIGNAL, DB_FILE_NOT_FOUND,
@@ -27,7 +29,7 @@ pub(super) fn mime(path: &Path) -> &'static str {
     bytes.copy_from_slice(extension.as_bytes());
     bytes.make_ascii_lowercase();
     match std::str::from_utf8(bytes).expect("ASCII folding preserves UTF-8") {
-        "txt" | "text" | "log" | "conf" | "ini" => "text/plain",
+        "txt" | "text" | "log" | "conf" | "ini" => content_types::TEXT,
         "md" | "markdown" => "text/markdown",
         "htm" | "html" => "text/html",
         "csv" => "text/csv",
@@ -35,7 +37,7 @@ pub(super) fn mime(path: &Path) -> &'static str {
         "vcf" => "text/x-vcard",
         "xml" => "text/xml",
         "json" => "application/json",
-        "pdf" => "application/pdf",
+        "pdf" => content_types::PDF,
         "zip" => "application/zip",
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
@@ -46,7 +48,7 @@ pub(super) fn mime(path: &Path) -> &'static str {
         "heif" => "image/heif",
         "avif" => "image/avif",
         "dng" => "image/x-adobe-dng",
-        "svg" => "image/svg+xml",
+        "svg" => content_types::SVG,
         "mp3" => "audio/mpeg",
         "m4a" => "audio/mp4",
         "ogg" => "audio/ogg",
@@ -176,7 +178,7 @@ pub(super) fn type_question(call: &Call<'_>) -> io::Result<(String, u32)> {
 pub(super) fn type_answer(kind: Option<&str>) -> Parcel {
     let kind: Option<Vec<u16>> = kind.map(|kind| kind.encode_utf16().collect());
     let mut answer = Writer::default();
-    answer.interface("android.os.IRemoteCallback").i32(1);
+    answer.interface(descriptors::REMOTE_CALLBACK).i32(1);
     let entries = vec![(
         "result",
         crate::android::binder::bundle::Reply::String(kind.as_deref()),

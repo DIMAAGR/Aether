@@ -1,7 +1,8 @@
 """AET-249. Exercise the actual pre-transfer window, provider and profile decisions."""
 import unittest
 
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 
 def check(body):

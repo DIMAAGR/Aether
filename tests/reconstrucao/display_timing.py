@@ -8,7 +8,8 @@ import tempfile
 import unittest
 
 from .allocations import FRESH_COUNTER
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import CORE, pilot
 from .switch_cost import method
 
 DISPLAY = ROOT / "src/subsystems/android/display"
@@ -107,7 +108,7 @@ class DisplayTiming(unittest.TestCase):
         display = (DISPLAY / "mod.rs").read_text()
         geometry = (DISPLAY / "geometry.rs").read_text()
         full = (DISPLAY / "fullscreen.rs").read_text()
-        pilot(FRESH_COUNTER + "use std::io;\n" + '\n'.join(
+        pilot(FRESH_COUNTER + "use crate::core::constants::android::window::MAX_BUFFER_EDGE;\nuse std::io;\n" + '\n'.join(
             definition(config,n) for n in ["Rect","WindowConfiguration","Configuration"])
               + r'''
 const LAYOUT_DIRECTION:i32=0xc0;
@@ -305,7 +306,7 @@ fn main(){
 '''
         with tempfile.TemporaryDirectory() as temp:
             cwd = Path(temp)
-            (cwd/"main.rs").write_text("#![allow(dead_code)]\n" + body)
+            (cwd/"main.rs").write_text("#![allow(dead_code)]\n" + CORE + body)
             subprocess.run(["rustc","--edition","2024","main.rs"],check=True,cwd=cwd)
             subprocess.run(["./main"],check=True,cwd=cwd)
             for name,tag,marker,count in [("overlay",3<<56,1,1),("modal",1<<61,3,2)]:

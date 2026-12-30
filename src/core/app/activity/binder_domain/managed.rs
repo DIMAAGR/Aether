@@ -1,5 +1,8 @@
 //! One SystemServer per hosted session. The operation and descriptor set are
 //! frozen before the adapter can request startup.
+use crate::core::constants::logs as log_files;
+use crate::core::constants::profile as profile_paths;
+use crate::core::constants::session as session_files;
 use crate::core::constants::environment as env_keys;
 use super::*;
 use crate::core::contracts::diagnostic_event::ChildEvent;
@@ -99,7 +102,7 @@ impl Plan {
             .env(env_keys::TEST_PROJECTED_APEX, option("--apex-archive ")?)
             .env(
                 "AETHER_TEST_AOSP_PROFILE",
-                root.join("target/m05-aosp-profile")
+                root.join(profile_paths::AOSP_PROFILE)
                     .join(package_cache::PRODUCT),
             )
             .env("AETHER_TEST_NATIVE_SYSTEM_SERVER_JNI", "audio-policy")
@@ -172,8 +175,8 @@ impl Plan {
         for (name, relative) in [
             ("SESSION_PROPERTIES", "session"),
             ("ANDROID_SNAPSHOT", "session"),
-            ("APEX_INVENTORY", "projected-apex.tsv"),
-            ("ROLE_APEX", "role-apex.tsv"),
+            ("APEX_INVENTORY", session_files::PROJECTED_APEX),
+            ("ROLE_APEX", session_files::ROLE_APEX),
             ("DEVICE_ROOT", "devices"),
             ("BOOT_ID", "boot-id"),
         ] {
@@ -225,7 +228,7 @@ fn await_power(logs: &Path, child: &mut Running) -> io::Result<String> {
     use crate::subsystems::android::properties::{POWER_CONTROL, PropertyReader};
     use std::time::Instant;
     let deadline = Instant::now() + SHUTDOWN_DEADLINE;
-    let areas = PropertyReader::open(logs.join("session/dev/__properties__"))?;
+    let areas = PropertyReader::open(logs.join(session_files::PROPERTIES_DIR))?;
     loop {
         if child.0.try_wait()?.is_some() {
             return Err(io::Error::other("SystemServer exited before sys.powerctl"));
@@ -370,7 +373,7 @@ impl Server {
         let mut reader = matches!(step, Step::Select(_))
             .then(|| log_reader(&logs, "managed.stdout", &output))
             .transpose()?;
-        command.stdout(output).stderr(log(&logs, "managed.stderr")?);
+        command.stdout(output).stderr(log(&logs, log_files::MANAGED_STDERR)?);
         binding.checked(&store)?;
         let mut child = Running(command.spawn()?);
         drop(command);

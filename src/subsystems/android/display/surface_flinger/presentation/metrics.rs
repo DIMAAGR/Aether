@@ -1,10 +1,11 @@
 //! Presentation timestamps, callbacks and the corresponding wire offers.
+use crate::core::constants::units::NANOS_PER_SECOND;
 use crate::core::constants::android::interfaces::COMPOSER_LISTENER;
 use super::*;
 
 pub(super) fn now() -> io::Result<i64> {
     let (seconds, nanos) = clock_time(Clock::Monotonic)?;
-    Ok(seconds * 1_000_000_000 + nanos)
+    Ok(seconds * NANOS_PER_SECOND as i64 + nanos)
 }
 
 /// AET-152 interaction timeline on the guest CLOCK_MONOTONIC, the clock of

@@ -1,5 +1,6 @@
 //! Creation, removal and inspection share the descriptor-based authority.
 //! Installed probes must never call the creation or repair paths.
+use crate::core::constants::android::storage as storage_paths;
 use crate::core::constants::android::apk::BASE_APK;
 use super::*;
 
@@ -311,7 +312,7 @@ impl AppData<'_> {
         self.relabel(&current, PROFILE_LABEL)?;
 
         // The reference profile is repaired rather than refused.
-        let parent = self.data.walk("misc/profiles/ref")?;
+        let parent = self.data.walk(storage_paths::REFERENCE_PROFILES)?;
         let Some(reference) = open_optional(&parent, package)? else {
             return self
                 .create_directory(&parent, package, 0o770, AID_SYSTEM, shared)

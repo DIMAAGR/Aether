@@ -29,7 +29,7 @@ use crate::subsystems::android::{
 };
 use std::io;
 
-pub(crate) const SESSION: &str = "android.view.IWindowSession";
+pub(crate) use crate::core::constants::android::interfaces::WINDOW_SESSION as SESSION;
 
 mod layout;
 mod response;

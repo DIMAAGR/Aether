@@ -1,4 +1,5 @@
 //! Choose direct, remote, GPU or memory composition for the latched tree.
+use crate::core::constants::android::memory::SHM_ALIGNMENT;
 use super::*;
 
 impl AppLayers {
@@ -343,7 +344,7 @@ impl AppLayers {
             self.canvases.clear();
         }
         let mut canvas = if self.canvases.len() < 2 {
-            let bytes = (stride as u64 * h as u64 * 4).next_multiple_of(16384);
+            let bytes = (stride as u64 * h as u64 * 4).next_multiple_of(SHM_ALIGNMENT);
             let (writer, reader) = shared_memory(bytes, true)?;
             Canvas {
                 reader: Arc::new(reader.ok_or(io::ErrorKind::InvalidData)?),

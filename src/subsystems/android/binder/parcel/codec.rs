@@ -1,4 +1,6 @@
 //! Validate layout before reserving or writing either private transport frame.
+use crate::core::constants::android::memory::SHM_ALIGNMENT;
+use crate::core::constants::units::KIB;
 use super::*;
 
 pub(crate) fn valid_transaction_flags(flags: u32, reply: bool) -> bool {
@@ -74,7 +76,7 @@ pub(in super::super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::
                 || parcel.file_offset()? != Some(12)
                 || parcel.bytes.len() != 36
                 || parcel.bytes[..12] != [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
-                || !crate::platforms::memory::file::writable_shm(&file, 16384)?
+                || !crate::platforms::memory::file::writable_shm(&file, 16 * KIB)?
             {
                 return Err(io::ErrorKind::InvalidData.into());
             }
@@ -98,7 +100,7 @@ pub(in super::super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::
                 return Err(io::ErrorKind::InvalidData.into());
             }
             use crate::platforms::memory::file::{readonly_shm, writable_shm};
-            let length = size.next_multiple_of(16384);
+            let length = size.next_multiple_of(SHM_ALIGNMENT);
             if matches!(header[1], 6 | 10) {
                 let reader = unix_rights::receive_marked_descriptor(stream.as_fd())?;
                 if !writable_shm(&file, length)? || !readonly_shm(&reader, length)? {
@@ -180,7 +182,7 @@ pub(in super::super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::
             let mut name = [0; 36];
             stream.read_exact(&mut name)?;
             let memory = unix_rights::receive_marked_descriptor(stream.as_fd())?;
-            if !crate::platforms::memory::file::readonly_shm(&memory, 16384)? {
+            if !crate::platforms::memory::file::readonly_shm(&memory, 16 * KIB)? {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             parcel.region = Some(SharedRegion::Settings(name));

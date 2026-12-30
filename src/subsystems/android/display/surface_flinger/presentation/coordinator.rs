@@ -1,4 +1,5 @@
 //! Order the visible layer, modal panel, callbacks and input on one turn.
+use crate::core::constants::android::memory::SHM_ALIGNMENT;
 use super::*;
 
 // CPU Canvas RGBA is premultiplied. Over the hosted display's black
@@ -667,7 +668,7 @@ impl SurfaceFlinger<'_> {
             || frame.destination != [0, 0, frame.width, frame.height]
             || !readonly_shm(
                 file,
-                ((frame.stride * frame.height * 4) as u64).next_multiple_of(16384),
+                ((frame.stride * frame.height * 4) as u64).next_multiple_of(SHM_ALIGNMENT),
             )?
         {
             return Err(io::ErrorKind::InvalidData.into());

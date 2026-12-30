@@ -3,16 +3,29 @@ import unittest
 
 from .allocations import FRESH_COUNTER
 from .linux_memory import method
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 ANDROID = ROOT / "src/subsystems/android"
 
 
 def transport():
     wire = (ANDROID / "binder/wire.rs").read_text().split("#[cfg(test)]")[0]
-    return FRESH_COUNTER + "mod wire {\n" + wire + r"""
+    refusal = ANDROID / "binder/refusal.rs"
+    return FRESH_COUNTER + f'#[path="{refusal}"] mod refusal;\n' + "mod wire {\n" + wire + r"""
 }
 use wire::{Reader,Writer};
+use crate::core::constants::{
+    units::MIB,
+    android::{
+        binder::{INTERFACE, INTERFACE_VERSION, INTERFACE_HASH, PING},
+        identity::{SYSTEM_APP_CONTEXT, SYSTEM_SERVER_CONTEXT, SYSTEM_UID},
+        parcel::{EX_BAD_PARCELABLE as BAD_PARCEL, EX_SECURITY as SECURITY,
+                 EX_UNSUPPORTED_OPERATION as UNSUPPORTED},
+        service_log,
+        window::MAX_BUFFER_EDGE,
+    },
+};
 use std::io;
 const NODE:u64=1;
 const TYPE_FD:u32=0;
@@ -105,7 +118,7 @@ fn main(){
     def test_vold(self):
         src = (ANDROID / "vold/mod.rs").read_text() + (ANDROID / "vold/endpoint.rs").read_text().replace(
             "pub(super) fn request(", "fn request(")
-        end = src.index("\n", src.index("const ILLEGAL_STATE:"))
+        end = src.index("\n", src.index("EX_ILLEGAL_STATE as ILLEGAL_STATE;"))
         body = src[src.index("const DESCRIPTOR:"):end]
         body += function(src, "request") + "impl Vold<'_>{" + method(src, "volume") + method(src, "dispatch") + method(src, "answer") + "}"
         pilot(transport() + body + r"""
@@ -143,6 +156,13 @@ fn main(){
     FRESH.store(0,Relaxed);
     assert_eq!(v.answer(&c).0,[0;8]);
     let cost=FRESH.load(Relaxed);
+    v.boot.checkpoint=true;
+    FRESH.store(0,Relaxed);
+    let active=v.answer(&c);
+    let active_cost=FRESH.load(Relaxed);
+    assert_eq!(active.0,[0,0,0,0,1,0,0,0]);
+    assert_eq!(active_cost,1);
+    v.boot.checkpoint=false;
     assert_eq!(v.answer(&Call{pid:0,..c}).0,exception(SECURITY));
     assert_eq!(v.answer(&Call{parcel:&[],..c}).0,exception(SECURITY));
     assert_eq!(v.answer(&Call{code:999,..c}).0,exception(UNSUPPORTED));

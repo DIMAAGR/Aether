@@ -1,6 +1,8 @@
 //! Resolve requested Java libraries against the reviewed image and staged jars.
 //! The installer brings its own image. A neighbor query can reuse the pinned
 //! names and rules, but still has to check which jars are present on this call.
+use crate::core::constants::profile as profile_paths;
+use crate::core::constants::session as session_files;
 use crate::core::constants::android::apk::FRAMEWORK_RES_APK;
 use super::*;
 use crate::core::constants::units::MIB;
@@ -50,7 +52,7 @@ pub(super) fn base_without_library_config(manifest: &str) -> io::Result<()> {
 }
 
 pub(in super::super) fn check_library_config(snapshot: &File) -> io::Result<()> {
-    let file = source(snapshot, "/manifest.txt")?;
+    let file = source(snapshot, session_files::MANIFEST_PATH)?;
     let before = file.metadata()?;
     let mut text = String::new();
     (&file).take(MIB + 1).read_to_string(&mut text)?;
@@ -69,7 +71,7 @@ pub(in super::super) fn shared_java_libraries() -> impl Iterator<Item = (&'stati
     let optional = has_stored_blob(LEGACY_HTTP.1).then_some(LEGACY_HTTP);
     STORE
         .into_iter()
-        .filter(|(guest, _)| guest.starts_with("/system/framework/") && guest.ends_with(".jar"))
+        .filter(|(guest, _)| guest.starts_with(profile_paths::FRAMEWORK_DIR) && guest.ends_with(".jar"))
         .chain(optional)
 }
 
@@ -139,7 +141,7 @@ fn library_rules() -> io::Result<crate::android::package::system_config::Collect
     check_library_config(&snapshot)?;
     packages().ok_or(BAD)?;
     let mut rules = platform_rules(false)?;
-    let store = crate::platforms::runtime::root().join("target/store");
+    let store = crate::platforms::runtime::root().join(profile_paths::STORE);
     for xml in role_apex::library_documents(&store)? {
         rules.read(&xml, Partition::Device)?;
     }

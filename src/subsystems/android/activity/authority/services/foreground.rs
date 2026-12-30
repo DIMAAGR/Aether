@@ -11,7 +11,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         notification: bool,
         [flags, wanted]: [i32; 2],
     ) -> Result<bool, Refusal> {
-        const PERMISSION: &str = "android.permission.FOREGROUND_SERVICE";
+        use crate::core::constants::android::permission::FOREGROUND_SERVICE as PERMISSION;
         let uid = self.start.uid;
         let target = self.start.bind.info.target_sdk_version;
         let permitted = self.start.holds(PERMISSION, uid);

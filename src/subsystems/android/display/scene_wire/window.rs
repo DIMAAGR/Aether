@@ -1,4 +1,5 @@
 //! Window endpoints, input authority and the matching listener projection.
+use crate::core::constants::android::probe as probe_ids;
 use super::*;
 
 pub(super) fn input_sink(
@@ -27,13 +28,13 @@ pub(super) fn input_sink(
     let display = r.i32()?;
     let extent = super::super::scene::app_extent(screen, scale);
     let panel = kind == 1002
-        && uid == 10009
-        && package == "dev.aether.probes.input"
+        && uid == probe_ids::APP_UID as i32
+        && package == probe_ids::INPUT
         && flags as u32 == 0x41800208
         && config & !PAUSE_DISPATCHING == 4
         && matches!(occlusion, 0 | 1);
     let managed_popup = kind == 1002
-        && uid == 10009
+        && uid == probe_ids::APP_UID as i32
         && flags as u32 == MANAGED_MODAL_FLAGS
         && config & !PAUSE_DISPATCHING == WATCH_OUTSIDE_TOUCH
         && matches!(occlusion, 0 | 1)
@@ -54,7 +55,7 @@ pub(super) fn input_sink(
                 && !managed_popup
                 && !historical_probe
                 && !(home_window(uid as u32, &package, flags) && occlusion == 0)
-                && !(uid == 10009
+                && !(uid == probe_ids::APP_UID as i32
                     && visual_flags(flags)
                     && matches!(occlusion, 0 | 1)
                     && crate::android::admission::AdmittedApp::visual_package(&package))
@@ -114,7 +115,7 @@ pub(super) fn input_sink(
                 && (0..=bottom).contains(&top)
         } else {
             bounds == [1, 0, 0, width, height]
-                || (uid == 10009
+                || (uid == probe_ids::APP_UID as i32
                     && matches!(bounds, [1, 0, 0, right, bottom]
                         if (240..=width).contains(&right) && (240..=height).contains(&bottom)))
         };
@@ -175,11 +176,11 @@ pub(super) fn input_sink(
         && occlusion == 1;
     let passive_historical = historical_window && config == passive_config && occlusion == 0;
     let passive_app = config == passive_config
-        && uid == 10009
+        && uid == probe_ids::APP_UID as i32
         && (passive_modal
             || (inset == 0
-                && ((package == "dev.aether.probes.input" && flags == 0x41800208)
-                    || (package == "dev.aether.activityprobe" && flags == 0)
+                && ((package == probe_ids::INPUT && flags == 0x41800208)
+                    || (package == probe_ids::ACTIVITY && flags == 0)
                     || (visual_flags(flags)
                         && crate::android::admission::AdmittedApp::visual_package(&package)))));
     if kind == 2

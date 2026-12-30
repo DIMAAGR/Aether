@@ -1,4 +1,5 @@
 //! Keep the binding, facade and provider on the same set of settings.
+use crate::core::constants::units::NANOS_PER_SECOND;
 use super::{io, system_profile, volume};
 use crate::android::{
     package::parcel_info::{ApplicationInfo, ProviderInfo},
@@ -52,7 +53,7 @@ pub(in super::super) fn uptime_millis() -> io::Result<i64> {
 }
 
 pub(in super::super) fn clock_millis(seconds: i64, nanos: i64) -> io::Result<i64> {
-    if seconds < 0 || !(0..1_000_000_000).contains(&nanos) {
+    if seconds < 0 || !(0..NANOS_PER_SECOND as i64).contains(&nanos) {
         return Err(io::ErrorKind::InvalidData.into());
     }
     seconds

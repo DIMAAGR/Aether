@@ -2,20 +2,20 @@
 //! PermissionController decides it: `PermissionMapping` for the groups,
 //! `GrantPermissionsViewModel` and the `GrantBehavior` of each group for what
 //! needs a prompt. One prompt covers one group.
+use crate::core::constants::android::permission as permission_names;
 use super::{AppState, Permissions, decisions::Decision, decisions::Decisions, package_name};
 
 pub(super) const S: i32 = 31;
 pub(super) const T: i32 = 33;
 const U: i32 = 34;
-pub(super) const EXACT_ALARM: &str = "android.permission.SCHEDULE_EXACT_ALARM";
-pub(crate) const ALL_FILES: &str = "android.permission.MANAGE_EXTERNAL_STORAGE";
-pub(crate) use crate::core::constants::android::identity::REQUEST_INSTALL_PACKAGES as INSTALL_PACKAGES;
+pub(super) use crate::core::constants::android::permission::SCHEDULE_EXACT_ALARM as EXACT_ALARM;
+pub(crate) use crate::core::constants::android::permission::MANAGE_EXTERNAL_STORAGE as ALL_FILES;
+pub(crate) use crate::core::constants::android::permission::REQUEST_INSTALL_PACKAGES as INSTALL_PACKAGES;
 /// What an app declares to be eligible for the store role (ADR 117).
-pub(crate) const STORE: &str = "android.permission.INSTALL_PACKAGES";
-pub(crate) const BATTERY_OPTIMIZATIONS: &str =
-    "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS";
-const COARSE: &str = "android.permission.ACCESS_COARSE_LOCATION";
-const FINE: &str = "android.permission.ACCESS_FINE_LOCATION";
+pub(crate) use crate::core::constants::android::permission::INSTALL_PACKAGES as STORE;
+pub(crate) use crate::core::constants::android::permission::REQUEST_IGNORE_BATTERY_OPTIMIZATIONS as BATTERY_OPTIMIZATIONS;
+use crate::core::constants::android::permission::ACCESS_COARSE_LOCATION as COARSE;
+use crate::core::constants::android::permission::ACCESS_FINE_LOCATION as FINE;
 
 /// One question to the user and the permissions its answer covers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,7 +29,7 @@ impl Prompt {
     /// Aether has something behind this permission. The prompt says so when
     /// it does not.
     pub(crate) fn delivered(&self) -> bool {
-        (self.permissions.iter()).any(|name| name == "android.permission.POST_NOTIFICATIONS")
+        (self.permissions.iter()).any(|name| name == permission_names::POST_NOTIFICATIONS)
     }
 }
 
@@ -84,10 +84,10 @@ fn group(permission: &str) -> Option<(&'static str, &'static str)> {
 fn background(permission: &str) -> bool {
     matches!(
         permission,
-        "android.permission.ACCESS_BACKGROUND_LOCATION"
-            | "android.permission.BODY_SENSORS_BACKGROUND"
-            | "android.permission.BACKGROUND_CAMERA"
-            | "android.permission.RECORD_BACKGROUND_AUDIO"
+        permission_names::ACCESS_BACKGROUND_LOCATION
+            | permission_names::BODY_SENSORS_BACKGROUND
+            | permission_names::BACKGROUND_CAMERA
+            | permission_names::RECORD_BACKGROUND_AUDIO
     )
 }
 
@@ -96,8 +96,8 @@ fn background(permission: &str) -> bool {
 fn partial(permission: &str) -> bool {
     matches!(
         permission,
-        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
-            | "android.permission.ACCESS_MEDIA_LOCATION"
+        permission_names::READ_MEDIA_VISUAL_USER_SELECTED
+            | permission_names::ACCESS_MEDIA_LOCATION
     )
 }
 
@@ -173,7 +173,7 @@ impl Permissions {
                 // Media permissions replace it from T on.
                 "storage" => app.target_sdk >= T,
                 "visual" => {
-                    let selected = "android.permission.READ_MEDIA_VISUAL_USER_SELECTED";
+                    let selected = permission_names::READ_MEDIA_VISUAL_USER_SELECTED;
                     let picker = app.target_sdk >= U || app.runtime.contains(selected);
                     asked.iter().all(|name| partial(name)) && picker
                 }

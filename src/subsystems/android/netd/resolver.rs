@@ -1,6 +1,7 @@
 //! Android 15 r1 packages/modules/DnsResolver/{DnsResolverService.cpp,
 //! binder/android/net/IDnsResolver.aidl}. Apache-2.0.
 //! Binder availability has no bearing on reachability or DNS configuration.
+use crate::core::constants::android::service_log;
 use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
 use crate::core::constants::android::binder::PING;
 use super::{
@@ -85,7 +86,7 @@ pub(super) fn answer(resolver: Option<&Resolver>, call: &Call<'_>) -> Parcel {
 
 pub(super) fn observe(client: &HostClient) -> io::Result<()> {
     let Some(bytes) = client.call_by_name(NAME, DESCRIPTOR, INTERFACE_TRANSACTION)? else {
-        refusal::note(format_args!("dnsresolver: absent"));
+        refusal::note_static(service_log::DNS_ABSENT);
         return Ok(());
     };
     let mut descriptor = Reader::new(&bytes);
@@ -99,7 +100,7 @@ pub(super) fn observe(client: &HostClient) -> io::Result<()> {
     if reply.i32()? != 0 || reply.i32()? != 1 || !reply.is_empty() {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    refusal::note(format_args!("dnsresolver: alive"));
+    refusal::note_static(service_log::DNS_ALIVE);
     Ok(())
 }
 

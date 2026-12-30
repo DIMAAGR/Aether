@@ -1,5 +1,6 @@
 //! Installation and first-unlock stabilization share the same volume lease.
 //! Only Prepare can be retried. Each snapshot rechecks the owner and user.
+use crate::core::constants::android::storage as storage_paths;
 use super::{LaunchLogs, Phase, identity, private_files, session, verify_owner, volume};
 use std::{fs::File, io, os::unix::fs::MetadataExt, path::Path};
 
@@ -23,7 +24,7 @@ pub(super) fn settings_snapshot(
     if (current.dev(), current.ino()) != (pinned.dev(), pinned.ino()) {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    Ok(private_files::read_object(user, b"settings_secure.xml", 1 << 20)?.0)
+    Ok(private_files::read_object(user, storage_paths::SECURE_SETTINGS.as_bytes(), 1 << 20)?.0)
 }
 
 pub(super) fn provision(

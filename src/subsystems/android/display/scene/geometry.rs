@@ -1,4 +1,5 @@
 //! Coordinates, compatibility scales and the supported window profiles.
+use crate::core::constants::android::probe as probe_ids;
 use super::*;
 
 /// The r1 factor whose inverse a WindowInfo carries: 1 without scaling.
@@ -71,10 +72,10 @@ impl Channel {
 pub(in super::super) fn home_window(uid: u32, package: &str, flags: i32) -> bool {
     matches!(
         (uid, package, flags as u32),
-        (1000, "android", 0x1810120) | (10010, "dev.aether.home", 0x80810120)
+        (1000, "android", 0x1810120) | (probe_ids::HOME_UID, probe_ids::HOME, 0x80810120)
     )
 }
 
 pub(in super::super) fn historical_probe_window(uid: u32, package: &str, flags: i32) -> bool {
-    uid == 10009 && package == "dev.aether.activityprobe" && flags as u32 == 0x81810120
+    uid == probe_ids::APP_UID && package == probe_ids::ACTIVITY && flags as u32 == 0x81810120
 }

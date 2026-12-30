@@ -1,5 +1,6 @@
 //! Shell client that opens an app through the exact Android 15 profile.
 //! No package installation, user selection, component parsing or file access.
+use crate::core::constants::android::intent as intent_keys;
 use crate::core::constants::android::identity::SHELL_PACKAGE;
 use super::*;
 use crate::android::binder::FixturePrincipal;
@@ -93,7 +94,7 @@ fn start_request(pkg: &str, class: &str) -> Writer {
     w.interface(AM);
     w.null_binder();
     w.string(SHELL_PACKAGE).i32(-1).i32(1); // feature null, Intent present
-    string8(&mut w, "android.intent.action.MAIN");
+    string8(&mut w, intent_keys::ACTION_MAIN);
     w.i32(0)
         .i32(-1)
         .i32(-1) // null URI, type, identifier
@@ -104,7 +105,7 @@ fn start_request(pkg: &str, class: &str) -> Writer {
         .string(class)
         .i32(0)
         .i32(1);
-    string8(&mut w, "android.intent.category.LAUNCHER");
+    string8(&mut w, intent_keys::CATEGORY_LAUNCHER);
     w.i32(0).i32(0).i32(-2).i32(-1).i32(0); // selector, clip, user, bundle, original
     w.i32(-1); // resolvedType
     w.null_binder();

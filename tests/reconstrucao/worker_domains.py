@@ -1,7 +1,8 @@
 """Focused probes of the direct scope, grants and fresh-volume admission."""
 import unittest
 
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 from .unix_retire import host
 
 ACTIVITY = ROOT / "src/core/app/activity"
@@ -83,6 +84,14 @@ impl Write for Sink {
 }
 #[allow(unused_macros)]
 macro_rules! eprintln { ($($x:tt)*) => { writeln!(Sink,$($x)*).unwrap() } }
+// No diagnostic sink in this probe. Run the callback in the original thread.
+mod stages {
+    pub struct Link;
+    pub fn link() -> Link { Link }
+    impl Link {
+        pub fn run<T>(self, work: impl FnOnce() -> T) -> T { work() }
+    }
+}
 mod android {pub mod audio {
     use super::super::*;
     pub fn serve_silent(a:UnixStream,b:UnixStream)->io::Result<()> {
@@ -202,14 +211,14 @@ mod visual {
 }
 mod private_files{
  use super::*;
- pub fn entry(_:&File,name:&[u8])->io::Result<()>{
+ pub fn entry_exists(_:&File,name:&[u8])->io::Result<bool>{
     let i=SCAN.fetch_add(1,SeqCst);
     let table=["global","secure","system","config"][i/4];
     let suffix=["",".bak",".new",".fallback"][i%4];
     assert_eq!(name,format!("settings_{table}.xml{suffix}").as_bytes());
     if mode()==8 {return Err(DENIED.into());}
-    if mode()==10+i {return Ok(());}
-    Err(NotFound.into())
+    if mode()==10+i {return Ok(true);}
+    Ok(false)
  }
  pub fn same_version(a:&Metadata,b:&Metadata)->io::Result<()>{
     assert_eq!(SCAN.load(SeqCst),16);

@@ -1,4 +1,5 @@
 //! Submit a single overlay or modal transition per receipt.
+use crate::core::constants::android::memory::SHM_ALIGNMENT;
 use super::*;
 
 impl Panel {
@@ -59,7 +60,7 @@ impl Panel {
                         || f.stride != (w + 3) & !3
                         || f.crop != [0; 4]
                         || f.destination != [0, 0, w, h]
-                        || !readonly_shm(file, ((f.stride * h * 4) as u64).next_multiple_of(16384))?
+                        || !readonly_shm(file, ((f.stride * h * 4) as u64).next_multiple_of(SHM_ALIGNMENT))?
                     {
                         eprintln!("surfaceflinger: rejected overlay {f:?}");
                         return Err(io::ErrorKind::InvalidData.into());
@@ -159,7 +160,7 @@ impl Panel {
                 || f.stride != (w + 3) & !3
                 || f.crop != [0; 4]
                 || f.destination != [0, 0, w, h]
-                || !readonly_shm(file, ((f.stride * h * 4) as u64).next_multiple_of(16384))?
+                || !readonly_shm(file, ((f.stride * h * 4) as u64).next_multiple_of(SHM_ALIGNMENT))?
             {
                 eprintln!("surfaceflinger: rejected panel {f:?}");
                 return Err(io::ErrorKind::InvalidData.into());

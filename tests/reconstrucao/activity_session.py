@@ -4,7 +4,8 @@ import unittest
 from .activity_owners import leaf, unit
 from .account_choice import part
 from .properties_area import METER
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 
 ANDROID = ROOT / "src/subsystems/android"
@@ -200,6 +201,7 @@ fn main(){
         receive = part(SHARE, "    pub(super) fn receive_files_in(", "    pub(super) fn receive_apk(")
         receive = receive[:receive.rfind("\n    }")] + "\n    }\n"
         pilot(meter + r"""
+use crate::core::constants::units::GIB;
 mod local{
 use std::{fs::File,io,sync::Arc};
 mod platforms{pub mod process{

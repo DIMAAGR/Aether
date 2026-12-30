@@ -1,4 +1,5 @@
 //! Reconcile the requested surface and produce the synchronous reply when required.
+use crate::core::constants::android::window::MAX_BUFFER_EDGE;
 use super::*;
 
 impl<'a, A: App> WindowSessions<'a, A> {
@@ -276,8 +277,8 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     })?;
                     let projected = geometry.projection(dialog.base);
                     let [w, h] = geometry.buffer_size;
-                    if !(1..=16384).contains(&w)
-                        || !(1..=16384).contains(&h)
+                    if !(1..=MAX_BUFFER_EDGE).contains(&w)
+                        || !(1..=MAX_BUFFER_EDGE).contains(&h)
                         || i64::from((w + 3) & !3) * i64::from(h) * 4 > scene::MAX_MODAL_BYTES
                     {
                         return Err(refused(
@@ -329,8 +330,8 @@ impl<'a, A: App> WindowSessions<'a, A> {
                         )
                     })?;
                     let [w, h] = geometry.buffer_size;
-                    if !(1..=16384).contains(&w)
-                        || !(1..=16384).contains(&h)
+                    if !(1..=MAX_BUFFER_EDGE).contains(&w)
+                        || !(1..=MAX_BUFFER_EDGE).contains(&h)
                         || i64::from((w + 3) & !3) * i64::from(h) * 4 > scene::MAX_MODAL_BYTES
                     {
                         return Err(refused(

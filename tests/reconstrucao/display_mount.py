@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 
 from .selecao import ROOT
+from .constant_modules import CORE
 
 ANDROID = ROOT / "src/subsystems/android"
 DISPLAY = ANDROID / "display"
@@ -197,6 +198,13 @@ mod app_layers;
 mod picture;
 mod presentation;
 use query::unlatched_stats;
+use crate::core::constants::android::{
+    binder::{PING, INTERFACE},
+    identity::FIRST_APPLICATION_UID,
+    interfaces::SURFACE_COMPOSER as LEGACY,
+    parcel::{EX_BAD_PARCELABLE, EX_ILLEGAL_STATE, EX_SECURITY,
+             EX_SERVICE_SPECIFIC, EX_UNSUPPORTED_OPERATION},
+};
 use super::{DisplayConfiguration, DisplayView, SharedSlot, scene, scene_wire, HostedWindows,
     WindowManager, window_authority::WindowAuthority};
 use crate::android::{admission::AdmittedApp, visual_fixture::VisualFixture};
@@ -435,7 +443,7 @@ def turn(body, edit=lambda path, text: text):
                 text = text.replace("pub(super)", "pub(crate)") if name == "window/state" else text
                 put(Path(name) / inner, text)
 
-        put("main.rs", ROOT_SOURCE)
+        put("main.rs", ROOT_SOURCE + CORE)
         put("platforms.rs", PLATFORMS + "pub mod iosurface_hub {\n" + hub() + "\n}\n")
         copy(WINDOW / "pacing.rs", "window/pacing.rs")
         copy(WINDOW / "state", "window/state")

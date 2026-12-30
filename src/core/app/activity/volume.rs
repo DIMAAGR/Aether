@@ -1,5 +1,6 @@
 //! One private volume per hosted application. The directory flock is on
 //! the store, never on data (whose independent writer is owned by Linux).
+use crate::core::constants::android::storage as storage_paths;
 use super::*;
 use crate::android::settings::Store;
 use std::os::fd::AsFd;
@@ -137,8 +138,8 @@ impl Lease {
         checked_key(&before)?;
         for name in [
             "settings_global.xml",
-            "settings_secure.xml",
-            "settings_system.xml",
+            storage_paths::SECURE_SETTINGS,
+            storage_paths::SYSTEM_SETTINGS,
             "settings_config.xml",
         ] {
             for suffix in ["", ".bak", ".new", ".fallback"] {
@@ -191,8 +192,8 @@ impl Lease {
         };
         let tables = SettingsTables {
             global: read("settings_global.xml")?,
-            secure: read("settings_secure.xml")?,
-            system: read("settings_system.xml")?,
+            secure: read(storage_paths::SECURE_SETTINGS)?,
+            system: read(storage_paths::SYSTEM_SETTINGS)?,
             config: read("settings_config.xml")?,
         };
         for (name, version) in versions {

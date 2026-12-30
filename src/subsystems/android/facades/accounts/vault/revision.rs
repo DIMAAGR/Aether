@@ -1,8 +1,9 @@
 //! Revalidate the index under the exclusive lock before applying a staged change.
+use crate::core::constants::android::storage as storage_paths;
 use super::*;
 
 fn stamp(dir: &Path) -> io::Result<Option<Stamp>> {
-    match fs::metadata(dir.join("index.tsv")) {
+    match fs::metadata(dir.join(storage_paths::ACCOUNTS_INDEX)) {
         Ok(known) => Ok(Some((
             known.ino(),
             known.mtime(),

@@ -1,6 +1,7 @@
 //! Android 15 r1 system/core/storaged, IStoraged.onUserStarted only.
 //! The directory is the supervisor-pinned misc_ce/0/storaged of this
 //! environment. An existing history needs a real proto reader. Never discard it.
+use crate::core::constants::android::service_log;
 use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
 use crate::core::constants::android::binder::{INTERFACE, PING};
 use super::binder::{
@@ -60,9 +61,9 @@ impl History {
                 return Err(-7);
             }
             self.loaded = true;
-            refusal::note(format_args!("storaged: loaded empty CE history for user 0"));
+            refusal::note_static(service_log::STORAGED_EMPTY_HISTORY);
         }
-        refusal::note(format_args!("storaged: started user 0"));
+        refusal::note_static(service_log::STORAGED_USER_STARTED);
         Ok(())
     }
 }

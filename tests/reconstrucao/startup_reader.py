@@ -1,7 +1,8 @@
 """AET-241. Count preview passes and mutate private logs before publication."""
 import unittest
 
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 SOURCE = ROOT / "src/core/app/activity/startup/mod.rs"
 RECEIPT = SOURCE.with_name("receipt.rs")

@@ -1,5 +1,6 @@
 //! Build the package list without re-reading identities or changing the
 //! order in which platform and application records reach the guest.
+use crate::core::constants::android::storage as storage_paths;
 use super::*;
 
 impl<'a, 'p> PackageRecords<'a, 'p> {
@@ -157,7 +158,7 @@ fn system_row(
     )
     .expect("writing into a String");
     let (directory, leaf) = if name == "android" {
-        ("/data/system", "")
+        (storage_paths::SYSTEM_DATA_DIR, "")
     } else if private & PRIVATE_FLAG_DEFAULT_TO_DE_STORAGE as u32 != 0 {
         ("/data/user_de/0/", name)
     } else {

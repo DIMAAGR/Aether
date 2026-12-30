@@ -1,4 +1,5 @@
 //! Producer identity, submission rights and latching.
+use crate::core::constants::android::window::MAX_BUFFER_EDGE;
 use super::*;
 
 impl Layer {
@@ -134,7 +135,7 @@ impl Scene {
         self.latched == Some(base.layer)
             && base.sink.managed_parent_of(&window.sink)
             && self.may_submit(id, window.sink.uid, window.sink.pid)
-            && extent.into_iter().all(|edge| (1..=16384).contains(&edge))
+            && extent.into_iter().all(|edge| (1..=MAX_BUFFER_EDGE).contains(&edge))
             && channel
                 .managed_frame(extent)
                 .is_some_and(|frame| contains_region(base.region, frame))

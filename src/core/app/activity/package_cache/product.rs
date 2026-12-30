@@ -1,4 +1,6 @@
 //! Bind the pinned product and revalidate its handles through publication.
+use crate::core::constants::profile as profile_paths;
+use crate::core::constants::session as session_files;
 use super::*;
 
 impl Setup {
@@ -43,7 +45,7 @@ impl Setup {
 impl Pending {
     pub(in super::super) fn new(logs: &Path, deferred: Vec<u8>, original: File) -> io::Result<Self> {
         let system = crate::platforms::runtime::root()
-            .join("target/m05-aosp-profile")
+            .join(profile_paths::AOSP_PROFILE)
             .join(SYSTEM);
         Self::bind(logs, &system, PINS, deferred, original)
     }
@@ -63,7 +65,7 @@ impl Pending {
         let content = read_limited(&original)?;
         // Check both the open file after the read and its directory entry.
         same_version(&manifest, &original.metadata()?)?;
-        unchanged(&snapshot, "manifest.txt", &manifest)?;
+        unchanged(&snapshot, session_files::MANIFEST_NAME, &manifest)?;
         let root = directory(system)?;
         let mut packages = Vec::new();
         for row in pins.lines() {
@@ -104,7 +106,7 @@ impl Pending {
     pub(super) fn check(&self, logs: &Path) -> io::Result<()> {
         let current = session(logs)?;
         same_version(&self.snapshot.metadata()?, &current.metadata()?)?;
-        let named = app_snapshot::source(&current, "/manifest.txt")?;
+        let named = app_snapshot::source(&current, session_files::MANIFEST_PATH)?;
         check_manifest("package manifest", &self.manifest, &self.content, &named)?;
         // The retained descriptor must still name the same inode.
         check_manifest(
@@ -206,16 +208,21 @@ impl Pending {
         verify_copies()?;
         // Atomic rename keeps early readers on the complete initial manifest.
         // Publish the bytes bound before the decision, never a later read.
-        let named = app_snapshot::source(&self.snapshot, "/manifest.txt")?;
+        let named = app_snapshot::source(&self.snapshot, session_files::MANIFEST_PATH)?;
         check_manifest("package manifest", &self.manifest, &self.content, &named)?;
         // This is the last use of the bound bytes. Keep the original FD
         // pinned through publication even as we reuse its saved buffer.
         let mut manifest = self.content;
         manifest.extend_from_slice(&self.deferred);
-        let inode = private_files::publish(&self.snapshot, b"manifest.txt", &manifest, true)?;
+        let inode = private_files::publish(
+            &self.snapshot,
+            session_files::MANIFEST_NAME.as_bytes(),
+            &manifest,
+            true,
+        )?;
         let current = session(logs)?;
         same_version(&self.snapshot.metadata()?, &current.metadata()?)?;
-        let published = app_snapshot::source(&current, "/manifest.txt")?;
+        let published = app_snapshot::source(&current, session_files::MANIFEST_PATH)?;
         if published.metadata()?.ino() != inode {
             return Err(INVALID.into());
         }

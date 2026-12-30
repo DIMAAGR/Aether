@@ -1,5 +1,6 @@
 //! Per-display authority for the accepted input scene, focus and channel lifetime.
 //! WMS still decides Activity placement. Only the compositor owns submitted frames.
+use crate::core::constants::android::probe as probe_ids;
 use super::{
     DisplayConfiguration, scene,
     window_focus::{Focus, WindowFocus},
@@ -177,7 +178,7 @@ impl<'a> WindowAuthority<'a> {
             let sink = &window.sink;
             !window.hidden
                 && window.alpha == 1.
-                && sink.uid == 10009
+                && sink.uid == probe_ids::APP_UID
                 && sink
                     .endpoint
                     .channel()

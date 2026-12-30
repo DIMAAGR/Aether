@@ -1,4 +1,5 @@
 //! Stage or restore the runtime without replacing the user's durable volume.
+use crate::core::constants::session as session_files;
 use super::*;
 
 pub(super) fn create(app: AdmittedApp, bytes: Vec<u8>, opening: Opening<'_>) -> io::Result<bool> {
@@ -74,7 +75,7 @@ fn restore_runtime(
     };
     update::settle(&lease.root, owner, app.package()).map_err(foreign)?;
     if known().is_err() {
-        let store = path.join("data/volume");
+        let store = path.join(session_files::VOLUME_DIR);
         update::replace_code(app, bytes, &lease, &store, owner, logs).map_err(foreign)?;
         known().map_err(foreign)?;
     }

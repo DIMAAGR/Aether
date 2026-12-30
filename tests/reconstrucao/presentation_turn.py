@@ -36,7 +36,7 @@ fn shown(k: &mut Kit) -> AppWindow {
     k.sf.present_visible();
     w
 }
-fn during(count: &std::sync::atomic::AtomicUsize, f: impl FnOnce()) -> usize {
+fn during<T>(count: &std::sync::atomic::AtomicUsize, f: impl FnOnce() -> T) -> usize {
     let from = count.load(Relaxed);
     f();
     count.load(Relaxed) - from

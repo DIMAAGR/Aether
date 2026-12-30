@@ -1,5 +1,6 @@
 //! Translate a validated phase to the adapter command and its private channels.
 //! The adapter receives a request. Authority stays with the Core.
+use crate::core::constants::units::MIB;
 use crate::core::constants::environment as env_keys;
 use super::*;
 use std::path::PathBuf;
@@ -17,7 +18,7 @@ pub(in super::super) struct Diagnostic {
 pub(in super::super) fn execute(name: &str, apk: &Path, visual: bool) -> io::Result<Diagnostic> {
     if !valid_name(name)
         || !apk.symlink_metadata()?.is_file()
-        || apk.metadata()?.len() > 16 * 1024 * 1024
+        || apk.metadata()?.len() > 16 * MIB
     {
         return Err(io::ErrorKind::InvalidInput.into());
     }

@@ -1,3 +1,5 @@
+use crate::core::constants::android::intent as intent_keys;
+use crate::core::constants::android::parcel as parcel_types;
 use crate::core::constants::android::parcel::INTENT_CLASS;
 use super::*;
 
@@ -57,7 +59,7 @@ pub(super) fn question_fill_intent(session_id: i32, question: &Intent) -> Option
     body.string(EXTRA_STATUS)
         .i32(1)
         .i32(STATUS_PENDING_USER_ACTION);
-    body.string("android.intent.extra.INTENT")
+    body.string(intent_keys::EXTRA_INTENT)
         .i32(bundle::VAL_PARCELABLE);
     body.i32(i32::try_from(object.bytes.len()).ok()?);
     body.bytes.extend_from_slice(&object.bytes);
@@ -86,7 +88,7 @@ impl SessionParams {
         // Read to its end and left out: no launcher shows a session.
         match request.nullable_string().map_err(malformed)?.as_deref() {
             None => {}
-            Some("android.graphics.Bitmap") => skip_bitmap(request).map_err(malformed)?,
+            Some(parcel_types::BITMAP_CLASS) => skip_bitmap(request).map_err(malformed)?,
             Some(_) => return Err(malformed(io::ErrorKind::InvalidData.into())),
         }
         let app_label = request.nullable_string().map_err(malformed)?;

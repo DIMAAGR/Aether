@@ -1,4 +1,5 @@
 //! Route Binder objects and events to the corresponding session resource.
+use crate::core::constants::android::probe as probe_ids;
 use crate::core::constants::android::identity::{
     SYSTEM_APP_CONTEXT, SYSTEM_SERVER_CONTEXT, SYSTEM_UID,
 };
@@ -97,10 +98,10 @@ impl SurfaceFlinger<'_> {
         }
         let home = call.uid == SYSTEM_UID && call.security_context == SYSTEM_APP_CONTEXT;
         let server = call.uid == SYSTEM_UID && call.security_context == SYSTEM_SERVER_CONTEXT;
-        let probe = call.uid == 10010
-            && call.security_context == b"u:r:untrusted_app:s0:c10,c256,c512,c768\0"
-            || call.uid == 10009
-                && call.security_context == b"u:r:untrusted_app:s0:c9,c256,c512,c768\0";
+        let probe = call.uid == probe_ids::HOME_UID
+            && call.security_context == probe_ids::HOME_CONTEXT
+            || call.uid == probe_ids::APP_UID
+                && call.security_context == probe_ids::APP_CONTEXT;
         if !server && !home && !probe {
             return Err(EX_SECURITY);
         }

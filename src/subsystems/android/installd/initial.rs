@@ -2,6 +2,7 @@
 //! The supervisor supplies both endpoints and the leased directory. No
 //! caller-chosen path, principal, service lookup, or peer-provided policy.
 
+use crate::core::constants::android::storage as storage_paths;
 use crate::core::constants::units::KIB;
 
 use super::*;
@@ -142,11 +143,11 @@ fn create_all(data: &AppData<'_>, volume: (u64, u64), bytes: &[u8]) -> io::Resul
         .map_err(|e| io::Error::new(e.kind(), format!("initial data request: {e}")))?;
     for path in [
         "data",
-        "user_de/0",
-        "misc/profiles/cur/0",
-        "misc/profiles/ref",
-        "misc_ce/0/sdksandbox",
-        "misc_de/0/sdksandbox",
+        storage_paths::USER_DE,
+        storage_paths::CURRENT_PROFILES,
+        storage_paths::REFERENCE_PROFILES,
+        storage_paths::CE_SDK_SANDBOX,
+        storage_paths::DE_SDK_SANDBOX,
     ] {
         if !data
             .data

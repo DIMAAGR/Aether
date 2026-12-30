@@ -21,12 +21,13 @@ def function(source, name):
     return match.group()
 
 
-def pilot(body, setup=lambda directory: None):
+def pilot(body, setup=lambda directory: None, *, features=()):
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         setup(directory)
         (directory / "pilot.rs").write_text("#![allow(dead_code, unused_imports)]\n" + body)
-        subprocess.run(["rustc", "--edition", "2024", "pilot.rs"], check=True, cwd=directory)
+        flags = [flag for name in features for flag in ("--cfg", f'feature="{name}"')]
+        subprocess.run(["rustc", "--edition", "2024", *flags, "pilot.rs"], check=True, cwd=directory)
         subprocess.run(["./pilot"], check=True, cwd=directory)
 
 

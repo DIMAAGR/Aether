@@ -1,9 +1,12 @@
+use crate::core::constants::android::content as content_types;
+use crate::core::constants::android::intent as intent_keys;
+use crate::core::constants::android::settings_action as settings_actions;
 use super::*;
 
 /// Refuse the options of a start that ask for another display.
 pub(super) fn elsewhere(request: &mut Reader<'_>) -> Result<(), Refusal> {
     use crate::android::binder::bundle::Extra;
-    const DISPLAY: &str = "android.activity.launchDisplayId";
+    use crate::core::constants::android::intent::LAUNCH_DISPLAY_ID as DISPLAY;
     let options = PrivateExtras::read(request).map_err(malformed)?;
     let entries = options
         .as_ref()
@@ -434,11 +437,11 @@ impl<A: App> ActivityAuthority<'_, A> {
         {
             let reason = match intent.action.as_deref() {
                 Some(
-                    "android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION"
-                    | "android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION",
+                    settings_actions::MANAGE_APP_ALL_FILES_ACCESS_PERMISSION
+                    | settings_actions::MANAGE_ALL_FILES_ACCESS_PERMISSION,
                 ) => Some("all_files"),
-                Some("android.settings.MANAGE_UNKNOWN_APP_SOURCES") => Some("install_packages"),
-                Some("android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS") => {
+                Some(settings_actions::MANAGE_UNKNOWN_APP_SOURCES) => Some("install_packages"),
+                Some(settings_actions::REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) => {
                     Some("battery_optimization")
                 }
                 _ => None,
@@ -487,7 +490,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             intent.flags &= !NEW_TASK;
             if intent
                 == (Intent {
-                    action: Some("android.settings.APP_LOCALE_SETTINGS".into()),
+                    action: Some(settings_actions::APP_LOCALE_SETTINGS.into()),
                     content_user_hint: -2,
                     ..Default::default()
                 })
@@ -500,7 +503,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
             if intent
                 != (Intent {
-                    action: Some("android.intent.action.VIEW".into()),
+                    action: Some(intent_keys::ACTION_VIEW.into()),
                     content_user_hint: -2,
                     ..Default::default()
                 })
@@ -598,7 +601,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             | NO_USER_ACTION;
         // Read and write grants say nothing to the app that holds the data.
         let grants = match &intent.uri {
-            Some((_, uri)) if uri.starts_with("content://") => 0b11,
+            Some((_, uri)) if uri.starts_with(content_types::URI_PREFIX) => 0b11,
             _ => 0,
         };
         if intent.flags & !(PLACED | NEW_DOCUMENT | grants) != 0 {

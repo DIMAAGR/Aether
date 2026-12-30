@@ -1,3 +1,5 @@
+use crate::core::constants::android::interfaces as descriptors;
+use crate::core::constants::android::permission as permission_names;
 use super::*;
 
 /// The binders a process published for exactly the providers it was bound to.
@@ -78,7 +80,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 .send(callback, 1, provider::type_answer(Some(kind)));
         }
         let mut empty = Writer::default();
-        empty.interface("android.os.IRemoteCallback").i32(1).i32(0);
+        empty.interface(descriptors::REMOTE_CALLBACK).i32(1).i32(0);
         (self.app).send(callback, 1, Parcel::new(empty.bytes, Vec::new()))
     }
 
@@ -87,7 +89,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         let (uid, target) = (self.start.uid, self.start.bind.info.target_sdk_version);
         let holds = |name| self.start.holds(name, uid);
         // READ_MEDIA_* took its place in Tiramisu.
-        let old = target < 33 && holds("android.permission.READ_EXTERNAL_STORAGE");
+        let old = target < 33 && holds(permission_names::READ_EXTERNAL_STORAGE);
         media::Media {
             root: (self.start.shared_storage.as_ref()).and_then(|storage| {
                 crate::platforms::private_files::open_directory(storage, b"0")
@@ -96,9 +98,9 @@ impl<A: App> ActivityAuthority<'_, A> {
             }),
             access: media::Access {
                 all: self.start.permissions.all_files(uid),
-                images: old || holds("android.permission.READ_MEDIA_IMAGES"),
-                video: old || holds("android.permission.READ_MEDIA_VIDEO"),
-                audio: old || holds("android.permission.READ_MEDIA_AUDIO"),
+                images: old || holds(permission_names::READ_MEDIA_IMAGES),
+                video: old || holds(permission_names::READ_MEDIA_VIDEO),
+                audio: old || holds(permission_names::READ_MEDIA_AUDIO),
             },
         }
     }

@@ -1,5 +1,7 @@
 //! Own an installed session from admission through confirmed withdrawal.
 //! The caller retains the volume lease while the direct broker runs.
+use crate::core::constants::logs as log_files;
+use crate::core::constants::session as session_files;
 use super::{
     AdmittedApp, LaunchLogs, package_cache, system_profile, visual_request, volume, workspace,
 };
@@ -75,7 +77,7 @@ pub(super) fn quickcore(
     if matches!(logs, LaunchLogs::Full | LaunchLogs::Terminal) {
         launch.log_plan();
     }
-    stages::mark("quickcore.planned");
+    stages::mark(session_files::QUICKCORE_PLAN);
     let root = workspace()?;
     #[cfg(feature = "telemetry")]
     let (dest, _) = match generation {
@@ -116,14 +118,14 @@ pub(super) fn quickcore(
     // worker guards, including on error. Only now may the suite move logs.
     if trace && work.is_dir() {
         // A staging failure can precede creation of the activation stream.
-        if result.is_err() && !work.join("activation.jsonl").try_exists()? {
-            super::binder_domain::log(work, "activation.jsonl")?;
+        if result.is_err() && !work.join(log_files::ACTIVATION).try_exists()? {
+            super::binder_domain::log(work, log_files::ACTIVATION)?;
         }
-        super::binder_domain::child_sample::mark(work, "session.core.collected")?;
+        super::binder_domain::child_sample::mark(work, session_files::CORE_COLLECTED)?;
     }
     let result = result.and_then(|()| {
         if let Some(r) = hold.record() {
-            r.collect(work, "startup.txt")?;
+            r.collect(work, log_files::STARTUP)?;
         }
         lease.binding.checked(store)?;
         super::verify_owner(store, &lease.root, &owner)

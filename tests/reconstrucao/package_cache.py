@@ -1,7 +1,8 @@
 """AET-247. Count root duplication and observe the actual publication method."""
 import unittest
 
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 SOURCE = ROOT / "src/core/app/activity/package_cache/mod.rs"
 

@@ -1,4 +1,5 @@
 //! Live detection and redacted summaries of failures in the guest.
+use crate::core::constants::logs as log_files;
 use crate::core::constants::environment as env_keys;
 use super::*;
 
@@ -51,7 +52,7 @@ impl GuestLog {
     pub(in super::super) const UNCAUGHT: &str = "exceção Java não capturada";
 
     pub(in super::super) fn open(logs: &Path) -> io::Result<Self> {
-        let file = worker_stream(logs, "activity-probe.stderr")?;
+        let file = worker_stream(logs, log_files::ACTIVITY_STDERR)?;
         Ok(Self {
             file,
             line: Vec::new(),

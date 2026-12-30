@@ -1,5 +1,6 @@
 //! Parcels, referências e filas de entrega do domínio Binder experimental.
 
+use crate::core::constants::android::memory::SHM_ALIGNMENT;
 use crate::core::constants::android::binder::{OBJECT_SIZE, TYPE_BINDER, TYPE_HANDLE};
 use crate::core::constants::units::KIB;
 
@@ -70,7 +71,7 @@ impl SharedRegion {
         if !(1..=1 << 30).contains(&length)
             || !crate::platforms::memory::file::readonly_shm(
                 memory,
-                length.next_multiple_of(16384),
+                length.next_multiple_of(SHM_ALIGNMENT),
             )?
         {
             return Err(io::ErrorKind::InvalidData.into());

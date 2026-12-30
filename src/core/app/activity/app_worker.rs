@@ -64,7 +64,7 @@ pub(super) fn confine(command: &mut Command, profile: &confinement::Profile) -> 
 
 pub(super) const WAIT_FOR_ACTIVITY: &str = "AETHER_HOST_WAIT_FOR_ACTIVITY";
 const RUN_ACTIVITY: u8 = b'R';
-const INTERNET: &str = "android.permission.INTERNET";
+use crate::core::constants::android::permission::INTERNET;
 
 // One byte on the existing private stdin pipe, before the linker. Never
 // buffer bytes intended for the guest or give it a second control channel.

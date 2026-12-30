@@ -1,5 +1,6 @@
 //! Pure QuickCore binding diagnostics. No Activity start, display access,
 //! service publication or change to the effective permission authority.
+use crate::core::constants::android::properties as property_keys;
 use super::*;
 use crate::android::{
     activity::configuration::{self, CompatibilityInfo},
@@ -133,7 +134,7 @@ pub(super) fn failures(manifest: &Manifest, app: &ApplicationInfo, expected: &st
         Ok(reader) => {
             match configuration::low_ram(
                 |key| reader.checked_value(key),
-                || Ok(reader.get_int("ro.debuggable")? == Some(1)),
+                || Ok(reader.get_int(property_keys::DEBUGGABLE)? == Some(1)),
             ) {
                 Ok(low_ram) => {
                     note(

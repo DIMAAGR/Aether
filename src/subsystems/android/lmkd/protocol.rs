@@ -1,5 +1,6 @@
 //! Packets of the lmkd socket, from `lmkd.h` and `statslog.cpp`. Every field is
 //! a big-endian 32-bit integer, except in the statistics of a kill.
+use crate::core::constants::units::KIB;
 use super::registry::{MAX_ADJ, MIN_ADJ};
 use crate::platforms::process_identity::Usage;
 
@@ -170,7 +171,7 @@ impl Statistics<'_> {
         ] {
             packet.extend_from_slice(&value.to_be_bytes());
         }
-        let kilobytes = |bytes: u64| i32::try_from(bytes / 1024).unwrap_or(i32::MAX);
+        let kilobytes = |bytes: u64| i32::try_from(bytes / KIB).unwrap_or(i32::MAX);
         for value in [
             self.uid,
             self.adj,

@@ -8,12 +8,12 @@ use super::axml::{self, Attribute, Event, Value};
 use super::search::{SearchDeclarations, SearchMetadata};
 use std::io;
 
-const ANDROID_NS: &str = "http://schemas.android.com/apk/res/android";
+use crate::core::constants::android::resources::ANDROID_NS;
 const MAX_DEPTH: usize = 64;
 
-pub(crate) const ACTION_MAIN: &str = "android.intent.action.MAIN";
-pub(crate) const CATEGORY_LAUNCHER: &str = "android.intent.category.LAUNCHER";
-pub(crate) const CATEGORY_INFO: &str = "android.intent.category.INFO";
+pub(crate) use crate::core::constants::android::intent::ACTION_MAIN;
+pub(crate) use crate::core::constants::android::intent::CATEGORY_LAUNCHER;
+pub(crate) use crate::core::constants::android::intent::CATEGORY_INFO;
 
 /// Atributos `android:` usados aqui, com seus identificadores de recurso.
 #[derive(Clone, Copy)]

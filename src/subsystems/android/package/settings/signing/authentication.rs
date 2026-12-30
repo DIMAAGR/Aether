@@ -1,5 +1,6 @@
 //! Bind the public metadata to the admitted or just verified application.
 //! The serializer receives only the result of the original checks.
+use crate::core::constants::units::MIB;
 use super::*;
 
 impl Signing<'_> {
@@ -93,7 +94,7 @@ pub(crate) fn verified_signing_info_from_file(
     if verified.signers.len() != 1 {
         return Err(Unsupported.into());
     }
-    let tail = ZipArchive::apk_sig_block_from_file(file, 1024 * 1024)?;
+    let tail = ZipArchive::apk_sig_block_from_file(file, MIB)?;
     let signing = metadata(&tail)?;
     signing.check(verified)?;
     Ok(signing.info())

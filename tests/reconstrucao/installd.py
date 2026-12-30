@@ -3,7 +3,8 @@ import unittest
 
 from .account_choice import counter, part
 from .properties_area import METER
-from .selecao import ROOT, pilot
+from .selecao import ROOT
+from .constant_modules import pilot
 
 
 BASE = ROOT / "src/subsystems/android/installd"
@@ -31,6 +32,14 @@ def protocol(case):
     initial = (BASE / "initial.rs").read_text()
     pilot(METER + """
 
+use crate::core::constants::{
+    android::{
+        binder::{INTERFACE, PING},
+        parcel::{EX_BAD_PARCELABLE, EX_ILLEGAL_ARGUMENT, EX_SECURITY,
+                 EX_SERVICE_SPECIFIC, EX_UNSUPPORTED_OPERATION},
+    },
+    units::KIB,
+};
 static LAST:AtomicUsize=AtomicUsize::new(0);
 static WRITTEN:AtomicUsize=AtomicUsize::new(0);
 static REBUILT:AtomicUsize=AtomicUsize::new(0);
@@ -45,7 +54,7 @@ mod libc{pub const ELOOP:i32=62;}
 mod app_data{
 use super::*;
 """ + part(APP, "pub(super) const STORAGE_DE", "const STORAGE_SDK")
-          + part(APP, "const USER_RANGE", "const AID_SYSTEM")
+          + part(APP, "use crate::core::constants::android::identity::PER_USER_RANGE as USER_RANGE", "use crate::core::constants::android::identity::SYSTEM_UID as AID_SYSTEM")
           + part(APP, "#[derive(Debug, Default, PartialEq)]", "/// The session has no adopted storage") + r"""
 }
 use app_data::{CreateArgs,Created};
@@ -151,6 +160,7 @@ fn main(){
     def test_prepare(self):
         pilot(METER + IDENTITY + r"""
 use std::io;
+use crate::core::constants::android::identity::FIRST_APPLICATION_UID as FIRST_APP;
 const EPERM:i32=1;
 static OPENS:AtomicUsize=AtomicUsize::new(0);
 static CREATES:AtomicUsize=AtomicUsize::new(0);
@@ -184,8 +194,8 @@ impl Directory{
 struct Labels;
 impl Labels{fn data_label(&self,_:u32,_:&str,_:&str)->io::Result<String>{Ok("home".into())}}
 struct AppData{data:Directory,contexts:Labels,deny:bool}
-""" + part(APP, "const USER_RANGE", "const INODE_CACHE")
-          + part(APP, "const PROFILE_LABEL", "#[derive(Debug, Default, PartialEq)]")
+""" + part(APP, "use crate::core::constants::android::identity::PER_USER_RANGE as USER_RANGE", "const INODE_CACHE")
+          + part(APP, "use crate::core::constants::android::storage::PROFILE_DATA as PROFILE_LABEL", "#[derive(Debug, Default, PartialEq)]")
           + part(APP, "fn uid(", "fn ce_path(") + part(APP, "fn open_optional(", "/// Subdirectories.")
           + r"""
 impl AppData{

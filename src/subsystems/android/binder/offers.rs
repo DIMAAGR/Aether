@@ -1,5 +1,7 @@
 //! One session-local wakeup for the package consumer. A queued registration
 //! is only a scheduling hint. The consumer must acquire both actual proxies.
+#[cfg(feature = "keystore")]
+use crate::core::constants::units::NANOS_PER_SECOND;
 use crate::core::constants::environment as env_keys;
 use crate::core::constants::android::binder::TYPE_BINDER;
 use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
@@ -94,7 +96,7 @@ fn sample(enabled: bool) -> Option<i64> {
     if enabled {
         use crate::platforms::process::{Clock, clock_time};
         let (s, ns) = clock_time(Clock::UptimeRaw).ok()?;
-        return s.checked_mul(1_000_000_000)?.checked_add(ns);
+        return s.checked_mul(NANOS_PER_SECOND as i64)?.checked_add(ns);
     }
     let _ = enabled;
     None

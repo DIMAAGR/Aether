@@ -2,6 +2,7 @@
 //! Split permissions refer to immutable platform rules. Feature discovery
 //! adds device state to an owned collector and must not mutate those rules.
 
+use crate::core::constants::profile as profile_paths;
 use crate::core::constants::units::MIB;
 
 use super::*;
@@ -52,7 +53,7 @@ pub(in super::super) fn visual_properties() -> io::Result<crate::android::proper
 pub(in super::super) fn compat_changes(
     target_sdk: i32,
 ) -> io::Result<crate::android::package::system_config::CompatChanges> {
-    let base = crate::platforms::runtime::root().join("target/store");
+    let base = crate::platforms::runtime::root().join(profile_paths::STORE);
     let store = package_cache::store()?;
     let mut docs = role_apex::documents(&base, "/etc/compatconfig/")?;
     for (_, digest) in compat_config()? {
@@ -145,8 +146,8 @@ pub(in super::super) fn features(
         Some(rules) => rules,
         None => platform_rules(low_ram)?,
     };
-    let base = crate::platforms::runtime::root().join("target/store");
-    for doc in role_apex::documents(&base, "/etc/permissions/")? {
+    let base = crate::platforms::runtime::root().join(profile_paths::STORE);
+    for doc in role_apex::documents(&base, profile_paths::PERMISSIONS_DIR)? {
         collector.read(&doc, Partition::Device)?;
     }
     collector.read(DEVICE_FEATURES, Partition::Device)?;

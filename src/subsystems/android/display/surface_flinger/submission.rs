@@ -1,4 +1,5 @@
 //! Check producer authority and keep submitted buffers attached until completion.
+use crate::core::constants::android::probe as probe_ids;
 use crate::core::constants::android::identity::{
     SYSTEM_APP_CONTEXT, SYSTEM_SERVER_CONTEXT, SYSTEM_UID,
 };
@@ -515,7 +516,7 @@ impl SurfaceFlinger<'_> {
             && call.node == LEGACY_ROOT
             && call.code == SET_TRANSACTION_STATE
             && call.pid == 0
-            && call.uid == 10009
+            && call.uid == probe_ids::APP_UID
             && super::super::super::graphics_allocator::authorized_producer(
                 call.uid,
                 call.security_context,
@@ -580,7 +581,7 @@ impl SurfaceFlinger<'_> {
             return Ok(());
         }
         if (6..6 + scene_wire::drawing::MAX_LISTS).contains(&call.objects.len())
-            && call.uid == 10009
+            && call.uid == probe_ids::APP_UID
             && matches!(self.preview, Some((_, _, Some(_))))
         {
             // The app layers were looked for at the entry.

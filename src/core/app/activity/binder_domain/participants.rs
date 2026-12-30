@@ -1,5 +1,7 @@
 //! Build the authority command and transfer one endpoint per layout slot.
 //! The adapter must receive every client before it sees the broker PID.
+use crate::core::constants::logs as log_files;
+use crate::core::constants::session as session_files;
 use crate::core::constants::environment as env_keys;
 use super::*;
 
@@ -77,9 +79,9 @@ impl Domain {
         let command = &mut self.command;
         command
             .stdin(Stdio::piped())
-            .stdout(log(logs, "authority.stdout")?)
-            .stderr(log(logs, "authority.stderr")?);
-        let areas = logs.join("session/dev/__properties__");
+            .stdout(log(logs, log_files::AUTHORITY_STDOUT)?)
+            .stderr(log(logs, log_files::AUTHORITY_STDERR)?);
+        let areas = logs.join(session_files::PROPERTIES_DIR);
         command.arg(&areas);
         process::inherit_adapter_endpoint(command, policy);
         if self.mode.visual() {

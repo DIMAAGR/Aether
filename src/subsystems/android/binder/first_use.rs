@@ -1,5 +1,6 @@
 //! Optional session observations. Registration is an offer, lookup
 //! is interest, and dispatch is use. None grants a handle or authorizes IPC.
+use crate::core::constants::android::interfaces as descriptors;
 use crate::core::constants::environment as env_keys;
 use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
 use super::{FixturePrincipal, Parcel, offers::Offer, parcel::Object, wire::Reader};
@@ -153,8 +154,8 @@ impl FirstUse {
 
     fn listed(name: &str) -> Option<&'static str> {
         match name {
-            "android.service.gatekeeper.IGateKeeperService" => Some("gatekeeper"),
-            "android.system.keystore2.IKeystoreService/default" => Some("keystore"),
+            descriptors::GATEKEEPER => Some("gatekeeper"),
+            descriptors::KEYSTORE_SERVICE => Some("keystore"),
             "package" => Some("package"),
             "activity" => Some("activity"),
             "window" => Some("window"),

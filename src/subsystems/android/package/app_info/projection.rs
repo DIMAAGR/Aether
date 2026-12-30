@@ -1,3 +1,4 @@
+use crate::core::constants::profile as profile_paths;
 use super::*;
 
 /// A fresh image has no previous package to migrate.
@@ -90,7 +91,7 @@ pub(super) fn application(
     let code = state.code_path.as_str();
     // The platform stays where the image has it.
     let platform = parsed.info.item.package_name.as_deref() == Some("android")
-        && code.starts_with("/system/framework/");
+        && code.starts_with(profile_paths::FRAMEWORK_DIR);
     if (!platform && !code.starts_with("/data/app/~~")) || code.ends_with('/') {
         return Err(invalid("code path outside /data/app"));
     }

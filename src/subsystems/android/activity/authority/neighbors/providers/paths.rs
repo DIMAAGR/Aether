@@ -1,8 +1,9 @@
+use crate::core::constants::android::content as content_types;
 use super::*;
 
 pub(in super::super) fn authority_of(uri: &str) -> Option<&str> {
     // A user before the name belongs to another profile.
-    (uri.strip_prefix("content://")?
+    (uri.strip_prefix(content_types::URI_PREFIX)?
         .split(['/', '?', '#'])
         .next())
     .filter(|name| !name.is_empty())
@@ -42,7 +43,7 @@ fn may_open(
 }
 
 fn path_of(uri: &str) -> &str {
-    let rest = uri.strip_prefix("content://").unwrap_or(uri);
+    let rest = uri.strip_prefix(content_types::URI_PREFIX).unwrap_or(uri);
     let path = rest.find('/').map_or("", |at| &rest[at..]);
     path.split(['?', '#']).next().unwrap_or_default()
 }

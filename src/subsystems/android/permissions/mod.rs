@@ -18,6 +18,7 @@
     )
 )]
 
+use crate::core::constants::android::permission as permission_names;
 use crate::core::constants::android::identity::{PER_USER_RANGE, PLATFORM_PACKAGE, SYSTEM_UID};
 use std::sync::Arc;
 
@@ -52,12 +53,12 @@ const NEVER_FOR_LOCATION: i32 = 0x1_0000;
 /// `PermissionManagerServiceImpl.FULLER_PERMISSION_MAP`.
 const FULLER: [(&str, &str); 2] = [
     (
-        "android.permission.ACCESS_COARSE_LOCATION",
-        "android.permission.ACCESS_FINE_LOCATION",
+        permission_names::ACCESS_COARSE_LOCATION,
+        permission_names::ACCESS_FINE_LOCATION,
     ),
     (
-        "android.permission.INTERACT_ACROSS_USERS",
-        "android.permission.INTERACT_ACROSS_USERS_FULL",
+        permission_names::INTERACT_ACROSS_USERS,
+        permission_names::INTERACT_ACROSS_USERS_FULL,
     ),
 ];
 

@@ -1,6 +1,7 @@
 //! r1 WindowLayout and Gravity for a dialog or attached dropdown within
 //! the full display. This calculation alone does not admit a second window.
 
+use crate::core::constants::android::window::MAX_LAYOUT_COORDINATE;
 use crate::core::constants::android::window::{FLAG_NOT_FOCUSABLE, FLAG_SCALED};
 
 use super::super::window_parcels::scaled;
@@ -79,7 +80,6 @@ pub(super) fn overlay_geometry(
     const TOP_LEFT: i32 = 0x33;
     const RELATIVE: i32 = 0x0080_0000;
     const CLIP_VERTICAL: i32 = 0x1000_0000;
-    const LIMIT: i32 = 16384;
     let full = scene::app_extent(display, 1. / factor)?;
     if attrs.gravity & !(RELATIVE | CLIP_VERTICAL) != TOP_LEFT
         || attrs.horizontal_margin != 0.
@@ -103,7 +103,7 @@ pub(super) fn overlay_geometry(
         }
         // NO_LIMITS can leave an arbitrary client offset. Reject it before
         // forming the far edge for the compositor.
-        if !(-LIMIT..=LIMIT).contains(&start) {
+        if !(-MAX_LAYOUT_COORDINATE..=MAX_LAYOUT_COORDINATE).contains(&start) {
             return None;
         }
         Some([start, start.checked_add(size)?])
@@ -131,7 +131,7 @@ pub(super) fn overlay_geometry(
     let frame = scaled(client_frame, factor);
     let pad = attrs.surface_insets;
     let pads = [pad.left, pad.top, pad.right, pad.bottom];
-    if pads.iter().any(|edge| !(0..=LIMIT).contains(edge)) {
+    if pads.iter().any(|edge| !(0..=MAX_LAYOUT_COORDINATE).contains(edge)) {
         return None;
     }
     let origin = scaled(pad, factor);
@@ -261,8 +261,10 @@ fn anchored_axis(
     clip: bool,
     no_limits: bool,
 ) -> Option<(i32, i32)> {
-    const LIMIT: i32 = 16384;
-    if attr < WRAP_CONTENT || !margin.is_finite() || margin != 0. || !(-LIMIT..=LIMIT).contains(&offset)
+    if attr < WRAP_CONTENT
+        || !margin.is_finite()
+        || margin != 0.
+        || !(-MAX_LAYOUT_COORDINATE..=MAX_LAYOUT_COORDINATE).contains(&offset)
     {
         return None;
     }
@@ -277,7 +279,7 @@ fn anchored_axis(
             fixed => fixed,
         },
     };
-    if !(0..=LIMIT).contains(&raw_size) {
+    if !(0..=MAX_LAYOUT_COORDINATE).contains(&raw_size) {
         return None;
     }
     let length = if attr == MATCH_PARENT && measured.is_none() {
@@ -551,7 +553,6 @@ fn gravity_axis(
     const AXIS_PULL_BEFORE: i32 = 0x2;
     const AXIS_PULL_AFTER: i32 = 0x4;
     const AXIS_SPECIFIED: i32 = 0x1;
-    const LIMIT: i32 = 16384;
     if attr < WRAP_CONTENT || !margin.is_finite() {
         return None;
     }
@@ -569,7 +570,7 @@ fn gravity_axis(
         size = size.min(parent);
     }
     let shift = offset as f32 * factor + margin * parent as f32;
-    if size <= 0 || size > LIMIT || !shift.is_finite() {
+    if size <= 0 || size > MAX_LAYOUT_COORDINATE || !shift.is_finite() {
         return None;
     }
     let shift = shift as i32;
@@ -586,7 +587,9 @@ fn gravity_axis(
         start = start.clamp(0, (parent - size).max(0));
     }
     let end = start.checked_add(size)?;
-    ((-LIMIT..=LIMIT).contains(&start) && (-LIMIT..=LIMIT).contains(&end)).then_some((start, end))
+    ((-MAX_LAYOUT_COORDINATE..=MAX_LAYOUT_COORDINATE).contains(&start)
+        && (-MAX_LAYOUT_COORDINATE..=MAX_LAYOUT_COORDINATE).contains(&end))
+    .then_some((start, end))
 }
 
 /// r1 `WindowLayout.computeFrames` for a floating/dialog-themed Activity

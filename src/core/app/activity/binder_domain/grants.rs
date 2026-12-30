@@ -1,5 +1,9 @@
 //! Session-specific service resources. No path, PID, package name or launch
 //! option is selected by a request on a service control socket.
+use crate::core::constants::units::KIB;
+use crate::core::constants::android::storage as storage_paths;
+use crate::core::constants::logs as log_files;
+use crate::core::constants::session as session_files;
 use crate::core::constants::environment as env_keys;
 use super::*;
 use std::path::PathBuf;
@@ -102,7 +106,7 @@ impl Session {
                 }
             }
             "lmkd" => {
-                command.arg(logs.join("session/dev/__properties__"));
+                command.arg(logs.join(session_files::PROPERTIES_DIR));
                 extra(control, command)?;
                 command.arg("-");
             }
@@ -177,10 +181,10 @@ fn directory_boot(store: &Path, binding: volume::Binding, snapshot: &Path) -> io
             _ => return Err(io::ErrorKind::PermissionDenied.into()),
         }
     }
-    let manifest = fs::read_to_string(snapshot.join("manifest.txt"))?;
+    let manifest = fs::read_to_string(snapshot.join(session_files::MANIFEST_NAME))?;
     let mounts = fs::read_to_string(snapshot.join("proc/mounts"))?;
     validate_mounts(&manifest, &mounts)?;
-    let mut buf = [0u8; 16 * 1024];
+    let mut buf = [0u8; 16 * KIB as usize];
     for entry in fs::read_dir(snapshot.join("dev/__properties__"))? {
         let entry = entry?;
         if !entry.file_type()?.is_file() {
@@ -263,8 +267,8 @@ fn validate_mounts(manifest: &str, mounts: &str) -> io::Result<()> {
         if columns.next().is_some() {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        if fields[1] == "/data" {
-            if data || fields != ["data", "/data", "ext4", "rw", "0", "0"] {
+        if fields[1] == storage_paths::DATA_DIR {
+            if data || fields != ["data", storage_paths::DATA_DIR, "ext4", "rw", "0", "0"] {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             data = true;
@@ -293,10 +297,20 @@ impl Session {
     pub(super) fn settings(&self, logs: &Path) -> io::Result<Settings> {
         let directory = self.user_directory()?;
         crate::android::user_settings::audio(
-            &private_files::read_object(&directory, b"settings_system.xml", 1 << 20)?.0,
+            &private_files::read_object(
+                &directory,
+                storage_paths::SYSTEM_SETTINGS.as_bytes(),
+                1 << 20,
+            )?
+            .0,
         )?;
         let previous = crate::android::user_settings::Previous::capture(
-            private_files::read_object(&directory, b"settings_secure.xml", 1 << 20)?.0,
+            private_files::read_object(
+                &directory,
+                storage_paths::SECURE_SETTINGS.as_bytes(),
+                1 << 20,
+            )?
+            .0,
         )?;
         Ok(Settings {
             directory,
@@ -313,8 +327,13 @@ impl Settings {
         if (old.dev(), old.ino()) != (current.dev(), current.ino()) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        let bytes = private_files::read_object(&self.directory, b"settings_secure.xml", 1 << 20)?.0;
-        let trace = fs::read(self.logs.join("managed.stderr"))?;
+        let bytes = private_files::read_object(
+            &self.directory,
+            storage_paths::SECURE_SETTINGS.as_bytes(),
+            1 << 20,
+        )?
+        .0;
+        let trace = fs::read(self.logs.join(log_files::MANAGED_STDERR))?;
         let trace = String::from_utf8_lossy(&trace);
         if !trace.contains("InstallSystemProviders took to complete") {
             return Err(io::ErrorKind::InvalidData.into());

@@ -1,6 +1,7 @@
 //! Android 15 r1 layer_state_t and BufferData, first CPU submission.
 //! Validate the entire transaction before retaining any reference. The broker
 //! has already matched the flattened native handle to the issued region.
+use crate::core::constants::android::window::MAX_BUFFER_EDGE;
 use super::*;
 use crate::android::graphics_allocator::{USAGES, pixel_bytes};
 
@@ -64,7 +65,11 @@ fn configure(r: &mut Reader<'_>) -> io::Result<Control> {
     let _ = drawing_fields(r)?;
     empty(r)?; // no listeners
     let (_, [x, y, w, h]) = frame_rects(r)?;
-    if x != 0 || y != 0 || !(1..=16384).contains(&w) || !(1..=16384).contains(&h) {
+    if x != 0
+        || y != 0
+        || !(1..=MAX_BUFFER_EDGE).contains(&w)
+        || !(1..=MAX_BUFFER_EDGE).contains(&h)
+    {
         return Err(invalid());
     }
     empty(r)?; // no BufferData
@@ -460,8 +465,8 @@ pub(super) fn buffer_data(
         expect(r, 1)?;
         expect(r, u32::from_be_bytes(*b"GB01") as i32)?;
         let [width, height, stride, format] = rect(r)?;
-        if !(1..=16384).contains(&width)
-            || !(1..=16384).contains(&height)
+        if !(1..=MAX_BUFFER_EDGE).contains(&width)
+            || !(1..=MAX_BUFFER_EDGE).contains(&height)
             || stride != (width + 3) & !3
             || pixel_bytes(format).is_none_or(|bytes| stride as u64 * height as u64 * bytes != size)
         {

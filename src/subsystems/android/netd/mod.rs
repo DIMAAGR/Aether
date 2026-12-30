@@ -3,6 +3,7 @@
 //! Based on system/netd/server/{NetdNativeService,EventReporter}.cpp.
 //! Copyright (C) The Android Open Source Project, Apache License 2.0.
 
+use crate::core::constants::android::service_log;
 use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
 use crate::core::constants::android::binder::{INTERFACE, PING};
 use crate::core::constants::android::parcel::{
@@ -96,7 +97,7 @@ pub fn visible(channel: UnixStream, principal: FixturePrincipal) -> io::Result<b
     if !matches!(principal, FixturePrincipal::SystemServer) || generation? == 0 {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    refusal::note(format_args!("netd control: active"));
+    refusal::note_static(service_log::NETD_ACTIVE);
     let mut reader = Reader::new(&reply);
     if reader.string()? != DESCRIPTOR || !reader.is_empty() {
         return Err(io::ErrorKind::InvalidData.into());
@@ -188,9 +189,7 @@ fn confirm_initial_firewall(call: &Call<'_>) -> Result<(), i32> {
     if mode != 1 || ip_available() {
         return Err(EX_UNSUPPORTED_OPERATION);
     }
-    refusal::note(format_args!(
-        "netd: initial denylist unchanged, no IP grants"
-    ));
+    refusal::note_static(service_log::NETD_DENYLIST_UNCHANGED);
     Ok(())
 }
 

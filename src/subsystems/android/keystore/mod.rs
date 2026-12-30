@@ -18,7 +18,7 @@ use std::{
 };
 use store::Store;
 
-const NAME: &str = "android.system.keystore2.IKeystoreService/default";
+use crate::core::constants::android::interfaces::KEYSTORE_SERVICE as NAME;
 const SERVICE: &str = "android.system.keystore2.IKeystoreService";
 const BACKEND: u64 = 2;
 const MAINTENANCE: u64 = 3;

@@ -1,3 +1,4 @@
+use crate::core::constants::android::content as content_types;
 use super::*;
 
 impl Access {
@@ -42,7 +43,7 @@ fn media_type(kind: &str) -> i64 {
         Some("video") => TYPE_VIDEO,
         Some("audio") => TYPE_AUDIO,
         Some("text") => TYPE_DOCUMENT,
-        _ if kind == "application/pdf" => TYPE_DOCUMENT,
+        _ if kind == content_types::PDF => TYPE_DOCUMENT,
         _ => TYPE_NONE,
     }
 }

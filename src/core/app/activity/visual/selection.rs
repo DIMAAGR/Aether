@@ -1,4 +1,6 @@
 //! Resolve aliases, bound source reads and classify stopped installations.
+use crate::core::constants::units::MIB;
+use crate::core::constants::session as session_files;
 use super::*;
 
 pub(super) fn named(target: &str) -> Option<AdmittedApp> {
@@ -66,7 +68,7 @@ fn read_bounded(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
     if !metadata.is_file() || metadata.len() > limit {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!("esperado arquivo regular até {} MiB", limit / (1024 * 1024)),
+            format!("esperado arquivo regular até {} MiB", limit / MIB),
         ));
     }
     let mut bytes = Vec::new();
@@ -111,7 +113,7 @@ pub(super) fn installed(app: AdmittedApp) -> io::Result<PathBuf> {
 /// The data of the app outlives `runtime`, which is rebuilt from the APK.
 /// Containers prepared before AET-076 keep both in `runtime`.
 pub(super) fn kept(place: &Path) -> io::Result<bool> {
-    match place.join("data/volume").symlink_metadata() {
+    match place.join(session_files::VOLUME_DIR).symlink_metadata() {
         Ok(m) => Ok(m.is_dir()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e),

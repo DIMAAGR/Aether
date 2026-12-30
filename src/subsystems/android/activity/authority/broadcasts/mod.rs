@@ -26,7 +26,7 @@ const NO_ABORT: i32 = 0x0800_0000;
 const FOREGROUND_TIMEOUT: Duration = Duration::from_secs(10);
 const BACKGROUND_TIMEOUT: Duration = Duration::from_secs(60);
 
-const BATTERY_CHANGED: &str = "android.intent.action.BATTERY_CHANGED";
+use crate::core::constants::android::intent::ACTION_BATTERY_CHANGED as BATTERY_CHANGED;
 
 pub(super) fn answers(code: u32) -> bool {
     matches!(code, REGISTER | UNREGISTER | SEND)

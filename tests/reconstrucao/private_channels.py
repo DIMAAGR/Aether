@@ -4,7 +4,8 @@ Real Unix pairs and the production owners. A duplicate stays open throughout,
 so closing one descriptor can never pass for the end of the socket."""
 import unittest
 
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 from .unix_retire import host
 
 

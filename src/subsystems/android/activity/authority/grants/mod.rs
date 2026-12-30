@@ -22,7 +22,7 @@ use std::collections::VecDeque;
 pub(super) const REQUEST_PERMISSIONS: &str = "android.content.pm.action.REQUEST_PERMISSIONS";
 pub(super) const NAMES: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_NAMES";
 const RESULTS: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_RESULTS";
-const POST_NOTIFICATIONS: &str = "android.permission.POST_NOTIFICATIONS";
+use crate::core::constants::android::permission::POST_NOTIFICATIONS;
 // IPermissionManager.aidl, android-15.0.0_r1.
 const GET_PERMISSION_INFO: u32 = 3;
 const SHOULD_SHOW_RATIONALE: u32 = 18;

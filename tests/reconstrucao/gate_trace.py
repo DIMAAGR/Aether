@@ -23,7 +23,9 @@ class Trace(unittest.TestCase):
         selection = grants[start:grants.index("fn internal_vold(", start)]
         self.assertIn('"health" =>', selection)
         branch = selection.split('"health" =>', 1)[1].split("\n            }", 1)[0]
-        self.assertIn("AETHER_TEST_ACTIVATION_TRACE", branch)
+        keys = (ROOT / "src/core/constants/environment/mod.rs").read_text()
+        self.assertIn('const TEST_ACTIVATION_TRACE: &str = "AETHER_TEST_ACTIVATION_TRACE";', keys)
+        self.assertIn("env_keys::TEST_ACTIVATION_TRACE", branch)
         self.assertIn("gate_trace::destination", branch)
         self.assertEqual(grants.count("gate_trace::destination"), 1)
         self.assertIn("traced_health(", hosted)

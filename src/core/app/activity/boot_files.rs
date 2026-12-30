@@ -1,5 +1,9 @@
 //! Per-boot files for the signed hosted profile. Installation never exposes
 //! the graphics HAL and provisioning has no preview surface.
+use crate::core::constants::units::KIB;
+use crate::core::constants::android::storage as storage_paths;
+use crate::core::constants::profile as profile_paths;
+use crate::core::constants::session as session_files;
 use super::*;
 use app_snapshot::{relative, source};
 use private_files as files;
@@ -12,7 +16,7 @@ fn create(root: &File, path: &str, bytes: &[u8]) -> io::Result<()> {
 }
 
 fn empty_area() -> Vec<u8> {
-    let mut area = vec![0; 128 * 1024];
+    let mut area = vec![0; 128 * KIB as usize];
     // Bionic prop_area header, root node and dirty backup.
     for (slot, value) in area
         .chunks_exact_mut(4)
@@ -130,9 +134,9 @@ fn mounts(text: &str) -> io::Result<String> {
         else {
             return Err(BAD.into());
         };
-        let data = path == "/data/system";
-        let apex = path.strip_prefix("/apex/");
-        if !data && !path.starts_with("/system/") && apex.is_none() {
+        let data = path == storage_paths::SYSTEM_DATA_DIR;
+        let apex = path.strip_prefix(profile_paths::APEX_PREFIX);
+        if !data && !path.starts_with(profile_paths::SYSTEM_PREFIX) && apex.is_none() {
             continue;
         }
         if geometry.len() != 240
@@ -208,7 +212,7 @@ fn publish_inventory(
         writeln!(manifest, "file {path} {}", sha256_hex(xml.as_bytes()))?;
     }
     let mut text = String::new();
-    source(root, "/manifest.txt")?.read_to_string(&mut text)?;
+    source(root, session_files::MANIFEST_PATH)?.read_to_string(&mut text)?;
     let payload = mounts(&text)?;
     create(root, "/proc/mounts", payload.as_bytes())?;
     writeln!(
@@ -226,14 +230,16 @@ pub(super) fn install_properties(
     logs: &Path,
 ) -> io::Result<crate::android::properties::PropertyReader> {
     let root = files::open_directory(&package_cache::directory(logs)?, b"session")?;
-    let mut manifest = files::open_for_append(&root, b"manifest.txt", true)?;
+    let mut manifest =
+        files::open_for_append(&root, session_files::MANIFEST_NAME.as_bytes(), true)?;
     build_properties(&root, &mut manifest)?;
-    crate::android::properties::PropertyReader::open(logs.join("session/dev/__properties__"))
+    crate::android::properties::PropertyReader::open(logs.join(session_files::PROPERTIES_DIR))
 }
 
 pub(super) fn direct(logs: &Path) -> io::Result<()> {
     let root = files::open_directory(&package_cache::directory(logs)?, b"session")?;
-    let mut manifest = files::open_for_append(&root, b"manifest.txt", true)?;
+    let mut manifest =
+        files::open_for_append(&root, session_files::MANIFEST_NAME.as_bytes(), true)?;
     build_properties(&root, &mut manifest)?;
     data_system(&root, &mut manifest)?;
     data_geometry(&mut manifest)?;
@@ -285,7 +291,8 @@ fn managed_framework() -> io::Result<String> {
 
 pub(super) fn stage(logs: &Path, phase: &Phase) -> io::Result<File> {
     let root = files::open_directory(&package_cache::directory(logs)?, b"session")?;
-    let mut manifest = files::open_for_append(&root, b"manifest.txt", true)?;
+    let mut manifest =
+        files::open_for_append(&root, session_files::MANIFEST_NAME.as_bytes(), true)?;
     properties(&root, &mut manifest, !matches!(phase, Phase::Install))?;
     data_system(&root, &mut manifest)?;
     create(
@@ -293,7 +300,7 @@ pub(super) fn stage(logs: &Path, phase: &Phase) -> io::Result<File> {
         "/data/system/ifw/aether.xml",
         include_bytes!("../../../../tests/fixtures/system-server/intent-firewall.xml"),
     )?;
-    source(&root, "/apex/com.android.i18n/etc/icu/icudt75l.dat")?;
+    source(&root, profile_paths::ICU_DATA)?;
     writeln!(manifest, "dir /apex/com.android.i18n/etc/icu 0 2000")?;
     data_geometry(&mut manifest)?;
     let system = managed_framework()?;

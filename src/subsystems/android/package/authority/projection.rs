@@ -1,5 +1,6 @@
 //! Project installed records for the caller. Absence requires the same
 //! image evidence whether the query came from Binder or a neighboring app.
+use crate::core::constants::android::storage as storage_paths;
 use super::*;
 
 /// With the overlays the framework has on every device.
@@ -20,7 +21,7 @@ fn placed(
             app_info::PRIVATE_FLAG_PRIVILEGED | app_info::PRIVATE_FLAG_SIGNED_WITH_PLATFORM_KEY;
         (app.source_dir, app.public_source_dir) = (path.clone(), path);
         app.process_name = Some("system".into());
-        let data = Some("/data/system".to_owned());
+        let data = Some(storage_paths::SYSTEM_DATA_DIR.to_owned());
         app.credential_protected_data_dir = data.clone();
         app.data_dir = data;
     }

@@ -1,10 +1,12 @@
 //! Android installation without a launch grant. Uses the existing private
 //! volume and committed package-state owner, then publishes a terminal receipt.
+use crate::core::constants::units::KIB;
 use super::installation_identity::{InstallationIdentity, PendingApp};
 use super::*;
 use crate::android::{admission::package_name, package::settings::initial::Application};
 use crate::core::app::admission_check;
 
+const RECEIPT_LIMIT: usize = KIB as usize;
 const RECEIPT: &[u8] = b"pending-install-v1";
 const DENIED: io::ErrorKind = io::ErrorKind::PermissionDenied;
 
@@ -106,7 +108,7 @@ pub fn list_pending_apps() -> io::Result<Vec<PendingApp>> {
             Ok(r) => r,
         };
         let pinned = &reservation.0;
-        let receipt = match private_files::read_object(pinned, RECEIPT, 1024) {
+        let receipt = match private_files::read_object(pinned, RECEIPT, RECEIPT_LIMIT) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
             Err(e) => return Err(e),
             Ok((receipt, _)) => receipt,
@@ -143,7 +145,7 @@ pub fn verify_pending_app(package: &str) -> io::Result<PendingApp> {
     let store = dir.join("volume");
     let lease = volume::Lease::acquire(pinned, false)?;
     lease.binding.checked(&store)?;
-    let (receipt, version) = private_files::read_versioned_object(pinned, RECEIPT, 1024)?;
+    let (receipt, version) = private_files::read_versioned_object(pinned, RECEIPT, RECEIPT_LIMIT)?;
     let installed = verify_receipt(pinned, &lease, package, &receipt)?;
     let bytes = read_source_copy(pinned, &installed.identity.app)?;
     let report = admission_check::preflight_bytes(&bytes)
@@ -155,7 +157,8 @@ pub fn verify_pending_app(package: &str) -> io::Result<PendingApp> {
     }
     let origin = installed.identity.check_signature(&report.signature)?;
     let check_current = || -> io::Result<VerifiedInstallation> {
-        let (current, observed) = private_files::read_versioned_object(pinned, RECEIPT, 1024)?;
+        let (current, observed) =
+            private_files::read_versioned_object(pinned, RECEIPT, RECEIPT_LIMIT)?;
         private_files::same_version(&version, &observed)?;
         if current != receipt || read_source_copy(pinned, &app)? != bytes {
             return Err(DENIED.into());
@@ -294,7 +297,7 @@ pub(super) fn install(bytes: &[u8]) -> io::Result<bool> {
         let identity = InstallationIdentity::new(app.clone(), &volume, owner, &report.signature)?;
         let receipt = identity.record();
         private_files::publish(pinned, RECEIPT, receipt.as_bytes(), false)?;
-        let (stored, _) = private_files::read_object(pinned, RECEIPT, 1024)?;
+        let (stored, _) = private_files::read_object(pinned, RECEIPT, RECEIPT_LIMIT)?;
         let reopened = verify_receipt(pinned, &lease, &app.package, &stored)?;
         reopened.identity.check_signature(&report.signature)?;
         if stored != receipt.as_bytes() || reopened.identity != identity {

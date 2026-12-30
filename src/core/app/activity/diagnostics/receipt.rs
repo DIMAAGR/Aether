@@ -1,5 +1,6 @@
 //! Final checks after worker collection. Check fatal diagnostics even
 //! when a change of session allows a partial presentation receipt.
+use crate::core::constants::logs as log_files;
 use super::guest::{fatal_kind, java_failure_context, pending_syscall};
 use super::*;
 
@@ -80,18 +81,18 @@ pub(super) fn check_ended(mut input: impl BufRead, preview: bool, end: End) -> i
 }
 
 pub(in super::super) fn check_direct(logs: &Path, end: End) -> io::Result<()> {
-    check_workers(logs, &["activity-probe.stderr", "preview.stderr"], end)
+    check_workers(logs, &[log_files::ACTIVITY_STDERR, log_files::PREVIEW_STDERR], end)
 }
 
 /// The same for a session that has no window.
 pub(in super::super) fn check_background(logs: &Path, end: End) -> io::Result<()> {
-    check_workers(logs, &["activity-probe.stderr"], end)
+    check_workers(logs, &[log_files::ACTIVITY_STDERR], end)
 }
 
 pub(in super::super) fn check_managed(logs: &Path) -> io::Result<()> {
     check_workers(
         logs,
-        &["activity-probe.stderr", "preview.stderr", "managed.stderr"],
+        &[log_files::ACTIVITY_STDERR, log_files::PREVIEW_STDERR, log_files::MANAGED_STDERR],
         End::Drained,
     )
 }
@@ -112,15 +113,15 @@ fn check_workers(logs: &Path, required: &[&str], end: End) -> io::Result<()> {
     for entry in fs::read_dir(logs)? {
         let name = entry?.file_name();
         let Some(name) = name.to_str() else { continue };
-        if name != "preview.stdout"
+        if name != log_files::PREVIEW_STDOUT
             && !required.contains(&name)
             && (name.ends_with(".stderr") || name.ends_with(".stdout"))
         {
             check(name, false)?;
         }
     }
-    if required.contains(&"preview.stderr") {
-        check("preview.stdout", true)?;
+    if required.contains(&log_files::PREVIEW_STDERR) {
+        check(log_files::PREVIEW_STDOUT, true)?;
     }
     Ok(())
 }

@@ -1,5 +1,6 @@
 //! Binder request and reply format. The shared creation path in the parent
 //! owns the private receipt, independent of the Binder reply status.
+use crate::core::constants::android::storage as storage_paths;
 use super::*;
 
 impl Failure {
@@ -150,7 +151,7 @@ fn dispatch(
                 || !matches!(layout::prepared_ce(&app_data.data), Ok(true))
                 || !app_data
                     .data
-                    .walk("misc_ce/0/rollback")
+                    .walk(storage_paths::CE_ROLLBACK)
                     .and_then(|dir| dir.entries())
                     .is_ok_and(|entries| entries.is_empty())
             {

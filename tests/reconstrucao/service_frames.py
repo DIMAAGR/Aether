@@ -3,13 +3,15 @@ import re
 import unittest
 
 from .common_adapters import ANDROID, item
-from .selecao import function, pilot
+from .selecao import function
+from .constant_modules import pilot
 
 BINDER = ANDROID / "binder"
 WIRE = (BINDER / "wire.rs").read_text().split("#[cfg(test)]")[0]
 BACKFILL = re.compile(r"\.bytes\[\w+\.\.\w+ \+ 4\]\s*\.copy_from_slice")
 
-MODULES = ("mod binder {\npub const TYPE_FD:u32=0x6664_2a85;\npub mod wire {\n" + WIRE
+MODULES = ("use crate::core::constants::android::binder::{PING, INTERFACE};\n"
+           + "mod binder {\npub const TYPE_FD:u32=0x6664_2a85;\npub mod wire {\n" + WIRE
            + "}\npub mod refusal {\n" + (BINDER / "refusal.rs").read_text() + "}\n}\n"
            + "#[allow(unused_imports)] use binder::{refusal,wire::{Reader,Writer}};\n")
 
@@ -51,6 +53,17 @@ def service(body, main):
 
 
 class ServiceFrames(unittest.TestCase):
+    def test_checkpoint_messages(self):
+        service("", r"""
+use crate::core::constants::android::service_log::*;
+let log = sink();
+refusal::note_static(VOLD_NEEDS_CHECKPOINT);
+refusal::note_static(VOLD_NO_CHECKPOINT);
+assert_eq!(lines(&log), ["vold: needsCheckpoint true\n", "vold: needsCheckpoint false\n"]);
+drop(log);
+refusal::note_static(VOLD_NO_CHECKPOINT);
+""")
+
     def test_prefix(self):
         source = (BINDER / "bundle/validation.rs").read_text()
         self.assertEqual(len(BACKFILL.findall(item(source, "write"))), 1, "only the envelope skips its magic")
@@ -123,8 +136,9 @@ impl History {
 
     def test_netd(self):
         netd = (ANDROID / "netd/mod.rs").read_text()
-        codes = "\n".join(re.findall(r"^const (?:TETHER|BANDWIDTH|EX_SERVICE)\w+: \w+ = .*;", netd, re.M))
+        codes = "\n".join(re.findall(r"^const (?:TETHER|BANDWIDTH)\w+: \w+ = .*;", netd, re.M))
         service(codes + r"""
+use crate::core::constants::android::parcel::EX_SERVICE_SPECIFIC;
 const DESCRIPTOR:&str="android.net.INetd";
 mod resolver{pub struct Resolver;pub fn answer(_:Option<&Resolver>,_:&crate::Call<'_>)->crate::Parcel{unreachable!()}}
 fn tether_stats(_:&Call<'_>)->Result<Vec<u8>,i32>{Err(-1)}

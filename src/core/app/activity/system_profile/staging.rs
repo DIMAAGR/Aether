@@ -1,4 +1,7 @@
 //! Project the managed session and assemble the ordered installation image.
+use crate::core::constants::android::identity as package_names;
+use crate::core::constants::profile as profile_paths;
+use crate::core::constants::session as session_files;
 use crate::core::constants::android::identity::{
     FUSED_LOCATION_PACKAGE, SETTINGS_PACKAGE, SHELL_PACKAGE,
 };
@@ -39,8 +42,8 @@ pub(in super::super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<V
     let store = package_cache::store()?;
     let out = private_files::open_directory(&package_cache::directory(logs)?, b"session")?;
     let mut text = String::new();
-    source(&out, "/manifest.txt")?.read_to_string(&mut text)?;
-    let stat = geometry(&text, "/system/lib64/libbase.so")?;
+    source(&out, session_files::MANIFEST_PATH)?.read_to_string(&mut text)?;
+    let stat = geometry(&text, profile_paths::BASE_LIBRARY)?;
     // The ART payload's own file system, as for the files already projected.
     let art = geometry(&text, "/apex/com.android.art/lib64/libart.so")?;
     let art_etc = format!("/{}", ART_COMPAT.trim_end_matches("/compatconfig/"));
@@ -56,7 +59,8 @@ pub(in super::super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<V
     }
     let mut deferred = Vec::new();
     let mut dirs = BTreeSet::new();
-    let mut manifest = private_files::open_for_append(&out, b"manifest.txt", false)?;
+    let mut manifest =
+        private_files::open_for_append(&out, session_files::MANIFEST_NAME.as_bytes(), false)?;
     writeln!(manifest, "dir /apex 0 0 0755")?;
     let mut publish = |guest: &str, digest: &str, stored: bool, defer: bool| -> io::Result<()> {
         let (parent, name) = relative(&out, guest, true)?;
@@ -162,16 +166,16 @@ pub(in super::super) fn installation_image() -> io::Result<Vec<crate::android::p
         "android",
         SETTINGS_PACKAGE,
         FUSED_LOCATION_PACKAGE,
-        "com.android.packageinstaller",
+        package_names::PACKAGE_INSTALLER,
         SHELL_PACKAGE,
-        "android.ext.shared",
-        "com.android.modulemetadata",
-        "com.android.adservices.api",
-        "com.android.sdksandbox",
-        "com.android.safetycenter.resources",
-        "com.android.permissioncontroller",
-        "com.android.connectivity.resources",
-        "android.ext.services",
+        package_names::EXT_SHARED,
+        package_names::MODULE_METADATA,
+        package_names::AD_SERVICES,
+        package_names::SDK_SANDBOX,
+        package_names::SAFETY_CENTER_RESOURCES,
+        package_names::PERMISSION_CONTROLLER,
+        package_names::CONNECTIVITY_RESOURCES,
+        package_names::EXT_SERVICES,
     ];
     let mut system = std::collections::BTreeMap::new();
     visit_reviewed_packages(|path, bytes, modified| {

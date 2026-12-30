@@ -1,4 +1,5 @@
 //! Participant names live for the process. A UID alone never establishes the role.
+use crate::core::constants::android::probe as probe_ids;
 use std::io::ErrorKind;
 
 /// A escolha pertence ao compositor da prova, antes da entrada do convidado.
@@ -108,21 +109,21 @@ impl FixturePrincipal {
     pub(crate) fn uid(self) -> u32 {
         match self {
             Self::Shell => 2000,
-            Self::ActivityProbe | Self::VisualProbe(_) => 10009,
-            Self::HomeProbe => 10010,
+            Self::ActivityProbe | Self::VisualProbe(_) => probe_ids::APP_UID,
+            Self::HomeProbe => probe_ids::HOME_UID,
             Self::ServiceManager
             | Self::SystemServer
             | Self::HostedActivity(_)
             | Self::SystemUi
             | Self::Health
-            | Self::GraphicsAllocator => 1000,
+            | Self::GraphicsAllocator => crate::core::constants::android::identity::SYSTEM_UID,
             Self::Apexd | Self::Installd | Self::Vold | Self::Storaged | Self::Netd => 0,
             Self::Artd => 1082,
             Self::Lmkd => 1069,
             Self::AudioServer => 1041,
             Self::MediaServer => 1013,
             Self::Keystore => 1017,
-            Self::SurfaceFlinger | Self::Gatekeeper => 1000,
+            Self::SurfaceFlinger | Self::Gatekeeper => crate::core::constants::android::identity::SYSTEM_UID,
             Self::OtherApp(peer) => peer.uid,
         }
     }
@@ -132,9 +133,9 @@ impl FixturePrincipal {
         match self {
             Self::Shell => "shell",
             Self::SystemUi => "android:ui",
-            Self::ActivityProbe => "dev.aether.activityprobe",
+            Self::ActivityProbe => probe_ids::ACTIVITY,
             Self::VisualProbe(fixture) => fixture.package(),
-            Self::HomeProbe => "dev.aether.home",
+            Self::HomeProbe => probe_ids::HOME,
             Self::ServiceManager => "servicemanager",
             Self::SystemServer => "system_server",
             Self::HostedActivity(_) => "quickcore_activity",

@@ -1,5 +1,6 @@
 //! `PackageInfoUtils.generateServiceInfo` for a service of the caller's own
 //! package, and the `ActivityInfo` of a receiver. Nothing runs from here.
+use crate::core::constants::android::intent as intent_keys;
 use super::super::manifest::{ServiceDeclaration, ServiceFilter};
 use super::super::parcel_info::{ActivityInfo, ComponentInfo, MetaValue, ServiceInfo};
 use super::launcher::{VISIBLE_TO_INSTANT_APPS, check_attributes, label};
@@ -296,7 +297,7 @@ fn accepting<'a>(
         found.push((order.unwrap_or(0).max(0), class, filter));
     }
     let default = |filter: &ServiceFilter| {
-        (filter.categories.iter()).any(|c| c == "android.intent.category.DEFAULT")
+        (filter.categories.iter()).any(|c| c == intent_keys::CATEGORY_DEFAULT)
     };
     found.sort_by_key(|(order, _, filter)| {
         (Reverse(filter.priority), !default(filter), Reverse(*order))

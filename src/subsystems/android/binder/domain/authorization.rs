@@ -1,4 +1,5 @@
 //! Keep capability checks directional and tied to the admitted participant.
+use crate::core::constants::android::interfaces as descriptors;
 use crate::core::constants::android::interfaces::APPLICATION_THREAD;
 use super::*;
 
@@ -277,7 +278,7 @@ pub(super) fn provider_file(
         && matches!(sender, FixturePrincipal::HostedActivity(_))
         && activity_region_peers(receiver, sender)
         && super::wire::Reader::new(bytes)
-            .interface("android.content.IContentProvider")
+            .interface(descriptors::CONTENT_PROVIDER)
             .is_ok()
 }
 
@@ -293,13 +294,13 @@ pub(super) fn window_add(
         && flags & super::parcel::ONE_WAY == 0
         && window_peers(hosted, sender, receiver)
         && super::wire::Reader::new(bytes)
-            .interface("android.view.IWindowSession")
+            .interface(descriptors::WINDOW_SESSION)
             .is_ok()
 }
 
 pub(super) fn profile_request(bytes: &[u8], principal: FixturePrincipal) -> std::io::Result<bool> {
     let mut input = super::wire::Reader::new(bytes);
-    input.interface("android.view.IGraphicsStats")?;
+    input.interface(descriptors::GRAPHICS_STATS)?;
     let package = input.string()?;
     Ok(matches!(
         principal,
@@ -397,7 +398,7 @@ pub(super) fn settings_request(
 // and enforces access to the requested setting inside the original provider.
 fn settings_method(bytes: &[u8]) -> std::io::Result<(String, super::wire::Reader<'_>)> {
     let mut input = super::wire::Reader::new(bytes);
-    input.interface("android.content.IContentProvider")?;
+    input.interface(descriptors::CONTENT_PROVIDER)?;
     let size = input.i32()?;
     if size < 8 || size % 4 != 0 {
         return Err(std::io::ErrorKind::InvalidData.into());

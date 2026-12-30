@@ -1,6 +1,9 @@
 //! Android 15 IAllocator v2, single-buffer shared CPU producer profile.
 //! The supervisor grants one private Binder channel after a graphical producer is admitted.
 
+use crate::core::constants::android::probe as probe_ids;
+use crate::core::constants::android::memory::SHM_ALIGNMENT;
+use crate::core::constants::android::window::MAX_BUFFER_EDGE;
 use crate::core::constants::android::identity::{SYSTEM_APP_CONTEXT, SYSTEM_UID};
 use crate::core::constants::android::binder::{INTERFACE, INTERFACE_HASH, INTERFACE_VERSION, PING};
 use crate::core::constants::android::parcel::{
@@ -19,8 +22,8 @@ use std::{io, os::unix::net::UnixStream, sync::Arc};
 
 pub(super) fn authorized_producer(uid: u32, context: &[u8]) -> bool {
     (uid == SYSTEM_UID && context == SYSTEM_APP_CONTEXT)
-        || (uid == 10009 && context == b"u:r:untrusted_app:s0:c9,c256,c512,c768\0")
-        || (uid == 10010 && context == b"u:r:untrusted_app:s0:c10,c256,c512,c768\0")
+        || (uid == probe_ids::APP_UID && context == probe_ids::APP_CONTEXT)
+        || (uid == probe_ids::HOME_UID && context == probe_ids::HOME_CONTEXT)
 }
 
 pub(crate) const DESCRIPTOR: &str = "android.hardware.graphics.allocator.IAllocator";
@@ -107,8 +110,8 @@ fn descriptor(r: &mut Reader<'_>) -> io::Result<Option<Layout>> {
         let usage = r.i64()?;
         let reserved = r.i64()?;
         let options = r.i32()?;
-        if (1..=16384).contains(&width)
-            && (1..=16384).contains(&height)
+        if (1..=MAX_BUFFER_EDGE).contains(&width)
+            && (1..=MAX_BUFFER_EDGE).contains(&height)
             && layers == 1
             && let Some(bytes) = pixel_bytes(format)
             && usage != 0
@@ -153,7 +156,7 @@ impl Allocator {
                 return Err(io::ErrorKind::OutOfMemory.into());
             }
         }
-        let pages = layout.size.next_multiple_of(16384);
+        let pages = layout.size.next_multiple_of(SHM_ALIGNMENT);
         let remaining = self
             .remaining
             .checked_sub(pages)
@@ -231,7 +234,7 @@ impl Allocator {
                 return Err((SERVICE_SPECIFIC, UNSUPPORTED_DESCRIPTOR));
             };
             return self
-                .allocate(layout, call.uid == 10009)
+                .allocate(layout, call.uid == probe_ids::APP_UID)
                 .map_err(|_| (SERVICE_SPECIFIC, NO_RESOURCES));
         }
         reply.i32(0);

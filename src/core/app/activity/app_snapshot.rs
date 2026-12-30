@@ -1,5 +1,7 @@
 //! A separate process image for an admitted visual application. Paths come
 //! exclusively from the compiled classpath or fixed Android profile.
+use crate::core::constants::profile as profile_paths;
+use crate::core::constants::session as session_files;
 use super::*;
 use crate::android::package::dynamic_colors;
 use crate::core::app::installed_app::{INSTALLED_LIBRARIES, INSTALLED_SPLITS, PUBLIC_LIBRARIES};
@@ -157,15 +159,16 @@ pub(super) fn create<'a>(
     let parent = File::open(logs)?;
     let session = private_files::open_directory(&parent, b"session")?;
     let out = private_files::open_directory(&parent, b"app-session")?;
-    source(&out, "/apex/com.android.i18n/etc/icu/icudt75l.dat")?;
+    source(&out, profile_paths::ICU_DATA)?;
     let mut manifest = String::new();
-    source(&session, "/manifest.txt")?.read_to_string(&mut manifest)?;
+    source(&session, session_files::MANIFEST_PATH)?.read_to_string(&mut manifest)?;
     projection.check(&manifest)?;
     let mut app_manifest = String::new();
-    source(&out, "/manifest.txt")?.read_to_string(&mut app_manifest)?;
-    let system_stat = system_profile::geometry(&app_manifest, "/system/lib64/libbase.so")?;
+    source(&out, session_files::MANIFEST_PATH)?.read_to_string(&mut app_manifest)?;
+    let system_stat = system_profile::geometry(&app_manifest, profile_paths::BASE_LIBRARY)?;
     let store = package_cache::store()?;
-    let mut file = private_files::open_for_append(&out, b"manifest.txt", false)?;
+    let mut file =
+        private_files::open_for_append(&out, session_files::MANIFEST_NAME.as_bytes(), false)?;
     writeln!(file, "dir /apex/com.android.i18n/etc/icu 0 2000")?;
     for (guest, digest) in system_profile::shared_java_libraries() {
         let blob = source(&store, &package_cache::blob(digest))?;
@@ -244,7 +247,8 @@ pub(super) fn add_trusted_roots(logs: &Path) -> io::Result<()> {
             sha256_hex(text.as_bytes())
         ));
     }
-    private_files::open_for_append(&out, b"manifest.txt", false)?.write_all(rows.as_bytes())
+    private_files::open_for_append(&out, session_files::MANIFEST_NAME.as_bytes(), false)?
+        .write_all(rows.as_bytes())
 }
 
 #[cfg(test)]

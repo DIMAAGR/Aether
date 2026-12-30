@@ -20,3 +20,4 @@ pub const MAX_TOTAL_EXTRACTED: u64 = 256 * MIB;
 /// Granularidade de alinhamento de bibliotecas no APK, igual à página do
 /// contrato de 16 KiB.
 pub const LIBRARY_ALIGNMENT: u64 = 16 * KIB;
+pub(crate) const STAGED_APK: &str = "package.apk";

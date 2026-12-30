@@ -1,4 +1,5 @@
 //! Remove only bitmap spans. Other metadata remains byte-for-byte opaque.
+use crate::core::constants::android::parcel as parcel_types;
 use super::*;
 
 /// `MediaMetadata` as a typed object without its pictures. Their pixels are in
@@ -30,7 +31,7 @@ pub(crate) fn without_pictures(object: &[u8]) -> io::Result<Vec<u8>> {
             VAL_PARCELABLE | VAL_LIST | VAL_MAP => {
                 let length = usize::try_from(body.i32()?).map_err(|_| invalid())?;
                 let class = Reader::new(body.take(length)?).nullable_string();
-                picture = matches!(class, Ok(Some(class)) if class == "android.graphics.Bitmap");
+                picture = matches!(class, Ok(Some(class)) if class == parcel_types::BITMAP_CLASS);
             }
             _ => return Err(ErrorKind::Unsupported.into()),
         }
