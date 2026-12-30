@@ -439,7 +439,7 @@ pub(crate) fn entries(dir: &File) -> io::Result<Vec<(Vec<u8>, bool)>> {
     entries_matching(dir, |_, _| true)
 }
 
-fn entries_matching(
+pub(crate) fn entries_matching(
     dir: &File,
     select: impl Fn(&[u8], bool) -> bool,
 ) -> io::Result<Vec<(Vec<u8>, bool)>> {

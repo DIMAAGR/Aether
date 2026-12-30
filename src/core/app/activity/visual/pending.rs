@@ -1,10 +1,10 @@
 //! Android installation without a launch grant. Uses the existing private
 //! volume and committed package-state owner, then publishes a terminal receipt.
-use crate::core::constants::units::KIB;
 use super::installation_identity::{InstallationIdentity, PendingApp};
 use super::*;
 use crate::android::{admission::package_name, package::settings::initial::Application};
 use crate::core::app::admission_check;
+use crate::core::constants::units::KIB;
 
 const RECEIPT_LIMIT: usize = KIB as usize;
 const RECEIPT: &[u8] = b"pending-install-v1";
@@ -57,9 +57,11 @@ fn verify_receipt(
     )?;
     let inventory = crate::android::package::inspect(&bytes).map_err(io::Error::other)?;
     let app = PendingApp::from_inventory(&inventory)?;
+    drop(inventory);
     let owner = super::identity(directory)?;
     let (scheme, signer) =
         crate::android::package::settings::initial::certificate_metadata(&bytes)?;
+    drop(bytes);
     if app.package != package
         || super::identity(&lease.root)? != owner
         || directory.metadata()?.dev() != lease.root.metadata()?.dev()
@@ -71,6 +73,20 @@ fn verify_receipt(
     Ok(VerifiedInstallation { identity, stopped })
 }
 
+fn pending_package(package: &str) -> bool {
+    package.len() <= 230
+        && package_name(package)
+        && !admission_check::reserved_install_package(package)
+}
+
+const INSTALLED_PREFIX: &str = "installed-";
+
+fn pending_directories(directory: &File) -> io::Result<Vec<(Vec<u8>, bool)>> {
+    private_files::entries_matching(directory, |name, is_dir| {
+        is_dir && name.starts_with(INSTALLED_PREFIX.as_bytes())
+    })
+}
+
 /// Read only the installed-package directories. No scan of test
 /// sessions, no resolution through the launch catalog, and no Android boot.
 pub fn list_pending_apps() -> io::Result<Vec<PendingApp>> {
@@ -80,18 +96,13 @@ pub fn list_pending_apps() -> io::Result<Vec<PendingApp>> {
         directory => directory?,
     };
     let mut result = Vec::new();
-    for (name, is_dir) in private_files::entries(&directory)? {
+    for (name, _) in pending_directories(&directory)? {
         let Ok(name) = std::str::from_utf8(&name) else {
             continue;
         };
-        let Some(package) = name.strip_prefix("installed-") else {
-            continue;
-        };
-        if !is_dir
-            || !package_name(package)
-            || package.len() > 230
-            || admission_check::reserved_install_package(package)
-        {
+        // pending_directories already matched the ASCII prefix on the raw name.
+        let package = &name[INSTALLED_PREFIX.len()..];
+        if !pending_package(package) {
             continue;
         }
         let path = root.join(name);
@@ -126,15 +137,12 @@ pub fn list_pending_apps() -> io::Result<Vec<PendingApp>> {
 /// Verify the immutable Settings origin and prepare the same pure Settings
 /// binding projection as QuickCore. No publication or worker follows.
 pub fn verify_pending_app(package: &str) -> io::Result<PendingApp> {
-    if !package_name(package)
-        || package.len() > 230
-        || admission_check::reserved_install_package(package)
-    {
+    if !pending_package(package) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let root = laboratory();
     let workspace_dir = package_cache::directory(&root)?;
-    let name = format!("installed-{package}");
+    let name = format!("{INSTALLED_PREFIX}{package}");
     let named = private_files::open_directory(&workspace_dir, name.as_bytes())?;
     let dir = root.join(name);
     let reservation = reserve(&dir)?;
@@ -237,7 +245,7 @@ pub(super) fn install(bytes: &[u8]) -> io::Result<bool> {
     let app = PendingApp::from_inventory(&report.inventory)?;
     let root = laboratory();
     let workspace_dir = package_cache::directory(&root)?;
-    let name = format!("installed-{}", app.package);
+    let name = format!("{INSTALLED_PREFIX}{}", app.package);
     if private_files::entry_exists(&workspace_dir, name.as_bytes())? {
         return Err(io::ErrorKind::AlreadyExists.into());
     }
@@ -338,6 +346,40 @@ pub(super) fn install(bytes: &[u8]) -> io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_scan_skips_unrelated_entries_before_copy() -> io::Result<()> {
+        use std::os::unix::fs::symlink;
+        let mut nonce = [0; 16];
+        process::entropy(&mut nonce)?;
+        let root = std::env::temp_dir().join(format!(
+            "aether-pending-scan-{:032x}",
+            u128::from_ne_bytes(nonce)
+        ));
+        fs::DirBuilder::new().mode(0o700).create(&root)?;
+        let result = (|| {
+            let directory = File::open(&root)?;
+            for i in 0..64 {
+                fs::create_dir(root.join(format!("temporary-{i}")))?;
+            }
+            fs::create_dir(root.join("installed-org.example.app"))?;
+            fs::write(root.join("installed-org.example.file"), b"")?;
+            symlink(
+                "installed-org.example.app",
+                root.join("installed-org.example.link"),
+            )?;
+            let selected = pending_directories(&directory)?;
+            assert_eq!(selected, [(b"installed-org.example.app".to_vec(), true)]);
+            assert!(pending_package("org.example.app"));
+            assert!(!pending_package("com.android.systemui"));
+            assert!(!pending_package("org..app"));
+            assert!(pending_package(&format!("org.{}", "x".repeat(226))));
+            assert!(!pending_package(&format!("org.{}", "x".repeat(227))));
+            Ok(())
+        })();
+        fs::remove_dir_all(root)?;
+        result
+    }
 
     #[test]
     fn rollback_is_bound_to_the_staging_inode_and_never_follows_links() -> io::Result<()> {
