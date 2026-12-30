@@ -1,5 +1,6 @@
 """Focused physical ownership and call ordering, without real packages or volumes."""
 from hashlib import sha256
+import re
 import unittest
 
 from .package_fronts import METHOD
@@ -7,6 +8,51 @@ from .selecao import PACKAGE, ROOT, pilot
 
 ANDROID = PACKAGE.parent
 CORE = ROOT / "src/core/app/activity"
+CONSTANTS = ROOT / "src/core/constants"
+
+# Reconstruct only the reviewed literal moves. The original body fingerprints
+# still cover every use site and its surrounding control flow.
+LITERAL_MOVES = {
+    ("installd", "protocol"): [
+        ("storage_paths::CE_ROLLBACK", "misc_ce/0/rollback", 1),
+    ],
+    ("app_data", "creation"): [
+        ("BASE_APK", "base.apk", 1),
+        ("storage_paths::REFERENCE_PROFILES", "misc/profiles/ref", 1),
+    ],
+    ("visual", "selection"): [
+        ("MIB", "(1024 * 1024)", 1),
+        ("session_files::VOLUME_DIR", "data/volume", 1),
+    ],
+    ("visual", "recovery"): [("session_files::VOLUME_DIR", "data/volume", 1)],
+    ("visual", "reservation"): [
+        ("storage_paths::SYSTEM_SETTINGS.as_bytes()", "settings_system.xml", 1),
+    ],
+    ("package_cache", "product"): [
+        ("profile_paths::AOSP_PROFILE", "target/m05-aosp-profile", 1),
+        ("session_files::MANIFEST_NAME.as_bytes()", "manifest.txt", 1),
+        ("session_files::MANIFEST_NAME", "manifest.txt", 1),
+        ("session_files::MANIFEST_PATH", "/manifest.txt", 3),
+    ],
+    ("package_cache", "code"): [
+        ("storage_paths::APP_DIR_PREFIX", "/data/app/", 1),
+        ("BASE_APK.as_bytes()", "base.apk", 2),
+    ],
+    ("package_cache", "records"): [
+        ("storage_paths::PACKAGE_RESERVE.as_bytes()", "/data/system/packages.xml.reservecopy", 1),
+        ("storage_paths::RESTRICTIONS_RESERVE.as_bytes()",
+         "/data/system/users/0/package-restrictions.xml.reservecopy", 2),
+        ("storage_paths::RESTRICTIONS_BACKUP.as_bytes()",
+         "/data/system/users/0/package-restrictions-backup.xml", 1),
+    ],
+}
+IMPORTS = {
+    "session_files": "session as session_files",
+    "profile_paths": "profile as profile_paths",
+    "storage_paths": "android::storage as storage_paths",
+    "BASE_APK": "android::apk::BASE_APK",
+    "MIB": "units::MIB",
+}
 
 
 class PackageAdmission(unittest.TestCase):
@@ -17,12 +63,86 @@ class PackageAdmission(unittest.TestCase):
     def method(self, path, name):
         return next(m[2] for m in METHOD.finditer(self.owner(path)) if m[3] == name)
 
+    def before_literal_moves(self, unit, source):
+        for expression, value, count in LITERAL_MOVES.get(unit, ()):
+            symbol = expression.removesuffix(".as_bytes()")
+            alias, _, name = symbol.partition("::")
+            binding = IMPORTS[alias]
+            line = f"use crate::core::constants::{binding};"
+            self.assertEqual(source.splitlines().count(line), 1, unit)
+            module = binding.split(" as ")[0] if name else binding.rsplit("::", 1)[0]
+            owner = self.owner(CONSTANTS / (module.replace("::", "/") + ".rs"))
+            if symbol == "MIB":
+                self.assertIn("pub(crate) const KIB: u64 = 1024;", owner.splitlines())
+                self.assertIn("pub const MIB: u64 = 1024 * KIB;", owner.splitlines())
+                literal = value
+            else:
+                self.assertRegex(owner, rf'(?m)^pub\(crate\) const {name or alias}: &str =\s*"{re.escape(value)}";$')
+                literal = ('b' if expression.endswith(".as_bytes()") else '') + f'"{value}"'
+            # Exclude direct imports from the replacement count.
+            if not name:
+                source = source.replace(line, "")
+            self.assertEqual(source.count(expression), count, (unit, expression))
+            source = source.replace(expression, literal)
+        if unit == ("package_cache", "product"):
+            # Only this call was wrapped by rustfmt during the move.
+            source = source.replace(
+                'private_files::publish(\n            &self.snapshot,\n            b"manifest.txt",\n'
+                '            &manifest,\n            true,\n        )',
+                'private_files::publish(&self.snapshot, b"manifest.txt", &manifest, true)')
+        return source
+
+    def daemon_history(self, content, tests):
+        # cf1171a4 added this boundary test. Verify it separately before
+        # comparing the remaining test module to the d2642f2a fingerprint.
+        case, = [m for m in METHOD.finditer(tests)
+                 if m[3] == "data_request_checks_uid_boundaries_and_target_sdk"]
+        self.assertEqual(sha256(case[2].encode()).hexdigest(),
+                         "718225d0814d751edc8a510580d1fb1e8e762bd2f31a91bb7ea1001ab0a7efc8")
+        addition = '    #[cfg(feature = "keystore")]\n    #[test]\n' + case[0] + "\n\n"
+        self.assertEqual(tests.count(addition), 1)
+        identity = self.owner(CONSTANTS / "android/identity.rs")
+        for binding in ("{APPLICATION_UIDS, SHELL_UID}", "{ROOT_UID as AID_ROOT, SYSTEM_UID as AID_SYSTEM}"):
+            self.assertIn(f"use crate::core::constants::android::identity::{binding};", content.splitlines())
+        for declaration in ("SYSTEM_UID: u32 = 1000;", "SHELL_UID: u32 = 2000;",
+                            "FIRST_APPLICATION_UID: u32 = 10_000;",
+                            "LAST_APPLICATION_UID: u32 = 19_999;",
+                            "APPLICATION_UIDS: std::ops::RangeInclusive<u32> =\n"
+                            "    FIRST_APPLICATION_UID..=LAST_APPLICATION_UID;"):
+            self.assertIn("pub(crate) const " + declaration, identity)
+        current = "target_sdk > 0 && (matches!(uid, AID_SYSTEM | SHELL_UID) || APPLICATION_UIDS.contains(&uid))"
+        self.assertEqual(content.count(current), 1)
+        original = "target_sdk > 0 && matches!(uid, 1000 | 2000 | 10000..=19999)"
+        return content.replace(current, original), tests.replace(addition, "")
+
+    def before_reopen(self, endpoint):
+        # 48a2c7d1 relies on DIRECTORIES having just been checked by reopen.
+        # Require adjacency. No intervening operation may invalidate the proof.
+        branches = """    let (data, prepared) = if reopen {
+        let data = layout::reopen(storage)?;
+        let prepared = layout::reopened_ce(&data)?;
+        (data, prepared)
+    } else {
+        let data = layout::prepare(storage)?;
+        let prepared = layout::prepared_ce(&data)?;
+        (data, prepared)
+    };"""
+        self.assertEqual(endpoint.count(branches), 1)
+        return endpoint.replace(branches, """    let data = if reopen {
+        layout::reopen(storage)?
+    } else {
+        layout::prepare(storage)?
+    };
+    let prepared = layout::prepared_ce(&data)?;""")
+
     def split(self, root, owners, count, digest, tail_hash, block=None, revised=(), relocated=()):
         self.assertFalse(root.with_suffix(".rs").exists())
         front = self.owner(root / "mod.rs")
         marker = "#[test]\nfn aliases_are" if root.name == "visual" else "#[cfg(test)]\nmod tests {"
         content, sep, tests = front.partition(marker)
         self.assertTrue(sep)
+        if root.name == "installd":
+            content, tests = self.daemon_history(content, tests)
         self.assertEqual(sha256((sep + tests).encode()).hexdigest(), tail_hash)
         if block:
             start, length, expected = block
@@ -33,9 +153,11 @@ class PackageAdmission(unittest.TestCase):
         for name, expected in owners.items():
             self.assertIn(f"mod {name};", content)
             child = self.owner(root / f"{name}.rs")
+            if root.name == "installd" and name == "endpoint":
+                child = self.before_reopen(child)
             methods = {m[3] for m in METHOD.finditer(child)}
             self.assertTrue(set(expected) <= methods, (name, methods))
-            units.append(child)
+            units.append(self.before_literal_moves((root.name, name), child))
         # The digest covers the bodies that are still those of the move in
         # d2642f2a. A revised one is named here and has a case of its own.
         methods = [m for text in units for m in METHOD.finditer(text)]

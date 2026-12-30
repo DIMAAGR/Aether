@@ -1,5 +1,11 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Controles de admissão
+
+30/12/2026 · AET-247 · Fechadas as quatro divergências de `rv69JHkA` no escopo dos testes estruturais. Os controles de visual, app_data e package_cache falharam em `eB88KTDp`. Verificação de importações, valores e contagem de usos das constantes antes de comparar os corpos com os resumos originais em `kWGTcpf6`. Em `Da7fDnKm` restou apenas installd.
+
+O daemon difere de `d2642f2a` em três corpos e um teste. A revisão `48a2c7d1` usa reopened_ce imediatamente após reopen verificar DIRECTORIES. A criação ainda usa prepared_ce. Exigir a sequência completa antes de comparar o restante. A revisão `cf1171a4` passou a usar o intervalo compartilhado e incluiu o teste de limites de UID e SDK, preservado separadamente. O caminho CE de rollback vem de storage. Nenhum resumo original foi trocado. Vermelho de compilação externa ao recorte em `HQttniVt` por AndroidAttr ausente. Após a importação aparecer na árvore paralela, `1878uEMl` passou os dois testes nativos de limites e reabertura. `mnSDbflp` rejeitou dez mutações em memória em constantes, usos, condições, testes e ordenação. `3jV9AZGi` passou 22/22 em opening_reuse, approval_cost, package_admission, private_directory e visual. Apenas validação, sem contar como novos métodos ou migrações.
+
 ## Abertura da sessão do sistema
 
 30/12/2026 · `f9064a17` · Revisão por método em `core/app/activity/visual/provision.rs`. O GitNexus indicou impacto baixo para as duas entradas CLI. A fonte complementou arestas ausentes entre módulos. Frequências abaixo são por operação, sem amostragem de produção.
