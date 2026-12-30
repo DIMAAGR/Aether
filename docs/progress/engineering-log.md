@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- [AET-241 · Startup receipts](../research/reconstrucao/core_onda2.md#startup-e-identidade-decimal) · 15 pilots and 7 native tests passed. Fresh allocations fell from two to zero for one valid receipt. No end-to-end timing claim.
+
 - [AET-241 · Session helpers](../research/reconstrucao/core_onda2.md#adaptador-e-auxiliares-da-sessão) · 13 native tests passed, one ignored and 11 pilots passed. Private fixtures covered removal, repair and replacement in both build layouts.
 
 - [AET-241 · APEX projection](../research/reconstrucao/core_onda2.md#medição-e-projeção-apex) · The TSV/XML pilot counted two fresh allocations, down from seven. Ten pilots and seven native tests passed, seven native cases ignored.

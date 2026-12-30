@@ -1,13 +1,14 @@
 //! Compare the first presentation with the worker and the complete
 //! withdrawal protocol. Only the session owner may publish these marks.
 use super::{invalid, io};
+use crate::core::foundation::identity::matches_decimal;
 
 pub(super) fn parse(pid: u32, broker: &str, preview: &str) -> io::Result<[i64; 6]> {
     let mut times = [0; 6];
-    let pid = pid.to_string();
+    let same_pid = |field: &str| matches_decimal(field, i64::from(pid));
     for line in broker.lines().filter_map(|l| l.strip_prefix("startup ")) {
         let mut fields = line.split_ascii_whitespace();
-        if fields.next() != Some(&pid) {
+        if !fields.next().is_some_and(same_pid) {
             return Err(invalid());
         }
         let name = fields.next().ok_or_else(invalid)?;
@@ -50,7 +51,7 @@ pub(super) fn parse(pid: u32, broker: &str, preview: &str) -> io::Result<[i64; 6
         }
     }
     let mut fields = startup.ok_or_else(invalid)?.split_ascii_whitespace();
-    if fields.next() != Some(&pid) {
+    if !fields.next().is_some_and(same_pid) {
         return Err(invalid());
     }
     let mut value = |key: &str| {
@@ -80,7 +81,7 @@ pub(super) fn parse(pid: u32, broker: &str, preview: &str) -> io::Result<[i64; 6
     let time = receipt.1.parse::<f64>().map_err(|_| invalid())?;
     if fields.next().is_some()
         || frame >= 1 << 62
-        || receipt.0 != frame.to_string()
+        || !matches_decimal(receipt.0, frame)
         || !time.is_finite()
         || times[5] != (time * 1e9) as i64
         || !preview.ends_with("revoked\n")

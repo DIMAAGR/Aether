@@ -1,5 +1,33 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Startup e identidade decimal
+
+Fila original 196–214 sobre df2bef16. O grafo mostra check e publish_checked em check_build, e measure em Record.finish. A fonte completa arestas ausentes do grafo entre CLI, janelas, supervisores e observador.
+
+- 196 Snapshot.new. Uma passagem por árvore soma memória e threads. FD ausente invalida só o total de FDs.
+- 197 Record.idle. dispatch e window iniciam a inspeção antes de liberar a retirada. OnceLock compartilha inclusive a falha. Erro de regiões compartilhadas permite o restante da amostra.
+- 198 Observer.add. Move a árvore apenas no primeiro pico ou ao superá-lo.
+- 199 observe. Por amostra percorre a população, distingue PID e instante de criação e copia máximos individuais em BTreeMap. Máximos de threads e FDs independem do pico físico.
+- 200 launch. Uma thread de escopo por medição desconta o custo da coleta do período de 100 ms. O fechamento do emissor interrompe a espera e o join antecede a entrega. Um pool mudaria a população medida.
+- 201 Observer.finish. Exige repouso de dez segundos, processo vivo com identidade coincidente e amostra prévia. A árvore ociosa só é copiada se também representar o pico.
+- 202 Window.record. A fase de prévia toma o registro emprestado somente em medição.
+- 203 seconds. A janela usa o prazo interativo, dez segundos na medição e zero em segundo plano. O apresentador Swift também agenda dez segundos. Reavaliar os dois lados juntos se o protocolo mudar.
+- 204 argument. Comando e adaptador codificam a medição como -1. O prazo local não substitui esse sentinela.
+- 205 invalid. Erro comum de dados inválidos construído apenas na rejeição.
+- 206 services. A inicialização registra uptime uma vez e recusa publicação repetida.
+- 207 spawned. A captura após spawn confere a identidade não nula antes de associar o PID à janela de tempo.
+- 208 collect. Após aposentadoria dos escritores, lê dois arquivos regulares privados, limita a leitura e revalida versões e diretório antes de publicar. A releitura dos metadados detecta substituições.
+- 209 Record.finish. Valida ordem e início positivo antes dos intervalos, isola retirada e delega a confirmação da população ao observador.
+- 210 HostMemoryObservation.current. Antes e depois da abertura calcula páginas livres sem especulativas por subtração verificada. Falha preserva ausência.
+- 211 entry. A CLI guarda o resultado do relógio antes do parsing sem impor sucesso a comandos alheios.
+- 212 measure. Os dois caminhos de bench cercam o lançamento visual com o observador. Paralelizar as leituras anterior e posterior destruiria a ordem medida.
+- 213 power_mode. A CLI consulta o estado ao emitir o relatório e conserva o marcador de indisponibilidade.
+- 214 parse. Uma passagem por fluxo valida quatro marcos do broker, primeiro quadro e sequência de retirada. O PID canônico vale nos dois fluxos e o quadro decimal deve coincidir com o recebido.
+
+Revisão individual até 214/454. Arquitetura — foundation/identity agora fornece matches_decimal. Migração — package_list::check_build e startup::receipt::parse. Duplicação — retirada a closure de packages.list e as conversões em String de PID e quadro. Custo — duas alocações novas passaram a zero na entrada válida isolada, sem extrapolar tempo ou RSS. QGK — nenhuma política movida. Instrumentação — reutilizado FRESH_COUNTER, sem evento adicional no processo medido.
+
+Validação local — R241-CI2B vermelho ILEtbgP7, verde XJOrRgnI com 15 pilotos, sete testes nativos vAsphF0z. Controle de grafia com sinal, zero inicial, divergência e excesso de faixa. Formatação O3QGblo8, migração gLZZl37i e consumidores 2yusCedy passaram. XIZkpoVZ conserva as 16 divergências de 9uYcVHMb. Sem bateria integral. Próximo 215, system_fonts::map.
+
 ## Adaptador e auxiliares da sessão
 
 - 183 execute. A entrada de diagnóstico valida o nome, o digest e a coorte visual antes de construir os caminhos. A seleção pública continua separada.

@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241 · [Startup e identidade decimal](../docs/research/reconstrucao/core_onda2.md#startup-e-identidade-decimal). Fila original do Core até 214. Dois consumidores migrados, validação focal.
+
 AET-241 · [Sessão e auxiliares locais](../docs/research/reconstrucao/core_onda2.md#adaptador-e-auxiliares-da-sessão). Fila até 195, com controles de ausência, reposição e troca de imagem.
 
 AET-241 · [Core 166–182](../docs/research/reconstrucao/core_onda2.md#medição-e-projeção-apex). Inventário APEX com duas alocações novas no piloto e projeção sem texto intermediário por módulo.

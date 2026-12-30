@@ -7,6 +7,7 @@ from .selecao import ROOT, function
 from .constant_modules import pilot
 
 ACTIVITY = ROOT / "src/core/app/activity"
+IDENTITY = f'#[path="{ROOT}/src/core/foundation/identity.rs"] mod identity;\n'
 
 
 def memory():
@@ -29,10 +30,38 @@ class CoreInputs(unittest.TestCase):
     def test_package_rows(self):
         text = (ACTIVITY / "package_list.rs").read_text()
         body = text[text.index("const LIMIT:"):text.index("pub(super) fn verify(")]
-        pilot(FRESH_COUNTER + "use crate::core::constants::units::MIB;\n" + PACKAGE + "\nmod package {use super::*;\n" + body + "}")
+        pilot(FRESH_COUNTER + IDENTITY + "use crate::core::constants::units::MIB;\n" + PACKAGE
+              + "\nmod package {use super::*; use crate::identity::matches_decimal;\n" + body + "}")
 
     def test_memory(self):
         pilot(MEMORY + memory() + MEMORY_CASE + "}")
+
+    def test_startup_decimal(self):
+        receipt = (ACTIVITY / "startup/receipt.rs").read_text()
+        receipt = receipt.replace("crate::core::foundation::identity", "crate::identity")
+        pilot(FRESH_COUNTER + IDENTITY + r"""
+use std::io;
+fn invalid() -> io::Error { io::ErrorKind::InvalidData.into() }
+mod receipt {
+""" + receipt + r"""
+}
+fn main() {
+    let broker = "startup 7 attach 1\nstartup 7 bind 2\nstartup 7 bound 3\nstartup 7 schedule 4\n";
+    let preview = "startup pid=7 frame=3 received=5 presented=100\npresented=3 time=0.0000001\nbench idle completed\nclose sent\nrevoked\n";
+    for bad in ["07", "+7", "-7", "8", "4294967303", ""] {
+        assert!(receipt::parse(7, &broker.replace("7 attach",&format!("{bad} attach")), preview).is_err());
+        assert!(receipt::parse(7, broker, &preview.replace("pid=7",&format!("pid={bad}"))).is_err());
+    }
+    for bad in ["03", "+3", "-3", "4", "18446744073709551619", ""] {
+        assert!(receipt::parse(7, broker, &preview.replace("presented=3",&format!("presented={bad}"))).is_err());
+    }
+    FRESH.store(0,Relaxed);
+    let marks = receipt::parse(7,broker,preview).unwrap();
+    let count = FRESH.load(Relaxed);
+    assert_eq!(marks,[1,2,3,4,5,100]);
+    assert_eq!(count,0);
+}
+""")
 
     def test_idle_errors(self):
         pilot(MEMORY + memory() + IDLE_CASE + "}")

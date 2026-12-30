@@ -4,6 +4,7 @@
 //! adapter keeps its broader check, including system packages, as an oracle.
 
 use crate::core::constants::units::MIB;
+use crate::core::foundation::identity::matches_decimal;
 
 use super::*;
 use std::collections::HashSet;
@@ -41,14 +42,6 @@ pub(super) fn check_build(
     if !text.is_empty() && !text.ends_with('\n') {
         return Err(denied("truncated"));
     }
-    // Match the exact decimal spelling of the admitted longVersionCode and SDK.
-    let decimal = |field: &str, expected: i64| {
-        if expected == 0 {
-            return field == "0";
-        }
-        let digits = field.strip_prefix('-').unwrap_or(field);
-        !field.starts_with('+') && !digits.starts_with('0') && field.parse() == Ok(expected)
-    };
     let debug_flag = if debuggable { "1" } else { "0" };
     let mut seen = HashSet::new();
     let mut found = false;
@@ -96,8 +89,8 @@ pub(super) fn check_build(
                 || path.strip_prefix("/data/user/0/") != Some(package)
                 || !seinfo
                     .strip_prefix("default:targetSdkVersion=")
-                    .is_some_and(|sdk| decimal(sdk, i64::from(target_sdk)))
-                || !decimal(recorded, version)
+                    .is_some_and(|sdk| matches_decimal(sdk, i64::from(target_sdk)))
+                || !matches_decimal(recorded, version)
             {
                 return Err(denied("unexpected app record"));
             }

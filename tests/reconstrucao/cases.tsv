@@ -646,6 +646,7 @@ R241-HC1	python	tests.reconstrucao.host_context.HostContext.test_tls_inventory	-
 R241-HC2	python	tests.reconstrucao.host_context.HostContext.test_service_inventory	-
 R241-CI1	python	tests.reconstrucao.core_inputs.CoreInputs.test_package_rows	-
 R241-CI2	python	tests.reconstrucao.core_inputs.CoreInputs.test_memory	-
+R241-CI2B	python	tests.reconstrucao.core_inputs.CoreInputs.test_startup_decimal	-
 R241-CI3	python	tests.reconstrucao.core_inputs.CoreInputs.test_idle_errors	-
 R241-CI4	python	tests.reconstrucao.core_inputs.CoreInputs.test_asset	-
 R241-CI4B	python	tests.reconstrucao.core_inputs.CoreInputs.test_installed_asset	-

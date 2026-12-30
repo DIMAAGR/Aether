@@ -1,5 +1,9 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Resultado 196–214](../docs/research/reconstrucao/core_onda2.md#startup-e-identidade-decimal). Dois consumidores de matches_decimal. R241-CI2B confirma zero alocações no recibo válido. Governança anterior df2bef16 com dois requisitos comprovados e 32 sem prova. Campanha aberta.
+
+**Onda 2 · Core 196–214 · plano.** Verificar observador, marcos e recibo de startup. Testar PID e quadro canônicos, grafias alternativas e alocações no caminho válido. Compartilhar a comparação de inteiros com packages.list em foundation/identity mantendo cada protocolo no consumidor. Preservar identidade do processo, limite de quadro, ordem, retirada e amostragem isolada. Reversão conjunta dos dois consumidores e auxiliar.
+
 [Resultado 183–195](../docs/research/reconstrucao/core_onda2.md#adaptador-e-auxiliares-da-sessão) · 13 nativos aprovados, um ignorado, 11 pilotos aprovados. A instalação empacotada foi simulada em diretório temporário.
 
 Plano 183–191 · Reproduzir a perda do apresentador da build 232 em fixture privada. Verificar ausência, imagem incompatível e restauração no mesmo processo. Preservar o erro original, a comparação integral e o uso headless. Centralizar nomes fixos do adaptador em constants/environment sem formatar cinco nomes por sessão. Testar os comandos e a remoção de variáveis herdadas. Reverter pelo diagnóstico e pelo laço anteriores.
