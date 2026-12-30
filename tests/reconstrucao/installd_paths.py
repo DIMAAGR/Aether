@@ -2,6 +2,7 @@
 import unittest
 
 from .installd import APP, BASE, IDENTITY, part
+from .constant_modules import CORE
 from .selecao import pilot
 
 TREE = r"""
@@ -106,8 +107,9 @@ class InstalldPaths(unittest.TestCase):
                         "    let contexts = SeappContexts::parse(seapp_contexts)?;\n", "    if prepared {")
         initial = part((BASE / "initial.rs").read_text(), "    let root = layout::reopen(storage)?;",
                        "    let data = AppData {")
-        pilot(IDENTITY + TREE + r"""
+        pilot(CORE + IDENTITY + TREE + r"""
 mod layout{use super::*;
+use crate::core::constants::android::storage as storage_paths;
 """ + layout + r"""
 pub fn rows()->Vec<&'static str>{DIRECTORIES.iter().chain(&CE).map(|r|r.0).collect()}
 pub fn parents()->Vec<&'static str>{DIRECTORIES.iter().map(|r|r.0).collect()}
@@ -167,7 +169,8 @@ fn main(){
         app = (APP.replace("pub(in super::super) fn", "fn").replace("pub(super) fn", "fn")
                .split("//! Creation, removal"))
         app = app[0] + app[1].split("use super::*;\n", 1)[1]
-        pilot(IDENTITY + TREE + r"""
+        pilot(CORE + IDENTITY + TREE + r"""
+use crate::core::constants::android::identity::FIRST_APPLICATION_UID as FIRST_APP;
 const EPERM:i32=1;const ENOENT:i32=2;const EINVAL:i32=22;const ENOSYS:i32=38;
 #[derive(Clone,Debug,PartialEq)]struct Failure(String);
 impl Failure{

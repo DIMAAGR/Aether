@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Android 52–66](../docs/research/reconstrucao/rodada_installd.md) · 15 posições revistas. Caminho reutilizado, sem nova migração entre divisões.
+
 [Frente interfaces](../docs/research/reconstrucao/rodada_traces.md) · três métodos Swift suplementares, sem crédito na fila CLI.
 
 [Distribuição da segunda onda](../docs/research/reconstrucao/frentes_onda2.md) · 40 blocos, 5.471 métodos originais, 679 arquivos. Atribuição por arquivo, sem alteração de cobertura.

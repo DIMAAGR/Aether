@@ -2,7 +2,6 @@ pub(crate) const EMULATED_ROOT: &str = "/storage/emulated/0";
 pub(crate) const SYSTEM_DATA: &str = "u:object_r:system_data_file:s0";
 pub(crate) const PROFILE_DATA: &str = "u:object_r:user_profile_data_file:s0";
 
-#[cfg(feature = "keystore")]
 pub(crate) const APP_DIR_PREFIX: &str = "/data/app/";
 pub(crate) const CE_ROLLBACK: &str = "misc_ce/0/rollback";
 pub(crate) const CE_SDK_SANDBOX: &str = "misc_ce/0/sdksandbox";

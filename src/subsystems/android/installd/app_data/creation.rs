@@ -6,14 +6,13 @@ use crate::core::constants::android::storage as storage_paths;
 
 impl AppData<'_> {
     pub(in super::super) fn remove_stage(&self, name: &str, path: &str) -> Result<(), Failure> {
+        // A canonical positive session ID has no sign or leading zero.
         let id = name
             .strip_prefix("vmdl")
             .and_then(|s| s.strip_suffix(".tmp"))
-            .and_then(|s| s.parse::<i32>().ok())
-            .filter(|&id| id > 0);
-        if !id.is_some_and(|id| name == format!("vmdl{id}.tmp"))
-            || path != format!("/data/app/{name}")
-        {
+            .filter(|s| matches!(s.as_bytes().first(), Some(b'1'..=b'9')))
+            .and_then(|s| s.parse::<i32>().ok());
+        if id.is_none() || path.strip_prefix(storage_paths::APP_DIR_PREFIX) != Some(name) {
             return Err(Failure::argument("expected private PackageInstaller stage"));
         }
         self.remove_stage_locked(name)

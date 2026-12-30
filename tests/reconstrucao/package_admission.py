@@ -66,6 +66,26 @@ class PackageAdmission(unittest.TestCase):
     def before_literal_moves(self, unit, source):
         if unit == ("app_data", "creation"):
             storage = self.owner(CONSTANTS / "android/storage.rs")
+            self.assertIn('pub(crate) const APP_DIR_PREFIX: &str = "/data/app/";', storage.splitlines())
+            # R247-IST1 exercises the new parser. Pin its exact replacement
+            # here so the move digest still checks everything around it.
+            current = """        // A canonical positive session ID has no sign or leading zero.
+        let id = name
+            .strip_prefix("vmdl")
+            .and_then(|s| s.strip_suffix(".tmp"))
+            .filter(|s| matches!(s.as_bytes().first(), Some(b'1'..=b'9')))
+            .and_then(|s| s.parse::<i32>().ok());
+        if id.is_none() || path.strip_prefix(storage_paths::APP_DIR_PREFIX) != Some(name) {"""
+            previous = """        let id = name
+            .strip_prefix("vmdl")
+            .and_then(|s| s.strip_suffix(".tmp"))
+            .and_then(|s| s.parse::<i32>().ok())
+            .filter(|&id| id > 0);
+        if !id.is_some_and(|id| name == format!("vmdl{id}.tmp"))
+            || path != format!("/data/app/{name}")
+        {"""
+            self.assertEqual(source.count(current), 1)
+            source = source.replace(current, previous)
             moved = "        use crate::core::constants::android::storage::{APK_DATA as DATA, APK_TEMP as TEMP};"
             self.assertEqual(source.count(moved), 1)
             original = []
@@ -198,6 +218,17 @@ class PackageAdmission(unittest.TestCase):
         self.assertTrue(sep)
         if root.name == "installd":
             content, tests = self.daemon_history(content, tests)
+        if root.name == "app_data":
+            # Undo only the focused namespace introduced in 372f016a.
+            # The original fingerprint still covers all six bodies and their order.
+            header = "    mod reconstrucao {\n        use super::*;\n\n"
+            self.assertEqual(tests.count(header), 1)
+            before, group = tests.split(header)
+            cases, closing, after = group.partition("\n    }\n")
+            self.assertTrue(closing)
+            self.assertEqual(cases.count("        #[test]\n"), 6)
+            self.assertTrue(all(not line or line.startswith("    ") for line in cases.splitlines()))
+            tests = before + "\n".join(line[4:] for line in cases.split("\n")) + "\n" + after
         self.assertEqual(sha256((sep + tests).encode()).hexdigest(), tail_hash)
         if block:
             start, length, expected = block

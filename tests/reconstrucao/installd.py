@@ -119,6 +119,64 @@ fn invoke(code:u32,uid:u32,p:&Writer,objects:&[u64])->Vec<u8>{
 
 
 class Installd(unittest.TestCase):
+    def test_stage_arguments(self):
+        from .constant_modules import CORE
+        from .selecao import pilot as compile_pilot
+
+        method = part(APP, "    pub(in super::super) fn remove_stage(", "    fn remove_stage_locked(")
+        program = METER + CORE + r"""
+use core::constants::android::storage as storage_paths;
+use std::{cell::Cell, io};
+
+#[derive(Debug, PartialEq)]
+enum Failure { Argument, Storage }
+impl Failure {
+    fn argument(_: &str) -> Self { Self::Argument }
+    fn io(_: &io::Error, _: &str) -> Self { Self::Storage }
+}
+struct AppData<'a> { expected: &'a str, calls: Cell<usize>, fail: bool }
+impl AppData<'_> {
+    fn remove_stage_locked(&self, name: &str) -> io::Result<()> {
+        assert_eq!(name, self.expected);
+        self.calls.set(self.calls.get() + 1);
+        if self.fail { Err(PermissionDenied.into()) } else { Ok(()) }
+    }
+""" + method.replace("pub(in super::super) ", "") + r"""
+}
+
+fn main() {
+    let mut total = (0, 0);
+    for raw in ["1", "42", "2147483647", "2147483648", "0", "01", "+1", "-1", "",
+                " 1", "1 ", "١", "1.tmp", "1/2", "1\0", "99999999999999999999999"] {
+        let name = format!("vmdl{raw}.tmp");
+        let path = format!("/data/app/{name}");
+        let valid = matches!(raw, "1" | "42" | "2147483647");
+        let data = AppData { expected: &name, calls: Cell::new(0), fail: false };
+        let (result, (alloc, grow)) = measured(|| data.remove_stage(&name, &path));
+        assert_eq!(result, if valid { Ok(()) } else { Err(Failure::Argument) });
+        assert_eq!(data.calls.get(), usize::from(valid));
+        total.0 += alloc;
+        total.1 += grow;
+    }
+    let name = "vmdl42.tmp";
+    let data = AppData { expected: name, calls: Cell::new(0), fail: true };
+    for path in ["/data/app/../app/vmdl42.tmp", "/data/app/vmdl43.tmp", "/data/app//vmdl42.tmp",
+                 "/data/app/vmdl42.tmp/", "/other/vmdl42.tmp", "vmdl42.tmp"] {
+        assert_eq!(data.remove_stage(name, path), Err(Failure::Argument));
+    }
+    for invalid in ["vmdl42", "42.tmp", "VMDL42.tmp", "../vmdl42.tmp"] {
+        assert_eq!(data.remove_stage(invalid, &format!("/data/app/{invalid}")), Err(Failure::Argument));
+    }
+    assert_eq!(data.calls.get(), 0);
+    assert_eq!(data.remove_stage(name, "/data/app/vmdl42.tmp"), Err(Failure::Storage));
+    assert_eq!(data.calls.get(), 1);
+    assert_eq!(total, (0, 0), "name and path allocation and growth");
+}
+"""
+        for features in [(), ("keystore",)]:
+            with self.subTest(features=features):
+                compile_pilot(program, features=features)
+
     def test_walk(self):
         pilot(METER + r"""
 use std::io;

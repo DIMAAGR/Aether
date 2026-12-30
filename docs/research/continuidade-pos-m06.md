@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-247 · [Android installd 52–66](reconstrucao/rodada_installd.md) da fila pacotes. Próxima posição 67, sem alterar o inventário original.
+
 AET-241/245 · [Interfaces, Traces](reconstrucao/rodada_traces.md) · três métodos do suplemento. Código e prova local, sem substituir o bundle instalado.
 
 AET-241 · [Frentes por pasta](reconstrucao/frentes_onda2.md). Partição validada em 372f016a. Fila Core na linha 65. Interfaces, Android/installd, Linux/ashmem e environment em rodadas com três vagas.

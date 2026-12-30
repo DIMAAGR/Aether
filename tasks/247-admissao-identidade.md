@@ -1,5 +1,9 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+Controles complementares de R247-IST1. `4MRNyXWa` detectou o novo namespace de seis testes. `Z3yp2D87` isolou a alteração de remove_stage após recompor o bloco de testes. `T2YA2b8A` aprovou os 11 casos após verificar literalmente o novo prefixo e a substituição do trecho revisado antes de comparar os hashes originais, sem trocar os valores de referência.
+
+[Installd 52–66](../docs/research/reconstrucao/rodada_installd.md) · controle R247-IST1 registrado. `6ThBFEfi` aprovou a remoção limitada ao estágio nomeado. `mVZVGiGO` validou registro e piloto.
+
 [Contrato de mensagens](../docs/research/reconstrucao/core_onda2.md#core-47-a-64--mensagens-de-lançamento) · identidade, cliente do instalador e registro de catálogo usam a mesma codificação de comprimento.
 
 Plano Core 47–64 · Reunir o formato de mensagens de lançamento do catálogo, HeadlessServer e instalador em core/contracts/launch. Manter admissão, seleção de fase, limites de 255 e 512 bytes e erros nos pontos adequados. Comparar bytes, limites, rejeição antes de escrever e número de chamadas a Write. Reverter codificador e consumidores juntos em caso de desvio.

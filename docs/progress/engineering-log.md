@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+2026-12-30 · [AET-247 installd stage checks](../research/reconstrucao/rodada_installd.md). The synthetic batch removed eight allocations and two reallocations. Fourteen pilots and the named stage removal test passed. No disk or latency measurement.
+
 2026-12-30 · [AET-245 Traces filters](../research/reconstrucao/rodada_traces.md). The Swift probe observed three to zero repeated filter publications and two to one reset publications. Optimized build passed. No installation.
 
 2026-12-30 · [AET-241 folder assignments](../research/reconstrucao/frentes_onda2.md). Checked all 5,471 original positions and 679 original source files across 40 disjoint blocks. Assignment counts do not measure reviewed methods.

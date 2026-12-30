@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-247 · [Preparo de estágio](../docs/research/reconstrucao/rodada_installd.md) · 14 pilotos e teste Rust de remoção aprovados.
+
 AET-245 · [Filtro do Traces](../docs/research/reconstrucao/rodada_traces.md) evita publicações redundantes, com intervalos de leitura e filtragem em Instruments.
 
 AET-241 · [Nove frentes por pasta](../docs/research/reconstrucao/frentes_onda2.md) mais Core e coordenação. A partição preserva as oito filas.
