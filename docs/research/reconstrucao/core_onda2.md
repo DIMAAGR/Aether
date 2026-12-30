@@ -1,5 +1,37 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Candidata 230 e instalação pendente
+
+30/12/2026 · AET-241/247 · `24a9303c` e `c30cf9c8`. Segunda onda em `src/core/app/activity/visual/pending.rs`.
+
+| Método | Responsabilidade, frequência e decisão |
+| --- | --- |
+| 329 `verify_receipt` | Por recibo e revalidação. Liberar Inventory após construir PendingApp e bytes do APK após certificate_metadata. Manter ordem de identidade, dispositivo e estado. |
+| 330 `list_pending_apps` | Por listagem. Filtrar diretório e prefixo antes de copiar o nome. Preservar ordenação, reserva e tratamento de WouldBlock e NotFound na reserva. |
+| 331 `verify_pending_app` | Por verificação. Compartilhar validação de pacote com a listagem. Manter cópia da origem e check_current independente antes e depois da projeção do Settings. |
+| 332 `install` | Por instalação. Usar o mesmo prefixo. Manter releituras, publicação e reserva durante a operação. |
+
+Indicadores independentes do recorte
+
+- Revisão individual de quatro métodos. Próximo Core 333 em `visual/provision.rs`, `install_visual`.
+- Otimização de tempo de vida de dois valores e cópia seletiva de nomes. Sem medição de RSS ou latência.
+- Duplicações removidas na validação de nome e no filtro posterior à coleta.
+- Arquitetura do Core com regra de admissão local em `pending_package`. Enumeração física permanece em `platforms/macos/private_files/directory.rs`. Nenhum serviço novo.
+- QGK sem migração. As reservas e revalidações ordenadas não demonstraram demanda por executor.
+- Consumidores migrados incluem listagem e verificação na regra de pacote e `pending_directories` no `entries_matching` existente.
+- Instrumentação sem alteração. Observação do primeiro quadro pelo log existente.
+- Validação R247-PEND1 com 64 diretórios irrelevantes, arquivo, link simbólico, diretório válido e limites de nome 230/231, reservado e malformado. Vermelho `NFIMLVUy`, verde isolado 4/4 `UM3YCZAM`, integrado 7/7 `2GeneZYy`. Formatação corrigida após `mMF7grll` e `MsEha7g2`, final `nyfseM3Q`.
+
+A governança `YcoCIKG9` comparou `aba126b0` a `c30cf9c8` com o grafo GitNexus. Onze arquivos, 49 métodos e 21 realocações. A02a e A06a passaram, 32 requisitos sem prova, saída 1. A bateria `St8rmzRs` passou 13/18. As cinco divergências de `package_admission` já apareciam em `xRWdx1BP`. Frente a `9b6b28c8`, catálogo passou de 38 a 36 corpos locais após migração de hex e hex_text em `f4b92f86`. Dados, cache e visual incluem substituições de constantes. No daemon há teste adicional e divergência de corpo já na referência. Conferir cada contrato preservando os resumos originais.
+
+### Prova local da candidata
+
+A recompilação anterior conservou 0.23.71+229 (`Ni4xWksQ`). Pelo ADR 078, esta candidata distinta com correções compatíveis recebeu PATCH e build novos. O dashboard ainda estava em 0.23.35+193. Teste de manifestos e locks `YKA8XJxM` falhou e `TZC1C6Sj` passou 7/7. A compilação `i4BMuTtv` revelou ausência de Hold::Dormant. O painel agora mostra “sem pedidos”. Testes de estado `2ses2700` e cabeçalho nas larguras 40/65/80/100/146 `aKkugjKX` passaram.
+
+Na árvore principal, `cargo build --release --locked --offline --features keystore --target-dir "$PWD/target" -j 3` passou com 14 avisos (`kldZYHAt`). Dashboard pelo manifesto em tests/support/dashboard no mesmo destino (`1vpNTyk2`). CLI, dashboard direto e via CLI informaram 0.23.72 (build 230) em `3FqhynuC`, `Dt44N0uq` e `dvXbAA2A`. Assinatura estrita `nFtglCST` passou. Sem tag ou publicação.
+
+`Ai499BPL` usou HOME privado com cópia de manifest.json e package/base.apk de org.fossify.math.aet e SDK do host. `./target/release/aether run org.fossify.math on quickcore --hold 5 -l` saiu com 0 e SurfaceFlinger registrou o pacote visível no quadro 1. Sem falha fatal observada. Persiste ZipException em m05-framework.dex. A prova não cobre interação completa, diferencial ou M00.
+
 ## Abertura visual e presença de registros
 
 Base a4c758de, implementação 2b67a380. O GitNexus identificou impacto alto em reject_launcher. As garantias do diretório e de entrada foram mantidas. O grafo atualizado confirma quatro usuários de entry_exists.

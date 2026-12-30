@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+30/12/2026 · [Segunda onda, Core 329–332](../docs/research/reconstrucao/core_onda2.md#candidata-230-e-instalação-pendente). Quatro métodos revistos, seleção de diretórios e validação de nome compartilhadas. Próximo método `install_visual`.
+
 30/12 · [Core 319–328](../docs/research/reconstrucao/core_onda2.md#abertura-visual-e-presença-de-registros). Digest emprestado e consulta compartilhada de presença em 2b67a380. QuickCore exibiu o primeiro quadro de org.fossify.math na release local recompilada na árvore principal.
 
 30/12 · [Core 314–318](../docs/research/reconstrucao/core_onda2.md#recibos-de-instalação-e-alocações). Recibos AETP1 e AETP2 com campos limitados e escrita direta. Piloto R247-CODEC1 e controles nativos em 8446c5cf.
