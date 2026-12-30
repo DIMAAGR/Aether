@@ -1,10 +1,10 @@
 """Run the installation decision on invented receipts, with no APK, OS lock or disk I/O."""
 import unittest
 
-from .container_source import container_source
-from .selecao import ROOT, pilot
+from .container_source import BASE, container_source
+from .selecao import pilot
 
-SOURCE = ROOT / "src/core/app/activity/visual/container.rs"
+SOURCE = BASE / "mod.rs"
 
 
 def fragment(text, start, end):

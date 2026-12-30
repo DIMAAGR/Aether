@@ -53,7 +53,7 @@ fn main(){
         """Random private names of `visual` come from one draw."""
         found = [name for name, _ in owners(r"u128::from_ne_bytes\((?:nonce|id)\)") if name.startswith("visual/")]
         # The one in mod.rs belongs to a test that stands outside a module.
-        self.assertEqual(found, ["visual/container.rs", "visual/mod.rs"])
+        self.assertEqual(found, ["visual/container/mod.rs", "visual/mod.rs"])
 
     def test_store(self):
         """The Store root is opened, and an object is named in it, by one owner."""

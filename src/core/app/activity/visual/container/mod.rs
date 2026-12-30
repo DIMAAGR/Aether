@@ -49,6 +49,7 @@ pub(super) use location::{
     has_external_by_name, home, inspect_stored_base, locate, located, path, path_of, receipt, root,
     share, stored_file_and_digest, stored_mapped_with_digest, stored_with_digest,
 };
+pub(in crate::core::app::activity) use location::{install_source, launcher_name};
 use publication::{Apks, SilentTarget, matches_set, publish_silent, publish_with_options};
 pub(crate) use removal::shared_storage;
 pub use removal::uninstall;
@@ -99,28 +100,6 @@ pub struct InstallOptions {
     pub install_source: Option<ManifestInstallSource>,
 }
 
-/// Reads persisted installer provenance (`schema 1.2`) from an installed `.aet`.
-/// Returns manual-install defaults for `1.0`/`1.1` containers or missing entries.
-pub(in crate::core::app::activity) fn install_source(
-    package: &str,
-) -> crate::android::package::authority::InstallSource {
-    let loaded = (|| -> io::Result<_> {
-        let dir = located(package)?;
-        let saved = receipt(&dir, package)?;
-        Ok(saved.details.and_then(|d| d.install_source))
-    })();
-    match loaded {
-        Ok(Some(src)) => crate::android::package::authority::InstallSource {
-            initiating_package: src.initiating,
-            originating_package: src.originating,
-            installing_package: src.installing,
-            update_owner_package: src.update_owner,
-            package_source: src.package_source,
-        },
-        _ => Default::default(),
-    }
-}
-
 #[cfg(test)]
 fn publish(
     parent: &File,
@@ -139,13 +118,6 @@ fn installed_signers(details: &Details) -> Signers<'_> {
         current: &details.signers,
         lineage: &details.lineage,
     }
-}
-
-pub(in crate::core::app::activity) fn launcher_name(app: AdmittedApp) -> Option<String> {
-    let dir = checked_directory(app).ok()?;
-    let (bytes, _) = files::read_object(&dir, b"launcher-name", 255).ok()?;
-    let name = String::from_utf8(bytes).ok()?;
-    (name.ends_with(".app") && !name.starts_with('.') && !name.contains('/')).then_some(name)
 }
 
 /// Summary of an already-installed container for the same package, shown by
@@ -222,7 +194,7 @@ fn install_received(
     let Received { bytes, inventory, signature, splits } = received;
     let admitted = AdmittedApp::from_digest(&inventory.sha256).filter(|_| splits.is_empty());
     let mut verified = None;
-    let name = inventory.manifest.package.clone();
+    let name = inventory.manifest.package.as_str();
     policy::decide(&policy::Request {
         mode: Mode::Consumer,
         origin: admitted.map_or(Origin::Unadmitted, |app| origin(Some(&app))),
@@ -244,7 +216,7 @@ fn install_received(
             .as_ref()
             .filter(|s| s.signers.len() == 1)
             .map(|s| s.signers[0].as_str());
-        if admission_check::reserved_install_package_for(&name, single_signer) {
+        if admission_check::reserved_install_package_for(name, single_signer) {
             return Err(io::Error::new(
                 ErrorKind::PermissionDenied,
                 format!("{name} é um nome reservado"),
@@ -292,14 +264,14 @@ fn install_received(
     println!(
         "Pasta instalada · {}",
         Path::new(&std::ffi::OsString::from_vec(files::path_of(&locate(
-            &parent, &name
+            &parent, name
         )?)?))
         .display()
     );
     if inventory.manifest.launcher_activity.is_none() {
         // Android shows no icon for a package that opens no screen, as one
         // that only serves other apps. An older version may have had one.
-        app_launcher::remove(&home.join("Applications"), &name)?;
+        app_launcher::remove(&home.join("Applications"), name)?;
         println!("{name} instalado · sem tela inicial, atende outros apps");
         return Ok(true);
     }
@@ -311,7 +283,7 @@ fn install_received(
         .ok();
     let launcher = app_launcher::publish(
         &home.join("Applications"),
-        &name,
+        name,
         &std::env::current_exe()?,
         artwork.as_deref(),
         label.as_deref(),
@@ -323,7 +295,7 @@ fn install_received(
         )
     })?;
     // A cosmetic hint only. Never use it to find executable code or authorize a session.
-    let dir = locate(&parent, &name)?;
+    let dir = locate(&parent, name)?;
     let filename = launcher
         .file_name()
         .ok_or(ErrorKind::InvalidData)?

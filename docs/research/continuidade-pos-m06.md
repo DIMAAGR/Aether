@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12 · [Core 431 a 439](reconstrucao/core_onda2.md#fachada-e-leituras-do-container) sobre 21df28b8. Fase 3 em curso. Atualizar o grafo e conferir a fachada. Próximo recorte em publication e approval, com foco nas leituras sob lease e na posse da identidade. Não paralelizar mutações da mesma instalação.
+
 30/12 · [Reserva e processo de lançamento](reconstrucao/core_onda2.md#reserva-e-processo-de-lançamento) sobre 466d3e89. Fase 3. R248-LPR1 verde. Prosseguir nos consumidores da fachada visual/container e manter a fila de publicação.
 
 30/12 · [Core 122 e Serviços 101](reconstrucao/core_onda2.md#confirmação-do-processo-adicional) sobre 5b1e2501. R248-CAR1 passou. Próximo cruzamento nas filas Activity 544 e Core 200, confirmar espera, cancelamento e custo de canais sem confundir reserva de janela, amostragem e fila de tarefas. Manter os oito inventários originais e indicadores separados. Continuam abertos os prazos e a coleta terminal dos leitores tardios.

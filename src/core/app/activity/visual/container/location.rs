@@ -1,6 +1,36 @@
 //! Locate and lease the managed directory, then validate the receipt on the descriptor in hand.
 use super::*;
 
+/// Reads persisted installer provenance (`schema 1.2`) from an installed `.aet`.
+/// Returns manual-install defaults for `1.0`/`1.1` containers or missing entries.
+pub(in crate::core::app::activity) fn install_source(
+    package: &str,
+) -> crate::android::package::authority::InstallSource {
+    let loaded = (|| -> io::Result<_> {
+        let dir = located(package)?;
+        let saved = receipt(&dir, package)?;
+        Ok(saved.details.and_then(|d| d.install_source))
+    })();
+    match loaded {
+        Ok(Some(src)) => crate::android::package::authority::InstallSource {
+            initiating_package: src.initiating,
+            originating_package: src.originating,
+            installing_package: src.installing,
+            update_owner_package: src.update_owner,
+            package_source: src.package_source,
+        },
+        _ => Default::default(),
+    }
+}
+
+/// A display hint only. Never use it for admission or to find executable code.
+pub(in crate::core::app::activity) fn launcher_name(app: AdmittedApp) -> Option<String> {
+    let dir = checked_directory(app).ok()?;
+    let (bytes, _) = files::read_object(&dir, b"launcher-name", 255).ok()?;
+    let name = String::from_utf8(bytes).ok()?;
+    (name.ends_with(".app") && !name.starts_with('.') && !name.contains('/')).then_some(name)
+}
+
 pub(in super::super) fn home() -> io::Result<PathBuf> {
     std::env::home_dir()
         .filter(|p| p.is_absolute())

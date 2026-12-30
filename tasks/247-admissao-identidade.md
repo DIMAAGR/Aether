@@ -1,5 +1,7 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+30/12 · [R247-CM1 e CM2](../docs/research/reconstrucao/core_onda2.md#fachada-e-leituras-do-container). Fachada visual/container/mod.rs e leituras em location. Preservadas as quatro chamadas, a confirmação por digest e a distinção entre dica de nome e autoridade. Nome emprestado do inventário durante a instalação. Dez testes focais.
+
 30/12 · [R247-IPT8–11 e APX4](../docs/research/reconstrucao/tdd_installd_paths.md#migração-entre-ce-e-de). Origem, destino, pais e marcas conferidos após autorização. Continua aberta a exclusão entre processos e a recuperação após remoção.
 
 30/12 · [R247-IPT4–7](../docs/research/reconstrucao/tdd_installd_paths.md#identidade-e-remoção) cobrem a identidade de CE/DE e a recuperação de troca durante remoção. A origem da migração segue em análise.

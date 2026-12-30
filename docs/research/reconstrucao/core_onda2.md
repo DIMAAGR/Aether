@@ -1,5 +1,36 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Fachada e leituras do container
+
+30/12 · Fase 3 sobre 21df28b8. Conferência do [mapa](indices/core.tsv) contra a árvore após a mudança. Os números nas seções antigas são fotografias de cada revisão. A base 977a6640 tinha 76 arquivos, o plano prevê 134 destinos distintos e a árvore tem 155 arquivos. Os 134 existem. Dos 20 caminhos de origem desdobrados, sete permanecem e 13 saíram, como previsto. Há 21 caminhos adicionais. As seis divisões atuais têm 128 arquivos em app, dois em constants, seis em contracts, quatro em domain, três em foundation e 11 em services, mais a fachada raiz. Continuam abertas as decisões de propriedade descritas abaixo.
+
+| Fila original | Revisão individual e decisão |
+|---|---|
+| Core 431 invalid | Só no erro de dados do container. Formatação local para o diagnóstico do manifesto ou APK. Não converter erro de permissão em falha de formato. |
+| 432 random | Uma coleta de 16 bytes por nome temporário, usada em publicação, remoção, preparação e recuperação. Manter entropy do host, sem cache ou distribuição entre workers. |
+| 433 recover | Invocado nas fronteiras de abertura e mutação. A recuperação transacional pode falhar e emitir aviso. A operação solicitada decide seu próprio resultado. Não soltar a posse para executar a limpeza em paralelo. |
+| 434 install_source | Uma leitura por preparação ou vizinho consultado. Abre pelo pacote e lê o recibo no descritor. Campo ausente, esquema anterior ou falha conservam o padrão local. Transferido integralmente a location. |
+| 435 installed_signers | Duas chamadas em approval e uma em publication. Empréstimo da lista e da linhagem sem cópias. Manter uma projeção única para prévia e autorização sob o bloqueio. |
+| 436 launcher_name | Uma leitura opcional de até 255 bytes no diretório conferido por comando ou escolha de permissão. Transferido a location. Só exibição, sem autoridade sobre execução. |
+| 437 install_confirmed | Uma cópia do digest para InstallOptions, que possui a confirmação. Manter o contrato de posse até rever todas as entradas. |
+| 438 install_with_options | Uma leitura de Received por instalação regular, antes de entrar na mesma implementação que a atualização silenciosa. Não abrir o caminho de novo. |
+| 439 install_received | Confere confirmação, conjunto completo e política antes da publicação. Empresta o nome do inventário até o último diagnóstico. Preservar ordem de splits, assinatura, publicação, launcher e preparação. Não compartilhar descritor antigo através de uma publicação. |
+
+### Indicadores após a mudança da fachada
+
+| Dimensão | Resultado e limite |
+|---|---|
+| Revisão individual | Nove posições em Core 431–439, referenciadas pelo caminho original. Recorte rastreável de 38 posições distintas nesta sequência de trabalho, incluindo as já revisitadas. Core 24, 122, 132, 192–193, 200, 396, 424–426, 431–439. Activity 406, 544, 548–552, 555–556, 641, 674, 696. Pacotes 67–68 e 145. Serviços 94 e 101. Linux 950–951. Display 391 parcial fica fora. O universo de 5.471 nas oito filas é preservado, sem inferir percentual de encerramento. |
+| Otimização | Uma alocação a menos na seleção do nome por instalação no piloto. Nenhuma extrapolação de tempo ou memória global. |
+| Duplicação | Removida a cópia do nome. As duas implementações da fachada foram movidas uma vez cada. Nenhuma segunda implementação alegada como eliminada. |
+| Reconstrução | Leitura de metadados por descritor em location.rs, fachada em mod.rs. Última divergência de caminho resolvida. A fiscalização de responsabilidades continua independente. |
+| QGK | Mesmas decisões de admissão e autoridade. Não instituído novo registro, agendador ou política de recursos. |
+| Consumidores | quickcore/binding e visual/neighbors leem a procedência. presenter/command e visual/permission_choices leem o nome. As quatro entradas usam o novo dono via reexportação, sem alterar API. Três leitores de fonte migrados em open_reservation, update_identity e worker_commands. |
+| Observabilidade | Medição focal de alloc e identidade do buffer. Nenhuma nova etapa de produção. |
+| Validação | R247-CM1 e CM2. Vermelho da localização e leitores 6YVVayBt. Alocação adicional antes da mudança DQ7cwdMe. Verdes BGnshINe, dez testes em container_metadata, WorkerCommands.test_names, update_identity e open_reservation. Catálogo com 1.652 IDs distintos. Checks offline locked keystore com e sem telemetry nokedyLz e 9O5nKuCw. Comparação rustfmt iCKyGaSD contra 21df28b8 após ajuste da reexportação. Mesmas linhas propostas nos dois arquivos, ambos ainda fora do formato integral. |
+
+GitNexus classificou como alto o impacto das duas leituras. As arestas ausentes para helpers privados foram conferidas na fonte. Reversão conjunta da fachada, das reexportações e dos três leitores. Sem alteração de formato persistido, opção de Settings, ABI ou contrato Android. Manter testes de instalação real e regressão para o lote autorizado.
+
 ## Reserva e processo de lançamento
 
 30/12 · Fase 3 sobre 466d3e89. Posições nas filas históricas com cabeçalho. GitNexus não ligou serve_visual nem providers_in aos chamadores. Conferência na fonte em core/app/activity/processes/mod.rs, activity/authority/{opening,session}.rs e package/authority/components.rs.

@@ -243,7 +243,7 @@ class OpenReservation(unittest.TestCase):
         module = f'#[path="{storage}"] pub mod profile_storage;'
         if body == DIRECT:
             body = body.replace("pub mod contracts {", "pub mod contracts {" + module)
-            container = (visual / "container.rs").read_text()
+            container = (visual / "container/mod.rs").read_text()
             admission = (ROOT / "src/subsystems/android/admission/digest.rs").read_text()
             random = container[container.index("fn random()"):].split("\n}", 1)[0] + "\n}"
             hex_fn = admission[admission.index("fn hex_text("):].split("\n}", 1)[0] + "\n}"

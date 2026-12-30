@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+30/12 · [Revisão Core 431 a 439](../docs/research/reconstrucao/core_onda2.md#fachada-e-leituras-do-container). Transferidas as consultas de procedência e nome ao proprietário do descritor. Os 134 destinos físicos existem. Somente uma decisão por responsabilidade com consumidores e evidência conta como migração.
+
 30/12 · [Activity 552 e reserva](../docs/research/reconstrucao/core_onda2.md#reserva-e-processo-de-lançamento). Reduzidas cópias no lançamento sem alterar a negociação com Display. Indicadores por dimensão no recorte.
 
 30/12 · [Segunda onda, Core 122](../docs/research/reconstrucao/core_onda2.md#confirmação-do-processo-adicional). Transferência para o leitor antes de RUN_ACTIVITY e veredito de espera no trace.
