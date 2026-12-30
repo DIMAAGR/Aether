@@ -76,12 +76,9 @@ impl Service {
             if spec.name == "manager" {
                 command.arg("remote");
             } else {
-                let archive = profile_path("--apex-archive ")?;
+                let archive = PROFILE_PATHS.archive(crate::platforms::runtime::root())?;
                 command
-                    .env(
-                        env_keys::TEST_PROJECTED_APEX,
-                        crate::platforms::runtime::root().join(archive),
-                    )
+                    .env(env_keys::TEST_PROJECTED_APEX, archive)
                     .env(
                         env_keys::TEST_ROLE_APEX,
                         logs.join(session_files::ROLE_APEX),

@@ -47,7 +47,9 @@ fn main(){
     def test_inheritance(self):
         """One loop copies an environment, and one lookup reads the pinned profile."""
         self.assertEqual(owners(r"command\.env\(key, value\)"), [("binder_domain/mod.rs", 1)])
-        self.assertEqual(owners(r"PROFILE\s*\.lines\(\)\s*\.find_map"), [("binder_domain/mod.rs", 1)])
+        self.assertEqual(owners(r"PROFILE\s*\.lines\("), [("mod.rs", 1)])
+        self.assertEqual(owners(r"\bprofile_path\("), [])
+        self.assertEqual(sum(n for _, n in owners(r"PROFILE_PATHS\.(?:framework|archive|window)\(")), 8)
 
     def test_names(self):
         """Random private names of `visual` come from one draw."""

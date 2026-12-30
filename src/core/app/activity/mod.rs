@@ -20,6 +20,9 @@ use std::{
 use crate::android::{admission::AdmittedApp, visual_fixture::VisualFixture};
 const APK: &str = "6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826";
 const PROFILE: &str = include_str!("../activity.args");
+use crate::core::services::configuration::activity::ActivityPaths;
+static PROFILE_PATHS: std::sync::LazyLock<ActivityPaths> =
+    std::sync::LazyLock::new(|| ActivityPaths::parse(PROFILE.lines()));
 
 fn valid_name(name: &str) -> bool {
     (1..=40).contains(&name.len())

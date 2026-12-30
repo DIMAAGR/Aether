@@ -201,7 +201,7 @@ impl Plan {
         let root = crate::platforms::runtime::root();
         let direct = self.step != Step::Install;
         let (signer, component) = catalog::Entry::pins(self.app)?;
-        let framework = profile_path("--framework-assets ")?;
+        let framework = PROFILE_PATHS.framework(root)?;
         let mut command = crate::platforms::process::sealed(std::env::current_exe()?);
         let fd = process::inherit_private_fd(&mut command, endpoint.into());
         let native = self.step == Step::Launch && !cfg!(feature = "art-launch-client");
@@ -224,7 +224,7 @@ impl Plan {
                     "--no-trace",
                     "framework",
                 ])
-                .arg(root.join(framework))
+                .arg(framework)
                 .arg(if direct {
                     "launch-activity"
                 } else {

@@ -110,8 +110,6 @@ impl WorkerSpec<'_> {
             storage,
         } = self;
         let root = crate::platforms::runtime::root();
-        let option =
-            |name: &str| binder_domain::profile_path(name).map(|path| root.join(path));
         let path = private_files::path_of(installed)?;
         let relative = Path::new(std::ffi::OsStr::from_bytes(&path))
             .strip_prefix(store)
@@ -140,7 +138,7 @@ impl WorkerSpec<'_> {
                 .then_some("--no-trace"),
             )
             .arg("framework")
-            .arg(option("--framework-assets ")?)
+            .arg(PROFILE_PATHS.framework(root)?)
             .arg("activity-thread")
             .env(env_keys::TEST_ANDROID_SNAPSHOT, logs.join("app-session"))
             .env(env_keys::TEST_MANAGED_BINDER_CONTEXT_FD, fd.to_string())
@@ -148,7 +146,7 @@ impl WorkerSpec<'_> {
             .env("AETHER_TEST_BOOT_ID", logs.join("boot-id"))
             .env(
                 env_keys::TEST_WINDOW_MANAGER_PROFILE,
-                option("--window-manager-profile ")?,
+                PROFILE_PATHS.window(root)?,
             )
             .env(env_keys::TEST_ROLE_APEX, logs.join(session_files::ROLE_APEX))
             .env(env_keys::TEST_TETHERING_APEX, "1")

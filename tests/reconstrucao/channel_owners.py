@@ -3,6 +3,7 @@ import re
 import unittest
 
 from .selecao import ROOT, function, pilot
+from .constant_modules import pilot as constants_pilot
 from .private_directory import creation_helpers
 from .unix_retire import host
 
@@ -115,7 +116,7 @@ class ChannelOwners(unittest.TestCase):
     def test_library(self):
         code = (ACTIVITY / "visual/neighbors/code.rs").read_text()
         code = code[code.index("enum Node {"):].replace("pub(super) ", "")
-        pilot(NEIGHBORS + code + r"""
+        constants_pilot("use crate::core::constants::android::apk::BASE_APK;\n" + NEIGHBORS + code + r"""
 fn main(){
     fs::write("path",OLD).unwrap();fs::write("base",[1]).unwrap();
     let shared=Arc::new(Shared::default());
@@ -156,7 +157,7 @@ fn main(){
     def test_accesses(self):
         source = POLICY.read_text()
         self.assertEqual(source.count("for access in"), 1, "one loop asks for a list of accesses")
-        pilot(host() + r"""
+        constants_pilot(host() + r"""
 mod broker { pub mod policy {
 #[derive(Clone,Copy)]
 pub enum FixturePrincipal{SystemServer,HostedActivity(u8),Lmkd,Keystore,Other}
@@ -208,12 +209,14 @@ fn main(){broker::policy::access::run()}
         copies = {n: len(re.findall(r"\.env_remove\(\w+\)", s)) for n, s in sources.items()}
         self.assertEqual({n: c for n, c in copies.items() if c}, {"mod.rs": 1})
         lookups = {n: s.count("PROFILE\n") + s.count("PROFILE.") for n, s in sources.items()}
-        self.assertEqual({n: c for n, c in lookups.items() if c}, {"mod.rs": 1})
+        self.assertFalse(any(lookups.values()))
+        decoder = ROOT / "src/core/services/configuration/activity.rs"
+        self.assertTrue(decoder.is_file())
         main = sources["mod.rs"]
-        pilot(r"""
+        pilot('mod core { #[path="' + str(decoder) + '"] pub mod activity; }' + r"""
 use std::{ffi::{OsStr,OsString},io,process::Command};
 const PROFILE:&str="--other x\n--framework-assets target/a b\n--framework-assets late\n";
-""" + (function(main, "copy_env") + "\n" + function(main, "profile_path")).replace("pub(super) ", "") + r"""
+""" + function(main, "copy_env").replace("pub(super) ", "") + r"""
 fn main(){
     let mut parent=Command::new("/usr/bin/env");
     parent.env("SET","one").env("EMPTY","").env_remove("GONE");
@@ -229,8 +232,22 @@ fn main(){
     for command in [&from_command,&from_list] {
         assert!(command.get_envs().eq(wanted.map(|(k,v)|(OsStr::new(k),v.map(OsStr::new)))));
     }
-    assert_eq!(profile_path("--framework-assets ").unwrap(),"target/a b");
-    assert_eq!(profile_path("--absent ").unwrap_err().kind(),io::ErrorKind::InvalidData);
+    use std::path::Path;
+    use core::activity::ActivityPaths;
+    let visits = std::cell::Cell::new(0);
+    let paths = ActivityPaths::parse(PROFILE.lines().inspect(|_| visits.set(visits.get()+1)));
+    for _ in 0..32 {
+        for root in [Path::new("/one"),Path::new("/two")] {
+            assert_eq!(paths.framework(root).unwrap(),root.join("target/a b"));
+            assert_eq!(paths.archive(root).unwrap_err().kind(),io::ErrorKind::InvalidData);
+        }
+    }
+    assert_eq!(visits.get(),3);
+    let root=Path::new("/root");
+    let p=ActivityPaths::parse("--apex-archiveX no\n--apex-archive yes\r\n--window-manager-profile \n".lines());
+    assert_eq!(p.archive(root).unwrap(),root.join("yes"));
+    assert_eq!(p.window(root).unwrap(),root.join(""));
+    assert_eq!(p.framework(root).unwrap_err().kind(),io::ErrorKind::InvalidData);
 }
 """)
 

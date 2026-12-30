@@ -80,14 +80,6 @@ pub(super) fn copy_env<'a>(
     }
 }
 
-/// The value of one option of the pinned profile. `option` ends in a space.
-pub(super) fn profile_path(option: &str) -> io::Result<&'static str> {
-    PROFILE
-        .lines()
-        .find_map(|line| line.strip_prefix(option))
-        .ok_or(io::ErrorKind::InvalidData.into())
-}
-
 mod grants;
 pub(super) use grants::internal_vold;
 mod services;

@@ -84,7 +84,6 @@ impl Plan {
         trace: bool,
     ) -> io::Result<Self> {
         let root = crate::platforms::runtime::root();
-        let option = |name: &str| profile_path(name).map(|path| root.join(path));
         let mut command = crate::platforms::process::sealed(parent.get_program());
         copy_env(&mut command, parent.get_envs());
         command
@@ -96,10 +95,10 @@ impl Plan {
                 "--no-trace",
                 "framework",
             ])
-            .arg(option("--framework-assets ")?)
+            .arg(PROFILE_PATHS.framework(root)?)
             .arg("server-bootstrap")
             .env_remove(env_keys::VERIFIED_FRAMEWORK_CACHE)
-            .env(env_keys::TEST_PROJECTED_APEX, option("--apex-archive ")?)
+            .env(env_keys::TEST_PROJECTED_APEX, PROFILE_PATHS.archive(root)?)
             .env(
                 "AETHER_TEST_AOSP_PROFILE",
                 root.join(profile_paths::AOSP_PROFILE)
@@ -108,7 +107,7 @@ impl Plan {
             .env("AETHER_TEST_NATIVE_SYSTEM_SERVER_JNI", "audio-policy")
             .env(
                 env_keys::TEST_WINDOW_MANAGER_PROFILE,
-                option("--window-manager-profile ")?,
+                PROFILE_PATHS.window(root)?,
             )
             .stdin(Stdio::piped());
         for key in [

@@ -1,5 +1,9 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Resultado 155–158](../docs/research/reconstrucao/core_onda2.md#perfil-embutido-da-activity) · Oito consultas em cinco consumidores. 61 testes nativos e 22 pilotos passaram, três nativos ignorados.
+
+Plano 155–158 · Extrair a leitura do perfil embutido para services/configuration. WorkerSpec, ART, instalador, adaptador gerenciado e serviços usam os mesmos três campos. Medir linhas percorridas em leituras repetidas, testar primeira ocorrência, espaços, CRLF, valor vazio, opção ausente e raízes distintas. Manter os argumentos brutos do adaptador e a validação de arquivos e permissões por abertura. Reversão pelo leitor anterior em binder_domain e seus cinco consumidores.
+
 [Core 146–154 e recuperação da release](../docs/research/reconstrucao/core_onda2.md#build-232-e-supervisão) · O diagnóstico usa o limite aplicado ao filho. Auditoria incremental ainda aberta.
 
 Plano 146–154 · Guardar em Worker o limite de memória usado por PreparedWorker::spawn_observed. Testar diagnóstico com limite posterior divergente, pico máximo, tolerância de 16 MB, ausência de limite, saída normal e SIGKILL. Conservar imposição pelo host e escopo por filho. Reverter removendo o campo e restaurando a leitura no diagnóstico.

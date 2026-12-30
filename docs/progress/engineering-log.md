@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- [AET-241 · Embedded activity paths](../research/reconstrucao/core_onda2.md#perfil-embutido-da-activity) · Five consumers share a single parse. 61 native tests passed, three ignored, 22 pilots passed. The offline no-default-features check passed.
+
 - [AET-241 · QuickCore local build 232](../research/reconstrucao/core_onda2.md#build-232-e-supervisão) · Restored both Swift helpers byte-for-byte. Fossify Notes presented 99 frames by the observation point. Worker and display selection passed 18 native tests and 12 pilots.
 
 [AET-241 activity start identity](../research/reconstrucao/core_onda2.md#sequência-de-início-da-activity) · 163 native tests passed, one ignored, 32 pilots and one separate managed worker test passed. No-default-features check passed.

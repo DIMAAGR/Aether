@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241 · [Cinco consumidores do perfil de Activity](../docs/research/reconstrucao/core_onda2.md#perfil-embutido-da-activity) migrados para services/configuration. Revisão individual até 158.
+
 AET-241 · [Core 146–154 e abertura do Notes](../docs/research/reconstrucao/core_onda2.md#build-232-e-supervisão). Campanha em andamento.
 
 AET-241 · [Contrato da sequência de início](../docs/research/reconstrucao/core_onda2.md#sequência-de-início-da-activity) em cinco consumidores. Revisão de Activity até 849 na fila Android.

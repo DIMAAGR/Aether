@@ -1,5 +1,23 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Perfil embutido da Activity
+
+### Revisão individual
+
+- 155, hosted_base. Por construção de perfil, canonicaliza o destino, os essenciais e os logs. A área temporária vem do host. As regras de leitura e negação são específicas da execução. Consumidores profile, prepare e confinement.
+- 156, profile. A cada worker compõe os diretórios privados e a visibilidade do armazenamento permitido. Preserva a ordem de negação, abertura de entrada e escrita do pacote. A raiz pode mudar entre chamadas.
+- 157, SharedStorage::opener. quickcore/binding.rs usa a referência ao método que o grafo não resolveu. O par pertence à abertura. Cada oferta produz um token no instante da autorização.
+- 158, WorkerSpec::command. Uma vez por worker direto, gerenciado ou acompanhante. Confere base.apk e vínculo antes dos endpoints. Mantém argumentos, ambiente explícito, concessão de descritores e ordem dos splits. Os três chamadores foram recuperados na fonte.
+
+### Indicadores independentes
+
+- Reconstrução. O serviço de configuração decodifica três campos imutáveis sem acessar o sistema de arquivos. A composição em activity possui o LazyLock e continua a entregar o perfil bruto ao adaptador de sessão. A raiz é resolvida por chamada.
+- Consumidores. WorkerSpec e Plan gerenciado, Supervisor de ART, Plan do instalador e Service usam oito acessos tipados. Apenas a projeção dos argumentos é compartilhada.
+- Duplicação. Removidos binder_domain::profile_path, dois closures de resolução e as repetições das chaves nos consumidores.
+- Custo. Antes, cada opção buscava sua linha desde o começo. Agora o processo percorre o perfil uma vez quando há demanda. R249-CDN3 verifica três visitas mesmo após 32 repetições sobre duas raízes e preserva primeira ocorrência, espaços, CRLF, ausência e valor vazio. Sem medição de latência no aplicativo.
+- QGK e observabilidade. Sem migração QGK, evento novo ou opção de Settings. A contagem é exclusiva do piloto.
+- Validação. Vermelho 85cO3Q8Y, verde 8ye6sXYO. xkZaqm5p passou 61 e ignorou três provas de confinamento e arquivos fixados. IcRZQMwO compilou sem recursos padrão. K4c9y8JZ revelou imports ausentes de constantes e módulo externo nos pilotos. F13smXqe passou todos os 22 após incluir fontes reais. Mapa j0jWDeFh e consumidores aD7NrVf3 passaram. Inventário 2pvkAe96 conserva as 16 divergências de MyPZBNur. Rustfmt Z1FsqI8I passou no módulo novo. WkPBKuUB apontou diferenças de formatação nos arquivos existentes. Sem bateria integrada ou M00.
+
 ## Build 232 e supervisão
 
 O binário local 0.23.74+232 depende de dois arquivos em `target/release/build/aether/7ee18fff609ef116/out`. Ambos estavam ausentes após a limpeza. A falha de abertura de org.fossify.notes indicava a ausência de aether-window. A comparação com 7e2cb2a6 confirmou os mesmos insumos Swift e build.rs. Recompilação conforme build.rs com xcrun swiftc para arm64-apple-macos14.0, apresentador `e2D5B8MH` e biblioteca `vXe95b11`. A primeira biblioteca `SC6EP9sf` tinha install name relativo. Repetir com caminho de saída absoluto. Os dois arquivos finais coincidem byte a byte com os conteúdos incorporados ao executável. A verificação do runtime permanece ativa.

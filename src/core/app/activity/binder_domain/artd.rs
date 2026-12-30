@@ -114,7 +114,7 @@ impl Supervisor {
             .ok_or(io::ErrorKind::InvalidData)?;
         let name = format!("artd-{}", self.generation);
         let root = crate::platforms::runtime::root();
-        let framework = profile_path("--framework-assets ")?;
+        let framework = PROFILE_PATHS.framework(root)?;
         let profile = confinement(root, &self.logs, &self.store)?;
         let mut command = crate::platforms::process::sealed(&self.program);
         copy_env(
@@ -127,7 +127,7 @@ impl Supervisor {
         process::inherit_adapter_endpoint(&mut command, endpoint);
         command
             .arg(root.join(profile_paths::SHA256_STORE))
-            .arg(root.join(framework))
+            .arg(framework)
             .env_remove(env_keys::VERIFIED_FRAMEWORK_CACHE)
             .env_remove("AETHER_TEST_ARTD_VERIFY")
             .env(env_keys::TEST_SESSION_PROPERTIES, self.logs.join("session"))

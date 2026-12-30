@@ -9,7 +9,10 @@ from .wire_text import HARNESS
 
 def run(check):
     json = (ROOT / "src/shared/codecs/json.rs").read_text().split("#[cfg(test)]\nmod tests")[0]
-    policy = (ROOT / "src/core/services/configuration.rs").read_text()
+    config = ROOT / "src/core/services/configuration.rs"
+    activity = config.with_suffix("") / "activity.rs"
+    policy = config.read_text().replace("pub(in crate::core) mod activity;",
+                                      f'#[path="{activity}"] pub(in crate::core) mod activity;')
     identity = (ROOT / "src/core/foundation/identity.rs").read_text()
     # Count the actual equality and ordering operations, including the adjacent
     # check after sorting. Fail closed if the probe no longer sees a comparison.

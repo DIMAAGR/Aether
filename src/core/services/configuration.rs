@@ -1,6 +1,9 @@
 //! Pure decoding for already authenticated configuration bytes. Adapters
 //! decide whether absence is allowed and retain ownership of file errors.
 
+#[cfg(feature = "keystore")]
+pub(in crate::core) mod activity;
+
 #[derive(Debug, PartialEq, Eq)]
 pub(in crate::core) enum PreferenceError {
     TooLong { limit: usize, actual: usize },

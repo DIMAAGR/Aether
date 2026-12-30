@@ -92,6 +92,7 @@ src/core/contracts/profile_storage.rs	AET-245	Nomes privados de artefatos de per
 src/core/foundation/identity.rs	AET-247	Texto canônico de identidade para política e admissão
 src/core/foundation/monitor_results.rs	AET-249	Política de conclusão dos monitores de escopo
 src/core/foundation/synchronization.rs	AET-248	Transferência única de recursos por geração de lançamento
+src/core/services/configuration/activity.rs	AET-248	Leitura única dos caminhos do perfil de Activity para cinco consumidores
 src/core/services/concurrency/mod.rs	AET-248	Coleta de tarefas de escopo e recuperação após lançamento parcial
 src/core/services/concurrency/observation.rs	AET-248	Observação do filho e leitores que dependem do fechamento dos canais
 src/core/services/telemetry/session.rs	AET-244	Limites, dreno e finalização da coleta
