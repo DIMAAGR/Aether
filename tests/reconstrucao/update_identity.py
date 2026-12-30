@@ -1,7 +1,7 @@
 """Run the installation decision on invented receipts, with no APK, OS lock or disk I/O."""
 import unittest
 
-from .container_source import FACADE, container_source
+from .container_source import FACADE, container_package_source, container_source
 from .selecao import pilot
 
 
@@ -44,7 +44,7 @@ def decision():
     special = ""
     if "struct SilentTarget {" in source:
         special = fragment(source, "struct SilentTarget {", "fn update_in_place(")
-    return MOCK + special + update + ordinary + silent + install
+    return MOCK + container_package_source() + special + update + ordinary + silent + install
 
 
 MOCK = r'''

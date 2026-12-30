@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241 · [Core 252–265](reconstrucao/core_onda2.md#publicação-e-armazenamento). Próximo 266, transaction::denied. Atualizar posições das áreas modificadas pelo recibo completo. Não contar read_u64 e u64_at como duas migrações.
+
 AET-241 · [Core até 251](reconstrucao/core_onda2.md#prévia-e-inventário-de-containers). Próximo 252, publication::matches_set. Preservar o piloto de memória adiado. Reconciliar os demais métodos revisados anteriormente sem somar revisitas.
 
 AET-241 · [Reconciliação por área](reconstrucao/fases.md#conversão-no-binder). Consolidação hexadecimal em Shared, 537 pareceres submetidos antes da publicação e quatro criações separadas. Concluir conferências de migração e manter pendências identificadas.

@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241 · [Contrato de nomes de container e palavras Linux](../docs/research/reconstrucao/core_onda2.md#publicação-e-armazenamento). Fila do Core até 265. Mantida a ordem de diagnóstico na admissão.
+
 AET-241 · [Prévia e inventário de containers](../docs/research/reconstrucao/core_onda2.md#prévia-e-inventário-de-containers). Fila do Core até 251, governança por identidade em andamento.
 
 AET-241 · [Conversão no Binder e validação da distribuição](../docs/research/reconstrucao/fases.md#conversão-no-binder). Barreira arquitetural ainda aberta para análise.

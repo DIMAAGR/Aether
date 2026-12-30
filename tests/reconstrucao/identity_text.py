@@ -36,6 +36,34 @@ def reader(body):
 
 
 class IdentityText(unittest.TestCase):
+    def test_container_consumers(self):
+        app = SRC / "core/app"
+        visual = app / "activity/visual"
+        for name, count in {"container/location": 4, "container/removal": 1,
+                            "container/publication": 1, "administration": 1,
+                            "pending": 1, "installation_identity": 1}.items():
+            source = production(visual / (name + ".rs"))
+            self.assertEqual(source.count("container_package("), count, name)
+            self.assertNotRegex(source, r"len\(\)\s*(?:<=|>)\s*230\b")
+        self.assertIn("manifest.package.len() > crate::environment::PACKAGE_LIMIT",
+                      production(app / "admission_check.rs"))
+        checked = function((visual / "administration.rs").read_text(), "checked")
+        pending = function((visual / "pending.rs").read_text(), "pending_package")
+        reader("use std::io::{self, ErrorKind};\nmod environment {pub use crate::manifest::*;}\n"
+               + "mod admission_check {pub fn reserved_install_package(p:&str)->bool{p==\"org.reserved\"}}\n"
+               + checked.replace("pub(super) ", "") + "\n" + pending + r"""
+fn main(){
+    let at = format!("a.{}", "b".repeat(228));
+    let over = format!("{at}b");
+    for name in [at.as_str(), &over, "", "single", "a..b", "org.reserved"] {
+        let ok = name == at || name == "org.reserved";
+        assert_eq!(checked(name).is_ok(),ok);
+        assert_eq!(pending_package(name), ok && name != "org.reserved");
+        if !ok {assert_eq!(checked(name).unwrap_err().kind(),ErrorKind::InvalidInput);}
+    }
+}
+""")
+
     def test_one_digest_rule(self):
         units = {path: len(NIBBLE.findall(production(path))) for path in (
             ADMISSION, CONTAINER, PACKAGE / "signature/verifier.rs",

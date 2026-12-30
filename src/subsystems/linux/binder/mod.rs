@@ -66,12 +66,7 @@ const EBUSY: i64 = 16;
 const EIO: i64 = 5;
 
 fn u64_field(data: &[u8], field: usize) -> u64 {
-    let offset = 8 * field;
-    u64::from_le_bytes(
-        data[offset..offset + 8]
-            .try_into()
-            .expect("campo Binder de 64 bits"),
-    )
+    crate::shared::codecs::binary::little_endian::u64_at(data, 8 * field)
 }
 
 fn read_bytes(address: usize, bytes: &mut [u8]) -> Result<bool, Pending> {

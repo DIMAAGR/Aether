@@ -2,7 +2,7 @@
 
 import unittest
 
-from .container_source import apk_digest_source, container_source
+from .container_source import apk_digest_source, container_package_source, container_source
 from .selecao import ROOT, function, pilot
 
 
@@ -107,7 +107,7 @@ mod shared { pub mod algorithms { pub mod digest {
 } } }
 mod container {
     use super::*;
-""" + apk_digest_source() + "\n" + "\n".join(function(container, n) for n in names) + r"""
+""" + container_package_source() + apk_digest_source() + "\n" + "\n".join(function(container, n) for n in names) + r"""
 }
 fn counts() -> (usize,usize,usize,usize) {
     (LOOKUPS.swap(0,SeqCst), READS.swap(0,SeqCst), HASHES.swap(0,SeqCst), SPLITS.swap(0,SeqCst))

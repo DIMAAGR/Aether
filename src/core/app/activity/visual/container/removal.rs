@@ -79,7 +79,7 @@ pub(super) fn remove(
     name: &str,
     mut step: impl FnMut(&str) -> io::Result<()>,
 ) -> io::Result<()> {
-    if !package_name(name) || name.len() > 230 {
+    if !container_package(name) {
         return Err(io::Error::new(
             ErrorKind::InvalidInput,
             "informe o nome do pacote instalado",

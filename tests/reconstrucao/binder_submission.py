@@ -3,6 +3,7 @@ import re
 import unittest
 
 from .constant_modules import CORE
+from .linux_words import WORDS
 from .selecao import ROOT, function, pilot
 
 
@@ -29,7 +30,7 @@ def fixture():
         re.search(r"^    pub\(crate\) fn " + name + r"\b.*?^    }", android, re.M | re.S).group()
         for name in ("file_offset", "withhold")
     )
-    return (CORE + STUBS + constants + "\n" + function(android, "valid_transaction_flags")
+    return (CORE + WORDS + STUBS + constants + "\n" + function(android, "valid_transaction_flags")
             + "\nimpl Parcel {\n" + methods + "\n}\n" + function(parent, "u64_field")
             + "\nmod submission {\n" + child + "\n}\nuse submission::{submit_parcel, refused_reply};\n")
 

@@ -1,7 +1,7 @@
 """R247-AR. Change the receipt by rename while a real file is being read."""
 import unittest
 
-from .container_source import apk_digest_source, container_source
+from .container_source import apk_digest_source, container_package_source, container_source
 from .selecao import ROOT, function, pilot
 
 
@@ -142,7 +142,7 @@ mod files {
 }
 mod container {
     use super::*;
-''' + apk_digest_source() + "\n" + "\n".join(function(source, n) for n in names) + r'''
+''' + container_package_source() + apk_digest_source() + "\n" + "\n".join(function(source, n) for n in names) + r'''
     pub(super) fn verify_for_test(dir:&File,m:&Manifest)->io::Result<()>{check_stored(dir,m)}
     pub(super) fn mapped()->io::Result<()>{
         let dir=located("com.a")?;

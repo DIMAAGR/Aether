@@ -2,7 +2,7 @@
 //! volume and committed package-state owner, then publishes a terminal receipt.
 use super::installation_identity::{InstallationIdentity, PendingApp};
 use super::*;
-use crate::android::{admission::package_name, package::settings::initial::Application};
+use crate::android::package::settings::initial::Application;
 use crate::core::app::admission_check;
 use crate::core::constants::units::KIB;
 
@@ -74,8 +74,7 @@ fn verify_receipt(
 }
 
 fn pending_package(package: &str) -> bool {
-    package.len() <= 230
-        && package_name(package)
+    crate::environment::container_package(package)
         && !admission_check::reserved_install_package(package)
 }
 

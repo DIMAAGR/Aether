@@ -208,7 +208,7 @@ fn install_rules(manifest: &Manifest, signature: &signature::VerifiedSignature) 
     }
     // The code directory appends a hyphen and 24 Base64 characters
     // (including padding), so it must fit the host's 255-byte component.
-    if manifest.package.len() > 230 {
+    if manifest.package.len() > crate::environment::PACKAGE_LIMIT {
         return Err(refused("nome de pacote excede componente do volume"));
     }
     if signature.signers.len() != 1 {

@@ -1,7 +1,7 @@
 """AET-248. One opening carries the facts it has already verified."""
 import unittest
 
-from .container_source import container_source
+from .container_source import container_package_source, container_source
 from .selecao import ROOT, function, pilot
 
 ACTIVITY = ROOT / "src/core/app/activity"
@@ -165,7 +165,7 @@ mod files {use super::*;
     pub fn open_directory(dir:&File,name:&[u8])->io::Result<File>{note(format!("dir {}",String::from_utf8_lossy(name)));at(dir,name)}
     pub fn open(dir:&File,name:&[u8],r:bool,w:bool,c:bool)->io::Result<File>{assert_eq!((r,w,c),(true,false,false));note("open");at(dir,name)}
 }
-""" + "\n".join(function(text, n) for n in names) + r"""
+""" + container_package_source() + "\n".join(function(text, n) for n in names) + r"""
 fn main(){
     std::fs::create_dir_all("package/g1").unwrap();
     std::fs::write("package/base.apk","old").unwrap();

@@ -8,7 +8,7 @@ import warnings
 import zipfile
 
 
-from .container_source import container_source
+from .container_source import container_package_source, container_source
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "src/subsystems/android/package"
@@ -39,7 +39,7 @@ class Selection(unittest.TestCase):
         for new in ["versioned_receipt", "stored_checked", "with_receipt"]:
             if f"fn {new}" in container:
                 names.append(new)
-        consumers = "\n".join(function(container, n) for n in names)
+        consumers = container_package_source() + "\n".join(function(container, n) for n in names)
         pilot(r"""
 use std::{fs::{self, File}, io::{self, ErrorKind}, sync::atomic::{AtomicUsize, Ordering::SeqCst}};
 static LOOKUPS: AtomicUsize = AtomicUsize::new(0);

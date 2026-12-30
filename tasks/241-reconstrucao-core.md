@@ -1,5 +1,9 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Resultado 252–265](../docs/research/reconstrucao/core_onda2.md#publicação-e-armazenamento). Contrato do ambiente reutilizado em dez pontos. R241-LW1 consolidou leituras little endian de Linux em Shared mantendo índice de campo no Binder. BtVZoDIF vermelho, vFcvs053 revelou falta de UNIT_CONTRACT no piloto e 3dVBjUkV passou dez testes. O alias de sockets não duplica o algoritmo.
+
+**Plano 252–265.** Reutilizar environment::container_package nas nove fronteiras que já combinam gramática e teto. Em install_rules preservar a precedência da gramática e a mensagem de comprimento por PACKAGE_LIMIT. Provar 230/231 bytes, gramática inválida e reserva de instalação com R247-IDT3. Preservar ordem de I/O e decisões de localização. Reversão conjunta de importações e chamadas.
+
 [Posições 240–251](../docs/research/reconstrucao/core_onda2.md#prévia-e-inventário-de-containers). Preservadas as fronteiras entre prévia, decisão de instalação e observação. Nova contagem por método separada da fila histórica.
 
 [Conversão no Binder](../docs/research/reconstrucao/fases.md#conversão-no-binder). Dois consumidores usam o codificador compartilhado. R241-DIST1 cobre ambos os padrões da CLI e substituição explícita.

@@ -1,4 +1,5 @@
 destino	tarefa	responsabilidade
+tests/reconstrucao/linux_words.py	AET-241	Deslocamento em bytes e índice de campo na leitura de palavras Linux
 tests/reconstrucao/cli_distribution.py	AET-241	Padrões de distribuição e regime explícito no lançamento CLI
 tests/reconstrucao/graphic_buffer_magic.py	AET-241	Verificar o marcador de GraphicBuffer na exportação e na leitura
 tools/architecture/phases.py	AET-241	Reconciliação de identidades e impedimentos por fase

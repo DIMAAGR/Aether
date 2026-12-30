@@ -2,7 +2,7 @@
 //! this module supplies an execution grant or a Binder principal.
 use super::*;
 use crate::android::{
-    admission::{class_name, package_name},
+    admission::class_name,
     package::signature::{Scheme, VerifiedSignature},
 };
 use crate::core::app::admission_check;
@@ -68,8 +68,7 @@ impl PendingApp {
     }
 
     fn check_for(&self, single_signer_sha256: Option<&str>) -> io::Result<()> {
-        if !package_name(&self.package)
-            || self.package.len() > 230
+        if !crate::environment::container_package(&self.package)
             || !class_name(&self.launcher)
             || self.version <= 0
             || !(28..=crate::android::admission::MAX_TARGET_SDK).contains(&self.target_sdk)

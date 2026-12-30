@@ -233,7 +233,7 @@ pub(super) fn remember(parent: &File, name: &str, dir: &File) -> io::Result<()> 
 
 /// Whether an app has a container, in the managed folder or moved.
 pub fn has_app(name: &str) -> io::Result<bool> {
-    if !package_name(name) || name.len() > 230 {
+    if !container_package(name) {
         return Ok(false);
     }
     match root(&home()?, false).and_then(|parent| locate(&parent, name)) {
@@ -320,7 +320,7 @@ pub(in super::super) fn from_path(request: &Path) -> io::Result<AdmittedApp> {
         })?;
     let manifest = Manifest::parse(&bytes).map_err(invalid)?;
     let name = manifest.package.as_str();
-    if !package_name(name) || name.len() > 230 {
+    if !container_package(name) {
         return Err(ErrorKind::InvalidInput.into());
     }
     let stranger = |reason: &str| {
@@ -393,7 +393,7 @@ pub(super) fn with_receipt<T>(
 
 /// The directory of an installed app.
 pub(in super::super) fn located(name: &str) -> io::Result<File> {
-    if !package_name(name) || name.len() > 230 {
+    if !container_package(name) {
         return Err(ErrorKind::InvalidInput.into());
     }
     locate(&root(&home()?, false)?, name)
@@ -443,7 +443,7 @@ pub(in super::super) fn external_by_name_with_data(
         package::Outline,
     )>,
 > {
-    if !package_name(name) || name.len() > 230 {
+    if !container_package(name) {
         return Ok(None);
     }
     let folder = root(&home()?, false).and_then(|parent| locate(&parent, name));

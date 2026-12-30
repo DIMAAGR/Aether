@@ -5,6 +5,7 @@ use crate::platforms::{
     fd_events::{self, Interest},
     memory::copy,
 };
+use crate::shared::codecs::binary::little_endian::u64_at as read_u64;
 use crate::subsystems::guest_abi::iovec::{self, IOVEC_SIZE, MAX_IOVECS};
 use crate::subsystems::guest_abi::network::AF_UNIX;
 pub(crate) use crate::subsystems::guest_abi::network::ip_available;
@@ -126,14 +127,6 @@ fn transport_error(error: io::Error) -> Result<i64, Pending> {
 fn read_guest(space: &AddressSpace, address: usize, bytes: &mut [u8]) -> Result<bool, Pending> {
     Ok(bytes.is_empty()
         || (space.accessible(address, bytes.len(), false)? && copy::read(address, bytes)))
-}
-
-fn read_u64(bytes: &[u8], offset: usize) -> u64 {
-    u64::from_le_bytes(
-        bytes[offset..offset + 8]
-            .try_into()
-            .expect("campo UAPI de 64 bits"),
-    )
 }
 
 fn write_guest(space: &AddressSpace, address: usize, bytes: &[u8]) -> Result<bool, Pending> {

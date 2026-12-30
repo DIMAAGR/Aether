@@ -216,7 +216,7 @@ pub fn installed_apps() -> io::Result<Vec<InstalledApp>> {
 }
 
 pub(super) fn checked(name: &str) -> io::Result<&str> {
-    if !crate::android::admission::package_name(name) || name.len() > 230 {
+    if !crate::environment::container_package(name) {
         return Err(io::Error::new(
             ErrorKind::InvalidInput,
             "informe o nome do pacote instalado",

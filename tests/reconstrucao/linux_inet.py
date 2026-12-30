@@ -2,6 +2,8 @@
 import unittest
 from textwrap import dedent
 
+from .constant_modules import UNIT_CONTRACT
+from .linux_words import WORDS, socket_reader
 from .selecao import ROOT, function, pilot
 
 DIR = ROOT / "src/subsystems/linux/sockets"
@@ -26,8 +28,8 @@ fn set_option(args: [u64; 6]) -> Option<Result<i64, Pending>> {
     if "const ADDRESS_SIZE:" in inet:
         constants += next(line for line in inet.splitlines() if line.startswith("const ADDRESS_SIZE:"))
     constants += abi() + "\nuse iovec::{IOVEC_SIZE, MAX_IOVECS};\n"
-    return (constants + msg[msg.index("const MSG_MORE"):msg.index("/// `read`")]
-            + function(sockets, "read_u64") + function(inet, "address_bytes")
+    return ("mod core {" + UNIT_CONTRACT + "}\n" + constants + msg[msg.index("const MSG_MORE"):msg.index("/// `read`")]
+            + WORDS + socket_reader(sockets) + "\n" + function(inet, "address_bytes")
             + opts[opts.index("const ENOPROTOOPT"):opts.index("/// The host side")]
             + function(opts, "known") + setter
             + "".join(function(msg, n) for n in ("allowed", "destination", "buffer_of", "message_of"))

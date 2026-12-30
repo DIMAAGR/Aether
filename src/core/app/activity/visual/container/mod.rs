@@ -13,6 +13,7 @@ use crate::core::app::admission_check;
 use crate::platforms::{app_launcher, private_files as files};
 use crate::subsystems::environment::{
     Details, FIRST_BASE, MANIFEST_LIMIT, MANIFEST_NAME, Manifest, ManifestInstallSource,
+    container_package,
 };
 use super::splits::SplitApk;
 use crate::platforms::memory::file::ReadOnlyMap;

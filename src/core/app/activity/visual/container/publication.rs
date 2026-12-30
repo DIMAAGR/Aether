@@ -132,7 +132,7 @@ pub(super) struct SilentTarget {
 
 fn validate_publication(parent: &File, apks: Apks<'_>) -> io::Result<()> {
     let name = apks.inventory.manifest.package.as_str();
-    if !package_name(name) || name.len() > 230 || apks.inventory.sha256 != sha256_hex(apks.bytes) {
+    if !container_package(name) || apks.inventory.sha256 != sha256_hex(apks.bytes) {
         return Err(ErrorKind::InvalidInput.into());
     }
     recover(parent);

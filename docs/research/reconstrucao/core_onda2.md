@@ -1,5 +1,28 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Publicação e armazenamento
+
+Posições 252–265. O agente de Subsystems confirmou a API pública existente de environment, Shared confirmou a regra do componente de volume e Interfaces identificou parser de links em Settings sem vínculo com a crate. Coordenação decidiu reutilizar environment::container_package no Core. O teto já é parte do manifesto do container. Mover a regra de volta ao Core inverteria a dependência de environment. A gramática Android continua em admission. O protocolo entre sessões verifica texto UTF-8 não vazio com limite próprio e não foi convertido em validador de pacote.
+
+- 252 matches_set. Confere digest da base, quantidade e igualdade ordenada de nomes e digests das partes.
+- 253 are. Projeta as partes emprestadas para essa comparação nas rotas comum, em uso e silenciosa.
+- 254 listed. Transfere a descrição dos splits ao recibo por cópia de nomes e resumos, sem transferir as imagens.
+- 255 abis. Une as arquiteturas das partes à base para registrar inventário único em ordem estável.
+- 256 publish. Publica a base antes das partes no diretório recebido, respeitando a política de substituição.
+- 257 forget_runtime. Invalida somente a configuração descartável. Preserva o inode do lock e o registro do launcher legado, sincronizando o diretório quando muda.
+- 258 publish_silent. Verifica diretório atual e recibo versionado após adquirir a reserva. Revalida armazenamento no caso idêntico, grava atualização somente se o alvo ainda coincidir.
+- 259 update_in_place. Toma exclusividade do container e volume antes de reler o recibo. Se o conjunto já coincidir, verifica e registra a localização.
+- 260 write_update. Exige identidade compatível e versão admissível. Gera novo diretório antes do recibo e verifica o resultado persistido. A ordem mantém o manifesto anterior como referência até a publicação.
+- 261 publish_with_options. Separa atualização permitida, repetição idempotente e criação. Uma primeira publicação usa staging reservado, recibo, reabertura e sincronização antes de disponibilizar.
+- 262 storage_of. Prepara armazenamento do usuário e diretórios por pacote. Somente uma raiz nova recebe diretórios iniciais.
+- 263 storage_root. A medição de ocupação abre a raiz existente sem criá-la.
+- 264 shared_storage. O caminho de execução resolve o HOME e delega a preparação à mesma rotina.
+- 265 forget_storage. Na retirada e redefinição tolera ausência e preserva erros de acesso ao remover a área do pacote.
+
+Arquitetura e migração. Nove consumidores do predicado em location (quatro), publication, removal, pending, installation_identity e administration. O décimo, install_rules, usa PACKAGE_LIMIT após verificações anteriores para preservar a causa específica. Retiradas dez cópias do teto. Nenhum novo serviço, evento ou alteração de QGK. Não há medição de desempenho neste recorte.
+
+R247-IDT3. 2x5PRpOz identificou quatro validações locais em location. elAxL4lc mostrou que os pilotos extraídos ainda não tinham o contrato. 19u3yNTX passou 43 testes com o predicado real incluindo 230 e 231 bytes, formato inválido e nome reservado. QjK1OMcy passou 53 nativos no grupo Core, environment e Linux. d163uwiH e ttujoUbc passaram migração e consumidores. JTcYG2Pz conserva as 16 diferenças de inventário. Próximo 266, transaction::denied.
+
 ## Prévia e inventário de containers
 
 Posições 240–251 da seleção original. O [registro por identidade](indices/fase_core.tsv) distingue os métodos originais inclusive os cinco leitores auxiliares do inventário fora desse intervalo.

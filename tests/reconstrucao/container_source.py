@@ -5,6 +5,15 @@ BASE = Path(__file__).resolve().parents[2] / "src/core/app/activity/visual/conta
 FACADE = BASE / "mod.rs"
 
 
+def container_package_source():
+    """Pair the real environment limit and predicate with the pilot's name parser."""
+    from .selecao import ROOT, function
+    source = (ROOT / "src/subsystems/environment/manifest.rs").read_text()
+    limit = next(line for line in source.splitlines() if line.startswith("pub const PACKAGE_LIMIT:"))
+    return limit + "\n" + function(source.replace("pub fn container_package(", "fn container_package("),
+                                  "container_package") + "\n"
+
+
 def apk_digest_source():
     """Include the production digest and version check in isolated readers."""
     from .selecao import ROOT, function
