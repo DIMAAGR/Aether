@@ -3,7 +3,7 @@ import unittest
 from textwrap import dedent
 
 from .constant_modules import ACTIVITY_CONTRACT
-from .selecao import ROOT, pilot
+from .selecao import ROOT, function, pilot
 from .cancel import poll_impl
 
 SOURCE = ROOT / "src/core/app/activity/app_worker.rs"
@@ -97,6 +97,41 @@ def run(body):
 
 
 class AppWorker(unittest.TestCase):
+    def test_applied_limit(self):
+        source = (SOURCE.with_name("processes") / "mod.rs").read_text()
+        killed = function(source, "killed")
+        start = source.index("    pub(super) fn explain(")
+        explain = function(dedent(source[start:source.index("\n}", start)]), "explain")
+        pilot(r"""
+use std::{io, time::Duration};
+const KILLED: &str = "killed";
+const ENDED: &str = "ended";
+struct Worker { child: (u64,), limit_mb: Option<u32> }
+fn memory_limit() -> io::Result<u32> { Ok(4096) }
+mod process {
+    pub enum Ending { Killed(Option<u64>), Exited(i32) }
+    pub fn ending(peak: &u64, _: std::time::Duration) -> Option<Ending> {
+        Some(Ending::Killed(Some(*peak)))
+    }
+}
+""" + killed.replace("pub(super) fn", "fn") + "impl Worker {" +
+              explain.replace("pub(super) fn", "fn") + r"""
+}
+fn main() {
+    for (peak,limit,expected) in [
+        (2031, Some(2048), "pico de 2031 MB"),
+        (2032, Some(2048), "limite de 2048 MB"),
+        (2048, None, "pico de 2048 MB"),
+        (u64::MAX, Some(2048), "limite de 2048 MB"),
+    ] {
+        let worker = Worker { child: (peak,), limit_mb: limit };
+        let error = worker.explain(io::ErrorKind::NotConnected.into());
+        assert_eq!(error.kind(), io::ErrorKind::NotConnected);
+        assert!(error.to_string().contains(expected), "{error}");
+    }
+}
+""")
+
     def test_companion_release(self):
         run(r"""
 fn main()->io::Result<()> {

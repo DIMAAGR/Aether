@@ -1,5 +1,9 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Core 146–154 e recuperação da release](../docs/research/reconstrucao/core_onda2.md#build-232-e-supervisão) · O diagnóstico usa o limite aplicado ao filho. Auditoria incremental ainda aberta.
+
+Plano 146–154 · Guardar em Worker o limite de memória usado por PreparedWorker::spawn_observed. Testar diagnóstico com limite posterior divergente, pico máximo, tolerância de 16 MB, ausência de limite, saída normal e SIGKILL. Conservar imposição pelo host e escopo por filho. Reverter removendo o campo e restaurando a leitura no diagnóstico.
+
 [Core 138–145](../docs/research/reconstrucao/core_onda2.md#sequência-de-início-da-activity) · Validação única da sequência do processo e recusa de zero mesmo com valores coincidentes. Os prazos e erros ficam com os consumidores.
 
 Plano 138–142 · Consolidar em core/contracts/activity.rs o domínio positivo de start_seq, comum ao despacho da abertura, ao worker, a Start::visual e ao reconhecimento de drenagem. Conservar erros locais e a precedência das verificações de identidade, sem guardar decisões de autorização. Ensaiar 0, 1, i64::MAX, sucessor e u64::MAX, PID divergente e sequência diferente. Verificar os pilotos que incluem os consumidores e a compilação sem features. Reversão pelos predicados e conversões originais.

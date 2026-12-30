@@ -150,6 +150,48 @@ pub fn run(){
 }
 ''')
 
+    def test_window_paths(self):
+        exercise(r'''
+pub fn run(){
+    let mut s=Scene::default();
+    let mut ids=Vec::new();
+    for i in 0..32 {
+        let root=add(&mut s,None,CONTAINER);
+        let base=add(&mut s,Some(root),BUFFER_STATE);
+        let p=&mut s.layers.get_mut(&root).unwrap().placement;
+        p.layer_stack=0;
+        p.attached_to_display=true;
+        p.z=i;
+        s.layers.get_mut(&base).unwrap().placement.sink=Some(window(base,base,root).sink);
+        ids.push((root,base));
+    }
+    let changes=BTreeMap::new();
+    FRESH.store(0,Relaxed);
+    let shown=s.input_windows(&changes,SCREEN).unwrap();
+    let visible=FRESH.load(Relaxed);
+    assert_eq!(shown.len(),32);
+    FRESH.store(0,Relaxed);
+    let copy=shown[0].sink.clone();
+    let per_sink=FRESH.load(Relaxed);
+    std::hint::black_box(copy);
+    for (w,&(_,base)) in shown.iter().zip(ids.iter().rev()) {assert_eq!(w.layer,base);}
+    for &(root,_) in &ids {s.layers.get_mut(&root).unwrap().placement.attached_to_display=false;}
+    FRESH.store(0,Relaxed);
+    assert!(s.input_windows(&changes,SCREEN).unwrap().is_empty());
+    let detached=FRESH.load(Relaxed);
+    let (root,base)=ids[31];
+    s.layers.get_mut(&ids[0].0).unwrap().placement.attached_to_display=true;
+    s.layers.get_mut(&root).unwrap().placement.attached_to_display=true;
+    let mixed=s.input_windows(&changes,SCREEN).unwrap();
+    assert_eq!(mixed.len(),2);
+    assert_eq!((mixed[0].layer,mixed[1].layer),(base,ids[0].1));
+    s.layers.get_mut(&base).unwrap().placement.sink=Some(window(base,base,ids[0].0).sink);
+    assert!(matches!(s.input_windows(&changes,SCREEN),Err(Error::Owner)));
+    println!("window paths visible={visible} detached={detached} per_sink={per_sink}");
+    assert!(detached<=1 && visible<=per_sink*ids.len()+3);
+}
+''')
+
     def test_windows(self):
         exercise(r'''
 pub fn run(){

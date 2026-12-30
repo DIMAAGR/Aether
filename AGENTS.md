@@ -22,6 +22,8 @@
 
 ## Investigação local e agentes
 
+Ao limpar caches, preserve os diretórios de saída de builds em uso. A CLI local referencia pelo caminho absoluto os auxiliares de `OUT_DIR`, incluindo `aether-window` e `aether-web.dylib`. Não classifique `target/{debug,release}/build/aether/<hash>/out` como descartável pelo nome. Confira presença e correspondência com a build após a limpeza. `aether --version` sozinho não exercita o apresentador.
+
 Na AET-241, recuperar [origens e vigência](docs/research/reconstrucao/requisitos.md) e aplicar o [relatório incremental](tools/architecture/README.md#incremental-requirements) antes de encerrar cada unidade. Preservar a fila e os critérios, confrontar o GitNexus atual com os consumidores anteriores e justificar cada pendência por código e recibo. Resposta sem prova, revisão independente pendente ou conflito determinístico impede declarar conclusão. A validação focal não antecipa baterias.
 
 **Limite por consulta.** Antes de consultar, defina a decisão, as fontes e o máximo de resultados úteis. Em retomadas e delegações, recupere o recorte vigente com ctx_resume e ctx_search. Use ctx_batch para perguntas relacionadas e ctx_execute com file para agregar originais locais. Retorne contagens e causas em vez de listas de caminhos, documentos completos, CSS ou metadados de interface. Investigue material temporário e saídas extensas exclusivamente pelo Context Mode quando aplicável. Consulte GitNexus MCP para relações e impacto, completando lacunas pelo Context Mode.

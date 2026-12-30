@@ -309,6 +309,9 @@ impl Scene {
                 .unwrap_or_else(|| &self.layers[&id].placement)
         };
         let mut ordered = Vec::new();
+        // Each ordered window keeps its own root-first slice. Detached
+        // windows only need the current path during validation.
+        let mut paths = Vec::new();
         for (&id, layer) in &self.layers {
             let p = changes.get(&id).unwrap_or(&layer.placement);
             let Some(sink) = &p.sink else { continue };
@@ -368,7 +371,7 @@ impl Scene {
                 None
             };
             let mut animation_scale = 1.;
-            let mut path = Vec::new();
+            let start = paths.len();
             let mut can_occlude = false;
             let mut hidden = false;
             let mut alpha = 1.;
@@ -427,7 +430,7 @@ impl Scene {
                     origin[0] = origin[0] * placement.matrix[0] + placement.position[0];
                     origin[1] = origin[1] * placement.matrix[3] + placement.position[1];
                 }
-                path.push((placement.z, cursor));
+                paths.push((placement.z, cursor));
                 can_occlude |= placement.can_occlude;
                 hidden |= placement.hidden;
                 alpha *= placement.alpha;
@@ -446,7 +449,7 @@ impl Scene {
                     placement = changes.get(&parent).unwrap_or(&ancestor.placement);
                 } else {
                     if let Some(channel) = sink.endpoint.channel() {
-                        if !path
+                        if !paths[start..]
                             .iter()
                             .skip(1)
                             .any(|&(_, ancestor)| ancestor == channel.crop)
@@ -483,7 +486,7 @@ impl Scene {
                         if ordered.len() >= 32 {
                             return Err(Error::Capacity);
                         }
-                        path.reverse();
+                        paths[start..].reverse();
                         let pose = if managed_popup {
                             Some(ManagedPose {
                                 origin,
@@ -495,7 +498,7 @@ impl Scene {
                             None
                         };
                         ordered.push((
-                            path,
+                            start..paths.len(),
                             InputWindow {
                                 inverse_scale,
                                 layer: id,
@@ -507,12 +510,14 @@ impl Scene {
                             },
                             pose,
                         ));
+                    } else {
+                        paths.truncate(start);
                     }
                     break;
                 }
             }
         }
-        ordered.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+        ordered.sort_unstable_by(|a, b| paths[b.0.clone()].cmp(&paths[a.0.clone()]));
         for i in 0..ordered.len() {
             let (above, below) = ordered.split_at_mut(i + 1);
             let (_, window, pose) = &mut above[i];

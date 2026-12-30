@@ -1,5 +1,29 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Build 232 e supervisão
+
+O binário local 0.23.74+232 depende de dois arquivos em `target/release/build/aether/7ee18fff609ef116/out`. Ambos estavam ausentes após a limpeza. A falha de abertura de org.fossify.notes indicava a ausência de aether-window. A comparação com 7e2cb2a6 confirmou os mesmos insumos Swift e build.rs. Recompilação conforme build.rs com xcrun swiftc para arm64-apple-macos14.0, apresentador `e2D5B8MH` e biblioteca `vXe95b11`. A primeira biblioteca `SC6EP9sf` tinha install name relativo. Repetir com caminho de saída absoluto. Os dois arquivos finais coincidem byte a byte com os conteúdos incorporados ao executável. A verificação do runtime permanece ativa.
+
+Em `sXVGJBWP`, QuickCore exibiu o Notes com 99 quadros apresentados até a observação, sem sinal fatal observado. O ensaio de abertura não cobre uso de WebKit, edição ou persistência. AGENTS registra a dependência para limpezas futuras.
+
+### Revisão individual
+
+- 146 start_millis lê monotônico e boot por lançamento inicial ou acompanhante. Preserva ordem e conversão de regime.
+- 147 memory_limit calcula o orçamento por criação do filho e restringe o pedido do ambiente. O diagnóstico deixa de reler a memória física e o ambiente.
+- 148 killed conserva a margem de 16 MB e usa soma saturada no pico máximo. É um diagnóstico por proximidade.
+- 149 PreparedWorker::spawn_observed registra tempo apenas com observador, instala o limite antes da criação e guarda o valor no Worker. Filho de teste sem imposição usa None.
+- 150 require_live consulta o filho sem bloquear. O estado pode mudar entre a preparação e a liberação.
+- 151 release_activity toma stdin uma vez, entrega o descritor emprestado e só escreve após aceite.
+- 152 stop_after_drain confirma PID e sequência antes de parar o filho. A via gerenciada conserva o comando próprio.
+- 153 serve valida identidade antes da apresentação, duplica o escritor antes da confirmação e posterga o sinal em segundo plano.
+- 154 explain só consulta o término em NotConnected. Conserva erros não explicados e distingue saída normal de sinal.
+
+### Indicadores
+
+Core e custo mudaram com o estado do limite por worker. Uma leitura redundante removida no diagnóstico, sem migração adicional de consumidores ou política QGK. Sem evento novo, opção no Settings ou medição de latência. Display reutiliza espaço para caminhos de janelas conforme [rodada Android](rodada_android.md).
+
+Controle vermelho `2uUfuX7L` com pico 2032 e limite original 2048. Seleções `QOIX21V5` (18 nativos) e `1SlEHrB8` (12 pilotos) passaram. O relatório `Pn0DqFWR` de 9c5fd37b ainda tem 32 de 34 requisitos sem prova. O grafo dessa revisão confirma cinco consumidores de start_sequence. Revisão independente e integração pendentes.
+
 ## Sequência de início da Activity
 
 ### Fila individual do Core

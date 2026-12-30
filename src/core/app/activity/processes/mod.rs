@@ -54,7 +54,7 @@ fn memory_limit() -> io::Result<u32> {
 
 pub(super) fn killed(peak: u64, limit: Option<u32>) -> String {
     match limit {
-        Some(limit) if peak + 16 >= u64::from(limit) => {
+        Some(limit) if peak.saturating_add(16) >= u64::from(limit) => {
             format!("{KILLED} ao passar do limite de {limit} MB de memória")
         }
         _ => format!("{KILLED} com SIGKILL, com pico de {peak} MB de memória"),
@@ -76,7 +76,8 @@ impl PreparedWorker {
     }
     fn spawn_observed(mut self, record: Option<&Record>) -> io::Result<Worker> {
         let before = record.map(|_| uptime_ns()).transpose()?;
-        process::limit_memory(&mut self.command, memory_limit()?)?;
+        let limit_mb = memory_limit()?;
+        process::limit_memory(&mut self.command, limit_mb)?;
         let child = self.command.spawn().map_err(|error| {
             io::Error::new(
                 error.kind(),
@@ -90,6 +91,7 @@ impl PreparedWorker {
         }
         Ok(Worker {
             sequence: self.sequence,
+            limit_mb: Some(limit_mb),
             child,
         })
     }
@@ -97,6 +99,8 @@ impl PreparedWorker {
 
 pub(super) struct Worker {
     pub(super) sequence: u64,
+    /// Limit passed to the host at spawn. A test child can be unbounded.
+    pub(super) limit_mb: Option<u32>,
     pub(super) child: Running,
 }
 
@@ -189,7 +193,7 @@ impl Worker {
         }
         match process::ending(&self.child.0, Duration::from_secs(1)) {
             Some(process::Ending::Killed(Some(peak))) => {
-                io::Error::new(error.kind(), killed(peak, memory_limit().ok()))
+                io::Error::new(error.kind(), killed(peak, self.limit_mb))
             }
             Some(process::Ending::Exited(0)) => io::Error::new(error.kind(), ENDED),
             _ => error,

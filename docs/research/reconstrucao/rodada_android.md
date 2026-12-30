@@ -1795,3 +1795,202 @@ Checkpoint de 848 posições preservadas de Activity. Ainda reconciliar
 os métodos atuais fora da fila, inclusive `offer_display`, `app_metadata`,
 `seal`, `open_write`, `write_descriptor` e `validate_split_set`. Integrar
 os comprovantes do coordenador e o relatório incremental antes do aceite.
+
+## Display · composição e entrega de eventos
+
+Plano 290, `scene/channels.rs::input_windows`. GitNexus não devolve
+chamadores. A fonte mostra dois usos pelo produtor e um ao aplicar a
+transação. Cada passagem constrói um vetor por caminho de ancestrais,
+mesmo se a janela ficar fora da tela. Agrupar os caminhos em um vetor
+local e ordenar por fatias disjuntas. Medir 32 janelas anexas e fora
+da tela, conferir z, recorte restrito aos próprios ancestrais, limite,
+ordem e rejeição sem publicação. Não reter estado entre frames.
+Reverter a vetores separados se houver diferença de ordem ou posse.
+
+### Display 210–353 · configuração, entrada e cena
+
+- 210–215. `device_density` procura a primeira escala ativa e
+  `for_device` aplica o perfil por configuração. No gerenciador, `new`
+  inicia a lista, `release` drena observações, `resize` notifica
+  interessados e transfere o último buffer sem outra cópia. `register`
+  procura PID e limita a 32 callbacks. Distinguir falha de observação e
+  falha de envio mesmo quando o processo termina durante a atualização.
+- 216–223. `malformed`, `unanswered` e `finish` distinguem formato,
+  operação e fim do pedido. `answer` enquadra, `died` busca por cookie,
+  `reply_flags` preserva a resposta. `write_display_info` projeta o
+  display atual e `dispatch` separa códigos. Não guardar uma projeção
+  sem invalidá-la no redimensionamento.
+- 224–230. Gravador de prova. `watch`, `forget` e `send` observam
+  callbacks. `conversation` casa linhas por id, `received` seleciona a
+  captura, `call` reproduz a interação e `exception` inspeciona recusa.
+  Varreduras do material de teste não entram no custo por frame.
+- 231–241. `matches`, `window_info` e `screen_layout` relacionam área
+  e configuração. `activity_within`, `task_configuration`,
+  `standard_activity` e `process_configuration` separam cópias por
+  destino. `initial_layout` define a abertura, `bounds`, `fullscreen`
+  e `configure_bounds` definem os retângulos. Preservar as sequências de
+  cada destinatário na reconfiguração.
+- 242–247. `finish` consome estado pendente sob exclusão,
+  `desktop` limita e escala dimensões, `desktop_extent` consulta
+  extensão, `opening` deriva o tamanho, `density_dpi` fornece densidade
+  e `new` rejeita extremos fora dos limites.
+- 248–253. Provas de despacho. `focus` e `finished` geram mensagens,
+  `connected` fornece o par de comunicação, `read` recebe,
+  `motion` e `action` projetam movimento e ação. Manter os controles
+  de confirmação fora de ordem e fila cheia.
+- 254–265. `bad` e `bit` delimitam eixos, `set` respeita quantidade e
+  posição. No codificador, `new` reserva, `put` escreve no offset,
+  `i32`, `i64` e `f32` fixam tipos, `origin` grava origem.
+  `encode` percorre ponteiros e eixos limitados. `field` e `decode`
+  validam os campos de retorno por tamanho. Custo por evento de entrada.
+- 266–274. Na prova, `origin`, `at`, `i32_at`, `i64_at`, `f32_at`
+  e `assert_origin` conferem representação. `touch` e `motion` cobrem
+  ponteiros inclusive no limite. `pixels` é projeção do display.
+- 275–284. `channel` e `handles` emprestam o canal e seus objetos.
+  Primeiro `historical_probe`, `historical_probe_passive` e
+  `requires_channel_retirement` distinguem quando retirar canal.
+  `managed_parent_of` verifica parentesco, `retires_channel` e
+  `reactivates_home_channel` comparam estado anterior e próximo.
+  Segundo `historical_probe` e `is_overlay` projetam o destino.
+- 285–290. `overlays` filtra em ordem, `dialog` escolhe um,
+  `dialogs` materializa todos sobre `dialog_stack`. `input_panel`
+  procura painel visível. `input_windows` verifica cada cadeia e ordena
+  as admitidas por z e camada. Continua O(soma das profundidades) antes
+  da ordenação lexicográfica e da busca de pais entre até 32 destinos.
+  A lista compartilhada guarda uma faixa por janela anexada. Truncar
+  a parte temporária preserva as anteriores. Não há nova sincronização.
+
+`9j2YDBE9` usava uma suposição de duas alocações por cópia de sink.
+O piloto agora mede a cópia isolada, três nesta compilação. Em
+`diSEaxA3` falhou com 129 alocações visíveis e 32 fora da tela.
+`evidence-run python3 -B -m unittest tests.reconstrucao.display_scene`
+passou 5/5 em `HjlG0h0F` com 98 e 1. `PNxNiWmA` acrescentou o caso
+misto com duas faixas retidas, ordem inversa e rejeição do ancestral
+alheio. Rustfmt `ASGFjKTn`. Contador de alocações novas, sem medição
+de realocações, tempo ou memória máxima da cena profunda.
+
+- 291–297. `from_binder`, `binder` e `sequence` convertem identidade.
+  `callbacks` limita e rejeita ids repetidos. `state` valida máscaras
+  antes de aceitar a camada. `blob_with_size` desconta o cabeçalho
+  com verificação e `display_state` confere extensão e destino.
+- 298–305. `expect` identifica divergência por posição, `rect`
+  decodifica limites, `configure` verifica dimensão e `control` o
+  objeto. `synchronous` trata retorno, `drawing_fields`,
+  `frame_rects` e `frame` leem as partes de desenho mantendo limites
+  por lista. Custo por transação e volume de campos.
+- 306–313. `drawing_target` escolhe alvo, `layer_header` verifica
+  cabeçalho, `rate_preferences` restringe frequência e `layer`
+  correlaciona ouvintes e superfícies. `parcel` prepara retorno,
+  `focus_request` confere tamanho e nome, `fixed_schedule` verifica
+  flags e `transaction` combina as partes. Manter recusa prévia à
+  mudança de cena e o contexto do campo inválido.
+- 314–324. `invalid` e `unsupported` distinguem causas. `empty`,
+  `blob` e `float` leem valores. `surface`, `related` e `no_binder`
+  tratam relações entre objetos. `input_sink` confere dimensões,
+  identidade e limites de entrada, `null_binder` verifica ausência,
+  `visual_flags` delimita máscara. Não fundir formatos pela aparência.
+- 325–341. `new`, `collect_vsync_on_drop`, `with_preview` e
+  `with_iosurface_hub` configuram a sessão. `revocation` e `view`
+  distribuem direitos distintos. `active`, `disconnection` e
+  `connect_vsync` acompanham o ciclo. `refresh_hz`, `descriptor` e
+  `owns` consultam a sessão. `drop` recolhe workers quando solicitado,
+  `revoke` encerra o escritor. `disconnect_reader`, `alive` e
+  `configuration` consultam a vista. Preservar o bloqueio do estado
+  compartilhado e observar erros de término separadamente.
+- 342–349. `change` verifica crédito, tamanho, cor e limites do cache e
+  fila. `new` inicia a composição, `opening_result` interpreta
+  abertura e `mix` consome a preparação. `suspend` conserva superfícies
+  em saída, `mixed_in_memory` mede a alternativa e `rest_at` e `rest`
+  controlam repouso por prazo. Evitar devolver superfície ainda em uso.
+- 350–353. `on_gpu` examina fontes, `new` cria o misturador,
+  `texture` procura slot por identidade e `mix` retira entradas mortas,
+  conserva superfícies de tamanho correspondente e materializa texturas
+  e retângulos. Os retângulos emprestam as texturas até concluir o frame.
+  Reuso de buffers exigiria prova de duração, erro e retenção na GPU.
+
+### Display 354–505 · apresentação, sincronização e foco
+
+- 354–360. Provas do misturador. `id`, `drawn`, `image` e `show`
+  criam e submetem uma cena, `read` compara pixels, `noise` fornece
+  dados e `hub` disponibiliza o recurso. A comparação GPU e memória
+  depende de ambiente e não foi executada nesta leitura.
+- 361–368. `picture` determina a área do quadro, `items` seleciona
+  camadas e `mix_with` define misturador. `rest_at` e `rest` coordenam
+  repouso. `next_is_picture` e `whole` distinguem caminho de quadro
+  inteiro antes de `compose`. Evitar duplicar trabalho ao já haver
+  cobertura integral.
+- 369–373. `render` usa a composição disponível e registra falha da
+  GPU. `refresh`, `latched` e `upcoming` distinguem quadro atualizado,
+  retido e seguinte, `item` projeta uma camada. Reservar medições de
+  custo por frame à matriz com o mesmo conjunto de entradas.
+- 374–385. `new` mantém slot do frame, `readable` fornece leitura,
+  `rows` seleciona faixas não vazias. `widened`, `bytes`, `covers` e
+  `alone` avaliam extensão, acesso e cobertura. `blend`, `cover`,
+  `sample`, `paint` e `place` tratam combinação por pixel, recorte e
+  geometria. Custo dominante possível proporcional à área e à sobreposição,
+  sem inferência temporal. Preservar arredondamento e transparência.
+- 386–390. `scene` enquadra camadas remotas limitadas, conferindo
+  faixa dos valores. `event_call` administra canal de eventos,
+  `dispatch` identifica cliente e operação, `remove` libera e
+  `update_tunnel_listener` atualiza interessados. Não transportar
+  listeners entre sessões.
+- 391–397. `serve` inicia o compositor da sessão, `watch_once` observa
+  vínculo, `authorizes_focus` valida origem, `current` projeta estado,
+  `drop` libera, `read` decodifica e `drawing` recebe desenho. Conferir
+  foco ao receber em vez de confiar na última consulta.
+- 398–405. `answer` despacha e `reply_flags` preserva semântica do
+  retorno. `released` e `died` separam liberação e perda.
+  `active`, `retry_pending`, `event_source` e `idle` coordenam
+  tentativas e prazos sem fazer da consulta uma nova composição.
+- 406–415. `video` compara proporções conhecidas, `left`, `due` e
+  `next` calculam prazo. `now` e os dois `timing` distinguem instante
+  e projeções. `stats`, `readable` e `answer` produzem e entregam
+  métricas. Separar falha de callback de falha de composição.
+- 416–422. `show_whole` e `show` distinguem apresentação completa,
+  `offer_iosurface` empacota referência e cena. `write_panel` escreve
+  painel, `update_overlays` procura posições livres e remove ausentes,
+  `update` valida formato, passo e bytes. `modal_base` identifica base.
+  Slots têm estado de saída e não devem ser reutilizados antes da hora.
+- 423–431. `pose` e `dialog` consultam geometria. `holds_dialog`,
+  `idle_for_switch` e `uses_base` distinguem ocupação e transição,
+  `modal` e `anchor` selecionam camada. `accepts_input` e
+  `accepts_managed_pose` vinculam entrega ao estado apresentado.
+- 432–438. `displayed_modal`, `busy` e `absent` verificam visibilidade.
+  `abandon`, `take_receipt` e `confirm` distinguem descarte,
+  consumo e confirmação. `withdraw_offer` retira apresentação pendente.
+  Preservar a ordem diante de confirmação tardia.
+- 439–447. `phase`, `deadline`, `period` e `hz` relacionam frequência
+  e prazo. `max_acquired_buffers` e `acquired_limit` distinguem limite
+  anunciado e aplicado. `monotonic_ns`, `event` e `latest` obtêm
+  instante, montam evento e localizam o mais recente. Aritmética por
+  pulso, sem inferir taxa efetiva de apresentação.
+- 448–454. `new` e `headless` criam contextos distintos. `connect`
+  recusa revogação, PID inválido, reaproveitamento de nó e excesso de
+  clientes. `owns` confere titular, `disconnect` remove vínculo.
+  Primeiro `matches` e `current` consultam a cena de foco.
+- 455–465. Segundo `matches` compara o pedido,
+  `mark_coalesced_historical_retirement` verifica troca entre camadas.
+  `stage` prepara a mudança, `local` identifica origem, `release`
+  e `withdraw` retiram referências. `reconcile` cruza atualização e
+  janelas, `deliver` entrega, `take_acknowledged` consome confirmação,
+  `submitted` registra submissão. A fila também inclui `permits`
+  na verificação de autorização. Não colapsar confirmação e submissão.
+- 466–476. `dispatch` interpreta os campos, `answer` enquadra e
+  `control` confere referências. `released`, `forget_last`,
+  `revoke` e `died` distinguem última sessão e morte.
+  `reply_flags`, `malformed`, `unanswered` e `finish` separam
+  protocolo e recusa do gerenciador de janelas.
+- 477–488. `publish` e `prepare` preparam publicação, `new`,
+  `offer` e `admit` constroem e consomem a oferta. `shown_connections`,
+  `target_connection` e `opacity` projetam o alvo. `has_session`,
+  `owns`, `session` e `open_session` procuram por identidade e nó,
+  mantendo limite de 16 sessões e observação de callback.
+- 489–496. `replacing_base`, `waits` e `covered_dialog` distinguem
+  troca e cobertura. `immersive` informa o modo, `unannounced` filtra
+  pendências, `announce`, `sized` e `reveal_waiting` propagam
+  disponibilidade e área. Preservar o aviso só após a condição de exibição.
+- 497–505. Gravador `watch`, `forget`, `send` e `manager` simulam
+  o interlocutor. `objects` decodifica offsets, `conversation`
+  correlaciona registros, `received`, `call` e `exception` verificam
+  pedido, resposta e código. Repetição com testes do DisplayManager
+  depende do formato de objetos, sem custo em produção.

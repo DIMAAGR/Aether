@@ -40,8 +40,8 @@ use std::os::{
 #[path = "processes/mod.rs"]
 mod processes;
 pub(super) use processes::{
-    DirectLaunch, InitialActivity, ManagedWorker, OpeningChannels, SharedStorage,
-    VisualProfile, hosted_base, start_service,
+    DirectLaunch, InitialActivity, ManagedWorker, OpeningChannels, SharedStorage, VisualProfile,
+    hosted_base, start_service,
 };
 #[cfg(test)]
 use processes::{PreparedWorker, Worker, killed, test_profile as profile};
@@ -89,6 +89,7 @@ mod reconstrucao_stop {
             ManagedWorker {
                 worker: Worker {
                     sequence: 15,
+                    limit_mb: None,
                     child,
                 },
                 control,
