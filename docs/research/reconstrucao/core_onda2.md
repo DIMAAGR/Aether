@@ -1,5 +1,13 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Ambientes e raiz de suporte
+
+278–292, `visual/environment.rs`. As duas funções `open` têm contratos diferentes. A administração lê sem criar. `Area::open` mantém a trava do ambiente ao abrir o pacote e compara a identidade do diretório depois da aquisição. `check` verifica o APK antes de reservar o ambiente. A remoção e a recuperação dependem da posse dos volumes. As quinze decisões e os consumidores estão em [fase_core.tsv](indices/fase_core.tsv). O predicado extraído `valid_name` tem limite de 64 bytes e permite sublinhado depois do primeiro byte, diferente da gramática dos perfis de atividade.
+
+Em 649fecb6, Shared, Interfaces e Subsystems concordaram com `core/constants/paths.rs` como dono do prefixo relativo. Display, ambiente, instalação, armazenamento, contas e microG mantêm a escolha de HOME e as folhas. A abertura gerenciada percorre cada componente com o descritor anterior, UID e política de criação originais. A constante PLACE de teste no container permanece uma referência literal independente. O cache de assinaturas conserva o protocolo por descritor e as fixtures.
+
+R241-SUP1 falhou por constante ausente (Ubuq1r1f) e R241-SUP2 por ausência de delegação (HRZZOPpL). Verdes YB3RtLoS, zK3RIMY8 e ILepkx6v. O registro inicialmente recusou o módulo tests, corrigido para reconstrucao (xkVubuKA). Revisão de métodos e migração lexical registradas separadamente. Sem alteração de QGK, telemetria ou otimização medida.
+
 ## Reservas e recuperação
 
 Posições 266–277 em `container/transaction.rs`. A transação pertence à composição do aplicativo. O hospedeiro fornece a operação exclusiva de arquivo. A decisão de quais notas permitem publicar ou retirar uma instalação depende do protocolo do container.

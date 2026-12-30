@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**AET-241 · [Application support paths](../research/reconstrucao/core_onda2.md#ambientes-e-raiz-de-suporte).** 649fecb6 passed 27 native tests (YB3RtLoS), ten additional account tests (zK3RIMY8) and the independent Android path pilot (ILepkx6v). The inspector accepted the corrected case name (xkVubuKA). Migration and consumer checks passed (3qUtYwYM, ywJ6YC4F). The legacy inventory still reports the same 16 differences (DJjq8bGL vs PiWTQpg1). Formatting passed for the constants modules (PqF9TNHM). The wider check reported differences in existing files (6Y1sTd4w).
+
 **AET-241 · [Container reservations and procfs](../research/reconstrucao/core_onda2.md#reservas-e-recuperação).** Shared reviewed 29 Core decisions. Linux now uses the shared CRC32 while retaining gzip framing. R241-GZ1 failed on the missing delegation (VovltBlu), then passed (Rjab6GTj), including the one-block boundary and oversized input rejection. Six native tests passed (XIQcMHAP) and the isolated inspector check passed (gaPzz8px). No integrated run.
 
 - [AET-241 · Container names and Linux words](../research/reconstrucao/core_onda2.md#publicação-e-armazenamento) · 53 native cases passed. The container group passed 43 focused tests and the Linux group passed ten. No integrated run.

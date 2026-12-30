@@ -105,6 +105,44 @@ No diff, nove verificações compostas passaram a chamar `container_package`. A 
 * **Publicação de diretório.** [opening.rs 226](../../../src/subsystems/linux/descriptors/volume/opening.rs#L226) exige dois níveis sob o prefixo de instalação, com campos de 24 bytes terminados em dois sinais de igualdade. [publication.rs 106 e 110](../../../src/subsystems/linux/descriptors/volume/publication.rs#L106) aplica o reconhecedor ao diretório ou ao pai do arquivo publicado. Em [neighbors/code.rs 137](../../../src/core/app/activity/visual/neighbors/code.rs#L137), a consulta requer o arquivo base.apk, valida a parte de pacote e não exige aqueles dois comprimentos. A coincidência do prefixo não permite substituir uma política pela outra. Recomendei ao dono controles de comprimento 23, 24 e 25 e presença ou ausência do arquivo final.
 * **Máquina de janela.** [State::step e code](../../../src/platforms/macos/window/state/mod.rs#L273) preservam transições e estrutura da palavra de controle no apresentador. O shell executa as ações devolvidas por step. O helper de teste eventually não tem o mesmo contrato temporal. O grafo e as linhas 315, 366, 384 e 439 confirmam quatro consumidores de code. A primeira leitura do registro de Platforms citava somente close e request_size. Encaminhei step e withdraw ao dono.
 
+## Recibo 19a7253d e consumidores recentes
+
+O recibo `241-migration.IH2ZUnMu/requirements-19a7253d/calls-core.stdout` foi lido por `review.inventory`. Na fotografia consultada, todos os alvos de 89 registros Core, 124 Shared, 467 Platforms e 164 Interfaces apareciam no relatório. Entre 1.072 registros de Subsystems, faltava o destino de `subsystems/linux/verity/store.rs#44:4#hex`. Os números medem presença de posições, incluindo destinos compartilhados. Não são contagens de métodos distintos ou de critérios aprovados.
+
+**Verity.** A conferência de `0ff4ee7a` mostra que [store.rs](../../../src/subsystems/linux/verity/store.rs) transferiu o uso produtivo de `object_name` para `append_hex` na linha 53. A linha 46 apontada inicialmente pelo registro é uma fixture sob `cfg(test)` que delega a `digest_hex` e devolve bytes. O leitor de produção a exclui. Encaminhei o commit e a localização ao dono para representar a consolidação produtiva sem remover a referência de teste.
+
+**Grafo.** De `fefb1b58` a `a3ed6689` as relações CALLS com destino em Shared passaram de 519 para 521. A comparação por arquivo, função e chamador não mostrou perdas. O grafo novo liga `u64_field` e `sockets/mod.rs::message` ao leitor comum. Os quatro usos de submódulos por alias e os dois usos de digest_hex na formatação de captura Binder foram verificados diretamente na fonte. Uma contagem restrita às arestas subestimaria esses usos.
+
+**Configuração do kernel.** [procfs.rs 223](../../../src/subsystems/linux/procfs.rs#L223) preserva o enquadramento gzip de um bloco, o comprimento u16, seu complemento e o comprimento final. A implementação antiga de CRC refletido tinha o mesmo valor inicial, polinômio e complemento final de [checksum.rs](../../../src/shared/algorithms/checksum.rs). A nova chamada serializa o resultado little-endian sem novo complemento. O contrato é local e continua presente, embora o cálculo use Shared.
+
+O [piloto R241-GZ1](../../../tests/reconstrucao/procfs_gzip.py) compara a saída com um quadro independente usando zlib e verifica a descompressão para configuração real, vazio, vetor de referência, todos os bytes e 65.535 bytes. Com 65.536 bytes, um filho separado deve terminar com 101 e o diagnóstico de comprimento. O controle é negativo. O recibo vermelho foi `VovltBlu`, seguido de um caso aprovado em `Rjab6GTj`. Não se mediu tempo do caminho produtivo.
+
+**Janela e palavras de tamanho fixo.** Em [packet.rs](../../../src/platforms/macos/window/packet.rs) 132–170, `Body::fill` compartilha o prazo restante entre leituras. `words` e `long` preenchem arrays de largura conhecida e usam from_le_bytes. A leitura de uma fatia por posição em Shared não substitui a operação de I/O com prazo nem acrescenta validação a um array de tamanho exato. O mesmo raciocínio impede misturar o hash de endereços do perfil de alocação, o resumo const de versões Android e a referência em bytes dos testes da janela. Eles diferem no elemento consumido, no tratamento da sentinela ou na necessidade de uma referência independente.
+
+## Outras 29 decisões de Core
+
+As 11 decisões de publicação, seis de remoção e 12 de transação foram comparadas com os corpos, as relações e o grupo nativo `QjK1OMcy`. Os donos permanecem coerentes. O conjunto de 53 testes inclui outros módulos. A evidência específica de transações inclui troca de origem, reserva estranha, perda de reserva e retirada.
+
+* [publication.rs](../../../src/core/app/activity/visual/container/publication.rs) verifica identidade da base e compara quantidade e sequência de splits. O chamador imediato de publish_silent é install_received em container/mod.rs 250. O caminho silencioso passa antes por approval.rs 152. Além de are, location.rs 474 chama matches_set em validate_admitted.
+* [removal.rs](../../../src/core/app/activity/visual/container/removal.rs) distingue abertura para medição e criação de armazenamento. A retirada pressupõe o nome admitido e o volume em posse de quem o remove. Não se transfere essa coordenação ao mecanismo de arquivos.
+* [transaction.rs](../../../src/core/app/activity/visual/container/transaction.rs) liga a reserva à identidade da origem. A movimentação confere posse e descritor antes da operação exclusiva. A limpeza após falha e a recuperação só atuam em reservas reconhecidas. Reservation::for_directory também chama denied. A renomeação bem-sucedida continua sendo o ponto de publicação.
+
+## Fronteiras propostas depois de 19a7253d
+
+**Prefixo de dados privados.** A árvore contém cinco literais completos de `Library/Application Support/Aether` em Core. O prefixo lexical é compartilhável em constants. A resolução de HOME e a abertura por descritor têm regras próprias. [display.rs 136](../../../src/core/app/display.rs#L136) resolve o diretório de preferências para quatro chamadas identificadas no grafo, incluindo window_shape e zoom. [location.rs 35–61](../../../src/core/app/activity/visual/container/location.rs#L35) exige caminho absoluto e abre os componentes separadamente. [environment.rs](../../../src/core/app/activity/visual/environment.rs) distingue criação da raiz e leitura de declaração ausente. Preservar criações condicionais, UID e tratamento de NotFound. Android confirmou dois usos produtivos do literal em contas e microG. O cache de assinatura usa componentes em produção e o caminho inteiro nas fixtures. Nenhuma operação de resolução de HOME deve migrar para Shared.
+
+**Leitores little-endian.** Na amostra de 1.072 decisões de Subsystems, o filtro por fatias convertidas com try_into seguido de unwrap ou expect encontrou 22 expressões em dez métodos. Foram excluídos o próprio destino compartilhado e os retornos opcionais. A contagem mede expressões, não ocorrências em execução nem migrações aprovadas.
+
+| Operações | Expressões | Conferir antes de delegar |
+|---|---:|---|
+| sigaction e sigaltstack | 6 | Arrays do protocolo de sinais, máscara e offsets, inclusive configuração de compilação. |
+| network_config::control e binder::ioctl | 9 | Atributos e objetos de tamanhos distintos. Revalidar a origem de cada intervalo. |
+| guest_abi::entries e fd_events::poll | 3 | Largura por linha fornecida por chunks_exact e deslocamentos fixos. |
+| ashmem::drawing e capabilities::get | 2 | Sufixo de 88 bytes obtido por checked_sub e get, cabeçalho da chamada de capacidades. |
+| bind_uevent e inet::message_of | 2 | Endereço de 12 bytes e cabeçalho de mensagem. |
+
+Os responsáveis concordaram com o uso de `u16_at`, `u32_at` ou `u64_at` quando o chamador já prova a largura e preserva o contrato de falha. Subsystems vai conferir os pilotos de extração antes de propor edições. O retorno opcional de logger::format e a marca em iosurface_hub::parse_tag requerem exame próprio. Não se classificou uma divergência de formato como índice válido.
+
 ## Continuidade
 
 Em uma leitura de posições locais foram confrontados 468 registros de Subsystems, 164 de Interfaces e 170 de Platforms. Cada posição apontava para o nome indicado no arquivo e coluna registrados. É uma conferência de localização. A revisão semântica desta unidade limita-se às decisões descritas acima. Cada fila evolui separadamente. Conferir a revisão e o recibo incremental antes de resolver os impedimentos ou aceitar novas migrações.

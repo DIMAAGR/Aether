@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Resultado 278–292](../docs/research/reconstrucao/core_onda2.md#ambientes-e-raiz-de-suporte). 649fecb6 consolidou o prefixo em core/constants/paths.rs. R241-SUP1 e R241-SUP2 verdes, 37 casos nativos no total. Dezesseis divergências históricas do inventário permanecem inalteradas.
+
 **Plano 278–292.** Consolidar o prefixo relativo de suporte em core/constants/paths.rs após consulta a Shared, Platforms e Subsystems. Consumidores em display, environment, container, accounts e microg mantêm resolução de HOME, folhas, criação, erros, propriedade e locks. Testar bytes e componentes contra o caminho anterior, abertura e troca de diretório, ausência e publicação. Manter fixtures independentes e abertura componente a componente. Reverter juntos o valor e seus usos se houver divergência. Sem mudança de contrato Android.
 
 [Core 266–277](../docs/research/reconstrucao/core_onda2.md#reservas-e-recuperação). Mantido o protocolo de reserva no container. Linux conserva o enquadramento gzip e delega o CRC32 ao Shared. R241-GZ1 e seis testes nativos passaram. Revisão cruzada em andamento.

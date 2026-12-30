@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241 · [Ambientes 278–292](reconstrucao/core_onda2.md#ambientes-e-raiz-de-suporte). Publicado 649fecb6. Retomar em 293 e reconciliar métodos criados nos arquivos já cobertos. O leitor Darwin do catálogo art-images.tsv continua em avaliação com Linux.
+
 AET-241 · [Reservas e recuperação](reconstrucao/core_onda2.md#reservas-e-recuperação). Retomar em 278. Shared revisou 29 decisões adicionais do Core. Subsystems migrou o CRC32 de procfs. Interfaces e Platforms verificaram o despacho da janela macOS. Prosseguir com reconciliação e revisão cruzada antes de otimizar.
 
 AET-241 · [Core 252–265](reconstrucao/core_onda2.md#publicação-e-armazenamento). Próximo 266, transaction::denied. Atualizar posições das áreas modificadas pelo recibo completo. Não contar read_u64 e u64_at como duas migrações.
