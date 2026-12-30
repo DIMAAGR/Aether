@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- [AET-241 · Exact method locations](../research/reconstrucao/fases.md#inventário-arquitetural) · 35 governance tests passed. The inspector returned 7,054 methods under src. Unmatched methods still require reconciliation against the frozen original IDs.
+
 - [AET-241 · Phase ledgers](../research/reconstrucao/fases.md#inventário-arquitetural) · 33 governance tests passed. The incremental report kept the optimization gate closed. The initial 404 decisions are submissions awaiting reconciliation and review.
 
 - [AET-241 · ZIP6](../research/reconstrucao/fases.md#zip-e-apk) · 19 native tests passed, one ignored. Seven focused pilots and seven inventory tests passed. The 16 earlier inventory differences remain open.

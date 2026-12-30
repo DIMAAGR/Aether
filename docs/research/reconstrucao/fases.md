@@ -26,6 +26,10 @@ Recuperar a posição de cada fila após compactação. Context Mode MCP para in
 
 ## Inventário arquitetural
 
+Revisão independente de Shared após 084b6875. A comparação textual de posições aceitava substrings e ignorava colunas. O verificador agora reutiliza o recibo inteiro de --calls de src, exige arquivo, linha, coluna e nome, registra destinos atuais não conciliados, remove a possibilidade de manter uma identidade trocando seu nome ou arquivo sem declarar mudança, verifica remoções e congela o conjunto das 6.930 identidades originais. G04 entra na lista de revisão independente na unidade global @tree. Uma coincidência de posição ainda não prova equivalência semântica.
+
+N9tMwEZq e yeIfhKEz cobriram os vermelhos. dpxrCB3g identificou argumento duplicado na fixture temporária, corrigido antes de EJ2LtdPq. AXxtBBUe passou 35 testes. A amostra g71ncpqN tinha 7.054 métodos correntes, 431 decisões submetidas, duas origens pendentes explícitas, 6.497 ausentes e uma criação. Os 6.623 métodos atuais sem correspondência com uma decisão ainda não são classificados como novos.
+
 O [relatório incremental](../../../tools/architecture/README.md#phase-ledgers) cruza as 6.930 identidades de revisoes.tsv com os pareceres novos. A seleção de 5.471 posições em oito filas da segunda onda contém 11 deslocamentos documentados em posicoes_onda2.tsv. Uma posição deslocada conserva a identidade. A fila original do Core até 239 continua como evidência anterior. O responsável pela raiz também cobre entradas e responsabilidades do Core em outras filas, totalizando 985 origens no registro comum.
 
 Primeiro checkpoint conjunto com 404 decisões submetidas, duas origens explicitamente pendentes e 6.524 ainda sem linha. Os 404 incluem registros à espera de revisão independente. Há uma criação suplementar. Não somar contadores de pendências, pois podem coincidir. [Shared](shared_continuo.md), [Subsystems](subsystems_arquitetura.md), [Interfaces e Platforms](interfaces_continuo.md) e [Core](indices/fase_core.tsv). Interfaces externas e declarações suplementares devem ser reconciliadas separadamente antes da estabilização.

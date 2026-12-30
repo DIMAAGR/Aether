@@ -154,7 +154,7 @@ def assess(checks, scopes, facts):
     return dict(applicable=list(applicable), satisfied=passed, violated=failed, unproven=pending,
                 missing={k: applicable[k]["evidence"] for k in pending},
                 questions={k: applicable[k]["question"] for k in [*pending, *failed]},
-                independent=[*failed, *(k for k in pending if k in {"A02", "A04", "A08", "A11", "G01"})])
+                independent=[*failed, *(k for k in pending if k in {"A02", "A04", "A08", "A11", "G01", "G04"})])
 
 
 def neighbors(graph, head, name):
@@ -206,13 +206,13 @@ def files(root, base):
     return changed, names("ls-files", "-z") | new
 
 
-def methods(root, out, changed):
+def methods(root, out, changed, phase_methods=None):
     """Reuse the complete Rust receipt for each touched crate. Never update its ledger."""
     binary = root / "tools/architecture/target/debug/architecture"
     for scope, (folder, filename) in {"core": review.DEFAULT_SCOPE, **review.SCOPES}.items():
         prefix = folder + "/"
         selected = {n[len(prefix):] for n in changed if n.startswith(prefix) and n.endswith(".rs")}
-        if not selected:
+        if not selected and not (folder == "src" and phase_methods is not None):
             continue
         src = root / folder
         def snapshot():
@@ -226,6 +226,8 @@ def methods(root, out, changed):
             bodies = review.inventory(stream, {p: v[0] for p, v in before.items()})
         if before != snapshot():
             raise ValueError("source changed during inventory")
+        if folder == "src" and phase_methods is not None:
+            phase_methods.update(f"{p}#{point}#{body.name}" for (p, point), body in bodies.items())
         digests = {p: digest(src / p) for p in selected}
         ledger = review.read_ledger(root / "docs/research/reconstrucao/indices" / filename)
         subset = {k: v for k, v in ledger.items() if k[0] in selected}
@@ -260,7 +262,8 @@ def report(root, out, base, graph=None, answers=None):
     dirty, _ = files(root, head)
     paths = sorted(changed)
     method_rows = {}
-    for path, point, name, info in methods(root, out, changed):
+    phase_methods = set()
+    for path, point, name, info in methods(root, out, changed, phase_methods):
         method_rows.setdefault(path, []).append((point, name, info))
 
     for path in paths:
@@ -305,7 +308,7 @@ def report(root, out, base, graph=None, answers=None):
                     row["rejected"].append(key)
             units[unit] = row
 
-    phase_report = phases.report(root)
+    phase_report = phases.report(root, phase_methods)
     if git(root, "rev-parse", "HEAD").strip() != head or files(root, base) != (changed, tracked):
         raise ValueError("checkout changed during report")
     result = dict(base=base, head=head, catalog=checks, units=units, summary=summary(checks, units),

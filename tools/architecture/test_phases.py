@@ -1,5 +1,7 @@
 """Controls for the phase boundary, independent of the developer's worktree."""
 import unittest
+import tempfile
+from pathlib import Path
 from tools.architecture import phases
 
 
@@ -57,10 +59,43 @@ class Phases(unittest.TestCase):
     def test_all_phase_questions_are_required_even_after_a_green_audit(self):
         with self.assertRaises(ValueError):
             phases.require_questions({"G02": {}})
-        phases.require_questions({f"G{i:02}": {} for i in range(2, 7)})
+        with self.assertRaises(ValueError):
+            phases.require_questions({f"G{i:02}": {} for i in range(2, 7)})
+        phases.require_questions({f"G{i:02}": {"scope": "campaign", "check": "phases"}
+                                  for i in range(2, 7)})
 
     def test_missing_baseline_and_false_migration(self):
         invalid = phases.audit([self.a, self.a], [self.record(decision="move")])
         self.assertIn("duplicate_origin", invalid["issues"])
         self.assertIn("unchanged_move", invalid["issues"])
         self.assertIn("pending", phases.audit([self.a], [self.record(pending="review")])["issues"])
+
+    def test_original_identity_set_is_immutable(self):
+        original = phases.identity_digest([self.a, self.b])
+        self.assertEqual(original, phases.identity_digest([self.b, self.a]))
+        self.assertNotEqual(original, phases.identity_digest([self.a, self.a]))
+        self.assertNotEqual(original, phases.identity_digest([self.a]))
+
+    def test_method_location_is_compared_to_inspector_not_substrings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "docs/research/reconstrucao/indices"
+            folder.mkdir(parents=True)
+            (folder / "posicoes_onda2.tsv").write_text("file\tmethod\twave2\toriginal\n")
+            (folder / "revisoes.tsv").write_text("file\torigin\tmethod\nshared/a.rs\t11:2\tread\n")
+            path = folder / "fase_shared.tsv"
+            def report(receipt, **changes):
+                row = self.record(**changes)
+                path.write_text("\t".join(phases.FIELDS) + "\n" +
+                                "\t".join(row[f] for f in phases.FIELDS) + "\n")
+                return phases.report(root, receipt, expected_ids=phases.identity_digest([self.a]))
+
+            self.assertTrue(report({self.a})["ready"])
+            for bad in (self.a + "_stream", self.a.replace(":2#", ":88#")):
+                check = report({bad})
+                self.assertIn("recheck_location", check["issues"])
+                self.assertIn("unmapped_current", check["issues"])
+            self.assertIn("still_present", report({self.a}, decision="remove", current="-")["issues"])
+            self.assertIn("unreported_move", report({self.b}, current=self.b)["issues"])
+            self.assertIn("no_receipt", report(None)["issues"])
+            self.assertFalse(report({self.a}, pending="review")["ready"])

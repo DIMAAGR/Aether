@@ -1,6 +1,7 @@
 """Reconcile the original method ledger with per-owner architectural decisions."""
 from collections import Counter, defaultdict
 import csv
+import hashlib
 from pathlib import PurePosixPath
 import re
 
@@ -9,10 +10,18 @@ FIELDS = ("id current decision owner rationale consumers pending_consumers dupli
           "dependencies peers tests evidence commit opportunity optimized pending").split()
 OWNERS = {"core", "shared", "subsystems", "platforms", "interfaces"}
 DECISIONS = {"keep", "move", "merge", "rewrite", "remove", "create", "pending"}
+# Freeze identities only. Evidence and current locations can continue to evolve.
+ORIGINAL_IDS = "b12368b167e6430b7f677506feb5ac9b0573adfdf499380279c1e49d31bb83eb"
+
+
+def identity_digest(originals):
+    return hashlib.sha256("\n".join(sorted(originals)).encode()).hexdigest()
 
 
 def require_questions(checks):
-    missing = {f"G{i:02}" for i in range(2, 7)} - checks.keys()
+    missing = {f"G{i:02}" for i in range(2, 7)} - {
+        key for key, item in checks.items()
+        if item.get("scope") == "campaign" and item.get("check") == "phases"}
     if missing:
         raise ValueError(f"missing phase requirements: {sorted(missing)}")
 
@@ -82,8 +91,9 @@ def audit(originals, rows, aliases=None):
                 issues["unchanged_move"].append(key)
             if not {owner(key), row["owner"], "core"} <= set(row["peers"].split(",")):
                 issues["peers"].append(key)
-            if decision == "keep":
-                issues["unreported_move"].append(key)
+        if decision == "keep" and (owner(key) != row["owner"] or
+                                   key.split("#")[::2] != target.split("#")[::2]):
+            issues["unreported_move"].append(key)
     for target, kinds in targets.items():
         if len(kinds) - kinds.count("merge") > 1:
             issues["collision"].append(target)
@@ -109,7 +119,7 @@ def read(path, fields=None):
             yield row
 
 
-def report(root):
+def report(root, current=None, *, expected_ids=ORIGINAL_IDS):
     folder = root / "docs/research/reconstrucao/indices"
     originals = [f"{r['file']}#{r['origin']}#{r['method']}" for r in read(folder / "revisoes.tsv")]
     aliases = {}
@@ -125,22 +135,29 @@ def report(root):
                 raise ValueError(f"wrong source ledger: {row['id']}")
             rows.append(row)
     data = audit(originals, rows, aliases)
+    if identity_digest(originals) != expected_ids:
+        data["issues"]["baseline_changed"] = ["revisoes.tsv"]
     data["aliases"] = len(aliases)
-    sources = {}
+    data["structural_checks_only"] = True
+    if current is None:
+        data["issues"]["no_receipt"] = ["src"]
+        data["ready"] = False
+        return data
+    data["current_methods"] = len(current)
+    locations = {tuple(key.split("#")[::2]) for key in current}
+    mapped = set()
     for row in rows:
-        target = row["current"].split("#")
-        if len(target) != 3 or row["decision"] in ("pending", "remove"):
+        if row["decision"] == "remove":
+            if tuple(row["id"].split("#")[::2]) in locations:
+                data["issues"].setdefault("still_present", []).append(row["id"])
             continue
-        file, point, method = target
-        path = PurePosixPath(file)
-        if path.is_absolute() or ".." in path.parts or not re.fullmatch(r"\d+:\d+", point):
-            raise ValueError(f"invalid location: {row['current']}")
-        if file not in sources:
-            source = root / "src" / file
-            sources[file] = source.read_text().splitlines() if source.is_file() else []
-        line = int(point.split(":")[0])
-        lines = sources[file]
-        if not 1 <= line <= len(lines) or method not in lines[line-1]:
+        if row["decision"] == "pending":
+            continue
+        if row["current"] not in current:
             data["issues"].setdefault("recheck_location", []).append(row["id"])
+        else:
+            mapped.add(row["current"])
+    if current - mapped:
+        data["issues"]["unmapped_current"] = sorted(current - mapped)
     data["ready"] &= not data["issues"]
     return data
