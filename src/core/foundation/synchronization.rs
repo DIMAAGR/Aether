@@ -2,6 +2,21 @@
 
 use std::sync::{Mutex, OnceLock};
 
+/// Consume one launch acknowledgement or result. Dropping the receiver on
+/// timeout also closes the return path for a late producer. Each protocol
+/// chooses its own disconnect error and retains responsibility for teardown.
+pub(crate) fn receive_once<T>(
+    receiver: std::sync::mpsc::Receiver<T>,
+    timeout: std::time::Duration,
+    disconnected: std::io::ErrorKind,
+) -> std::io::Result<T> {
+    use std::sync::mpsc::RecvTimeoutError;
+    receiver.recv_timeout(timeout).map_err(|error| match error {
+        RecvTimeoutError::Timeout => std::io::ErrorKind::TimedOut.into(),
+        RecvTimeoutError::Disconnected => disconnected.into(),
+    })
+}
+
 /// A generation can bind one resource and hand it to one participant.
 /// Taking it, even for a failed operation, never reopens registration.
 /// A new launch gets a fresh slot. Consumers do their I/O after `take`.
@@ -29,6 +44,28 @@ mod reconstrucao {
     use super::*;
     use std::sync::Barrier;
     use std::thread;
+
+    #[test]
+    fn one_result_preserves_deadlines_and_disconnect_policy() {
+        use std::{io::ErrorKind, sync::mpsc, time::Duration};
+
+        for closed in [ErrorKind::NotConnected, ErrorKind::BrokenPipe] {
+            let (sender, receiver) = mpsc::channel();
+            sender.send(42).unwrap();
+            drop(sender);
+            assert_eq!(receive_once(receiver, Duration::ZERO, closed).unwrap(), 42);
+
+            let (sender, receiver) = mpsc::channel::<()>();
+            drop(sender);
+            let error = receive_once(receiver, Duration::from_secs(1), closed).unwrap_err();
+            assert_eq!(error.kind(), closed);
+
+            let (sender, receiver) = mpsc::sync_channel(0);
+            let error = receive_once(receiver, Duration::ZERO, closed).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::TimedOut);
+            assert!(sender.send(()).is_err());
+        }
+    }
 
     #[test]
     fn one_binding_and_one_consumer_per_generation() {

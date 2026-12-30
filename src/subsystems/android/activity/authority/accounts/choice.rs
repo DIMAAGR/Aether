@@ -130,24 +130,35 @@ impl<A: App> ActivityAuthority<'_, A> {
             })
             .map(|known| (known.authenticator.account_type.clone(), known.managed))
             .collect();
-        let mut choices = Vec::new();
+        // Keep stable order within each group. Later types can still supply
+        // the selected account or report a visibility error after either fills.
+        let mut selected = Vec::new();
+        let mut others = Vec::new();
         for (account_type, managed) in &known {
             let shown = facades.accounts_shown(account_type, package, *managed, true)?;
-            choices.extend(
-                shown
-                    .into_iter()
-                    .map(|(name, _)| (account_type.clone(), name)),
-            );
+            for (name, _) in shown {
+                let matches = |key: &Key| key.0 == *account_type && key.1 == name;
+                let group = if accepts.selected.as_ref().is_some_and(matches) {
+                    &mut selected
+                } else {
+                    &mut others
+                };
+                if group.len() < MAX_CHOICES
+                    && accepts
+                        .accounts
+                        .as_ref()
+                        .is_none_or(|all| all.iter().any(matches))
+                {
+                    group.push((account_type.clone(), name));
+                }
+            }
         }
-        choices.retain(|key| {
-            accepts
-                .accounts
-                .as_ref()
-                .is_none_or(|all| all.contains(key))
-        });
-        choices.sort_by_key(|key| accepts.selected.as_ref() != Some(key));
-        choices.truncate(MAX_CHOICES);
-        let mut offers: Vec<_> = choices.into_iter().map(Offer::Account).collect();
+        let mut offers: Vec<_> = selected
+            .into_iter()
+            .chain(others)
+            .take(MAX_CHOICES)
+            .map(Offer::Account)
+            .collect();
         offers.extend(
             known
                 .into_iter()

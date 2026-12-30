@@ -1,5 +1,21 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Espera por sinal único
+
+### Revisão individual da fila Core
+
+- 122, `Companions::start`. Uma vez por partida do acompanhante. Confere os workers vivos antes do preparo. Mantém endpoints independentes, concessões opcionais e `WAIT_FOR_ACTIVITY`. A criação precede o rendezvous Binder em `sync_channel(0)`. Liberar a Activity depende do sinal de prontidão e reter o worker depende do sucesso da liberação. O prazo de 12 s pertence ao chamador.
+- 123, `grant_network`. Um par privado por concessão. O netd recebe sua ponta antes da herança do descritor e da publicação de `AETHER_APP_NETWORK_FD`.
+- 124, `grant_neighbor_code`. Mesmo protocolo de publicação para o servidor de código e `AETHER_APP_PACKAGES_FD`. Candidato à extração local com teste de falha anterior à publicação. O servidor e a autorização permanecem distintos.
+
+### Indicadores independentes
+
+- Reconstrução do Core e duplicação. `core/foundation/synchronization.rs::receive_once` consome o receptor e traduz timeout e desconexão em uma única implementação sobre a biblioteca padrão. Quatro traduções locais removidas. O laço de drenagem da telemetria continua após timeout e o servicemanager tem diagnóstico próprio. Não há executor ou thread adicional.
+- Migração de consumidores. `Companions::start` mantém NotConnected. `VisualRequest::authorize` mantém BrokenPipe e 4 s. `Capture::finish` conserva DRAIN e o erro interno. `Start::wait_for_compositor` distingue receptor ausente (NotConnected) de desconexão (BrokenPipe).
+- QGK e observabilidade. Nenhum contrato QGK migrado. Permanecem os intervalos `companion.spawn` e `companion.binder`. Sem evento ou opção nova no Settings.
+- Otimização computacional. Sem ganho de latência atribuído à espera. Nos pilotos Android, comparação de classes de 32 nomes de 64 para zero alocações e validação de 819 nomes de 819 para zero. Ver [Android](rodada_android.md). Na CLI, entrada rejeitada de 518 para uma alocação. O journal administrativo passa a mover os campos. Ver [interfaces](rodada_interfaces.md).
+- Validação focal. R241-ACK1 cobre fila pronta com emissor encerrado, desconexão e envio tardio após timeout. Vermelho `4KWnSGmr`. Em `Bu5pglVA` e `lWmv5i7y` faltou o import RecvTimeoutError ainda necessário à drenagem. Restaurado. `aMxIhbvE` com keystore e telemetry passou 221, ignorou um e não demonstrou cobertura direta de app_service. `Wnr68Pet` passou 36 pilotos incluindo escolhas de contas. `HCXmQiRw` compilou sem features padrão. Journal `Q96JwRmH` → `fwr8zUZd`, seletor administrativo `VCEuxc0z` → `p1RcEXxT` (um caso). Nenhuma bateria integral ou M00.
+
 ## Agrupamento no admin e declarações Android
 
 Base 4ad4996e. Revisão de interfaces e [Android](rodada_android.md), sem mudança de política do runtime, Settings, migração de Core ou QGK neste recorte.

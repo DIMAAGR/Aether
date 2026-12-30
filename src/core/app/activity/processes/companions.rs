@@ -58,13 +58,11 @@ impl Companions {
                 .map_err(|_| io::ErrorKind::NotConnected)?;
             // Enqueueing alone does not guarantee a live reader. A rendezvous
             // also prevents a late receiver from accepting an abandoned channel.
-            ready
-                .recv_timeout(COMPANION_READY_TIMEOUT)
-                .map_err(|error| match error {
-                    std::sync::mpsc::RecvTimeoutError::Timeout => io::ErrorKind::TimedOut,
-                    std::sync::mpsc::RecvTimeoutError::Disconnected => io::ErrorKind::NotConnected,
-                })?;
-            Ok(())
+            crate::core::foundation::synchronization::receive_once(
+                ready,
+                COMPANION_READY_TIMEOUT,
+                io::ErrorKind::NotConnected,
+            )
         })?;
         worker.release_activity(|_| Ok(()))?;
         let pid = worker.child.0.id();

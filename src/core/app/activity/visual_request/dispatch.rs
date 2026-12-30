@@ -173,13 +173,11 @@ impl VisualRequest {
             // AMS can ask for a worker while the shell is still returning
             // from Binder. Overlap projection only. Require a successful exit
             // from this generation before publishing the worker.
-            finished
-                .ok_or(DENIED)?
-                .recv_timeout(Duration::from_secs(4))
-                .map_err(|error| match error {
-                    std::sync::mpsc::RecvTimeoutError::Timeout => io::ErrorKind::TimedOut,
-                    std::sync::mpsc::RecvTimeoutError::Disconnected => io::ErrorKind::BrokenPipe,
-                })?;
+            crate::core::foundation::synchronization::receive_once(
+                finished.ok_or(DENIED)?,
+                Duration::from_secs(4),
+                io::ErrorKind::BrokenPipe,
+            )?;
             channel.write_all(b"+")?;
             let seq = u64::from_le_bytes(proof[16..24].try_into().unwrap());
             self.check_storage(volume, proof)?;

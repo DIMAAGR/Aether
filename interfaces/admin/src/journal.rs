@@ -157,6 +157,28 @@ impl Tail {
         (reset, events)
     }
 }
+#[cfg(test)]
+mod reconstrucao {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn updates_keep_order_and_move_owned_fields_even_at_capacity() {
+        let mut run = Run::default();
+        run.merge_case("a", json!({"name":"a","status":"RUNNING","start":42}));
+        run.cases.resize(2048, json!({"name":"b"}));
+        run.merge_case("c", json!({"name":"c"}));
+        let update = json!({"name":"a", "status":"FAILED","result":{"detail":"owned"}});
+        let detail = update["result"]["detail"].as_str().unwrap().as_ptr();
+        run.merge_case("a", update);
+        assert_eq!(run.cases.len(), 2048);
+        let row = &run.cases[0];
+        assert_eq!(row["start"], 42);
+        assert_eq!(row["status"], "FAILED");
+        assert_eq!(row["result"]["detail"].as_str().unwrap().as_ptr(), detail);
+    }
+}
+
 #[derive(Default)]
 pub struct Run {
     pub name: String,
@@ -218,13 +240,7 @@ impl Run {
             if self.feed.len() > 256 {
                 self.feed.pop_front();
             }
-            if let Some(row) = self.cases.iter_mut().find(|r| r["name"] == name) {
-                row.as_object_mut()
-                    .unwrap()
-                    .extend(v.as_object().unwrap().clone())
-            } else if self.cases.len() < 2048 {
-                self.cases.push(v)
-            }
+            self.merge_case(&name, v);
         }
         if redraw {
             self.clock =
@@ -244,6 +260,18 @@ impl Run {
     }
     pub fn displayed_elapsed(&self) -> f64 {
         self.elapsed + self.clock.map_or(0., |start| start.elapsed().as_secs_f64())
+    }
+    fn merge_case(&mut self, name: &str, event: Value) {
+        if let Some(row) = self.cases.iter_mut().find(|r| r["name"] == name) {
+            // Tail::poll accepts objects only. The event is consumed here,
+            // so even nested result fields can move into the retained row.
+            let Value::Object(fields) = event else {
+                unreachable!("journal event must be an object");
+            };
+            row.as_object_mut().unwrap().extend(fields);
+        } else if self.cases.len() < 2048 {
+            self.cases.push(event)
+        }
     }
     pub fn status(&self) -> String {
         match self.exit {

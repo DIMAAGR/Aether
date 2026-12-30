@@ -209,7 +209,7 @@ fn main()->io::Result<()> {
         check = function(dedent(methods), "require_data_inodes").removeprefix("pub(super) ")
         check = check.replace("fs::Metadata", "Metadata")
         fixture = FIXTURE.replace("impl Code {", "impl Code {\n" + check)
-        pilot(fixture + module + PEER + RETIRE + "\nfn main() {\n" + body + "\n}")
+        pilot(LAUNCH_SLOT + fixture + module + PEER + RETIRE + "\nfn main() {\n" + body + "\n}")
         self.assertTrue("mod dispatch;" in parent)
         self.assertEqual(code.count("fn read_dispatch("), 1)
         self.assertEqual(code.count("self.read_dispatch(channel,"), 4)

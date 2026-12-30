@@ -1070,3 +1070,210 @@ passou 8/8 em `ocKDv0kn` e rustfmt em `49RUZemP`. O contador isola once,
 não a formatação prévia do subtipo aberto em 585.
 
 Posições 606–625 preservadas para environment conforme frentes_onda2.tsv.
+
+### Plano 640 · busca de classe em serviços e receivers
+
+declared, impacto 9, é chamado por receiver_info e service_info. Qualifica
+cada nome criando strings temporárias mesmo sem correspondência. Usar a
+comparação emprestada de Element::is_class, distinguindo nome ausente ou
+vazio de classe diferente. Manter rejeição de referência e detecção de
+duplicata mesmo depois de encontrar a classe. Testar lista de 32 com
+formas relativas, simples e qualificadas, erro posterior e ausência.
+Reversão local nos dois arquivos se a ordem de recusa mudar.
+
+### Plano 684 · validação do nome do pacote
+
+is_package_name forma vetor de segmentos só para confirmar a presença
+do separador e verificar cada trecho. Testar equivalência com o predicado
+anterior em entradas geradas, inclusive vazios, pontos repetidos, início
+numérico, sublinhados e caracteres não ASCII. Exigir zero alocações.
+Preservar as exceções do chamador para a plataforma. Não alterar
+valid_package do installd, que aceita outra gramática.
+
+### Pacotes 626–698 · aplicação e recursos
+
+GitNexus context e impact por posição, complementados pela origem dos
+atributos, despacho de consultas e consumidores das projeções. A resolução
+de referências não muda o contrato de admissão de pacotes. O mecanismo de
+compatibilidade de assinatura existente não foi alterado.
+
+| Posição e método | Consumidor, custo e condição |
+|---|---|
+| 626 attr | A definição local não está mais em app_info. A tabela e o construtor de atributos ficam em constants/android/manifest.rs. |
+| 627 package_list_row | 499 confronta pacote, UID, diretório e contexto. GIDs exigem representação válida antes de formar a linha. |
+| 628 supports_native_display | Avalia SDK, limites de largura e flags cumulativas sem consultar estado externo. |
+| 629 is_test_only | Verificação de bit. Não dispensar controles de instalação pelo tipo de pacote. |
+| 630 is_system_or_platform_signed | Distingue indicador de sistema e condição da plataforma. Não substituir por prefixo de nome. |
+| 631 needs_legacy_build_serial | Aplica limiar de SDK e exceção de aplicação instantânea. |
+| 632 unsupported | Classe de erro de campo não representado. |
+| 633 invalid | Classe de erro estrutural, distinta da anterior. |
+| 634 set | Atualiza flags durante a projeção sem registro global. |
+| 635 version | Combina os dois componentes da versão longa. |
+| 636 parse_base | 177 e 181 conferem declaração, SDK e defaults antes de montar projeções. Evitar executar parser completo para obter somente um campo. |
+| 637 application_info_with_libraries | Valida flags e dependências antes de 187. |
+| 638 package_info | Entrada para o caso sem bibliotecas adicionais. |
+| 639 package_info_with_libraries | Compartilha o parser de declaração e a projeção de aplicação. Informações condicionais ficam em complete. |
+| 640 declared | 642 e 643 verificam toda a lista em ordem. Comparar sem materializar nomes não solicitados. |
+| 641 matches | Combina estado habilitado e máscaras de direct boot. |
+| 642 receiver_info | Resolve declaração, estado, flags, processo e metadata condicional. Não publicar componente filtrado. |
+| 643 service_info | Verifica também a completude da lista e usa flags específicas de serviço. |
+| 644 foreign_with_libraries | 195, 645 e 646 montam a aplicação estrangeira com bibliotecas resolvidas. |
+| 645 offered_with_libraries | Encaminha a projeção de serviço externo só após construir identidade apropriada. |
+| 646 offered_activity | Confere presença antes de criar aplicação e consultar a atividade. |
+| 647 accepting | Seleciona filtros por declaração, rejeita atributo não modelado e preserva ordem de prioridade. |
+| 648 matching_services | Confere lista de serviços antes de delegar a 647. |
+| 649 matching_receivers | Mesma operação para receivers, com inventário próprio. |
+| 650 accepting_services | Projeta nomes de 648, sem devolver o filtro ao chamador que não o pede. |
+| 651 accepting_receivers | Projeta nomes de 649. |
+| 652 described_services | 202 consulta classe e recurso de metadata para a ação do autenticador. |
+| 653 named | 212 lê sujeitos do Parcel segundo o código, incluindo UID, componente, autoridade ou conjunto. Não substitui validação de despacho. |
+| 654 identity | Consultas Binder distinguem nome, UID e identidade comprovada. Preservar recusas de assinatura não lida. |
+| 655 real_signing | 654 exige a identidade real disponível no registro. |
+| 656 check_alias | 659 distingue suporte a permissão conforme o alias. Duas listas temporárias por chamada são candidatas a medição. |
+| 657 launcher_info | Usa 659 no modo de atividade principal. |
+| 658 activity_info | Usa 659 para classe específica e filtra direct boot. |
+| 659 project | Garante unicidade e habilitação, verifica alvo direto anterior e defaults por SDK. Não buscar alvo em outra aplicação. |
+| 660 alias_info | Aplica os campos do alias, preservando o escopo da atividade original. |
+| 661 values | Seleciona valores mutáveis da metadata para a resolução. |
+| 662 last_of | Parser associa filho à declaração mais recente do tipo correto. |
+| 663 component_references | Iteração mutável compartilhada por detecção e resolução sem inventário global de referências. |
+| 664 own_themes | Identifica temas aplicáveis no próprio manifesto. |
+| 665 is_see_through | Consulta os temas resolvidos antes de decidir transparência. |
+| 666 needs_resources | 332 e 339 evitam leitura da tabela sem referência necessária. |
+| 667 has_component_references | Procura primeira referência processável antes da resolução completa. |
+| 668 has_provider_references | 331 restringe o trabalho à necessidade dos providers. |
+| 669 resolve_components | Cruza recursos de componente e tema. Conservar referências ambíguas em vez de escolher configuração arbitrária. |
+| 670 unknown_feature_flag | 450, 451 e 452 tratam explicitamente declarações condicionadas. |
+| 671 plain | Seleciona valor de atributo simples, sem confundir com identidade Android. |
+| 672 find | Busca por ID ou nome no namespace aplicável. Usado também por atributos de componente e permissão. |
+| 673 needs_splits | Lê a exigência de partes adicionais. |
+| 674 isolates_splits | Distingue isolamento de exigência de splits. |
+| 675 split_types | Projeta tipos fornecidos e exigidos em coleções separadas. |
+| 676 revision | Mantém revisão de split separada da versão longa do pacote. |
+| 677 has_components | Testa presença de componentes declarados sem projetá-los. |
+| 678 declared_permission_names | Obtém apenas nomes de permissões declaradas, sem indicar concessão. |
+| 679 string | Retorna literal próprio para consumidores que o preservam. |
+| 680 process | Extrai processo declarado sem decidir autorização de processo global. |
+| 681 int | Extrai inteiro tipado. |
+| 682 sdk | Conserva valor numérico ou literal até decisão de compatibilidade do SDK. |
+| 683 qualify | Resolve nome simples e relativo em relação ao pacote. Não fundir com 166 sem comprovar equivalência de vazio. |
+| 684 is_package_name | 627, 459 e absent verificam separador e segmentos. Eliminar vetor intermediário sem alterar a gramática. |
+| 685 is_official_microg | 688 exige identidade e pacote correspondentes. |
+| 686 is_official_microg_companion | Regras de instalação e 688 usam a identidade específica do companion. |
+| 687 is_play_store | Perfil e instalação verificam a combinação admitida, não o nome isolado. |
+| 688 may_report_google_signature | Identidade, visibilidade e 689 consultam a opção explícita sem modificar a verificação real. |
+| 689 effective_signing | reported_signing projeta resultado somente para consulta habilitada e aplicável. |
+| 690 chunk | Separa fatia após conferência de cabeçalho e tamanho. |
+| 691 lookup | 314, 376 e 669 consultam configurações e pool sem converter a tabela inteira em objetos. |
+| 692 complex_entries | 698 valida estrutura de mapas e entrega entradas complexas. |
+| 693 types | Encaminha somente o pacote e tipos aplicáveis após validar estrutura e pool. |
+| 694 entry | Confere índice e intervalo antes de devolver a entrada. |
+| 695 entry_value | Distingue ausência de erro e projeta tipo e dados. |
+| 696 version | 697 e 698 distinguem configurações simples com versão das qualificadas. |
+| 697 boolean | Segue até oito referências com seleção compatível de SDK. |
+| 698 see_through | Resolve estilo e ascendentes com profundidade limitada, conservando precedência de janela flutuante e translúcida. |
+
+Resultado 640. A [fixture](../../../tests/reconstrucao/component_projection.py)
+encontrou 64 alocações na busca da última classe relativa de 32 em
+`5pPI5t5s`. O novo class_match permite a 164 continuar tratando ausência
+como falso e a 640 exigir nome válido. Serviços e receivers tiveram zero
+alocações para a busca válida. Nome ausente, vazio, referência e duplicata
+posterior mantiveram a classe de erro. Os quatro módulos component_projection,
+package_snapshots, provider_comparisons e package_process_names passaram
+12/12 em `Q47HdxoE`, rustfmt em `AgcSwkhs`.
+
+Resultado 684. O primeiro gerador repetia entradas de um e dois segmentos
+em `6rtn2cwB`. Após remover as repetições, `cpdIqeEZ` confirmou 819
+alocações para 819 candidatos distintos. O novo predicado teve zero
+alocações e coincidiu com o anterior em cada entrada.
+`evidence-run python3 -B -m unittest tests.reconstrucao.component_projection tests.reconstrucao.package_snapshots tests.reconstrucao.package_visibility tests.reconstrucao.manifest_libraries`
+passou 20/20 em `IzYXyBpj`. Rustfmt da fachada sem recursão passou em
+`PVQl1DEy`. Reabrir os consumidores de class_match após indexação.
+
+A leitura 67–605 e 626–698 cobre 612 posições da fila preservada. É um
+checkpoint, sem encerrar a revisão de métodos adicionados, oportunidades,
+relatório incremental ou revisão independente. Próxima fila activity 2.
+
+## Activity · seleção de contas
+
+Retomada em `fbf40be9`, GitNexus `0ff4ee7a`. Recibos nativos comunicados
+pelo coordenador para pacotes incluem `W9sswxRU` (5 permission_decl),
+`U9ccGQNK` (visibility) e `KMxm4LyO` (22 no conjunto app_service,
+app_info e permission_decl). Não somar casos repetidos.
+
+Plano para 18, `accounts/choice.rs::account_choices`. O grafo omite
+o consumidor de `handoff/request.rs` e os exercícios de `accounts.rs`.
+A cada tela, após filtrar tipos, a autoridade lê todas as listas visíveis,
+clona um tipo por nome, retém permitidos, ordena por seleção e corta
+em 64. Comparar, no piloto de contas sintéticas, 64 e 4096 nomes com
+selecionados tardios repetidos, erro ao fim e o mesmo limite separado de
+adições. Preservar leitura, ordem estável e multiplicidade, limitando as
+cópias aos candidatos que ainda podem entrar. Contar alocações com
+listas pré-construídas. Reversão local à ordenação sem mudar a fachada,
+o protocolo ou o consentimento. Nenhuma opção nova de Settings.
+
+O piloto `tests.reconstrucao.account_choice.AccountChoice.test_bounded_choices`
+falhou em `EHpFdbFj`, com 80 alocações e 1 realocação para 64 nomes,
+4113 e 1 para 4096. Dois grupos de até 64, selecionados e demais, agora
+preservam a ordem de chegada. Mantêm a seleção repetida no fim, as três
+leituras e o erro da última. `evidence-run python3 -B -m unittest tests.reconstrucao.account_choice`
+passou 8/8 em `XPsn6ojQ` e, com contagem impressa, `HL8BPYnX`.
+Ambos os tamanhos deram 81 e 5. Custa uma alocação e quatro realocações
+a mais no cenário curto. Nem as listas devolvidas pela fachada nem a
+lista de tipos são limitadas por essa mudança. O filtro linear continua
+no pior caso por candidato. Rustfmt pediu quebra em `l4keXd0d` e passou
+em `JB05PjO4`. Teste nativo solicitado ao coordenador.
+
+### Activity 2–83 · contas na autoridade
+
+As posições abaixo usam a ordem da fila. Leitura de custo por chamada,
+sem estimativa de frequência de uso. A autoridade avança por mensagens
+e mantém as listas locais sob empréstimo exclusivo. GitNexus context e
+impact complementados pelos despachos em fonte, inclusive para nomes
+homônimos e consumidores indiretos.
+
+- 2–12. `screen_in` lê entradas e objetos só para o Intent. `names_of`
+  materializa o instantâneo antes de `add_chosen` entregar o pedido.
+  `adding` busca pelo id limitado, `adding_told` e `adding_reply`
+  conferem a fase e o destino. `adding_left` evita reler com resposta
+  explícita. A inferência compara dois conjuntos por busca linear por nome,
+  potencialmente quadrática. Medir cardinalidade antes de pagar um índice
+  por tela. `show_adding` e `adding_finished` dependem da ordem dos
+  eventos, `added` retira uma vez e `adding_failed` distingue falha de
+  entrega. Manter diagnóstico de erro sem expor nomes.
+- 13–23. `account` verifica a classe, `read` valida as listas antes de
+  oferecer, `is_screen` separa o Intent, `label` projeta e `chosen`
+  serializa a chave. 18 acima. `account_chosen` persiste a visibilidade
+  só após decisão. `tell_choice` libera a referência após responder,
+  `result` e `failure` convergem em `answer` com resultados distintos.
+- 24–36. `retry` distingue negação, `line` limita caracteres exibidos,
+  `bundle_of` desloca objetos e `screen` monta a tela. `id`, `consent`
+  e `consent_of` correlacionam nó e componente. `token_allowed` consulta
+  o dono. `ask_consent` limita pendentes, `consent_purpose` projeta
+  texto. `end_consent` remove antes de persistir e responder,
+  `drop_consents` pode deslocar várias vezes mas libera por vínculo e
+  preserva a ordem de expiração. `consent_result` reflete o valor salvo.
+- 37–45. `account_list` serializa a lista, `search_outcome` decide
+  lista, seleção ou resposta direta. `find_authenticators` consulta
+  registros externos, `authenticator` clona para atravessar mutações.
+  `account_call` decodifica e registra recusa por código. `ask_account`
+  e `account_for_other` exigem contextos diferentes do chamador.
+  `rename_account` limita unidades UTF-16, `tell_account_news` envia
+  notificações por intenção. Evitar cache entre pedidos e usuários.
+- 46–64. `text` e `has` varrem entradas, `now_ms` consulta relógio.
+  `answers`, `about_type`, `searches` e `owns` classificam códigos e
+  nós sem armazenar estado. `put_text`, `put_strings`, `strings` e
+  `bundle` preservam opcionais. `read` separa argumentos por código,
+  os dois pares `write/receive` separam pedido e resultado com objetos,
+  `account` materializa chave, `continues` orienta resposta e `handle`
+  transfere referência. Não fundir codificações por semelhança nominal.
+- 65–83. O primeiro `tell` enfileira avisos. `offered`, `handed_over`,
+  `passes` e `waits` distinguem entrega recente de espera viva por
+  varreduras limitadas. `open_account_session` prepara opções e reserva,
+  `attend_accounts` drena avisos e `run_account` agenda chamada.
+  `account_answered` confere resposta, `account_result` correlaciona,
+  `searched` progride por nome, `account_outcome` interpreta e
+  `own_screen` verifica o destino. `end_account` remove e desvincula.
+  `tell_asker`, `release_asker`, segundo `tell`, `account_response`
+  e `account_asker_died` separam encaminhamento, liberação e morte.
+  Manter callbacks tardios distinguíveis de respostas em curso.

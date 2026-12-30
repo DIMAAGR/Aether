@@ -42,9 +42,10 @@ fn declared<'a>(
             tag,
             attributes: &declaration.attributes,
         };
-        let name = class_name(&manifest.package, element.string(NAME)?)
+        let matches = element
+            .class_match(&manifest.package, class)?
             .ok_or_else(|| invalid("component name"))?;
-        if name == class && found.replace((declaration, element)).is_some() {
+        if matches && found.replace((declaration, element)).is_some() {
             return Err(unsupported("component declared twice"));
         }
     }

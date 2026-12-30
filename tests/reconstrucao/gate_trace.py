@@ -12,6 +12,7 @@ class Trace(unittest.TestCase):
         for target, name, case in [
             ("lib:admin", "bench::tests::reconstrucao::groups_keep_first_seen_order_on_ties_and_latest_timestamp", "R241-GROUP1"),
             ("test:admin_bench", "repeated_conditions_are_copied_once_per_group", "R241-GROUP2"),
+            ("lib:admin", "journal::reconstrucao::updates_keep_order_and_move_owned_fields_even_at_capacity", "R241-JOURNAL1"),
         ]:
             self.assertTrue(valid_name(target, name, "-"))
             self.assertFalse(valid_name(target, name + "_other", "-"))

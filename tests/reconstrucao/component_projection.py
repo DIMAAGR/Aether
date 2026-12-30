@@ -71,6 +71,67 @@ def providers():
 
 
 class ComponentProjection(unittest.TestCase):
+    def test_package_name_segments(self):
+        check = function(source("manifest"), "is_package_name").replace("pub(super) ", "")
+        pilot(FRESH_COUNTER + check + r"""
+fn main() {
+    let parts = ["", "a", "Z19_", "_app", "9", "a-b", "é", "a0", "abc"];
+    let mut allocations = 0;
+    for a in parts {
+        let names = std::iter::once(a.to_owned())
+            .chain(parts.map(|b|format!("{a}.{b}")))
+            .chain(parts.into_iter().flat_map(|b|parts.map(|c|format!("{a}.{b}.{c}"))));
+        for name in names {
+            let segments: Vec<_> = name.split('.').collect();
+            let expected = segments.len() >= 2 && segments.iter().all(|s| {
+                let mut chars = s.chars();
+                chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+                    && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+            });
+            FRESH.store(0,Relaxed);
+            let valid = is_package_name(&name);
+            allocations += FRESH.load(Relaxed);
+            assert_eq!(valid, expected, "{name:?}");
+        }
+    }
+    assert_eq!(allocations,0);
+}
+""")
+
+    def test_service_names(self):
+        lookup = function(source("app_service"), "declared")
+        pilot(elements() + r"""
+struct Manifest { package:String }
+struct ServiceDeclaration { attributes:Vec<Attribute> }
+""" + lookup + r"""
+fn main(){
+    let m=Manifest{package:"org.app".into()};
+    let mut rows:Vec<_>=(0..32).map(|i|ServiceDeclaration{
+        attributes:vec![text(NAME,&format!(".A{i}"))],
+    }).collect();
+    for tag in ["service","receiver"] {
+        for form in [".A31","A31","org.app.A31"] {
+            rows[31].attributes=vec![text(NAME,form)];
+            FRESH.store(0,Relaxed);
+            let found = declared(&m,tag,&rows,"org.app.A31").unwrap().unwrap().0;
+            let cost = FRESH.load(Relaxed);
+            assert!(std::ptr::eq(found,&rows[31]));
+            assert!(declared(&m,tag,&rows,"org.app.Absent").unwrap().is_none());
+            assert_eq!(cost,0);
+        }
+        for (invalid,kind) in [
+            (vec![],io::ErrorKind::InvalidData),
+            (vec![text(NAME,"")],io::ErrorKind::InvalidData),
+            (vec![field(NAME,Value::Reference(7))],io::ErrorKind::Unsupported),
+            (vec![text(NAME,"A0")],io::ErrorKind::Unsupported),
+        ] {
+            rows[31].attributes=invalid;
+            assert_eq!(declared(&m,tag,&rows,"org.app.A0").err().unwrap().kind(),kind);
+        }
+    }
+}
+""")
+
     def test_every_provider_in_one_pass(self):
         parts = (PACKAGE / "app_components.rs").read_text()
         body = region(parts, "if flags & GET_PROVIDERS", "\n    Ok(())")

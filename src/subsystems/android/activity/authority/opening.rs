@@ -202,15 +202,15 @@ impl Start {
     }
 
     pub(super) fn wait_for_compositor(&mut self, timeout: Duration) -> io::Result<()> {
-        use std::sync::mpsc::RecvTimeoutError;
-        self.compositor_registered
+        let ready = self
+            .compositor_registered
             .take()
-            .ok_or(io::ErrorKind::NotConnected)?
-            .recv_timeout(timeout)
-            .map_err(|error| match error {
-                RecvTimeoutError::Disconnected => io::ErrorKind::BrokenPipe.into(),
-                RecvTimeoutError::Timeout => io::ErrorKind::TimedOut.into(),
-            })
+            .ok_or(io::ErrorKind::NotConnected)?;
+        crate::core::foundation::synchronization::receive_once(
+            ready,
+            timeout,
+            io::ErrorKind::BrokenPipe,
+        )
     }
 
     /// Run on the activity endpoint's thread. The supervisor owns the

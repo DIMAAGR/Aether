@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241 · [Espera por sinal único](../docs/research/reconstrucao/core_onda2.md#espera-por-sinal-único) em quatro consumidores. Revisão e validação integrada seguem abertas.
+
 AET-241 · [Admin e declarações Android](../docs/research/reconstrucao/core_onda2.md#agrupamento-no-admin-e-declarações-android) · agrupamento de condições e seleção de permissões com provas focais.
 
 AET-241 · [Core 116–121](../docs/research/reconstrucao/core_onda2.md#core-116-a-121-e-packages-list) · validação de packages.list sem alocar campos esperados.

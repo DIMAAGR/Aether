@@ -50,13 +50,21 @@ impl Element<'_> {
     /// Whether `class_name` of this `android:name` is `class`, without
     /// building it for each declaration of a search.
     pub(super) fn is_class(&self, package: &str, class: &str) -> io::Result<bool> {
+        Ok(self.class_match(package, class)?.unwrap_or(false))
+    }
+    /// A missing or empty name is invalid for a service or receiver lookup.
+    pub(super) fn class_match(&self, package: &str, class: &str) -> io::Result<Option<bool>> {
+        let Some(name) = self.text(NAME)?.filter(|name| !name.is_empty()) else {
+            return Ok(None);
+        };
         let inside = class.strip_prefix(package);
-        Ok(match self.text(NAME)? {
-            None | Some("") => false,
-            Some(name) if name.starts_with('.') => inside == Some(name),
-            Some(name) if name.contains('.') => name == class,
-            Some(name) => inside.and_then(|rest| rest.strip_prefix('.')) == Some(name),
-        })
+        Ok(Some(if name.starts_with('.') {
+            inside == Some(name)
+        } else if name.contains('.') {
+            name == class
+        } else {
+            inside.and_then(|rest| rest.strip_prefix('.')) == Some(name)
+        }))
     }
     /// `anInt(1, …)` then `PackageImpl.set…Supported(int)`: 1 leaves the
     /// value unset, a negative value is true.

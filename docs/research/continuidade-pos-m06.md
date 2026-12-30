@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241 · [Core 122–124](reconstrucao/core_onda2.md#espera-por-sinal-único). Quatro consumidores migrados. Retomar 125 e a extração local das concessões.
+
 AET-241 · [Admin e declarações Android](reconstrucao/core_onda2.md#agrupamento-no-admin-e-declarações-android) sobre 4ad4996e. Core em revisão de companions 122–124. Android registrou até 605 em pacotes. Manter fila environment separada.
 
 AET-241 · [Core 116–121](reconstrucao/core_onda2.md#core-116-a-121-e-packages-list) sobre 0ff4ee7a. Retomar na posição 122 em processes/companions.rs. Android registrou até 440, mantendo as filas e as sobreposições.

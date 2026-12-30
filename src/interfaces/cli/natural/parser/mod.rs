@@ -71,9 +71,13 @@ fn parse_stop(args: &[String]) -> Result<Translation, String> {
     Ok(Translation::new(argv, details))
 }
 
-fn parse_show(args: &[String]) -> Result<Translation, String> {
-    // Fixed queries use at most five words. Keep original case for operands
-    // and pass the entire argv to the variable-length dashboard grammar.
+// Fixed clauses accept at most five words. Longer inputs use the same
+// fallback as an unmatched clause, with the original argv still available
+// for variable-length dashboard requests and diagnostics.
+fn with_fixed_words(
+    args: &[String],
+    parse: impl FnOnce(&[&str]) -> Result<Translation, String>,
+) -> Result<Translation, String> {
     let mut words = [const { std::borrow::Cow::Borrowed("") }; 5];
     if let Some(slots) = words.get_mut(..args.len()) {
         for (slot, value) in slots.iter_mut().zip(args) {
@@ -81,7 +85,11 @@ fn parse_show(args: &[String]) -> Result<Translation, String> {
         }
     }
     let ws = words.each_ref().map(|word| word.as_ref());
-    match ws.get(..args.len()).unwrap_or_default() {
+    parse(ws.get(..args.len()).unwrap_or_default())
+}
+
+fn parse_show(args: &[String]) -> Result<Translation, String> {
+    with_fixed_words(args, |words| match words {
         ["apps"] => Ok(Translation::new(vec!["list".into(), "apps".into()], vec![("Query", "Admitted apps".into())])),
         ["apps", "as", "json"] => Ok(Translation::new(vec!["list".into(), "apps".into(), "--json".into()], vec![("Query", "Admitted apps".into()), ("Format", "json".into())])),
         ["installed", "apps"] => Ok(Translation::new(vec!["list".into(), "installed".into()], vec![("Query", "Installed apps".into())])),
@@ -104,7 +112,7 @@ fn parse_show(args: &[String]) -> Result<Translation, String> {
         ["task", _] => Ok(Translation::new(vec!["dashboard".into(), "--tab".into(), "Tasks".into()], vec![("Task", args[1].clone()), ("Dashboard tab", "Tasks".into())]).with_note("Opens the dashboard Tasks tab (direct single-task query is not yet exposed by aether-dashboard).")),
         _ if args.iter().any(|word| word.eq_ignore_ascii_case("dashboard")) => parse_show_dashboard(args),
         _ => Err(format!("Unknown `show` query `{}`. Try `aether help examples`.", args.join(" "))),
-    }
+    })
 }
 
 fn parse_show_dashboard(args: &[String]) -> Result<Translation, String> {
@@ -204,9 +212,7 @@ fn parse_install(args: &[String]) -> Result<Translation, String> {
 }
 
 fn parse_check(args: &[String]) -> Result<Translation, String> {
-    let lower: Vec<String> = args.iter().map(|s| s.to_ascii_lowercase()).collect();
-    let ls: Vec<&str> = lower.iter().map(String::as_str).collect();
-    match ls.as_slice() {
+    with_fixed_words(args, |words| match words {
         [_, "before", "installation"] | [_, "before", "install"] => Ok(Translation::new(
             vec!["install".into(), "--check".into(), args[0].clone()],
             vec![("Operation", "Static admission registry check".into()), ("APK", args[0].clone())],
@@ -216,13 +222,11 @@ fn parse_check(args: &[String]) -> Result<Translation, String> {
             vec![("Operation", format!("Policy review ({op})")), ("APK", args[4].clone())],
         )),
         _ => Err("Expected `aether check <apk> before installation` or `aether check policy for <install|run|debug> of <apk>`.".into()),
-    }
+    })
 }
 
 fn parse_verify(args: &[String]) -> Result<Translation, String> {
-    let lower: Vec<String> = args.iter().map(|s| s.to_ascii_lowercase()).collect();
-    let ls: Vec<&str> = lower.iter().map(String::as_str).collect();
-    match ls.as_slice() {
+    with_fixed_words(args, |words| match words {
         ["installation", "of", _] => Ok(Translation::new(
             vec!["install".into(), "--verify".into(), args[2].clone()],
             vec![("Operation", "Verify pending installation".into()), ("Package", args[2].clone())],
@@ -232,11 +236,11 @@ fn parse_verify(args: &[String]) -> Result<Translation, String> {
             vec![("Operation", "Verify pending installation".into()), ("Package", args[0].clone())],
         )),
         _ => Err("Expected `aether verify installation of <package>`.".into()),
-    }
+    })
 }
 
 fn parse_uninstall(args: &[String]) -> Result<Translation, String> {
-    match args.iter().map(|s| s.to_ascii_lowercase()).collect::<Vec<_>>().iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+    with_fixed_words(args, |words| match words {
         [_] => Ok(Translation::new(vec!["uninstall".into(), args[0].clone()], vec![("Package", args[0].clone())])),
         [_, "with", "preview"] => Ok(Translation::new(vec!["uninstall".into(), "--preview".into(), args[0].clone()], vec![("Package", args[0].clone()), ("Mode", "Preview".into())])),
         [_, "with", other] => {
@@ -244,15 +248,15 @@ fn parse_uninstall(args: &[String]) -> Result<Translation, String> {
             Err(format!("Unknown option `{other}` for `uninstall`. Expected `with preview`."))
         }
         _ => Err("Expected `aether uninstall <package> [with preview]`.".into()),
-    }
+    })
 }
 
 fn parse_inspect(args: &[String]) -> Result<Translation, String> {
-    match args.iter().map(|s| s.to_ascii_lowercase()).collect::<Vec<_>>().iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+    with_fixed_words(args, |words| match words {
         [_] => Ok(Translation::new(vec!["inspect".into(), args[0].clone()], vec![("Path", args[0].clone())])),
         [_, "with", "signature"] | [_, "with", "signatures"] => Ok(Translation::new(vec!["inspect".into(), "--signature".into(), args[0].clone()], vec![("Path", args[0].clone()), ("Mode", "Signature diagnostic".into())])),
         _ => Err("Expected `aether inspect <apk|.aet> [with signature]`.".into()),
-    }
+    })
 }
 
 fn parse_diagnose(args: &[String]) -> Result<Translation, String> {

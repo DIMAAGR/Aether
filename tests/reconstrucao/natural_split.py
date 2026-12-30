@@ -3,14 +3,7 @@ import unittest
 
 from .allocations import FRESH_COUNTER
 from .cli_language import CLI, language
-from .selecao import ROOT, pilot
-
-
-def spoken():
-    """The language with the zoom levels of the Core, its only owner."""
-    owner = (ROOT / "src/core/app/display.rs").read_text()
-    levels = next(line for line in owner.splitlines() if line.startswith("pub const ZOOM_LEVELS"))
-    return language() + "\nextern crate self as aether;\npub mod display{" + levels + "}\n"
+from .selecao import pilot
 
 
 def project(cases):
@@ -19,7 +12,7 @@ def project(cases):
     if FRESH_COUNTER.count(marker) != 1:
         raise AssertionError("allocation counter changed")
     counter = FRESH_COUNTER.replace(marker, "if layout.size()==4093 {" + marker + "}")
-    pilot(counter + spoken() + r'''
+    pilot(counter + language() + r'''
 fn verify(prefix:&[&str], canonical:&[&str], field:&str) {
     let value="á".repeat(2046)+"!";
     let mut argv=words(prefix);
@@ -72,7 +65,7 @@ class NaturalSplit(unittest.TestCase):
 ''')
 
     def test_routes(self):
-        pilot(spoken() + r'''
+        pilot(language() + r'''
 fn main(){
     assert!(natural::translate(&words(&["run","demo","--regime","quickcore"])).unwrap().is_none());
     let consent=translate(&["allow","camera","for","demo"]).unwrap();

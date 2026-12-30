@@ -2,6 +2,7 @@
 import unittest
 
 from .selecao import ROOT, pilot
+from .visual_request import LAUNCH_SLOT
 
 
 class CompanionArrival(unittest.TestCase):
@@ -14,7 +15,7 @@ class CompanionArrival(unittest.TestCase):
             "/// Subscribers are local")]
         dispatch = transport[transport.index("        if let Some((app, arrivals))"):
                              transport.index("        let property_workers:")]
-        pilot(PROBE.replace("DECLARATION", declaration).replace("HANDOFF", body)
+        pilot(LAUNCH_SLOT + PROBE.replace("DECLARATION", declaration).replace("HANDOFF", body)
               .replace("DISPATCH", dispatch.replace("std::thread::Builder::new()", "Builder(refuse)")))
 
 

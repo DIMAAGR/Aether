@@ -1,5 +1,7 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+[Pacotes Android](../docs/research/reconstrucao/core_onda2.md#espera-por-sinal-único) · Comparação de classes reutilizada em app_service e validação de nomes sem cópias.
+
 [Permissões e visibilidade](../docs/research/reconstrucao/core_onda2.md#agrupamento-no-admin-e-declarações-android) · manter empréstimos até a seleção, reter apenas a primeira ocorrência válida. Sem mudança de concessões.
 
 [Leitura de packages.list](../docs/research/reconstrucao/core_onda2.md#core-116-a-121-e-packages-list) · campos comparados por referência, numeração decimal canônica e casos de erro. Testes das bibliotecas Java e do parcel de resolução.

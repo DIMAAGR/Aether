@@ -1,5 +1,9 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Core 122–124](../docs/research/reconstrucao/core_onda2.md#espera-por-sinal-único) · Recepção única em foundation. A política de prazo e de erro continua com cada consumidor.
+
+Plano 122–124 sobre fbf40be9 · Confirmar recebimento de uso único com prazo em companions, autorização visual, coleta de telemetria e confirmação de compositor. Consolidar no proprietário de sincronização do Core, com erro de desconexão explícito e sem novo executor. Testar valor na fila antes do fechamento, cancelamento por queda do emissor, expiração e recusa de envio tardio. Manter políticas, prazos, afinidade, instrumentação, supervisão e ordem de liberação nos consumidores.
+
 [Grupos do admin e declarações Android](../docs/research/reconstrucao/core_onda2.md#agrupamento-no-admin-e-declarações-android) · controle de ordem e alocação selecionado individualmente. Cobertura do Core sem incremento.
 
 [Core 116–121](../docs/research/reconstrucao/core_onda2.md#core-116-a-121-e-packages-list) · recuperação e conferência de packages.list. Contrato de recibos confirmado no grafo atualizado.

@@ -11,6 +11,9 @@ from .selecao import ROOT
 MODEL = r"""
 #![allow(dead_code, unused_imports)]
 mod core {
+    pub mod foundation {
+        #[path="@ROOT@/src/core/foundation/synchronization.rs"] pub mod synchronization;
+    }
     pub mod constants {
         #[path="@ROOT@/src/core/constants/units/mod.rs"] pub mod units;
         #[path="@ROOT@/src/core/constants/telemetry/mod.rs"] pub mod telemetry;

@@ -368,6 +368,45 @@ pub fn run() {
 }
 """)
 
+    def test_bounded_choices(self):
+        exercise(r"""
+pub fn run() {
+    let mut value=Writer::default();
+    value.string("android.accounts.Account").string("last").string("b").i32(-1);
+    let mut body=Writer::default();
+    body.i32(1).string("selectedAccount").i32(4).i32(value.bytes.len() as i32).bytes.extend(value.bytes);
+    let input=Intent{extras:Some(PrivateExtras::of(body.bytes)),..Default::default()};
+    let choose=|size:usize,fail:bool|{
+        let mut app=owner();
+        let f=app.facades.as_mut().unwrap();
+        for name in ["a","b","c"] { f.register(name); }
+        f.snapshots.push_back(Ok((0..size).map(|i|(i.to_string(),1)).collect()));
+        f.snapshots.push_back(rows(&["other","last","last"]));
+        f.snapshots.push_back(if fail { Err(io::ErrorKind::Interrupted.into()) } else { rows(&[]) });
+        let (result,cost)=measured(||app.account_choices(&input));
+        assert_eq!(app.facades.as_ref().unwrap().read,3);
+        if fail {
+            assert!(matches!(result,Err(e) if e.kind()==io::ErrorKind::Interrupted));
+        } else {
+            let list=result.unwrap();
+            assert_eq!(list.len(),67);
+            for (i,offer) in list.iter().take(64).enumerate() {
+                let Offer::Account(key)=offer else {panic!()};
+                if i<2 { assert!(key.0=="b" && key.1=="last"); }
+                else { assert!(key.0=="a" && key.1==(i-2).to_string()); }
+            }
+            assert!(list[64..].iter().all(|o| matches!(o,Offer::Add(_))));
+        }
+        cost
+    };
+    choose(64,true);
+    let short=choose(64,false);
+    let long=choose(4096,false);
+    println!("choice calls 64={short:?} 4096={long:?}");
+    assert_eq!(short,long);
+}
+""")
+
     def test_consent_wire(self):
         exercise(r"""
 pub fn run() {

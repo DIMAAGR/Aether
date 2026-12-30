@@ -1,5 +1,5 @@
 //! Translate administrative requests without granting or implying consent.
-use super::{Translation, validation, vocabulary};
+use super::{Translation, validation, vocabulary, with_fixed_words};
 
 pub(super) fn parse_allow_deny_reset(verb: &str, args: &[String]) -> Result<Translation, String> {
     if verb == "reset" {
@@ -54,9 +54,7 @@ pub(super) fn parse_allow_deny_reset(verb: &str, args: &[String]) -> Result<Tran
 }
 
 pub(super) fn parse_set(args: &[String]) -> Result<Translation, String> {
-    let lower: Vec<String> = args.iter().map(|s| s.to_ascii_lowercase()).collect();
-    let ls: Vec<&str> = lower.iter().map(String::as_str).collect();
-    match ls.as_slice() {
+    with_fixed_words(args, |words| match words {
         ["display", "zoom", "to", raw] | ["display", "zoom", raw] => {
             let pct = validation::check_zoom(raw)?;
             Ok(Translation::new(
@@ -99,13 +97,11 @@ pub(super) fn parse_set(args: &[String]) -> Result<Translation, String> {
             ))
         }
         _ => Err("Unknown `set` command. Supported: `aether set display zoom to <100|125|150|200>%`, `aether set window shape to <16:9|9:16>`, `aether set graphics engine to <legacy|zephyr>`.".into()),
-    }
+    })
 }
 
 pub(super) fn parse_toggle(verb: &str, args: &[String]) -> Result<Translation, String> {
-    let lower: Vec<String> = args.iter().map(|s| s.to_ascii_lowercase()).collect();
-    let ls: Vec<&str> = lower.iter().map(String::as_str).collect();
-    match (verb, ls.as_slice()) {
+    with_fixed_words(args, |words| match (verb, words) {
         ("disable", ["microg", "compatibility"] | ["microg"]) => Ok(Translation::new(
             vec!["microg".into(), "disable".into()],
             vec![("Setting", "microG ADR 104 compatibility".into()), ("Value", "disabled".into())],
@@ -119,7 +115,7 @@ pub(super) fn parse_toggle(verb: &str, args: &[String]) -> Result<Translation, S
             vec![("Setting", "microG ADR 104 compatibility".into()), ("Warning", "Explicitly accepted".into())],
         )),
         _ => Err(format!("Unknown `{verb}` command. Supported: `microg compatibility` (ADR 104 requires `with accepted warning` to enable).")),
-    }
+    })
 }
 
 pub(super) fn parse_remove(args: &[String]) -> Result<Translation, String> {

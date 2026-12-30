@@ -164,14 +164,11 @@ impl Capture {
     /// Vínculos remanescentes são revogados e tornam o relatório parcial.
     pub(crate) fn finish(self) -> io::Result<Report> {
         drop(self.session);
-        self.result
-            .into_inner()
-            .map_err(|_| io::ErrorKind::Other)?
-            .recv_timeout(DRAIN)
-            .map_err(|e| match e {
-                RecvTimeoutError::Timeout => io::ErrorKind::TimedOut,
-                RecvTimeoutError::Disconnected => io::ErrorKind::BrokenPipe,
-            })?
+        crate::core::foundation::synchronization::receive_once(
+            self.result.into_inner().map_err(|_| io::ErrorKind::Other)?,
+            DRAIN,
+            io::ErrorKind::BrokenPipe,
+        )?
     }
 }
 
