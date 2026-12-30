@@ -1,11 +1,11 @@
 //! The other APKs of an app that comes in several (ADR 119). Each one passes
 //! the same checks as the base, on installation and on every opening, and must
 //! say that it is part of that app.
-use crate::core::constants::android::apk::ARM64_ABI;
 use super::*;
 use crate::android::admission::{Split, split_name};
 use crate::android::package::{self, NativeLibrary};
 use crate::core::app::admission_check;
+use crate::core::constants::android::apk::ARM64_ABI;
 use crate::subsystems::environment::MAX_SPLITS;
 use std::io::ErrorKind;
 
@@ -36,9 +36,11 @@ pub(super) fn authenticate<T: std::ops::Deref<Target = [u8]>>(
         return Err(refused("o app tem APKs demais"));
     }
     if base.isolates_splits() {
-        return Err(refused("o app pede splits isolados (isolatedSplits), ainda sem suporte"));
+        return Err(refused(
+            "o app pede splits isolados (isolatedSplits), ainda sem suporte",
+        ));
     }
-    let mut found: Vec<SplitApk<T>> = Vec::new();
+    let mut found: Vec<SplitApk<T>> = Vec::with_capacity(parts.len());
     for (bytes, digest) in parts {
         let (apk, signature) = admission_check::split_profile(&bytes, &digest)?;
         let split = member(base, signers, &apk.manifest, &signature.signers)?;
@@ -101,6 +103,11 @@ pub(super) fn complete<'a>(
     base: &package::Manifest,
     splits: impl IntoIterator<Item = &'a package::Manifest>,
 ) -> io::Result<()> {
+    // Authentication has already checked every supplied APK. Only a base
+    // that requires splits needs the type lists for completeness diagnostics.
+    if !base.needs_splits() {
+        return Ok(());
+    }
     let [mut required, _] = base.split_types();
     let mut present = Vec::new();
     let mut any = false;
@@ -111,10 +118,14 @@ pub(super) fn complete<'a>(
         present.extend(is);
     }
     required.retain(|kind| !present.contains(kind));
-    if base.needs_splits() && (!any || !required.is_empty()) {
+    if !any || !required.is_empty() {
         return Err(refused(format!(
             "este app vem em vários APKs e falta parte deles{}. Instale a pasta com todos",
-            if required.is_empty() { String::new() } else { format!(" ({})", required.join(", ")) }
+            if required.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", required.join(", "))
+            }
         )));
     }
     Ok(())
@@ -124,7 +135,11 @@ pub(super) fn complete<'a>(
 /// The base comes first.
 pub(super) fn read(path: &Path) -> io::Result<(Vec<u8>, Vec<Vec<u8>>)> {
     let alone = |bytes: &[u8]| -> io::Result<bool> {
-        Ok(package::outline(bytes, "").map_err(io::Error::other)?.manifest.split.is_none())
+        Ok(package::outline(bytes, "")
+            .map_err(io::Error::other)?
+            .manifest
+            .split
+            .is_none())
     };
     if !path.symlink_metadata()?.is_dir() {
         let bytes = read_source(path)?;
@@ -139,7 +154,10 @@ pub(super) fn read(path: &Path) -> io::Result<(Vec<u8>, Vec<Vec<u8>>)> {
             continue;
         }
         let file = entry.path();
-        if file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("apk")) {
+        if file
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("apk"))
+        {
             files.push(file);
         }
     }
@@ -148,7 +166,7 @@ pub(super) fn read(path: &Path) -> io::Result<(Vec<u8>, Vec<Vec<u8>>)> {
     }
     files.sort();
     let mut base = None;
-    let mut others = Vec::new();
+    let mut others = Vec::with_capacity(files.len() - 1);
     for file in files {
         let bytes = read_source(&file)?;
         if !alone(&bytes)? {
@@ -170,11 +188,12 @@ pub(super) struct SplitCode {
 
 /// The splits of an app from its container. One without splits reads nothing.
 pub(super) fn of(app: AdmittedApp) -> io::Result<Vec<SplitCode>> {
-    if app.splits().is_empty() {
+    let splits = app.splits();
+    if splits.is_empty() {
         return Ok(Vec::new());
     }
     let parts = container::admitted_splits(app)?;
-    (app.splits().iter().zip(parts))
+    (splits.iter().zip(parts))
         .map(|(split, bytes)| {
             let native = package::inspect(&bytes).map_err(io::Error::other)?.native;
             Ok(SplitCode {
@@ -204,7 +223,9 @@ mod tests {
         let ask = |change: &dyn Fn(&mut package::Manifest), signed: &[String]| {
             let mut split = apk(Some("config.arm64_v8a"));
             change(&mut split);
-            member(&base, &signer, &split, signed).map(|s| s.name).map_err(|e| e.kind())
+            member(&base, &signer, &split, signed)
+                .map(|s| s.name)
+                .map_err(|e| e.kind())
         };
         let invalid = Err(ErrorKind::InvalidInput);
         assert_eq!(ask(&|_| (), &signer), Ok("config.arm64_v8a".into()));

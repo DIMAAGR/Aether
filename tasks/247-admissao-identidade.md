@@ -1,5 +1,7 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+30/12/2026 · Plano 346–351. Medir split_types nos pacotes opcionais e obrigatórios. Antecipar apenas o predicado needs_splits em complete, depois da autenticação. Manter a ordem de erros e a exigência de assinaturas iguais. Dimensionar listas de partes após os limites e testar pasta cheia, excesso, duplicação e assinatura divergente. Reversão local em visual/splits.rs.
+
 30/12/2026 · [Recuperação e publicação](../docs/research/reconstrucao/core_onda2.md#recuperação-e-publicação-do-runtime). Admissão e pilotos 22/22. As cinco divergências históricas tiveram seus controles reconciliados com os contratos. Não encerra a validação do marco.
 
 30/12/2026 · Plano de validação de constantes. Preservar os resumos anteriores de visual, app_data e package_cache. Conferir proprietário, importação exata, valor e número de usos por módulo antes de reconstruir os literais no teste. Rejeitar cópia local, mudança de valor, consumo removido ou corpo divergente. Manter separado o controle de installd até conferir a mudança de contrato e os testes adicionais.

@@ -17,6 +17,7 @@ PACKAGE = r"""
 use std::{cell::Cell,collections::BTreeMap,fs,io::{self,ErrorKind},ops::Deref,path::Path};
 thread_local!{
     static HASHES:Cell<usize>=Cell::default();
+    static TYPE_READS:Cell<usize>=Cell::default();
     static OUTLINES:Cell<usize>=Cell::default();
     static INSPECTIONS:Cell<usize>=Cell::default();
     static VERIFIED:Cell<usize>=Cell::default();
@@ -34,6 +35,7 @@ mod package {
         pub fn revision(&self)->u32{0}
         pub fn needs_splits(&self)->bool{!self.asks.is_empty()}
         pub fn split_types(&self)->[Vec<&str>;2]{
+            add(&TYPE_READS);
             [&self.asks,&self.is].map(|v|v.split('+').filter(|s|!s.is_empty()).collect())
         }
     }
@@ -120,7 +122,7 @@ fn folder(name:&str,files:&[&str])->std::path::PathBuf{
     dir
 }
 fn run(name:&str,files:&[&str])->(Result<Vec<String>,ErrorKind>,Option<String>,[usize;4]){
-    for c in [&HASHES,&OUTLINES,&INSPECTIONS,&VERIFIED]{c.set(0)}
+    for c in [&HASHES,&OUTLINES,&INSPECTIONS,&VERIFIED,&TYPE_READS]{c.set(0)}
     let received=Received::read(&folder(name,files));
     let missing=received.as_ref().ok().and_then(|r|r.complete().err()).map(|e|e.to_string());
     let got=received.map(|r|{
@@ -136,6 +138,12 @@ fn main(){
     assert_eq!(missing,None);
     // `read` still has to tell the base from the rest before anything is checked.
     assert_eq!(counts,[3,5,1,3],"digests, manifests, inventories, signatures");
+    assert_eq!(TYPE_READS.get(),3);
+    let (got,missing,counts)=run("optional",&["-,a,,,ok","arm,a,more,abi,ok"]);
+    assert_eq!(got.unwrap(),["arm"]);
+    assert_eq!(missing,None);
+    assert_eq!(counts,[2,3,1,2],"optional splits still require verification");
+    assert_eq!(TYPE_READS.get(),0,"no type lists needed for optional splits");
     let (got,missing,_)=run("part",&["-,a,abi+pt,,ok","arm,a,,abi,ok"]);
     assert_eq!(got,Ok(vec!["arm".to_owned()]));
     assert!(missing.unwrap().contains("(pt)"));

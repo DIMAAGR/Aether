@@ -270,6 +270,12 @@ def recovery(body):
     contracts = function(files, "same_directory") + function(files, "same_version")
     methods = source[source.index("fn leave_only("):source.index("/// Who signed")]
     methods = methods.replace(".concat()", ".measured_concat()")
+    android = ROOT / "src/core/constants/android"
+    apk = (android / "apk.rs").read_text().splitlines()
+    storage = (android / "storage.rs").read_text().splitlines()
+    base = next(line for line in apk if "const BASE_APK:" in line)
+    prefix = next(line for line in storage if "const APP_DIR_PREFIX:" in line)
+    methods = f"{base}\nmod storage_paths {{ {prefix} }}\n{methods}"
     pilot(RECOVERY.replace("CONTRACTS", contracts).replace("BODY", methods) + body)
 
 
