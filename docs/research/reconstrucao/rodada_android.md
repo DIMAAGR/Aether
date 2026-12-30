@@ -714,3 +714,138 @@ de atributo, campo estranho, tipo incorreto e nome inválido. Preservar
 ordem de primeira ocorrência e saída própria de provided_java_library_names.
 O empréstimo deve terminar no limite do leitor do manifesto. Reversão
 local em manifest/libraries.rs.
+
+### Pacotes 367–390 · seleção e manifesto
+
+| Posição e método | Consumidor, custo e critério |
+|---|---|
+| 367 label | Providers e componentes separam referência de recurso e literal próprio. Não resolver o rótulo na validação do atributo. |
+| 368 known | validate consulta atributos por ID ou nome qualificado. Não substituir por comparação apenas de nome. |
+| 369 validate | 370–372 rastreiam IDs vistos, aceitam apenas a política definida pelo chamador. Busca linear nas listas pequenas. |
+| 370 check_attributes | Listas exatas em providers e serviços. Recusa desconhecido ou repetido. |
+| 371 check_activity | project encadeia atributos da atividade e flags, sem concatenar vetores. |
+| 372 check_asked | Alias usa listas separadas de campos pedidos e recusados. |
+| 373 languages | prepare evita abrir ZIP sem recurso e limita XML a 64 KiB. |
+| 374 parse | Valida raiz, pares e fim, deduplica tags sem distinção de caixa preservando a grafia da primeira ocorrência e confere padrão. |
+| 375 valid_tag | 374 verifica idioma, script e região na ordem. Custo linear nos bytes. |
+| 376 xml_path | 373 e autenticador exigem recurso XML sob res/. |
+| 377 new | Constrói filtro de serviço, separando prioridade e ordem de campos não representados. |
+| 378 accepts | Consulta encaminhada à verificação compartilhada por filtro. |
+| 379 accepted | Exige ausência de dados nessa via e verifica ação e inclusão de categorias. |
+| 380 library_name | 382 e 383 validam nome literal até 255 bytes antes de devolver fatia emprestada. |
+| 381 has_requested_java_libraries | 177 detecta em tempo constante quando falta resolução. |
+| 382 requested_java_libraries | Unifica duplicatas mantendo primeira posição e promovendo opcional a obrigatória. A busca linear continua quadrática no pior caso de nomes distintos. |
+| 383 provided_java_library_names | 177 e 334 exigem uma única propriedade e produzem nomes próprios. |
+| 384 parse | Parser comum sem privilégios de plataforma nem captura de provider. |
+| 385 parse_platform | 335 e 336 exigem nome android além do modo específico de análise. |
+| 386 with_provider | settings_provider requer um único provider. Preservar essa restrição na captura de atributos. |
+| 387 alias_pair | parse_as procura destino entre atividades precedentes. Qualificação repetida por alvo é candidata a prova com aliases. |
+| 388 settings_path | Resolve caminho da preferência sob HOME informado. |
+| 389 load_enabled | Preparação, provedor e CLI retornam falso em ausência, conteúdo divergente ou erro. |
+| 390 save_enabled | CLI grava arquivo temporário e renomeia. O nome temporário é fixo, portanto a leitura do código não comprova serialização de escritores concorrentes. Persistência do host exige coordenação com platforms. Sem nova opção do Settings. |
+
+Resultado 380–383. O [piloto](../../../tests/reconstrucao/manifest_libraries.py)
+contou 64 consultas de REQUIRED e 33 alocações para 32 linhas alternando
+dois nomes em `d7Ljjlr7`. Após consultar o campo uma vez e copiar o nome
+somente na inserção, contou 32 consultas e três alocações, sem realocações.
+`evidence-run python3 -B -m unittest tests.reconstrucao.manifest_libraries tests.reconstrucao.catalog_calls`
+passou 8/8 em `yXjNJdPO` e rustfmt em `6oErz6QZ`. O modelo usa
+atributos sintéticos e o leitor real de bibliotecas.
+
+### Plano 431 · categorias de filtros
+
+write_filter materializa vetor de referências só para conhecer a contagem
+de categorias distintas. Usar Writer::counted já disponível no Binder
+com iterador da primeira ocorrência na ordem original. Medir alocações
+de escrita com destino pré-reservado para zero, uma e 32 categorias
+com repetições e não ASCII. Exigir os mesmos bytes. Manter lista de ações
+independente e sem deduplicação. Reversão local ao vetor anterior.
+
+### Pacotes 391–440 · Parcel e resolução
+
+Símbolos write, write_to, write_squashed e primitivas distinguidos por
+UID, tipo e posição no original. Os leitores de teste não substituem os
+escritores da fila. Não reutilizar deslocamentos entre Writers ou respostas.
+O custo por resposta é proporcional aos campos, conteúdo e listas, salvo
+as buscas de categorias e padrões. A codificação não registra dados do
+aplicativo no log.
+
+| Posição e método | Consumidor, custo e decisão |
+|---|---|
+| 391 SharedLibraryInfo::builtin | 186 projeta nome e caminho da biblioteca interna. Manter classificação e versão. |
+| 392 SharedLibraryInfo::write | 394 serializa campos da biblioteca, omissões e valores padrão em ordem fixa. |
+| 393 ApplicationInfo::write_to | 219 escreve uma aplicação independente no destino. |
+| 394 ApplicationInfo::write | 393, 395 e 426 iniciam a primeira aplicação com marcador zero e escrevem os campos completos. |
+| 395 ComponentInfo::write_squashed | 397, 400 e 438 preservam a posição da primeira aplicação. As seguintes gravam deslocamento relativo. |
+| 396 ActivityInfo::write | Entrada individual inicia sem posição anterior. |
+| 397 ActivityInfo::write_squashed | 411 compartilha a posição, mantendo tema, modo de lançamento e demais campos da atividade. |
+| 398 ActivityInfo::write_to | 428 escreve a atividade no Writer da resolução. |
+| 399 ServiceInfo::write | 424 inicia posição independente para o serviço. |
+| 400 ServiceInfo::write_squashed | 411 mantém permissão, flags e tipo do serviço após componente. |
+| 401 ServiceInfo::write_to | 429 encaminha ao escritor de serviço individual. |
+| 402 ConfigurationInfo::write | 411 codifica configuração e capacidades de entrada já projetadas. |
+| 403 FeatureInfo::write_to | Destino externo recebe a mesma codificação de 404. |
+| 404 FeatureInfo::write | 405 e 411 distinguem nome e versão de requisito gráfico. |
+| 405 FeatureGroupInfo::write | 411 usa lista tipada de recursos e preserva ausência. |
+| 406 PermissionInfo::of | complete move a descrição da definição e mantém informação do proprietário. |
+| 407 PermissionInfo::write_to | Saída individual reutiliza os campos de 408. |
+| 408 PermissionInfo::write_fields | 407 e 411 mantêm descrição e classificação da permissão. |
+| 409 SigningInfo::oldest | complete seleciona primeiro certificado histórico ou atual, sem copiar até projetar. |
+| 410 PackageInfo::write_to | 219 escreve cada pacote com posição inicial própria. |
+| 411 PackageInfo::write | 410 e 427 compartilham aplicação entre componentes da mesma resposta. Manter cardinalidade, flags e assinaturas independentes. |
+| 412 Out::int | Encaminha inteiro de 32 bits ao Binder. |
+| 413 long | Preserva 64 bits inclusive timestamps. |
+| 414 flag | Booleano no campo inteiro do Parcel, sem reduzir a byte. |
+| 415 s8 | Encaminha Option ao Writer de string8. |
+| 416 s8_array | Distingue ausência de vetor vazio, depois escreve itens em ordem. |
+| 417 int_array | Comprimento e inteiros sem materializar bytes em vetor auxiliar. |
+| 418 s16 | String por Writer::string ou marcador negativo. |
+| 419 absent | Centraliza -1 usado em campos ausentes. |
+| 420 byte_array | Grava comprimento, conteúdo e preenchimento a múltiplo de quatro. |
+| 421 typed | Lista nula distinta da vazia e marcador presente para cada item não nulo. |
+| 422 ItemInfo::write | Serializa campos comuns e delega metadata para 423. |
+| 423 write_metadata | Conta bytes de texto e intervalos antes de codificar UTF-16. Unidades ficam vivas até o Bundle concluir ordenação. |
+| 424 service_reply | info escolhe presença e 399 no envelope de 425. |
+| 425 reply_with | Um Writer por resposta, sem copiar o vetor final. |
+| 426 application_reply | info escolhe presença e 394 no mesmo envelope. |
+| 427 package_reply | info escolhe presença e 411 no mesmo envelope. |
+| 428 ActivityInfo::resolve_info | 433 recebe discriminante e escritor de atividade. |
+| 429 ServiceInfo::resolve_info | 433 recebe discriminante e escritor de serviço. |
+| 430 Matched::new | Conserva filtro emprestado, código de correspondência e pedido de conteúdo integral. |
+| 431 write_filter | 433 preserva ordem e multiplicidade de ações e primeira ocorrência de categorias. Resultado abaixo. |
+| 432 list | Auxiliar local antigo reaplicava o prefixo de tamanho em ações e categorias. Removido ao especializar ações de tamanho conhecido e usar counted em categorias. |
+| 433 resolve_info | 428 e 429 compartilham codificação de filtro, prioridade, rótulo e ícone. Só inclui filtro completo sob demanda. |
+| 434 PathPattern::accepts | Literal e prefixo dispensam vetores. Glob converte caracteres de ambos os lados. |
+| 435 PathPattern::write | 438 mantém padrão e tipo juntos. |
+| 436 glob | 434 delega combinações com escapes e repetição. A busca recursiva pode revisitar sufixos. Pendente prova de custo com casos de equivalência. |
+| 437 ProviderInfo::write | Inicializa posição antes de 438 na resposta individual. |
+| 438 ProviderInfo::write_squashed | Preserva autoridade, permissões e padrões após 395. |
+| 439 write_list | 421 e 438 usam uma posição local para todos os providers da lista. |
+| 440 write_to | Holder individual usa 437 e não compartilha posição com lista anterior. |
+
+Resultado 431. Writer::counted tem impacto 9, foi reutilizado sem alteração.
+Com Writer pré-reservado o [piloto](../../../tests/reconstrucao/parcel_info.py)
+mediu 0, 1 e 1 alocações para zero, uma e 32 categorias distintas seguidas
+das repetições em ordem inversa, em `X13nzTdq`. Após usar o prefixo já
+percorrido como referência, houve zero alocações e zero realocações e os
+bytes coincidiram nas três entradas. Comparar o prefixo original pode
+exigir mais comparações quando há blocos longos de repetições antes de
+outra categoria. A pior ordem continua quadrática. Não declarar ganho
+de tempo. O conjunto `evidence-run python3 -B -m unittest tests.reconstrucao.parcel_info tests.reconstrucao.icon_parcel`
+passou 10/10 em `0nuyMvcs`. Rustfmt indicou quebra de linha em
+`4MNmqk9y`, ajustada em `54jrH0LY` e conferida em `eC1lh1Nk`.
+ParcelInfo.test_filter passou novamente em `VNbbJhHP`.
+
+Reconferência do grafo 0ff4ee7a. Context e impacto de 16 símbolos
+atingidos até 383, incluindo Entry::parse desambiguado, mantiveram
+os impactos anteriores e lacunas de chamadas cruzadas. Reavaliação
+incremental no grafo posterior à integração permanece necessária.
+
+### Plano 452 · permissões solicitadas
+
+binding_check e o registro de permissões consultam requested. A leitura
+clona nome e features antes de decidir se a linha entra na saída.
+Validar cada tipo na mesma ordem e usar literal até a inclusão efetiva.
+Medir nomes repetidos e exclusão por SDK. Cobrir feature existente,
+ausente, inventário não fornecido, flags conflitantes e permissão implícita
+de split. Não alterar concessões, chamadores ou consultas de autorização.

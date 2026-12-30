@@ -67,6 +67,23 @@ fn main(){
     fail(&format!("{app}pkg 1 1 a b\n"),"duplicate package");
     fail(&format!("{app}sys 0 1 a b\n"),"debuggable package");
     fail(&app.replace(" 13 "," 14 "),"unexpected app record");
+    for v in ["013","+13","-0","13_0","9223372036854775808"] {
+        fail(&app.replace(" 13 ", &format!(" {v} ")), "unexpected app record");
+    }
+    for sdk in ["032","+32","-32","65536","32:extra"] {
+        fail(&app.replace("=32 ", &format!("={sdk} ")), "unexpected app record");
+    }
+    for (v,sdk) in [(i64::MIN,0),(0,u16::MAX),(i64::MAX,1),(-1,32)] {
+        let row=app.replace(" 13 ",&format!(" {v} ")).replace("=32 ",&format!("={sdk} "));
+        package::check_build(row.as_bytes(),"pkg",v,sdk,false).unwrap();
+        if v==0 {
+            for bad in ["-0","+0","00"] {
+                let wrong=row.replace("none 0 0 ",&format!("none 0 {bad} "));
+                assert!(package::check_build(wrong.as_bytes(),"pkg",v,sdk,false).is_err());
+            }
+        }
+    }
+    fail(&app.replace("/0/pkg","/0/pkgx"),"unexpected app record");
     fail(&app.replace(" @null"," @null unexpected"),"unexpected app record");
     fail(&format!("sys 0 0 a b {} \n{app}","ext ".repeat(100)),"malformed line");
     fail("sys 0 0 a\n","malformed line");
@@ -79,6 +96,11 @@ fn main(){
     check(large.as_bytes(),false).unwrap();
     let calls=FRESH.load(Relaxed);
     assert!(calls<32,"one HashSet plus expected fields, observed {calls}");
+    FRESH.store(0,Relaxed);
+    check(app.as_bytes(),false).unwrap();
+    let single=FRESH.load(Relaxed);
+    println!("packages.list allocations single={single} mixed={calls}");
+    assert_eq!(single,1,"only the set of package names");
 }
 """
 

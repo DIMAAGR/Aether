@@ -1,6 +1,6 @@
 use super::*;
 
-fn library_name(attributes: &[Attribute]) -> io::Result<String> {
+fn library_name(attributes: &[Attribute]) -> io::Result<&str> {
     let Some(Value::Str(name)) = find(attributes, NAME) else {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
@@ -18,7 +18,7 @@ fn library_name(attributes: &[Attribute]) -> io::Result<String> {
             "nome de biblioteca Java fora do perfil",
         ));
     }
-    Ok(name.clone())
+    Ok(name)
 }
 
 impl Manifest {
@@ -32,7 +32,8 @@ impl Manifest {
         let mut result: Vec<UsesJavaLibrary> = Vec::new();
         for attributes in &self.declared.requested_java_libraries {
             let name = library_name(attributes)?;
-            let required = match find(attributes, REQUIRED) {
+            let requirement = find(attributes, REQUIRED);
+            let required = match requirement {
                 None => true,
                 Some(Value::Bool(required)) => *required,
                 _ => {
@@ -42,7 +43,7 @@ impl Manifest {
                     ));
                 }
             };
-            let count = 1 + usize::from(find(attributes, REQUIRED).is_some());
+            let count = 1 + usize::from(requirement.is_some());
             if attributes.len() != count {
                 return Err(io::Error::new(
                     io::ErrorKind::Unsupported,
@@ -52,7 +53,10 @@ impl Manifest {
             if let Some(existing) = result.iter_mut().find(|entry| entry.name == name) {
                 existing.required |= required;
             } else {
-                result.push(UsesJavaLibrary { name, required });
+                result.push(UsesJavaLibrary {
+                    name: name.to_owned(),
+                    required,
+                });
             }
         }
         Ok(result)
@@ -66,7 +70,7 @@ impl Manifest {
                 if attributes.len() != 1 {
                     return Err(io::ErrorKind::Unsupported.into());
                 }
-                library_name(attributes)
+                library_name(attributes).map(str::to_owned)
             })
             .collect()
     }

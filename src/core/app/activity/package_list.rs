@@ -41,22 +41,15 @@ pub(super) fn check_build(
     if !text.is_empty() && !text.ends_with('\n') {
         return Err(denied("truncated"));
     }
-    let path = format!("/data/user/0/{package}");
-    // The longVersionCode is the admitted row's, never the app's claim alone.
-    let version = version.to_string();
-    let seinfo = format!("default:targetSdkVersion={target_sdk}");
-    let expected = [
-        package,
-        "10009",
-        if debuggable { "1" } else { "0" },
-        path.as_str(),
-        seinfo.as_str(),
-        "none",
-        "0",
-        version.as_str(),
-        "1",
-        "@null",
-    ];
+    // Match the exact decimal spelling of the admitted longVersionCode and SDK.
+    let decimal = |field: &str, expected: i64| {
+        if expected == 0 {
+            return field == "0";
+        }
+        let digits = field.strip_prefix('-').unwrap_or(field);
+        !field.starts_with('+') && !digits.starts_with('0') && field.parse() == Ok(expected)
+    };
+    let debug_flag = if debuggable { "1" } else { "0" };
     let mut seen = HashSet::new();
     let mut found = false;
     for line in text.lines() {
@@ -83,7 +76,29 @@ pub(super) fn check_build(
             return Err(denied("debuggable package"));
         }
         if fields[0] == package {
-            if count != expected.len() || fields != expected {
+            let [
+                _,
+                "10009",
+                debug,
+                path,
+                seinfo,
+                "none",
+                "0",
+                recorded,
+                "1",
+                "@null",
+            ] = fields
+            else {
+                return Err(denied("unexpected app record"));
+            };
+            if count != fields.len()
+                || debug != debug_flag
+                || path.strip_prefix("/data/user/0/") != Some(package)
+                || !seinfo
+                    .strip_prefix("default:targetSdkVersion=")
+                    .is_some_and(|sdk| decimal(sdk, i64::from(target_sdk)))
+                || !decimal(recorded, version)
+            {
                 return Err(denied("unexpected app record"));
             }
             found = true;

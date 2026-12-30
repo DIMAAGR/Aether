@@ -118,7 +118,7 @@ pub(super) fn run(){
         let (_,cost)=measured(||write_filter(&filter,&mut w));
         assert_eq!(w.bytes,expected.bytes);costs.push(cost);
     }
-    assert!(costs[0]==(0,0)&&costs.iter().all(|&(a,r)|a<=1&&r==0),"{costs:?}");
+    assert_eq!(costs,[(0,0);3]);
 }
 """)
 

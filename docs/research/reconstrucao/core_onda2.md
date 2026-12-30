@@ -1,5 +1,23 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Core 116 a 121 e packages list
+
+Fila original core sobre 0ff4ee7a. GitNexus atualizado em 5Q170GBo. O grafo confirma registration no emissor e no leitor, receipt em create e verify, e page_segments em aligned_copy e finalize_compat_4k_protections. Complementar a chamada de receipt em event_source com a fonte.
+
+| Posição | Método | Decisão |
+|---|---|---|
+|116|cold_recovery_needed|framework_status primeiro confirma pacotes e só admite a cópia de restrições na recuperação explicitamente autorizada e com backup isolado. Não antecipar leituras.|
+|117|recovery_launch_state|Ler a réplica de backup autenticada. O leitor regular de estado exige as réplicas completas e não substitui esta seleção.|
+|118|denied|Construir diagnóstico de permissão somente na recusa da lista, incluindo o motivo.|
+|119|check|A verificação da sessão não autoriza registro depurável. O build possui parâmetro explícito em check_build.|
+|120|check_build|Em publicação e conferência da sessão, validar UTF-8, término, campos, unicidade e depuração de todas as linhas. Conferir caminho, SDK e versão apenas na linha admitida, preservando a ordem dos diagnósticos.|
+|121|verify|Percorrer os três diretórios por descritor, rejeitar links adicionais e impor limite também durante a leitura. Não compartilhar o resultado entre sessões.|
+
+- Custo e observabilidade. R241-CI1 passou de 4 para 1 alocação em uma linha e de 11 para 8 em 257 linhas. Xv0f5tgl reproduziu o custo anterior, 8F4r5Faf passou com as comparações por fatias. Zero e extremos de i64 e u16 cobertos. Rejeitar sinal positivo, zeros extras, versão negativa não canônica, overflow, caminhos com sufixo e campos a mais. Sem estimativa de ganho de boot.
+- Arquitetura. Eliminação de três temporários, sem migração adicional, mudança de QGK ou nova instrumentação no runtime. A gramática positiva do registro Android exclui zero e negativos, portanto não serve para o longVersionCode. A lista mantém um único conjunto de nomes durante a varredura.
+- [Android](rodada_android.md). Bibliotecas Java reutilizam a busca de REQUIRED e copiam apenas nomes retidos. O parcel escreve as primeiras categorias via Writer::counted, sem lista temporária. Continua quadrático no pior caso, com possível custo maior quando há repetições no início.
+- Validação. RT43GPyh passou 27 testes antes do recorte final. DnvG9cne passou 32, sendo três da lista, 22 de manifesto, dois de bibliotecas Java e cinco de parcel_info. QaXsozCi apontou a quebra da desestruturação, aplicada em wbbdPtND. 4J0WV2rX passou 25 pilotos. oSDJchEr e 3k8ahBLQ passaram mapa e consumidores. FFGWoj8Y manteve as 16 divergências de BM9ThFIZ. Integração e M00 pendentes.
+
 ## Core 106 a 115 e estado instalado
 
 Base a5babdc4, fila core original em package_cache/records.rs. GitNexus e conferência de fonte identificaram consumidores de installed_state ausentes nas arestas. Frequências por fluxo, sem amostragem.

@@ -1,5 +1,9 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+[Leitura de packages.list](../docs/research/reconstrucao/core_onda2.md#core-116-a-121-e-packages-list) · campos comparados por referência, numeração decimal canônica e casos de erro. Testes das bibliotecas Java e do parcel de resolução.
+
+Plano sobre 0ff4ee7a · Core 116–121. Preservar controle de recuperação e fonte da réplica. No leitor de packages.list medir o custo dos campos esperados, exigir apenas a alocação de HashSet numa linha. Comparar caminhos por fatias e números pela representação decimal canônica, incluindo zero, extremos i64, limites u16, prefixo, sinal, espaços e overflow. Preservar erros e ordem em registros malformados e duplicados.
+
 [Estado instalado](../docs/research/reconstrucao/core_onda2.md#core-106-a-115-e-estado-instalado) · Verificação e leitura de réplicas agora comuns aos três caminhos. Precedência dos erros preservada.
 
 Plano 106–115 sobre a5babdc4 · Centralizar a leitura das duas réplicas de estado e usar só pacote, versão e SDK em installed_state. Não projetar UID ou digest para leitura. Exercitar chamadas extraídas com armazenamento sintético e comparar prioridade de falhas de verificação, pacotes, restrições e SDK. Conservar validação adicional do código em check_pending_state e as transições de escrita.

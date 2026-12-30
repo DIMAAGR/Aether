@@ -1722,3 +1722,4 @@ R241-PAGE1	lib	subsystems::execution::elf::aligned::reconstrucao::page_window_ma
 R241-PAGE2	lib	subsystems::execution::elf::aligned::reconstrucao::rejects_overflow_before_selecting_pages	keystore,telemetry
 R247-CATX7	python	tests.reconstrucao.catalog_calls.CatalogCalls.test_component_buffer	-
 R247-ABI4	python	tests.reconstrucao.outline_abis.OutlineAbis.test_distinct_names	-
+R247-LIBS4	python	tests.reconstrucao.manifest_libraries.ManifestLibraries.test_names_and_flags	-

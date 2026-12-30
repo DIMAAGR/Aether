@@ -46,23 +46,21 @@ impl<'a> Matched<'a> {
 
 /// `IntentFilter.writeToParcel` of a filter without data.
 fn write_filter(filter: &ServiceFilter, writer: &mut Writer) {
-    fn list(values: &[impl AsRef<str>], writer: &mut Writer) {
-        writer.i32(values.len() as i32);
-        for value in values {
-            writer.string(value.as_ref());
-        }
+    writer.i32(filter.actions.len() as i32);
+    for action in &filter.actions {
+        writer.string(action);
     }
-    list(&filter.actions, writer);
     writer.i32(i32::from(!filter.categories.is_empty()));
     if !filter.categories.is_empty() {
         // addCategory keeps only the first occurrence, in declaration order.
-        let mut categories = Vec::with_capacity(filter.categories.len());
-        for category in &filter.categories {
-            if !categories.contains(&category) {
-                categories.push(category);
-            }
-        }
-        list(&categories, writer);
+        let categories = filter
+            .categories
+            .iter()
+            .enumerate()
+            .filter_map(|(i, name)| (!filter.categories[..i].contains(name)).then_some(name));
+        writer.counted(categories, |out, name| {
+            out.string(name);
+        });
     }
     // Schemes, static types, types, groups, specific parts, authorities, paths.
     for _ in 0..7 {
