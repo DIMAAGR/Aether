@@ -51,9 +51,7 @@ impl VisualRequest {
         {
             return Err(DENIED.into());
         }
-        if self.code.data_inodes(volume, &pinned)? != (ce, de) {
-            return Err(DENIED.into());
-        }
+        self.code.require_data_inodes(volume, &pinned, (ce, de))?;
         Ok((ce, de))
     }
 

@@ -1,7 +1,8 @@
 """Exercise the real visual-session protocol with an in-memory peer and synthetic identities."""
+from textwrap import dedent
 import unittest
 
-from .selecao import ROOT, pilot
+from .selecao import ROOT, function, pilot
 
 SOURCE = ROOT / "src/core/app/activity/visual_request/mod.rs"
 DISPATCH = SOURCE.with_name("dispatch.rs")
@@ -16,6 +17,7 @@ struct Counts {
     idle:usize, register:usize, consumed:usize, admitted:usize,
 }
 thread_local! {static C:Cell<Counts>=Cell::default();static REVOKE:Cell<usize>=Cell::default();}
+thread_local! {static CHANGE_ROOTS:Cell<usize>=Cell::default();}
 fn note(f:impl FnOnce(&mut Counts)){let mut c=C.get();f(&mut c);C.set(c)}
 fn reset(){C.set(Counts::default());REVOKE.set(0)}
 struct UnixStream {
@@ -44,7 +46,8 @@ impl App {
 struct Code {app:App,installed:File}
 impl Code {
     fn data_inodes(&self,_:&File,_:&Metadata)->io::Result<(u64,u64)>{
-        note(|c|c.roots+=1);Ok((10,11))
+        note(|c|c.roots+=1);
+        Ok(if C.get().roots==CHANGE_ROOTS.get(){(12,11)}else{(10,11)})
     }
     fn verify_dispatch_target(&self,_:&Path,_:&File,_:&[u8;16])->io::Result<()>{Ok(())}
     fn splits(&self){}
@@ -142,7 +145,12 @@ class VisualDispatch(unittest.TestCase):
         else:
             start = parent.index("    fn selector(")
             module = "impl VisualRequest {\n" + parent[start:parent.index("\n}", start)+2]
-        pilot(FIXTURE + module + PEER + RETIRE + "\nfn main() {\n" + body + "\n}")
+        installed = SOURCE.with_name("code.rs").read_text()
+        methods = installed.split("impl InstalledCode {", 1)[1].split("\n}", 1)[0]
+        check = function(dedent(methods), "require_data_inodes").removeprefix("pub(super) ")
+        check = check.replace("fs::Metadata", "Metadata")
+        fixture = FIXTURE.replace("impl Code {", "impl Code {\n" + check)
+        pilot(fixture + module + PEER + RETIRE + "\nfn main() {\n" + body + "\n}")
         self.assertTrue("mod dispatch;" in parent)
         self.assertEqual(code.count("fn read_dispatch("), 1)
         self.assertEqual(code.count("self.read_dispatch(channel,"), 4)
@@ -150,6 +158,19 @@ class VisualDispatch(unittest.TestCase):
         self.assertTrue("pub(in super::super) fn authorize(" in code)
         self.assertNotIn("fn authorize(", parent)
         self.assertNotIn("pub(crate)", code)
+
+    def test_storage_changes_before_and_after_consumption(self):
+        self.check_protocol(r"""
+        for change in [1,2] {
+            reset();
+            CHANGE_ROOTS.set(change);
+            let mut s=peer(true,false);
+            assert_eq!(run(&mut s,true,false).unwrap_err().kind(),DENIED);
+            assert_eq!(C.get().roots,change);
+            assert_eq!(C.get().consumed,change-1);
+            assert_eq!(C.get().started,0);
+        }
+        """)
 
     def test_receipt_sequence(self):
         self.check_protocol(r"""

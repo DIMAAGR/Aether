@@ -1,9 +1,9 @@
 //! Installed APK proofs shared by direct and managed launches.
 //! Keep the pinned descriptors alive across waits and recheck their names
 //! before handoff. A prior verification cannot authorize a later projection.
+use super::*;
 use crate::core::constants::android::apk::BASE_APK;
 use crate::core::constants::environment as env_keys;
-use super::*;
 
 /// The caller supplies an already bounded APK descriptor and its version.
 /// Keep the post-read version check outside the worker's I/O measurement.
@@ -367,6 +367,20 @@ impl InstalledCode {
         package_data_inodes(volume, self.app.package(), pinned)
     }
 
+    /// Compare fresh CE and DE identities with the pair sealed by this launch.
+    /// Never reuse an earlier observation across a wait or projection.
+    pub(super) fn require_data_inodes(
+        &self,
+        volume: &File,
+        pinned: &fs::Metadata,
+        expected: (u64, u64),
+    ) -> io::Result<()> {
+        if self.data_inodes(volume, pinned)? != expected {
+            return Err(DENIED.into());
+        }
+        Ok(())
+    }
+
     /// The direct worker has no adapter proof. Require the separate
     /// installd witness and recheck both names after waiting for EOF.
     pub(in super::super) fn admit_direct<T>(
@@ -378,25 +392,20 @@ impl InstalledCode {
         witness: install_receipt::Registered,
         prepare: impl FnOnce(&Self) -> io::Result<T>,
     ) -> io::Result<T> {
-        self.verify_dispatch_target(root, volume, owner)?;
-        let (ce, de) = self.direct_roots(volume)?;
-        if [ce, de] != sealed {
-            return Err(DENIED.into());
-        }
+        let [ce, de] = sealed;
+        let check = || {
+            self.verify_dispatch_target(root, volume, owner)?;
+            self.require_data_inodes(volume, &self.version, (ce, de))
+        };
+        check()?;
         crate::platforms::stages::timed_result("open.installd_receipt", 0, || {
             witness.open(volume, self.app, ce, de)
         })?;
-        self.verify_dispatch_target(root, volume, owner)?;
-        if self.direct_roots(volume)? != (ce, de) {
-            return Err(DENIED.into());
-        }
+        check()?;
         // Projection can take time. Reject replacement during preparation
         // and drop the command, including its inherited descriptors.
         let prepared = prepare(&self)?;
-        self.verify_dispatch_target(root, volume, owner)?;
-        if self.direct_roots(volume)? != (ce, de) {
-            return Err(DENIED.into());
-        }
+        check()?;
         Ok(prepared)
     }
 }

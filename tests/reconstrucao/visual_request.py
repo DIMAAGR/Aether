@@ -117,6 +117,12 @@ const ALL:[&str;4]=["split_a.apk","split_b.apk","split_c.apk","base.apk"];
 """
 
 
+def installed_fixture():
+    apk = (ROOT / "src/core/constants/android/apk.rs").read_text()
+    base = next(line for line in apk.splitlines() if "const BASE_APK:" in line)
+    return FIXTURE + "\n" + base + "\n"
+
+
 def run(body):
     parent = (SOURCE / "mod.rs").read_text()
     text = (SOURCE / "code.rs").read_text().replace("pub(in super::super)", "pub(super)")
@@ -125,7 +131,7 @@ def run(body):
     code = parent[parent.index("pub(super) struct InstalledCode"):parent.index("/// A stopped package")]
     start = text.index("impl InstalledCode {")
     acquire = text[start:text.index("    pub(super) fn check_path", start)]
-    pilot(FIXTURE + "mod package_cache {use std::io;" + function(host, "same_version") + "}"
+    pilot(installed_fixture() + "mod package_cache {use std::io;" + function(host, "same_version") + "}"
           + function(text, "installed_directory") + function(text, "installed_file").replace("pub(super) ", "")
           + checks.replace("pub(super) ", "") + code.replace("pub(super) ", "")
           + acquire.replace("pub(super) ", "") + "}" + body)

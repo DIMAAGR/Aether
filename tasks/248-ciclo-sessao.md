@@ -1,5 +1,7 @@
 # AET-248 · Supervisão, eventos e IPC de sessão
 
+30/12/2026 · Plano Core 356–363. Consolidar no InstalledCode a comparação das raízes CE/DE nos caminhos direto e gerenciado, mantendo o metadado da versão recebida por cada um. Revalidar código e raízes antes do comprovante, depois dele e após preparar a projeção. Testar troca das raízes em cada etapa, descarte do preparado, contagens de revalidação e erros de recibo. Preservar a ordem, o dono dos descritores, o canal e as medições de open.installd_receipt. Reversão conjunta em code.rs e dispatch.rs.
+
 30/12 · [R248-LPR1](../docs/research/reconstrucao/core_onda2.md#reserva-e-processo-de-lançamento) seleciona o processo antes da projeção de bibliotecas. A recusa interrompe o lançamento. Sem opção configurável nova.
 
 30/12 · [R248-CAR1](../docs/research/reconstrucao/core_onda2.md#confirmação-do-processo-adicional). O processo só é liberado após confirmação de posse pelo leitor Binder. Medir o intervalo companion.binder sob pressão.

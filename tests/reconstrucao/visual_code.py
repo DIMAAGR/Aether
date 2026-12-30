@@ -3,7 +3,7 @@ from hashlib import sha256
 import unittest
 
 from .selecao import ROOT, function, pilot
-from .visual_request import FIXTURE
+from .visual_request import installed_fixture
 
 OLD = ROOT / "src/core/app/activity/visual_request.rs"
 MODULE = OLD.with_suffix("")
@@ -34,9 +34,13 @@ def run(body):
     definitions += "\n" + block(code, "impl VerifiedPackage {")
     installed = block(code, "impl InstalledCode {")
     definitions += "\n" + installed
-    fixture = FIXTURE.replace("    Ok(bytes==digest.as_bytes())", """
+    fixture = installed_fixture().replace("    Ok(bytes==digest.as_bytes())", """
     if name=="base.apk" && SWAP.take() { replace("base.apk","base")?; }
     Ok(bytes==digest.as_bytes())""")
+    constants = ROOT / "src/core/constants"
+    keys = (constants / "environment/session.rs").read_text().splitlines()
+    fd = next(line for line in keys if "const HOST_INSTALLED_CODE_FD:" in line)
+    fixture += f"\nmod env_keys {{ {fd} }}\n"
     pilot(fixture + "\nmod package_cache {use std::io;" + function(host, "same_version")
           + "}\n" + DOUBLES + definitions + "\n" + body)
 
@@ -47,6 +51,7 @@ thread_local!{
     static SWAP:Cell<bool>=Cell::default();
     static CHECKS:Cell<usize>=Cell::default();
     static ROOTS:Cell<usize>=Cell::default();
+    static CHANGE_ROOTS:Cell<usize>=Cell::default();
     static RELEASES:Cell<usize>=Cell::default();
     static CALLS:Cell<usize>=Cell::default();
 }
@@ -67,7 +72,8 @@ mod app_snapshot {
     pub fn source(_:&File,name:&str)->io::Result<File>{File::at(name,false)}
 }
 fn package_data_inodes(_:&File,_:&str,_:&fs::Metadata)->io::Result<(u64,u64)>{
-    ROOTS.set(ROOTS.get()+1);Ok((7,8))
+    ROOTS.set(ROOTS.get()+1);
+    Ok(if ROOTS.get()==CHANGE_ROOTS.get(){(7,9)}else{(7,8)})
 }
 mod install_receipt {
     use super::*;
@@ -81,7 +87,9 @@ mod install_receipt {
     }
 }
 mod platforms { pub mod stages {
-    pub fn timed<T>(_:&str,run:impl FnOnce()->T)->T{run()}
+    pub fn timed_result<T>(name:&str,index:usize,run:impl FnOnce()->std::io::Result<T>)->std::io::Result<T>{
+        assert_eq!((name,index),("open.installd_receipt",0));run()
+    }
 }}
 struct Prepared;
 impl Drop for Prepared{fn drop(&mut self){RELEASES.set(RELEASES.get()+1);}}
@@ -162,3 +170,28 @@ fn main()->io::Result<()>{
 }
 """)
         self.assertTrue((MODULE / "code.rs").is_file())
+
+    def test_direct_roots_at_every_boundary(self):
+        run(r"""
+fn main()->io::Result<()>{
+    for boundary in 1..=3 {
+        reset();
+        for c in [&CHECKS,&ROOTS,&RELEASES,&CALLS]{c.set(0)}
+        CHANGE_ROOTS.set(boundary);
+        let volume=setup()?;
+        let code=InstalledCode::acquire(&volume,AdmittedApp(true))?;
+        let result=code.admit_direct(Path::new("."),&volume,&[1;16],[7,8],
+            install_receipt::Registered(false),|_| {
+                assert_eq!(boundary,3);
+                Ok(Prepared)
+            });
+        assert!(matches!(result,Err(e) if e.kind()==DENIED));
+        assert_eq!(ROOTS.get(),boundary);
+        assert_eq!(CHECKS.get(),boundary);
+        assert_eq!(CALLS.get(),usize::from(boundary>1));
+        assert_eq!(RELEASES.get(),usize::from(boundary==3));
+        TRACE.with_borrow(|t|assert_eq!(t.live,0));
+    }
+    Ok(())
+}
+""")
