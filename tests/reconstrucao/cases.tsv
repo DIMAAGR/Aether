@@ -919,6 +919,9 @@ R249-SUB3	python	tests.reconstrucao.binder_submission.BinderSubmission.test_refu
 R248-VD1	python	tests.reconstrucao.visual_dispatch.VisualDispatch.test_receipt_sequence	-
 R248-SLOT1	python	tests.reconstrucao.visual_dispatch.VisualDispatch.test_package_generation	-
 R248-VOL1	lib	core::app::activity::volume::tests::settings_probes_never_expose_partial_names	keystore,telemetry
+R247-INPUT1	lib	core::app::apk_input::tests::stream_keeps_the_prefix_exactly_once	keystore,telemetry
+R247-INPUT2	lib	core::app::apk_input::tests::regular_input_keeps_the_selected_file_and_maps_from_zero	keystore,telemetry
+R247-INPUT3	lib	core::app::apk_input::tests::size_limit_includes_the_last_byte	keystore,telemetry
 R248-SLOT2	lib	core::foundation::synchronization::tests::one_binding_and_one_consumer_per_generation	keystore,telemetry
 R248-ROOT1	python	tests.reconstrucao.visual_code.VisualCode.test_direct_roots_at_every_boundary	-
 R248-ROOT2	python	tests.reconstrucao.visual_dispatch.VisualDispatch.test_storage_changes_before_and_after_consumption	-

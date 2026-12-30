@@ -1,5 +1,6 @@
 //! Diagnóstico estático, composto sobre a leitura do APK e os contratos ELF.
 
+use super::apk_input::with_apk_bytes;
 use crate::core::constants::android::apk::ARM64_ABI;
 use std::path::Path;
 
@@ -30,48 +31,6 @@ pub fn check(path: &Path) -> Result<Vec<Check>, ApkError> {
 /// Inventaria um APK regular via mapeamento somente leitura sem copiá-lo para a heap.
 pub fn inspect_file(path: &Path) -> Result<package::Inventory, ApkError> {
     with_apk_bytes(path, package::inspect)
-}
-
-/// Executa `f` sobre os bytes de `path`, mapeando arquivos regulares em modo
-/// somente leitura até [`package::MAX_APK_SIZE`] e confirmando que o tamanho
-/// não mudou durante a leitura.
-pub(crate) fn with_apk_bytes<T>(
-    path: &Path,
-    f: impl FnOnce(&[u8]) -> Result<T, ApkError>,
-) -> Result<T, ApkError> {
-    let read_error = |e: std::io::Error| ApkError::new(package::ErrorKind::Read, e.to_string());
-    let file = std::fs::File::open(path).map_err(read_error)?;
-    let metadata = file.metadata().map_err(read_error)?;
-    if metadata.is_file() {
-        let len = metadata.len();
-        if len > package::MAX_APK_SIZE {
-            return Err(ApkError::new(
-                package::ErrorKind::Read,
-                format!("arquivo maior que {} bytes", package::MAX_APK_SIZE),
-            ));
-        }
-        if len == 0 {
-            f(&[])
-        } else {
-            let len_usize = usize::try_from(len).map_err(|_| {
-                ApkError::new(package::ErrorKind::Read, "tamanho de APK fora do intervalo")
-            })?;
-            let map = memory::file::ReadOnlyMap::new(file, len_usize).map_err(read_error)?;
-            let result = f(&map)?;
-            let after = map.metadata().map_err(read_error)?;
-            if after.len() != len {
-                return Err(ApkError::new(
-                    package::ErrorKind::Read,
-                    "arquivo alterado durante a inspeção",
-                ));
-            }
-            Ok(result)
-        }
-    } else {
-        drop(file);
-        let bytes = package::read_file(path)?;
-        f(&bytes)
-    }
 }
 
 pub(crate) fn check_bytes(bytes: &[u8]) -> Result<(package::Inventory, Vec<Check>), ApkError> {

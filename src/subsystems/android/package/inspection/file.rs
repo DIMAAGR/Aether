@@ -1,7 +1,5 @@
 //! Bounded reads for package selection and inspection. Preview peeks at
 //! one entry on a descriptor. Full admission still needs ZipArchive::parse.
-#[cfg(feature = "keystore")]
-use crate::core::constants::android::apk::RESOURCES_ENTRY;
 use super::super::{ApkError, ErrorKind, Inventory, MAX_APK_SIZE, MAX_TOTAL_EXTRACTED};
 #[cfg(feature = "keystore")]
 use super::super::{MAX_ENTRY_SIZE, MAX_MANIFEST_SIZE, Manifest, manifest};
@@ -11,6 +9,8 @@ use super::{
     Budget,
     inventory::{inspect, read_manifest},
 };
+#[cfg(feature = "keystore")]
+use crate::core::constants::android::apk::RESOURCES_ENTRY;
 use crate::shared::codecs::zip::ZipArchive;
 use std::{fs::File, io::Read, path::Path};
 
@@ -21,19 +21,27 @@ pub fn inspect_file(path: &Path) -> Result<Inventory, ApkError> {
 
 /// Lê um APK inteiro, até [`MAX_APK_SIZE`] bytes.
 pub fn read_file(path: &Path) -> Result<Vec<u8>, ApkError> {
-    let read_error = |e: std::io::Error| ApkError::new(ErrorKind::Read, e.to_string());
-    let file = File::open(path).map_err(read_error)?;
+    read_stream(File::open(path).map_err(ApkError::read)?)
+}
+
+pub(crate) fn read_stream(input: impl Read) -> Result<Vec<u8>, ApkError> {
     let mut bytes = Vec::new();
-    file.take(MAX_APK_SIZE + 1)
+    input
+        .take(MAX_APK_SIZE + 1)
         .read_to_end(&mut bytes)
-        .map_err(read_error)?;
-    if bytes.len() as u64 > MAX_APK_SIZE {
+        .map_err(ApkError::read)?;
+    check_apk_size(bytes.len() as u64)?;
+    Ok(bytes)
+}
+
+pub(crate) fn check_apk_size(len: u64) -> Result<(), ApkError> {
+    if len > MAX_APK_SIZE {
         return Err(ApkError::new(
             ErrorKind::Read,
             format!("arquivo maior que {MAX_APK_SIZE} bytes"),
         ));
     }
-    Ok(bytes)
+    Ok(())
 }
 
 /// The caller selects the platform grammar only for framework-res. A valid

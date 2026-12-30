@@ -4,6 +4,7 @@
 pub mod activity;
 #[cfg(feature = "keystore")]
 pub mod admission_check;
+mod apk_input;
 pub mod display;
 pub mod doctor;
 pub mod graphics;

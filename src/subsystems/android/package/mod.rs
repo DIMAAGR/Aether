@@ -22,9 +22,11 @@ mod resource_table;
 pub mod signature;
 mod theme;
 pub(crate) use inspection::DigestCheckedApk;
-pub(crate) use inspection::inspect_with_arm64_native_compat_and_digest;
 #[cfg(feature = "keystore")]
 pub(crate) use inspection::{built_for_4k, loadable_library};
+pub(crate) use inspection::{
+    check_apk_size, inspect_with_arm64_native_compat_and_digest, read_stream,
+};
 pub use inspection::{
     extract_native_library, inspect, inspect_file, native_code_images, read_file,
 };

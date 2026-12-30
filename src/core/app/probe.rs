@@ -57,20 +57,28 @@ impl std::error::Error for ProbeError {}
 /// biblioteca ELF ou um APK com [`PROBE_LIBRARY`].
 pub fn probe(path: &Path, out: &mut impl Write) -> Result<i64, ProbeError> {
     let mut magic = [0u8; 4];
-    let read = File::open(path)
-        .and_then(|f| f.take(4).read(&mut magic))
-        .map_err(ProbeError::Read)?;
-    match &magic[..read] {
-        m if m == ELF_MAGIC => runner::call(path, PROBE_SYMBOL, Invocation::Int32NoArgs, out)
-            .map_err(ProbeError::Runner),
-        m if m == ZIP_MAGIC => probe_apk(path, out),
+    let mut file = File::open(path).map_err(ProbeError::Read)?;
+    if let Err(error) = file.read_exact(&mut magic) {
+        return Err(if error.kind() == io::ErrorKind::UnexpectedEof {
+            ProbeError::UnknownFormat
+        } else {
+            ProbeError::Read(error)
+        });
+    }
+    match &magic {
+        m if m == ELF_MAGIC => {
+            drop(file);
+            runner::call(path, PROBE_SYMBOL, Invocation::Int32NoArgs, out)
+                .map_err(ProbeError::Runner)
+        }
+        m if m == ZIP_MAGIC => probe_apk(path, file, out),
         _ => Err(ProbeError::UnknownFormat),
     }
 }
 
-fn probe_apk(path: &Path, out: &mut impl Write) -> Result<i64, ProbeError> {
+fn probe_apk(path: &Path, file: File, out: &mut impl Write) -> Result<i64, ProbeError> {
     // Each line before the step that follows it: a refusal says how far it got.
-    let library = super::doctor::with_apk_bytes(path, |bytes| {
+    let library = super::apk_input::with_open_apk(file, ZIP_MAGIC, |bytes| {
         writeln!(out, "APK: {} ({} bytes)", path.display(), bytes.len()).ok();
         let inventory = package::inspect(bytes)?;
         writeln!(out, "sha256 do APK: {}", inventory.sha256).ok();

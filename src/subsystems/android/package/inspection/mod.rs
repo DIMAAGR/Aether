@@ -8,6 +8,7 @@ use super::{ApkError, ErrorKind, MAX_TOTAL_EXTRACTED};
 use crate::shared::codecs::zip::{Entry, ZipArchive};
 
 pub(super) use file::manifest_xml;
+pub(crate) use file::{check_apk_size, read_stream};
 pub use file::{inspect_file, read_file};
 #[cfg(feature = "keystore")]
 pub(crate) use file::{

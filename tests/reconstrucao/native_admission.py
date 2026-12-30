@@ -79,7 +79,8 @@ def exercise(case):
             (path / (name + ".hash")).write_text(sha256(data).hexdigest())
         (path / "digest.rs").write_text(digest.replace(
             anchor, anchor + "\ncrate::HASHES.lock().unwrap().push(bytes.len());"))
-        types = parent[parent.index("const MIB:"):parent.index("#[cfg(test)]\nmod tests")]
+        start = parent.index("pub use crate::core::constants::android::apk::{")
+        types = parent[start:parent.index("};", start) + 2]
         types += "\nmod inventory {\n" + function(
             (PACKAGE / "inventory.rs").read_text(), "native_abi") + "\n}"
         stages = linux[linux.index("pub fn admit_package_code("):linux.index("/// What may run of")]
@@ -99,7 +100,7 @@ use std::{sync::Mutex, fs::File, io::ErrorKind::*};
 static HASHES: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 static STAGES: Mutex<Vec<&str>> = Mutex::new(Vec::new());
 static PUBLISHED: Mutex<Vec<Vec<platforms::thread_pointer::CodeImage>>> = Mutex::new(Vec::new());
-mod core {pub mod constants {#[path="@SRC/core/constants/units.rs"] pub mod units;}}
+mod core {#[path="@SRC/core/constants/mod.rs"] pub mod constants;}
 mod shared {
     #[path="@SRC/shared/protection_display.rs"] pub mod protection_display;
     pub mod algorithms {

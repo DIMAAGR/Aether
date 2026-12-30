@@ -31,6 +31,10 @@ pub struct ApkError {
 }
 
 impl ApkError {
+    pub(crate) fn read(error: std::io::Error) -> Self {
+        Self::new(ErrorKind::Read, error.to_string())
+    }
+
     pub(crate) fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
         Self {
             kind,

@@ -1,5 +1,7 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+30/12/2026 · Plano Core 372–386. Consolidar leitura de APK de diagnóstico e Native Probe no Core app. Passar o descritor já aberto e o prefixo lido. Preservar mapeamento desde zero, limite global e conferência posterior do tamanho. Para fluxos não regulares, usar a leitura limitada do pacote sem segunda abertura. Testar arquivo renomeado, prefixo de fluxo e arquivo vazio. Manter chamada ELF e interpretação do conteúdo nos donos atuais. Não alterar admissão nem publicação do pacote.
+
 30/12/2026 · [Partes e atualização](../docs/research/reconstrucao/core_onda2.md#partes-do-apk-e-recuperação-de-código). Pilotos 26/26, visual 40 aprovados e um ignorado, diretórios 3/3. Nenhum ganho de latência inferido.
 
 30/12/2026 · Plano 352–355. Em leave_only, usar entries_matching ao selecionar diretórios de código de primeiro nível. Manter todos os nomes internos para não remover pastas mistas e preservar a revalidação de identidade antes da limpeza. Piloto com 64 diretórios estranhos e um arquivo com prefixo de diretório. Exigir zero cópias desses nomes e preservar os casos de troca de diretório e arquivo corrente.
