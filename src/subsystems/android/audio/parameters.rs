@@ -1,5 +1,8 @@
 //! The device-free branch of AudioFlinger::setParameters, Android 15 r1.
 //! This endpoint has no HAL grants. No setting can reach a host device.
+
+use crate::core::constants::android::binder::INVALID_OPERATION;
+
 use super::{Call, Reader, note, system_server};
 
 pub(super) const NODE: u64 = 2;
@@ -12,7 +15,6 @@ pub(super) const GET_MIC_MUTE: u32 = 19;
 pub(super) const SET_PARAMETERS: u32 = 21;
 const PERMISSION_DENIED: i32 = -1;
 const BAD_VALUE: i32 = -22;
-const INVALID_OPERATION: i32 = -38;
 const NO_INIT: i32 = -19;
 
 // AudioFlingerServerAdapter uses Status::fromStatusT. Errors are sent as

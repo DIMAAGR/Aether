@@ -47,6 +47,13 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
+
+use crate::core::constants::android::binder::{INTERFACE, PING, UNKNOWN_TRANSACTION};
+use crate::core::constants::android::parcel::{
+    EX_BAD_PARCELABLE, EX_ILLEGAL_ARGUMENT, EX_ILLEGAL_STATE, EX_NULL_POINTER, EX_SECURITY,
+    EX_UNSUPPORTED_OPERATION,
+};
+
 mod absent;
 pub mod accounts;
 mod alarm;
@@ -212,16 +219,6 @@ const ERROR_NO_IME: i32 = 6;
 const START_INPUT_TAIL: usize = 4 + 4 + 4 + 4 + 28 + 4;
 /// Input method clients kept at once: one per process and display.
 const MAX_CLIENTS: usize = 16;
-
-const PING: u32 = 0x5f50_4e47;
-const INTERFACE: u32 = 0x5f4e_5446;
-const UNKNOWN_TRANSACTION: i32 = -74;
-const EX_SECURITY: i32 = -1;
-const EX_BAD_PARCELABLE: i32 = -2;
-const EX_ILLEGAL_ARGUMENT: i32 = -3;
-const EX_NULL_POINTER: i32 = -4;
-const EX_ILLEGAL_STATE: i32 = -5;
-const EX_UNSUPPORTED_OPERATION: i32 = -7;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Client {

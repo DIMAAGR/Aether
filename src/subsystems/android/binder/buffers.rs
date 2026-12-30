@@ -5,7 +5,8 @@ use crate::subsystems::guest_abi::PAGE_SIZE;
 use std::{collections::BTreeMap, fs::File, io, os::unix::fs::FileExt, sync::Arc};
 
 pub(super) const BROKER_SLOTS: usize = 32;
-pub(super) const RECEIVER_BYTES: usize = 1024 * 1024 - 2 * PAGE_SIZE;
+pub(super) const RECEIVER_BYTES: usize =
+    crate::core::constants::units::MIB as usize - 2 * PAGE_SIZE;
 const RECEIVER_PAGES: usize = RECEIVER_BYTES / PAGE_SIZE;
 
 pub(crate) struct Receiver {

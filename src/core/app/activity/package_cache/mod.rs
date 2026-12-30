@@ -1,6 +1,8 @@
 //! Reuse the parser cache only for the pinned system packages on this product.
 //! Run after the Core locks the volume, before installd or SystemServer opens it.
 
+use crate::core::constants::units::MIB;
+
 mod code;
 mod product;
 mod records;
@@ -31,7 +33,8 @@ pub(super) const PRODUCT: &str = "5f2e4511fb96a7293c3745e8af633388fa78a381e6a4b6
 const VERSION: &[u8] = b"63ba151acd04f3de1b4002feb8c2ef0bbbcbf66f";
 pub(super) const PINS: &str = include_str!("../package_cache.lock");
 const INVALID: io::ErrorKind = io::ErrorKind::InvalidData;
-const LIMIT: u64 = 1024 * 1024;
+
+const LIMIT: u64 = MIB;
 
 pub(super) fn directory(path: &Path) -> io::Result<File> {
     File::options()

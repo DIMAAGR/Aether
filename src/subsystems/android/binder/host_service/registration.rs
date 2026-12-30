@@ -87,7 +87,7 @@ impl HostService {
         }
         let mut reader = Reader::new(&reply.bytes);
         // EX_ILLEGAL_STATE: the target cannot do it now, but the caller may.
-        const EX_ILLEGAL_STATE: i32 = -5;
+        use crate::core::constants::android::parcel::EX_ILLEGAL_STATE;
         match reader.i32()? {
             0 if reader.is_empty() => Ok(()),
             0 => Err(ErrorKind::InvalidData.into()),

@@ -1,12 +1,16 @@
 //! The files that the user keeps open to one application. The record lives
 //! outside Android's data tree and holds paths of the host, which the app
 //! never sees.
+
+use crate::core::constants::units::KIB;
+
 use super::{AdmittedApp, private_files, volume};
 use crate::android::activity::authority::Documents;
 use std::{io, path::Path};
 
 const RECORD: &[u8] = b"quickcore-documents";
-const MAX_RECORD: usize = 256 * 1024;
+
+const MAX_RECORD: usize = 256 * KIB as usize;
 
 pub(super) fn prepare(
     lease: &volume::Lease,

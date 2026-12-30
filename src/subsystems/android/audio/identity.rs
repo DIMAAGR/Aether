@@ -1,6 +1,8 @@
 //! Logical player and session identities of the device-free AudioFlinger.
 //! Android 15 r1 allocates these independently of tracks and hardware ports.
 
+use crate::core::constants::android::binder::INVALID_OPERATION;
+
 use super::{Call, Clients, Reader, Writer, app, note, parameters, system_server};
 use std::{collections::BTreeMap, collections::btree_map::Entry, num::NonZeroU32};
 
@@ -9,7 +11,6 @@ pub(super) const ACQUIRE: u32 = 36;
 pub(super) const RELEASE: u32 = 37;
 const PERMISSION_DENIED: i32 = -1;
 const BAD_VALUE: i32 = -22;
-const INVALID_OPERATION: i32 = -38;
 const ID_STRIDE: u32 = 8;
 const RESERVED_BASE: u32 = !(ID_STRIDE - 1);
 

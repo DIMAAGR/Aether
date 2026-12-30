@@ -50,7 +50,7 @@ impl SessionAreas {
         let mut file = open(&root, "property_info", false)?;
         let mut bytes = Vec::new();
         Read::by_ref(&mut file)
-            .take(4 * 1024 * 1024)
+            .take(super::PROPERTY_INFO_LIMIT)
             .read_to_end(&mut bytes)?;
         Ok(Self {
             info: PropertyInfo::new(bytes)?,

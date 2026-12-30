@@ -204,7 +204,7 @@ impl PackageAuthority {
         // to compare. Without a name, it is one more category that the filter
         // must have.
         const DEFAULT_ONLY: i64 = 0x1_0000;
-        const DEFAULT: &str = "android.intent.category.DEFAULT";
+        use crate::core::constants::android::intent::CATEGORY_DEFAULT as DEFAULT;
         if flags & DEFAULT_ONLY != 0 && !intent.categories.iter().any(|c| c == DEFAULT) {
             intent.categories.push(DEFAULT.into());
         }

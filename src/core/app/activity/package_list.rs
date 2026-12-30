@@ -2,10 +2,13 @@
 //! packages.list on every boot inside the private session snapshot. The Core
 //! checks it after reaping the adapter and before the logs are retired. The
 //! adapter keeps its broader check, including system packages, as an oracle.
+
+use crate::core::constants::units::MIB;
+
 use super::*;
 use std::collections::HashSet;
 
-const LIMIT: usize = 1 << 20;
+const LIMIT: usize = MIB as usize;
 
 fn denied(reason: &str) -> io::Error {
     io::Error::new(

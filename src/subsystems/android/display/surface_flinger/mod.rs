@@ -1,4 +1,12 @@
 //! Session-owned control plane for Android 15 r1's native compositor clients.
+
+use crate::core::constants::android::binder::{INTERFACE, PING};
+use crate::core::constants::android::identity::FIRST_APPLICATION_UID;
+use crate::core::constants::android::parcel::{
+    EX_BAD_PARCELABLE, EX_ILLEGAL_ARGUMENT, EX_ILLEGAL_STATE, EX_SECURITY, EX_SERVICE_SPECIFIC,
+    EX_UNSUPPORTED_OPERATION,
+};
+
 mod dispatch;
 mod endpoint;
 mod query;
@@ -64,23 +72,14 @@ const ADD_LISTENER: u32 = 65;
 const REMOVE_LISTENER: u32 = 66;
 const ACK_UPDATE: u32 = 1;
 const WINDOW_INFOS_CHANGED: u32 = 1;
-const PING: u32 = 0x5f50_4e47;
-const INTERFACE: u32 = 0x5f4e_5446;
 const ROOT: u64 = 1;
 const UPDATE_PUBLISHER: u64 = 2;
 const LEGACY_ROOT: u64 = 3;
 pub(super) const DISPLAY_TOKEN: u64 = LEGACY_ROOT + 1;
 const MAX_LISTENERS: usize = 32;
-const FIRST_APPLICATION_UID: u32 = 10000;
 const PRODUCER_DEATH: u64 = 2 << 32;
 const TUNNEL_DEATH: u64 = 1 << 32;
 
-const EX_SECURITY: i32 = -1;
-const EX_BAD_PARCELABLE: i32 = -2;
-const EX_ILLEGAL_ARGUMENT: i32 = -3;
-const EX_ILLEGAL_STATE: i32 = -5;
-const EX_UNSUPPORTED_OPERATION: i32 = -7;
-const EX_SERVICE_SPECIFIC: i32 = -8;
 const NAME_NOT_FOUND: i32 = -2;
 
 enum WindowSlot<'a> {

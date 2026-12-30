@@ -204,7 +204,7 @@ fn rounded(size: u64) -> u64 {
 
 /// Above 512 GB r1 rounds only what is at most 3 GB short.
 fn total(size: u64) -> u64 {
-    const GB: u64 = 1_000_000_000;
+    use crate::core::constants::units::GB;
     let round = rounded(size);
     if round <= 512 * GB || round - size <= 3 * GB {
         round

@@ -4,6 +4,9 @@
 //! The installation scan needs complete APKs, while library discovery needs
 //! manifests alone. Keep their pin traversal and file checks together without
 //! sharing an open session directory or mutable permission state.
+
+use crate::core::constants::units::MIB;
+
 use super::*;
 use app_snapshot::{relative, source};
 use std::collections::BTreeSet;
@@ -210,7 +213,7 @@ fn visit_pinned_files(
     Ok(())
 }
 
-const MAX: u64 = 64 * 1024 * 1024;
+const MAX: u64 = 64 * MIB;
 
 pub(super) fn verify(file: &File, digest: &str) -> io::Result<()> {
     if !sha256_matches(file, 0..=MAX, digest)? {

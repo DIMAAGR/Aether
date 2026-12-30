@@ -7,6 +7,12 @@
 compile_error!("o primeiro marco do Aether suporta apenas macOS ARM64");
 
 mod core;
+
+/// Unidade binária compartilhada com a CLI.
+pub mod units {
+    pub use crate::core::constants::units::MIB;
+}
+
 mod platforms;
 mod shared;
 mod subsystems;

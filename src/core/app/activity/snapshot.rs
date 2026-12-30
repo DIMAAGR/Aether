@@ -1,9 +1,12 @@
 //! Per-worker property snapshots. Only the two readiness areas are copied
 //! from the running session into the independent shell projection.
+
+use crate::core::constants::units::KIB;
+
 use super::*;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
-const SIZE: u64 = 128 * 1024;
+const SIZE: u64 = 128 * KIB;
 const READY: &[u8] = b"u:object_r:servicemanager_prop:s0";
 const SERIAL: &[u8] = b"properties_serial";
 

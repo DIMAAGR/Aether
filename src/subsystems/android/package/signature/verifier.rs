@@ -1,5 +1,8 @@
 //! Own the verifier invocation, its scratch directory and protocol. Cache
 //! reads are optional and never grant a capability to the caller.
+
+use crate::core::constants::units::MIB;
+
 use super::*;
 
 impl VerifiedSignature {
@@ -40,7 +43,7 @@ impl Drop for VerifierDirectory {
 }
 
 fn verifier() -> io::Result<(VerifierDirectory, Command)> {
-    const MAX_JAR: u64 = 32 << 20;
+    const MAX_JAR: u64 = 32 * MIB;
     #[cfg(feature = "bundled-runtime")]
     let jar = crate::platforms::runtime::root().join("host/apksigner.jar");
     #[cfg(not(feature = "bundled-runtime"))]

@@ -16,7 +16,7 @@ const FOR_WRITE: i32 = 1 << 8;
 const EVERY_VOLUME: i32 = FOR_WRITE | 1 << 9 | 1 << 10 | 1 << 11 | 1 << 12;
 // EXTERNAL_STORAGE from the hosted init environment, not a Darwin path.
 const LEGACY_ROOT: &str = "/sdcard";
-const EMULATED: &str = "/storage/emulated/0";
+use crate::core::constants::android::storage::EMULATED_ROOT as EMULATED;
 
 pub(super) fn answers(code: u32) -> bool {
     matches!(

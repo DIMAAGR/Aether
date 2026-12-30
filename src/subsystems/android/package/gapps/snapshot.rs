@@ -1,11 +1,14 @@
 //! Project verified components into the inventory or the caller's sink.
 //! Copied bytes stay provisional until the whole traversal succeeds.
+
+use crate::core::constants::units::GIB;
+
 use super::{Component, Distribution, ErrorKind, GappsError, Inventory, Item, inventory};
 use crate::shared::algorithms::digest::digest_hex;
 use sha2::{Digest, Sha256};
 use std::{io, os::unix::fs::FileExt};
 
-const MAX_TOTAL: u64 = 16 << 30;
+const MAX_TOTAL: u64 = 16 * GIB;
 
 impl Distribution {
     /// The files of one component. Decompresses it, and it alone.

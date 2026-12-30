@@ -18,7 +18,7 @@ impl PropertyReader {
     pub(crate) fn open(root: PathBuf) -> io::Result<Self> {
         let mut bytes = Vec::new();
         super::service::open(&root, "property_info", false)?
-            .take(4 * 1024 * 1024)
+            .take(super::PROPERTY_INFO_LIMIT)
             .read_to_end(&mut bytes)?;
         Ok(Self {
             root,

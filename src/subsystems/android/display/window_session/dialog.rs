@@ -1,5 +1,8 @@
 //! r1 WindowLayout and Gravity for a dialog or attached dropdown within
 //! the full display. This calculation alone does not admit a second window.
+
+use crate::core::constants::android::window::{FLAG_NOT_FOCUSABLE, FLAG_SCALED};
+
 use super::super::window_parcels::scaled;
 use super::{DisplayConfiguration, LayoutParams, Rect, scene};
 
@@ -10,7 +13,6 @@ const TYPE_APPLICATION_SUB_PANEL: i32 = 1002;
 pub(super) const TYPE_APPLICATION_ATTACHED_DIALOG: i32 = 1003;
 const TYPE_APPLICATION_PANEL: i32 = 1000;
 const TYPE_APPLICATION_ABOVE_SUB_PANEL: i32 = 1005;
-const FLAG_NOT_FOCUSABLE: i32 = 0x8;
 /// FLAG_NOT_FOCUSABLE and FLAG_NOT_TOUCHABLE.
 pub(super) const INERT: i32 = FLAG_NOT_FOCUSABLE | 0x10;
 const TRANSPARENT: i32 = -2;
@@ -24,7 +26,6 @@ const FLAG_DIM_BEHIND: i32 = 2;
 const FLAG_LAYOUT_IN_SCREEN: i32 = 0x100;
 pub(super) const FLAG_LAYOUT_NO_LIMITS: i32 = 0x200;
 const FLAG_FULLSCREEN: i32 = 0x400;
-const FLAG_SCALED: i32 = 0x4000;
 const FLAG_LAYOUT_INSET_DECOR: i32 = 0x0001_0000;
 const MATCH_PARENT: i32 = -1;
 const WRAP_CONTENT: i32 = -2;

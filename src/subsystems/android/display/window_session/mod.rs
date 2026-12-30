@@ -31,6 +31,12 @@
 //! `ADD_DUPLICATE_ADD`…) are refused with an exception here: no observed
 //! case needs the result code, and its out parameters have no reference
 //! capture.
+
+use crate::core::constants::android::identity::PER_USER_RANGE;
+use crate::core::constants::android::parcel::{
+    EX_BAD_PARCELABLE, EX_ILLEGAL_ARGUMENT, EX_ILLEGAL_STATE, EX_SECURITY, EX_UNSUPPORTED_OPERATION,
+};
+
 mod creation;
 mod dialog;
 mod drawing;
@@ -91,15 +97,8 @@ const VISIBLE: i32 = 0;
 // r1 `PixelFormat.TRANSLUCENT`: what `WindowStateAnimator` asks for a
 // hardware accelerated window.
 const TRANSLUCENT: i32 = -3;
-const PER_USER_RANGE: u32 = 100_000;
 /// Global session budget for foreground, retained bases and dialogs.
 pub(crate) const MAX_WINDOWS: usize = 8;
-
-const EX_SECURITY: i32 = -1;
-const EX_BAD_PARCELABLE: i32 = -2;
-const EX_ILLEGAL_ARGUMENT: i32 = -3;
-const EX_ILLEGAL_STATE: i32 = -5;
-const EX_UNSUPPORTED_OPERATION: i32 = -7;
 
 /// A process the composition started, with what its windows need: the
 /// activity token as seen by this endpoint, the compat factor of

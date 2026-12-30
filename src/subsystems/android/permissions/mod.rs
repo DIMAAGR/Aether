@@ -17,7 +17,10 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
+
+use crate::core::constants::android::identity::{PER_USER_RANGE, PLATFORM_PACKAGE, SYSTEM_UID};
 use std::sync::Arc;
+
 use crate::subsystems::android::admission::package_name;
 use crate::subsystems::android::package::{
     Manifest, app_info,
@@ -37,10 +40,7 @@ pub(crate) mod requests;
 
 pub(crate) const PERMISSION_GRANTED: i32 = 0;
 pub(crate) const PERMISSION_DENIED: i32 = -1;
-const PLATFORM_PACKAGE: &str = "android";
-const PER_USER_RANGE: u32 = 100_000;
 const ROOT_UID: u32 = 0;
-const SYSTEM_UID: u32 = 1000;
 /// `Build.VERSION_CODES.M`, where runtime permissions start.
 const M: i32 = 23;
 // PackageInfo.REQUESTED_PERMISSION_*

@@ -95,7 +95,7 @@ impl Intent {
         {
             return None;
         }
-        const APK_MIME: &str = "application/vnd.android.package-archive";
+        use crate::core::constants::android::intent::APK_MIME;
         let mime_ok = match self.action.as_deref() {
             Some("android.intent.action.VIEW") => resolved_mime == Some(APK_MIME),
             Some("android.intent.action.INSTALL_PACKAGE") => {

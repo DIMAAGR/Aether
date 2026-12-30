@@ -1,12 +1,16 @@
 //! The components that an application turned on or off for itself. The record
 //! lives outside Android's data tree and belongs to the package, also after
 //! an update.
+
+use crate::core::constants::units::KIB;
+
 use super::{AdmittedApp, private_files, volume};
 use crate::android::package::authority::SaveComponents;
 use std::{io, path::Path};
 
 const RECORD: &[u8] = b"quickcore-components";
-const MAX_RECORD: usize = 80 * 1024;
+
+const MAX_RECORD: usize = 80 * KIB as usize;
 
 /// What was kept, and how to keep a new record.
 pub(super) fn prepare(

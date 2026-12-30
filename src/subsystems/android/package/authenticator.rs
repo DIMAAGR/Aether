@@ -2,6 +2,9 @@
 //! `AccountAuthenticatorCache.parseServiceAttributes` of Android 15 r1 reads
 //! them: a service that answers the action, and the XML that its metadata of
 //! the same name points to.
+
+use crate::core::constants::units::KIB;
+
 use super::{
     DEVICE_SDK, Manifest, app_info,
     axml::{self, Event, Value},
@@ -13,7 +16,8 @@ use std::io::{self, ErrorKind::InvalidData};
 
 pub(crate) const ACTION: &str = "android.accounts.AccountAuthenticator";
 const ROOT: &str = "account-authenticator";
-const MAX_XML: u64 = 64 * 1024;
+
+const MAX_XML: u64 = 64 * KIB;
 
 const fn attr(name: &'static str, id: u32) -> AndroidAttr {
     AndroidAttr { name, id }
@@ -104,7 +108,7 @@ fn parse(events: &[Event], table: &[u8]) -> io::Result<Option<Authenticator>> {
 /// A string with one value for every configuration. The type of an account
 /// is not a text to translate.
 fn text(table: &[u8], id: u32) -> io::Result<String> {
-    const TYPE_STRING: u8 = 3;
+    use crate::core::constants::android::resources::TYPE_STRING;
     let mut found = None;
     let strings = resource_table::lookup(table, id, |config, kind, value| {
         if kind != TYPE_STRING

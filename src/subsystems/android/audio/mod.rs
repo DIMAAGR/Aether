@@ -1,5 +1,10 @@
 //! Android 15 r1 IAudioPolicyService control plane, scoped to one Binder domain.
 //! No hardware, stream or capture authority. See frameworks/av/services/audiopolicy.
+
+use crate::core::constants::android::parcel::{
+    EX_BAD_PARCELABLE, EX_ILLEGAL_ARGUMENT, EX_ILLEGAL_STATE, EX_SECURITY, EX_UNSUPPORTED_OPERATION,
+};
+
 mod dose;
 mod identity;
 mod parameters;
@@ -10,12 +15,12 @@ mod strategies;
 mod attributes;
 mod events;
 mod protocol;
+use protocol::{app, system_server};
 mod volume;
 
 use attributes::{playback_stream, query, write_strategies, write_volume_groups};
 #[cfg(test)]
 use events::{notice, remove_clients_by_handle};
-use protocol::{app, system_server};
 #[cfg(test)]
 use protocol::request;
 use volume::{init_volume, set_index, stream_db, stream_group};
@@ -49,11 +54,6 @@ const SET_RTT: u32 = 84;
 const SET_MONO: u32 = 66;
 const GET_MONO: u32 = 67;
 const CALL_SCREEN_QUERY: u32 = 85;
-const EX_SECURITY: i32 = -1;
-const EX_BAD_PARCELABLE: i32 = -2;
-const EX_ILLEGAL_ARGUMENT: i32 = -3;
-const EX_ILLEGAL_STATE: i32 = -5;
-const EX_UNSUPPORTED_OPERATION: i32 = -7;
 
 struct Strategy {
     id: i32,

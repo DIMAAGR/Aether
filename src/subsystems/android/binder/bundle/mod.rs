@@ -10,12 +10,18 @@
     )
 )]
 
+use crate::core::constants::android::parcel::{
+    VAL_BOOLEAN, VAL_BUNDLE, VAL_BYTEARRAY, VAL_CHARSEQUENCE, VAL_FLOAT, VAL_INTARRAY, VAL_INTEGER,
+    VAL_LIST, VAL_LONG, VAL_MAP, VAL_NULL, VAL_OBJECTARRAY, VAL_PARCELABLEARRAY, VAL_SERIALIZABLE,
+    VAL_SPARSEARRAY, VAL_STRING, VAL_STRINGARRAY,
+};
+use validation::{invalid, parcelables, validate_body};
+
 mod images;
 mod objects;
 mod validation;
 
 pub(crate) use images::without_pictures;
-use validation::{invalid, parcelables, validate_body};
 pub(crate) use validation::{envelope, java_hash, legible, read, string16, text, write};
 
 use super::{
@@ -30,28 +36,10 @@ use std::{
 
 /// `BaseBundle.BUNDLE_MAGIC`, "BNDL".
 const MAGIC: i32 = 0x4C44_4E42;
-const VAL_NULL: i32 = -1;
-const VAL_STRING: i32 = 0;
-const VAL_MAP: i32 = 2;
-const VAL_INTEGER: i32 = 1;
-pub(crate) const VAL_PARCELABLE: i32 = 4;
-const VAL_LONG: i32 = 6;
-const VAL_FLOAT: i32 = 7;
-const VAL_BOOLEAN: i32 = 9;
-const VAL_CHARSEQUENCE: i32 = 10;
+pub(crate) use crate::core::constants::android::parcel::VAL_PARCELABLE;
 pub(crate) const MAX_ENTRIES: i32 = 512;
 /// The arguments one SQLite statement of the app may bind.
 const MAX_STRINGS: i32 = 999;
-
-const VAL_LIST: i32 = 11;
-const VAL_STRINGARRAY: i32 = 14;
-const VAL_INTARRAY: i32 = 18;
-const VAL_BUNDLE: i32 = 3;
-const VAL_BYTEARRAY: i32 = 13;
-const VAL_SPARSEARRAY: i32 = 12;
-const VAL_PARCELABLEARRAY: i32 = 16;
-const VAL_OBJECTARRAY: i32 = 17;
-const VAL_SERIALIZABLE: i32 = 21;
 
 /// A value read from a bundle.
 #[derive(Debug, PartialEq)]

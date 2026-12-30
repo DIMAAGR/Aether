@@ -1,6 +1,8 @@
 //! Checkout-only Android 15 signature verification through the pinned apksig.
 //! Its results authenticate bytes for diagnostics and carry no runtime grant.
 
+use crate::core::constants::units::KIB;
+
 mod cache;
 mod signers;
 mod verifier;
@@ -30,7 +32,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 
 const APKSIG: &str = "71e18adf733f5e112d1f062dbe6b0c2eb439a4d7c773d083c42a703c66f56df1";
-const CACHE_ENTRY_LIMIT: usize = 16 * 1024;
+
+const CACHE_ENTRY_LIMIT: usize = 16 * KIB as usize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SignatureStatus {

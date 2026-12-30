@@ -22,6 +22,12 @@ Um cache geral confundiria versões. Desligar o novo leitor, recompor adaptadore
 
 ## Evidência
 
+### Constantes compartilhadas · 30/12/2026
+
+O levantamento dos 870 arquivos Rust de `src` separou unidades, contratos Android compartilhados, constantes locais e referências independentes de teste. [Core](../src/core/constants/mod.rs) reúne 87 constantes, incluindo os limites de inspeção reexportados pelo pacote e os códigos de Binder e Parcel. A CLI converte o MiB público para ponto flutuante. Permanecem locais os valores específicos de implementação e das camadas sem dependência do Core. Os códigos de `CHECK_URI_PERMISSION` 28 e 53 pertencem a interfaces distintas.
+
+Comparação dos 275 valores e tipos alterados contra o Git, incluindo 234 declarações locais removidas. Verificação offline da biblioteca e dos testes com `keystore` aprovada com avisos. Após corrigir imports e repetir sem cache incremental por falta de um objeto do Cargo, 39 testes focais passaram. Reprodução com `CARGO_INCREMENTAL=0 cargo test --offline --lib --features keystore -- android::binder::parcel:: android::binder::bundle:: android::package::tests:: android::activity::authority::storage_stats:: android::properties::tests:: android::package::gapps::archive::`. Evidências locais 095047.HYX5MSOO, 095054.ayNwxVqg e 095202.bIlZbdQJ. AET-246 permanece em andamento, sem bateria integral, diferencial ou M00.
+
 Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_recursos.md). Sessão e apresentador escolhem o mesmo recurso sem antecipar a janela para Counter e Script. Cada uso ainda verifica o arquivo. A configuração e a validação por interfaces seguem pendentes.

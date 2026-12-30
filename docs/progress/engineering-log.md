@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+30 Dec · [Shared constants](../../tasks/246-bases-core.md#constantes-compartilhadas--30122026). Both offline checks passed with warnings. All 39 focused tests passed with incremental compilation disabled after a missing object file. No full regression or performance measurement.
+
 30 Dec · [APK snapshot](../research/reconstrucao/core_onda2.md#leitura-de-apk-por-descritor). One reader for worker and languages. Three Rust and nine Python tests passed. Both offline checks passed with warnings. No runtime performance estimate.
 
 30 Dec · [Incremental requirements](../research/reconstrucao/requisitos.md#piloto-de-governança). AET-242 under AET-241. Offline architecture build, 19 Python tests, 3 Rust layer tests and focused formatting passed. Three excess policy permissions reproduced and removed. Two of 34 checks proven in this slice. Exit 1 preserves 32 unresolved criteria. No runtime performance claim or full regression.

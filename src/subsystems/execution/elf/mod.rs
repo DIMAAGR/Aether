@@ -96,7 +96,7 @@ pub(crate) struct LibraryCompatStream {
 
 impl LibraryCompatStream {
     pub(crate) fn new(total_len: u64) -> Self {
-        const PREFIX_LIMIT: usize = 64 * 1024;
+        const PREFIX_LIMIT: usize = 64 * KIB as usize;
         Self {
             total_len,
             stream_off: 0,

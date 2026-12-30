@@ -1,6 +1,9 @@
 //! Publication of an admitted existing short Bionic property.
 //! Layout and ordering follow bionic android-15.0.0_r1's prop_area, prop_info
 //! and SystemProperties::Update. Guests only receive read-only descriptors.
+
+use crate::core::constants::units::KIB;
+
 use crate::platforms::{memory, wait_address::SharedWake};
 use std::{
     fs::File,
@@ -26,7 +29,8 @@ pub(crate) use readiness::omit_text_classifier;
 pub(crate) use readiness::{Readiness, SessionProduct, serve_readiness};
 pub(crate) use service::{POWER_CONTROL, PropertyClient, SessionAreas, serve_participant};
 
-const AREA_SIZE: usize = 128 * 1024;
+const AREA_SIZE: usize = 128 * KIB as usize;
+const PROPERTY_INFO_LIMIT: u64 = 4 * crate::core::constants::units::MIB;
 const HEADER_SIZE: usize = 128;
 const VALUE_CAPACITY: usize = 92;
 const NODE_SIZE: usize = 20;

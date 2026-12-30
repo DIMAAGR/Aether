@@ -1,5 +1,8 @@
 //! `ActiveServices` for the services of the admitted app, in any of its
 //! processes. Those of another package are in `neighbors`.
+
+use crate::core::constants::android::version::UPSIDE_DOWN_CAKE;
+
 use super::*;
 use crate::android::package::parcel_info::ServiceInfo;
 use std::{
@@ -54,7 +57,6 @@ const RESTART_FACTOR: u32 = 4;
 const RESTART_RESET: Duration = Duration::from_secs(60);
 const MAX_CRASHES: u32 = 16;
 const MAX_DELIVERIES: u8 = 3;
-const UPSIDE_DOWN_CAKE: i32 = 34;
 
 pub(super) fn answers(code: u32) -> bool {
     matches!(

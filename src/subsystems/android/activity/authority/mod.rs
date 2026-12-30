@@ -13,6 +13,12 @@
 //! Calls from another process, out of order or naming another activity are
 //! refused. What the authority cannot answer faithfully is refused with
 //! `UnsupportedOperationException` and logged as `activity.refused` without the exception text.
+
+use crate::core::constants::android::binder::{INTERFACE, PING, UNKNOWN_TRANSACTION};
+use crate::core::constants::android::parcel::{
+    EX_BAD_PARCELABLE, EX_ILLEGAL_ARGUMENT, EX_ILLEGAL_STATE, EX_SECURITY, EX_UNSUPPORTED_OPERATION,
+};
+
 use super::{
     bind::{self, BindApplication},
     configuration::Configuration,
@@ -48,7 +54,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(crate) const ACTIVITY_MANAGER: &str = "android.app.IActivityManager";
+pub(crate) use crate::core::constants::android::interfaces::ACTIVITY_MANAGER;
 pub(crate) const ACTIVITY_TASK_MANAGER: &str = "android.app.IActivityTaskManager";
 pub(crate) const CLIENT_CONTROLLER: &str = "android.app.IActivityClientController";
 /// The nodes this authority exports.
@@ -79,16 +85,16 @@ const MOUNT_NODE: u64 = USER_NODE + 1;
 const STORAGE_STATS_NODE: u64 = MOUNT_NODE + 1;
 // Each new Activity gets four fresh nodes below the service range.
 pub(crate) const FIRST_FACADE_NODE: u64 = 1 << 32;
+use requests::{malformed, unanswered, out_of_order, finish, tell_mac};
+use providers::published_providers;
+use opening::valid_application;
+use attach::scope_affinity;
 mod attach;
 mod opening;
 mod providers;
 mod requests;
 mod session;
 mod transport;
-use requests::{malformed, unanswered, out_of_order, finish, tell_mac};
-use providers::published_providers;
-use opening::valid_application;
-use attach::scope_affinity;
 pub(crate) use attach::initial_launch;
 #[cfg(test)]
 use attach::launch_info;
@@ -123,13 +129,13 @@ mod ui_mode;
 #[cfg_attr(not(feature = "keystore"), allow(unused_imports))]
 pub(crate) use companions::{SpawnProcess, StartedProcess};
 pub(crate) use documents::Documents;
+pub(crate) use accounts::answers as asks_authenticator;
 pub(crate) use grants::known as permission_call;
 pub(crate) use grants::{ChoiceStore, OpenStorage, UserChoices};
 pub(crate) use neighbors::{ARRIVED, FAILED, LINK, OtherProvider, Others, SilentUpdateOutcome};
 pub(crate) use package_installer::is_session_write;
 pub(crate) use pages::{UPDATE_DESCRIPTOR as WEB_UPDATE_DESCRIPTOR, known as web_call};
 pub(crate) use senders::FIRST_SENDER_NODE;
-pub(crate) use accounts::answers as asks_authenticator;
 pub(crate) use services::SET_SERVICE_FOREGROUND;
 pub(crate) use ui_mode::known as ui_mode_call;
 
@@ -186,17 +192,8 @@ const SET_PROCESS_STATE: u32 = 41;
 const TASK_ID: i32 = 1;
 const SCHEDULE_ENTER_ANIMATION_COMPLETE: u32 = 44;
 /// `ActivityManager.PROCESS_STATE_*`.
-const PROCESS_STATE_TOP: i32 = 2;
+use crate::core::constants::android::activity::PROCESS_STATE_TOP;
 const PROCESS_STATE_CACHED_EMPTY: i32 = 19;
-
-const PING: u32 = 0x5f50_4e47;
-const INTERFACE: u32 = 0x5f4e_5446;
-const UNKNOWN_TRANSACTION: i32 = -74;
-const EX_SECURITY: i32 = -1;
-const EX_BAD_PARCELABLE: i32 = -2;
-const EX_ILLEGAL_ARGUMENT: i32 = -3;
-const EX_ILLEGAL_STATE: i32 = -5;
-const EX_UNSUPPORTED_OPERATION: i32 = -7;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WindowChange {

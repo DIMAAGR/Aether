@@ -1,5 +1,8 @@
 //! Parcels, referências e filas de entrega do domínio Binder experimental.
 
+use crate::core::constants::android::binder::{OBJECT_SIZE, TYPE_BINDER, TYPE_HANDLE};
+use crate::core::constants::units::KIB;
+
 mod codec;
 mod inbox;
 mod lifetime;
@@ -34,7 +37,7 @@ use std::{
     time::Duration,
 };
 
-pub(crate) const MAX_PARCEL: usize = 256 * 1024;
+pub(crate) const MAX_PARCEL: usize = 256 * KIB as usize;
 const _: () = assert!(MAX_PARCEL <= ASYNC_SPACE);
 pub(crate) const MAX_OFFSETS: usize = 64;
 // binder_alloc.c gives one-way calls half of the buffer a process maps, and
@@ -43,9 +46,6 @@ pub(crate) const MAX_OFFSETS: usize = 64;
 const ASYNC_SPACE: usize = super::RECEIVER_BYTES / 2;
 const MAX_ASYNC: usize = 256;
 const MAX_ASYNC_FILES: usize = 8;
-const OBJECT_SIZE: usize = 24;
-const TYPE_BINDER: u32 = 0x73622a85;
-const TYPE_HANDLE: u32 = 0x73682a85;
 pub(crate) const TYPE_FD: u32 = 0x66642a85;
 pub(super) const FLAT_BINDER_FLAG_ACCEPTS_FDS: u32 = 0x100;
 /// Of one process. Android sets no limit here: its framework collects the ones

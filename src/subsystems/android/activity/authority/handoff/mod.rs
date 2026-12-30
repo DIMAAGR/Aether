@@ -1,5 +1,8 @@
 //! An initial, finishing handoff or a private, same-process visit
 //! with a bounded stack of stopped callers. No Activity token is recycled.
+
+use crate::core::constants::android::activity::{CLEAR_TOP, SINGLE_TOP};
+
 use super::accounts::choice::{Hears, is_screen};
 use super::grants::{NAMES, REQUEST_PERMISSIONS};
 use super::*;
@@ -136,22 +139,20 @@ enum Reuse {
     Replace(u64),
 }
 
-pub(super) const NEW_TASK: i32 = 0x1000_0000;
+pub(super) use crate::core::constants::android::activity::NEW_TASK;
 const NEW_DOCUMENT: i32 = 0x0008_0000;
-const SINGLE_TOP: i32 = 0x2000_0000;
-const CLEAR_TOP: i32 = 0x0400_0000;
 const NO_ANIMATION: i32 = 0x0001_0000;
 /// The launcher adds it, so an app that starts its own intent again passes it
 /// on. It only rearranges an older task.
 const RESET_TASK_IF_NEEDED: i32 = 0x0020_0000;
 /// Without `NEW_TASK` r1 ignores it.
-const CLEAR_TASK: i32 = 0x8000;
+use crate::core::constants::android::activity::CLEAR_TASK;
 /// There is no list of recent tasks.
 const EXCLUDE_FROM_RECENTS: i32 = 0x0080_0000;
 const REORDER_TO_FRONT: i32 = 0x0002_0000;
 /// Started by the app on its own: the paused Activity gets no
 /// `onUserLeaveHint`.
-const NO_USER_ACTION: i32 = 0x0004_0000;
+use crate::core::constants::android::activity::NO_USER_ACTION;
 const START_DELIVERED_TO_TOP: i32 = 3;
 
 impl Handoff {

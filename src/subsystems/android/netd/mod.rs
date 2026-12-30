@@ -3,6 +3,10 @@
 //! Based on system/netd/server/{NetdNativeService,EventReporter}.cpp.
 //! Copyright (C) The Android Open Source Project, Apache License 2.0.
 
+use crate::core::constants::android::parcel::{
+    EX_BAD_PARCELABLE, EX_ILLEGAL_STATE, EX_SECURITY, EX_SERVICE_SPECIFIC, EX_UNSUPPORTED_OPERATION,
+};
+
 mod apps;
 #[cfg(feature = "keystore")]
 pub(crate) mod certificates;
@@ -29,13 +33,8 @@ const NAME: &str = "netd";
 const DESCRIPTOR: &str = "android.net.INetd";
 const TETHER_GET_STATS: u32 = 14;
 const BANDWIDTH_SET_GLOBAL_ALERT: u32 = 49;
-const EX_SERVICE_SPECIFIC: i32 = -8;
 const FIREWALL_SET_TYPE: u32 = 76;
 const REGISTER_UNSOLICITED_EVENT_LISTENER: u32 = 90;
-const EX_SECURITY: i32 = -1;
-const EX_BAD_PARCELABLE: i32 = -2;
-const EX_ILLEGAL_STATE: i32 = -5;
-const EX_UNSUPPORTED_OPERATION: i32 = -7;
 
 #[doc(hidden)]
 pub fn serve(channel: UnixStream, dns: bool) -> io::Result<()> {

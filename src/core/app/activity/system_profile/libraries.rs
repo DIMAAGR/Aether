@@ -2,6 +2,7 @@
 //! The installer brings its own image. A neighbor query can reuse the pinned
 //! names and rules, but still has to check which jars are present on this call.
 use super::*;
+use crate::core::constants::units::MIB;
 
 /// Every additional configuration document would need its own reviewed
 /// product inventory. The base snapshot contains no configuration trees.
@@ -51,8 +52,8 @@ pub(in super::super) fn check_library_config(snapshot: &File) -> io::Result<()> 
     let file = source(snapshot, "/manifest.txt")?;
     let before = file.metadata()?;
     let mut text = String::new();
-    (&file).take(1024 * 1024 + 1).read_to_string(&mut text)?;
-    if text.len() > 1024 * 1024 {
+    (&file).take(MIB + 1).read_to_string(&mut text)?;
+    if text.len() > MIB as usize {
         return Err(BAD.into());
     }
     private_files::same_version(&before, &file.metadata()?)?;

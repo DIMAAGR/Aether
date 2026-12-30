@@ -1,15 +1,17 @@
 //! Label of an app's data, from `seapp_contexts`. Ported from libselinux
 //! (`android_seapp.c`, public domain).
+
+use crate::core::constants::android::identity::FIRST_APPLICATION_UID as FIRST_APP;
+
 use std::{cmp::Reverse, io};
 
 const USER_RANGE: u32 = 100_000;
-const FIRST_APP: u32 = 10_000;
 const FIRST_SDK_SANDBOX: u32 = 20_000;
 const FIRST_ISOLATED: u32 = 90_000;
 const SEINFO_LIMIT: usize = 256;
 
 /// `file_contexts` label of app data, before the app's own type applies.
-const APP_DATA: &str = "u:object_r:system_data_file:s0";
+use crate::core::constants::android::storage::SYSTEM_DATA as APP_DATA;
 
 /// System users `seapp_contexts` can name, from `android_filesystem_config.h`.
 const SYSTEM_USERS: [(u32, &str); 9] = [

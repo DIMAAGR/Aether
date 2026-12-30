@@ -17,7 +17,7 @@ const PHASES: [&str; 9] = [
     "quadro até Metal",
 ];
 
-const MIB: f64 = 1_048_576.;
+const MIB: f64 = aether::units::MIB as f64;
 fn mib(bytes: u64) -> f64 {
     bytes as f64 / MIB
 }

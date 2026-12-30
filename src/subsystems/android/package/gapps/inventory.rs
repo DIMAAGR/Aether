@@ -1,5 +1,7 @@
 //! What each file of a package is, and what Aether can do with it.
 
+use crate::core::constants::units::KIB;
+
 use super::{Component, ErrorKind, GappsError, Properties};
 use crate::shared::algorithms::digest::digest_hex;
 use crate::shared::codecs::zip::directory_offset;
@@ -10,7 +12,8 @@ use std::io::{self, Read};
 const MAGIC: &[u8; 16] = b"APK Sig Block 42";
 /// The end record of a ZIP with the longest comment.
 const TAIL: usize = 22 + 0xffff;
-const CHUNK: usize = 64 * 1024;
+
+const CHUNK: usize = 64 * KIB as usize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {

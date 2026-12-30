@@ -15,6 +15,16 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
+
+use crate::core::constants::android::binder::{INTERFACE, PING, UNKNOWN_TRANSACTION};
+use crate::core::constants::android::identity::{FIRST_APPLICATION_UID, PER_USER_RANGE};
+use crate::core::constants::android::parcel::EX_SECURITY;
+use crate::core::constants::android::provider::{
+    DB_ILLEGAL_ARGUMENT, DB_UNSUPPORTED_OPERATION, OPEN_ASSET_FILE, OPEN_FILE,
+    OPEN_TYPED_ASSET_FILE,
+};
+pub(crate) use request::{tracked_config_request, tracked_textclassifier_request};
+
 pub(crate) mod core_settings;
 mod generation;
 mod table;
@@ -23,7 +33,6 @@ mod request;
 mod retained;
 
 pub(super) use request::public_namespace;
-pub(crate) use request::{tracked_config_request, tracked_textclassifier_request};
 use request::unanswered;
 
 use crate::subsystems::android::binder::{
@@ -37,27 +46,18 @@ use std::{collections::BTreeMap, io};
 pub(crate) use table::Store;
 use table::{Key, Keys};
 
-pub(crate) const DESCRIPTOR: &str = "android.content.IContentProvider";
+pub(crate) use crate::core::constants::android::interfaces::CONTENT_PROVIDER as DESCRIPTOR;
 const AUTHORITY: &str = "settings";
 /// `IContentProvider.CALL_TRANSACTION`.
-const CALL: u32 = 21;
-const OPEN_FILE: u32 = 14;
-const OPEN_ASSET_FILE: u32 = 15;
-const OPEN_TYPED_ASSET_FILE: u32 = 23;
+use crate::core::constants::android::provider::CALL;
 /// Two-way `IContentProvider` codes r1 `ContentProviderNative` dispatches.
 const PROVIDER_CODES: [u32; 17] = [
     1, 2, 3, 4, 10, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28,
 ];
 /// The `*_ASYNC_TRANSACTION` codes, one-way.
 const ONEWAY_CODES: [u32; 4] = [29, 30, 31, 32];
-const PING: u32 = 0x5f50_4e47;
-const INTERFACE: u32 = 0x5f4e_5446;
-const UNKNOWN_TRANSACTION: i32 = -74;
-const EX_SECURITY: i32 = -1;
 /// `DatabaseUtils.writeExceptionToParcel` codes.
-const DB_FILE_NOT_FOUND: i32 = 1;
-const DB_ILLEGAL_ARGUMENT: i32 = 2;
-const DB_UNSUPPORTED_OPERATION: i32 = 3;
+use crate::core::constants::android::provider::DB_FILE_NOT_FOUND;
 /// `Settings.Secure.ANDROID_ID` is a value per app signing key, not a row.
 const ANDROID_ID: &str = "android_id";
 const TRACK_GENERATION: &str = "_track_generation";
@@ -69,8 +69,6 @@ const UNSET: &str = "";
 /// `Settings.Global.MULTI_SIM_DATA_CALL_SUBSCRIPTION`, which r1 also gates
 /// on `READ_PRIVILEGED_PHONE_STATE` from target SDK 31.
 const MULTI_SIM_DATA_CALL: &str = "multi_sim_data_call";
-const FIRST_APPLICATION_UID: u32 = 10000;
-const PER_USER_RANGE: u32 = 100_000;
 const KEPT_NAMES: usize = 64;
 const KEPT_UNITS: usize = 4096;
 

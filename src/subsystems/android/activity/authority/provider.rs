@@ -1,32 +1,17 @@
 //! `IContentProvider` as the providers of this authority speak it.
 use super::*;
+pub(super) use crate::core::constants::android::provider::{
+    CALL, CANONICALIZE, CHECK_URI_PERMISSION, CREATE_CANCELLATION_SIGNAL, DB_FILE_NOT_FOUND,
+    DB_ILLEGAL_ARGUMENT, DB_SQLITE, DB_UNSUPPORTED_OPERATION as DB_UNSUPPORTED, DELETE,
+    GET_STREAM_TYPES, GET_TYPE, GET_TYPE_ASYNC, OPEN_ASSET_FILE, OPEN_FILE, OPEN_TYPED_ASSET_FILE,
+    QUERY, UNCANONICALIZE, UPDATE,
+};
 use std::path::Path;
 
-pub(super) const PROVIDER: &str = "android.content.IContentProvider";
-
-// IContentProvider, Android 15 r1.
-pub(super) const QUERY: u32 = 1;
-pub(super) const GET_TYPE: u32 = 2;
-pub(super) const DELETE: u32 = 4;
-pub(super) const UPDATE: u32 = 10;
-pub(super) const OPEN_FILE: u32 = 14;
-pub(super) const OPEN_ASSET_FILE: u32 = 15;
-pub(super) const CALL: u32 = 21;
-pub(super) const GET_STREAM_TYPES: u32 = 22;
-pub(super) const OPEN_TYPED_ASSET_FILE: u32 = 23;
-pub(super) const CREATE_CANCELLATION_SIGNAL: u32 = 24;
-pub(super) const CANONICALIZE: u32 = 25;
-pub(super) const UNCANONICALIZE: u32 = 26;
-pub(super) const CHECK_URI_PERMISSION: u32 = 28;
-pub(super) const GET_TYPE_ASYNC: u32 = 29;
+pub(super) use crate::core::constants::android::interfaces::CONTENT_PROVIDER as PROVIDER;
 
 pub(super) const READ: i32 = 1;
 pub(super) const WRITE: i32 = 2;
-// `DatabaseUtils.writeExceptionToParcel`.
-pub(super) const DB_FILE_NOT_FOUND: i32 = 1;
-pub(super) const DB_ILLEGAL_ARGUMENT: i32 = 2;
-pub(super) const DB_UNSUPPORTED: i32 = 3;
-pub(super) const DB_SQLITE: i32 = 9;
 
 /// `MimeTypeMap` of the extensions that the apps of the catalogue ask about.
 pub(super) fn mime(path: &Path) -> &'static str {

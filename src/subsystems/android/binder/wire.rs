@@ -3,7 +3,7 @@
 use std::io::{self, ErrorKind};
 
 const INTERFACE_HEADER: u32 = 0x5359_5354; // "SYST"
-pub(super) const TYPE_HANDLE: u32 = 0x7368_2a85;
+pub(super) use crate::core::constants::android::binder::TYPE_HANDLE;
 
 fn invalid() -> io::Error {
     ErrorKind::InvalidData.into()
@@ -83,8 +83,8 @@ impl<'a> Reader<'a> {
         &'b self,
         data: &'b [u8],
     ) -> impl Iterator<Item = (u64, Binder)> + 'b {
-        const TYPE_BINDER: u32 = 0x7362_2a85;
-        const OBJECT_SIZE: usize = 24;
+        use crate::core::constants::android::binder::OBJECT_SIZE;
+        use crate::core::constants::android::binder::TYPE_BINDER;
         let start = self.read.checked_sub(data.len().next_multiple_of(4) as u64);
         self.objects.iter().filter_map(move |offset| {
             let rel = offset.checked_sub(start?)?;

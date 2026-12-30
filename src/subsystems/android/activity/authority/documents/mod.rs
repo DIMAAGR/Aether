@@ -5,6 +5,9 @@
 //! Here the native panels choose the file, and this provider serves only what
 //! they chose. The app sees an opaque URI and never a path of the host.
 //! `UriGrantsManager` keeps the grants the app asked to persist.
+
+use crate::core::constants::android::activity::RESULT_OK;
+
 use super::{
     cursor::{Cursors, Row},
     handoff::{START_ABORTED, START_INTENT_NOT_RESOLVED},
@@ -35,7 +38,6 @@ const RELEASE_PERSISTABLE: u32 = 2;
 const GET_PERMISSIONS: u32 = 6;
 
 const PERSISTABLE: i32 = 0x40;
-const RESULT_OK: i32 = -1;
 const MAX_DOCUMENTS: usize = 128;
 
 pub(crate) type SaveGrants = Box<dyn Fn(&[u8]) -> io::Result<()> + Send>;

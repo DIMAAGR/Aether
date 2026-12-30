@@ -245,7 +245,7 @@ impl WindowFocus {
                 if active.layer == dialog.base && active.current(windows) => {}
             _ => return Err(PermissionDenied.into()),
         }
-        const FLAG_NOT_FOCUSABLE: i32 = 0x8;
+        use crate::core::constants::android::window::FLAG_NOT_FOCUSABLE;
         if channel.flags & FLAG_NOT_FOCUSABLE != 0 {
             return Ok(());
         }

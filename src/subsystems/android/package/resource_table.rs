@@ -48,7 +48,7 @@ pub(super) fn complex_entries(
 
 /// A string, or an array of them, that no configuration changes.
 pub(super) fn strings(bytes: &[u8], resource: u32) -> Option<Vec<String>> {
-    const TYPE_STRING: u8 = 0x03;
+    use crate::core::constants::android::resources::TYPE_STRING;
     let plain = |config: &[u8]| config[4..].iter().all(|b| *b == 0);
     let mut found = Vec::new();
     let simple = lookup(bytes, resource, |config, kind, data| {

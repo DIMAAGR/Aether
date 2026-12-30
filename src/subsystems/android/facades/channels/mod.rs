@@ -3,6 +3,9 @@
 //! (`POST_NOTIFICATIONS`). What it posts goes to the Notification Center of
 //! the Mac through the launcher of the app. The app is not told what is
 //! active: that needs the whole `Notification` back.
+
+use crate::core::constants::units::KIB;
+
 use super::{notification::Notice, *};
 use crate::platforms::window_actions::Reply;
 use std::{
@@ -39,7 +42,8 @@ const UNSPECIFIED: i32 = -1000;
 const MAX_CHANNELS: usize = 5000;
 const MAX_GROUPS: usize = 6000;
 /// r1 hands a longer list over through a binder, which is not modelled.
-const MAX_REPLY: usize = 128 * 1024;
+
+const MAX_REPLY: usize = 128 * KIB as usize;
 /// `NotificationManagerService.MAX_PACKAGE_NOTIFICATIONS`.
 const MAX_ACTIVE: usize = 50;
 /// `IMPORTANCE_DEFAULT`: from here on a notification makes itself noticed.
@@ -98,10 +102,10 @@ struct Group {
     blocked: i32,
     locked_fields: i32,
 }
+pub(super) use protocol::{known, skip_attributes, skip_sound};
 
 mod protocol;
 mod publication;
 
-pub(super) use protocol::{known, skip_attributes, skip_sound};
 use protocol::{illegal, write_marked, write_slice};
 use publication::withdraw;

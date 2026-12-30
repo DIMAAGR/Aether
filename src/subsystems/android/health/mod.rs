@@ -4,6 +4,12 @@
 //!
 //! Copyright (C) The Android Open Source Project, Apache License 2.0.
 
+use crate::core::constants::android::binder::{INTERFACE, PING};
+use crate::core::constants::android::parcel::{
+    EX_BAD_PARCELABLE, EX_ILLEGAL_ARGUMENT, EX_SECURITY, EX_SERVICE_SPECIFIC,
+    EX_UNSUPPORTED_OPERATION,
+};
+
 mod info;
 #[cfg(any(feature = "keystore", test))]
 mod inspection;
@@ -40,16 +46,9 @@ const HEALTH_INFO_CHANGED: u32 = 1;
 const VERSION: i32 = 3;
 const HASH: &str = "3bab6273a5491102b29c9d7a1f0efa749533f46d";
 
-const PING: u32 = 0x5f50_4e47;
-const INTERFACE: u32 = 0x5f4e_5446;
 const INTERFACE_VERSION: u32 = 0x00ff_ffff;
 const INTERFACE_HASH: u32 = 0x00ff_fffe;
 
-const EX_SECURITY: i32 = -1;
-const EX_BAD_PARCELABLE: i32 = -2;
-const EX_ILLEGAL_ARGUMENT: i32 = -3;
-const EX_UNSUPPORTED_OPERATION: i32 = -7;
-const EX_SERVICE_SPECIFIC: i32 = -8;
 const STATUS_UNKNOWN: i32 = 2;
 
 /// What the service needs from the processes that call it.

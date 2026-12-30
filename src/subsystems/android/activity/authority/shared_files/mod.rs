@@ -5,10 +5,14 @@
 //! that receiver. It copies what the provider opens to a private folder, and
 //! only the picker of the Mac, which the user operates, or the program that
 //! shows the file takes it from there.
+
+use crate::core::constants::android::provider::OPEN_FILE;
+use crate::core::constants::units::GIB;
+use acquisition::visible;
+
 use super::*;
 mod acquisition;
 mod staging;
-use acquisition::visible;
 #[cfg(test)]
 use acquisition::last_segment;
 
@@ -20,15 +24,15 @@ use std::{
     time::Duration,
 };
 
-const PROVIDER: &str = "android.content.IContentProvider";
-const OPEN_FILE: u32 = 14;
+use crate::core::constants::android::interfaces::CONTENT_PROVIDER as PROVIDER;
 /// `IActivityManager.checkUriPermission`, Android 15 r1.
 const CHECK_URI_PERMISSION: u32 = 53;
 const READ: i32 = 1;
 /// The receiver of the grant, as the system.
-const SYSTEM_UID: u32 = 1000;
+use crate::core::constants::android::identity::SYSTEM_UID;
 const MAX_FILES: usize = 32;
-const MAX_BYTES: u64 = 1 << 30;
+
+const MAX_BYTES: u64 = GIB;
 const FOLDER: &str = "aether-share-";
 /// By then whoever received the files has its own copy.
 const KEEP: Duration = Duration::from_secs(24 * 60 * 60);

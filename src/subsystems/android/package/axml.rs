@@ -7,6 +7,8 @@
 //! início e fim de elemento, com atributos já resolvidos.
 //! [Formato no AOSP](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/libs/androidfw/include/androidfw/ResourceTypes.h)
 
+use crate::core::constants::android::resources::{TYPE_INT_BOOLEAN, TYPE_REFERENCE, TYPE_STRING};
+
 use crate::shared::codecs::binary::little_endian::{u16_at, u32_at};
 use std::sync::Arc;
 
@@ -26,11 +28,8 @@ const NODE_HEADER: usize = 16;
 const ATTR_EXT: usize = 20;
 const ATTRIBUTE_SIZE: usize = 20;
 
-const TYPE_REFERENCE: u8 = 0x01;
-const TYPE_STRING: u8 = 0x03;
 const TYPE_INT_DEC: u8 = 0x10;
 const TYPE_INT_HEX: u8 = 0x11;
-const TYPE_INT_BOOLEAN: u8 = 0x12;
 
 pub(super) type AxmlResult<T> = Result<T, String>;
 

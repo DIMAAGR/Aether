@@ -5,6 +5,9 @@
 //! This module stores answers and grants nothing. A permission without an entry
 //! was never decided, which is neither a grant nor a denial. An unreadable or
 //! altered record is an error, never an empty one.
+
+use crate::core::constants::units::KIB;
+
 use crate::{
     android::admission::package_name,
     platforms::private_files::{self, Held},
@@ -19,7 +22,8 @@ use std::{
 const RECORD: &[u8] = b"permissions-v1";
 const LOCK: &[u8] = b"permissions-lock";
 const HEADER: &str = "aether-permissions 1";
-const MAX_RECORD: usize = 64 << 10;
+
+const MAX_RECORD: usize = 64 * KIB as usize;
 /// Fits `MAX_RECORD` with room to spare and exceeds any manifest seen so far.
 const MAX_ENTRIES: usize = 256;
 const MAX_NAME: usize = 200;

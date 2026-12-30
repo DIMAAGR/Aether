@@ -1,5 +1,8 @@
 //! Per-installation MAIN/LAUNCHER projection. This is a resolver for the
 //! admitted SDK fixtures, never a substitute for Android runtime permission.
+
+use crate::core::constants::units::MIB;
+
 use super::*;
 
 const NAME: &[u8] = b"launcher-v1";
@@ -257,7 +260,8 @@ impl Entry {
     /// hand the same record as setup to the adapter. It grants no worker.
     pub(super) fn installation(client: &Path, digest: &str) -> io::Result<UnixStream> {
         use std::os::unix::fs::OpenOptionsExt;
-        const LIMIT: u64 = 16 * 1024 * 1024;
+
+        const LIMIT: u64 = 16 * MIB;
         let app = AdmittedApp::from_digest(digest).ok_or(DENIED)?;
         let file = File::options()
             .read(true)

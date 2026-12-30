@@ -6,6 +6,9 @@
 //! The codec list it gives out is empty. A null list would make the client
 //! list the codecs in its own process, and r1 `Codec2Client` aborts there
 //! without a hardware service manager.
+
+use crate::core::constants::android::binder::{INTERFACE, PING, UNKNOWN_TRANSACTION};
+
 use super::{Call, Domain, HostService, Parcel, Reader, Stability, UnixStream, Writer, io, note};
 use crate::android::binder::{
     FixturePrincipal, STATUS_CODE, host_service, host_service::push_binder,
@@ -22,15 +25,12 @@ const CODECS_NODE: u64 = 4;
 const CREATE: u32 = 1;
 const CREATE_METADATA_RETRIEVER: u32 = 3;
 const GET_CODEC_LIST: u32 = 7;
-const PING: u32 = 0x5f50_4e47;
-const INTERFACE: u32 = 0x5f4e_5446;
 const DISCONNECT: u32 = 1;
 const COUNT_CODECS: u32 = 2;
 const GET_CODEC_INFO: u32 = 3;
 const GET_GLOBAL_SETTINGS: u32 = 4;
 const FIND_CODEC_BY_TYPE: u32 = 5;
 const FIND_CODEC_BY_NAME: u32 = 6;
-const UNKNOWN_TRANSACTION: i32 = -74;
 const PERMISSION_DENIED: i32 = -1;
 const NAME_NOT_FOUND: i32 = -2;
 const OUT_OF_RANGE: i32 = -34;

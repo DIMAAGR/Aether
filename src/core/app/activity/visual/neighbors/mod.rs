@@ -5,6 +5,9 @@
 //! window when it is not open, and gives it one stream for each thread of the
 //! bridge. What an app may use is decided from the stored APK of both, on
 //! both sides. A name that arrives in a greeting is only a name.
+
+use crate::core::constants::units::MIB;
+
 use super::*;
 use crate::admission_check;
 use crate::android::{
@@ -64,7 +67,8 @@ const POLL: Duration = Duration::from_millis(50);
 const ATTENDED: u8 = b'A';
 const WELCOME: u8 = b'Y';
 const NAME_LIMIT: usize = 230;
-const LIBRARY_LIMIT: u64 = 64 * 1024 * 1024;
+
+const LIBRARY_LIMIT: u64 = 64 * MIB;
 
 /// Facts of another app. This process never takes its identity, which stays
 /// with the one session that runs it.

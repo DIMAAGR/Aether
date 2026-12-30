@@ -9,7 +9,7 @@ pub(super) const T: i32 = 33;
 const U: i32 = 34;
 pub(super) const EXACT_ALARM: &str = "android.permission.SCHEDULE_EXACT_ALARM";
 pub(crate) const ALL_FILES: &str = "android.permission.MANAGE_EXTERNAL_STORAGE";
-pub(crate) const INSTALL_PACKAGES: &str = "android.permission.REQUEST_INSTALL_PACKAGES";
+pub(crate) use crate::core::constants::android::identity::REQUEST_INSTALL_PACKAGES as INSTALL_PACKAGES;
 /// What an app declares to be eligible for the store role (ADR 117).
 pub(crate) const STORE: &str = "android.permission.INSTALL_PACKAGES";
 pub(crate) const BATTERY_OPTIMIZATIONS: &str =

@@ -1,6 +1,9 @@
 //! `PendingIntentController` for the single process of the session: equal
 //! requests get the same `IIntentSender`. Sending one starts a service of the
 //! app, reaches its receivers or opens an Activity in its task.
+
+use crate::core::constants::android::version::UPSIDE_DOWN_CAKE;
+
 use super::*;
 
 /// The nodes of `IIntentSender`, never recycled.
@@ -20,7 +23,6 @@ const FLAG_UPDATE_CURRENT: i32 = 1 << 27;
 const FLAG_CANCEL_CURRENT: i32 = 1 << 28;
 const FLAG_NO_CREATE: i32 = 1 << 29;
 const FLAG_ONE_SHOT: i32 = 1 << 30;
-const UPSIDE_DOWN_CAKE: i32 = 34;
 
 /// `PendingIntentRecord.Key`, with the Intent as `filterEquals` sees it.
 #[derive(PartialEq)]

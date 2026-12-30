@@ -2,7 +2,7 @@ use super::*;
 
 /// A Bundle with `KEY_ACCOUNTS`.
 fn account_list(account_type: &str, names: &[(String, i32)]) -> PrivateExtras {
-    const VAL_PARCELABLEARRAY: i32 = 16;
+    use crate::core::constants::android::parcel::VAL_PARCELABLEARRAY;
     let mut list = Writer::default();
     list.i32(names.len() as i32);
     for (name, _) in names {

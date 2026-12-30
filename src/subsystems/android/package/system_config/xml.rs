@@ -1,9 +1,12 @@
 //! Syntax shared by SystemConfig and CompatChanges. The collectors decide
 //! which fields a partition may contribute.
+
+use crate::core::constants::units::MIB;
+
 use std::collections::BTreeSet;
 use std::io::{self, ErrorKind};
 
-const MAX_DOCUMENT: usize = 1 << 20;
+const MAX_DOCUMENT: usize = MIB as usize;
 
 pub(super) fn invalid(what: impl Into<String>) -> io::Error {
     io::Error::new(ErrorKind::InvalidData, what.into())

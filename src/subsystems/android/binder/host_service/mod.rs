@@ -1,6 +1,9 @@
 //! A Binder service whose implementation is host code. It is one more
 //! participant of the session domain: the original Service Manager decides the
 //! registration and the broker attaches the authenticated caller to each call.
+
+use crate::core::constants::android::binder::{INVALID_OPERATION, TYPE_BINDER};
+
 pub(crate) mod artd;
 #[cfg(feature = "keystore")]
 pub(crate) mod launch;
@@ -23,7 +26,6 @@ pub(crate) use contract::{Call, HostEvent, Service, Stability, push_binder, push
 const SERVICE_MANAGER: u32 = 0;
 const CHECK_SERVICE: u32 = 2;
 const ADD_SERVICE: u32 = 3;
-const TYPE_BINDER: u32 = 0x7362_2a85;
 // Operations over a reference, as the broker numbers them.
 const RETAIN: u8 = 2;
 const RELEASE: u8 = 3;
@@ -35,7 +37,6 @@ const SLOT: u32 = 0;
 // Also receives a synchronous reply during Service::answer while SLOT
 // still belongs to the outer call.
 const HELD_SLOT: u32 = 1;
-const INVALID_OPERATION: i32 = -38;
 
 /// One participant of the session domain with a single thread.
 pub(crate) struct HostClient {

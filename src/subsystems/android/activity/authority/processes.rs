@@ -1,5 +1,8 @@
 //! What `ActivityManager` tells an app about the device memory and about its
 //! own processes. It sees none of another app, as in r1 since API 22.
+
+use crate::core::constants::android::activity::PROCESS_STATE_TOP;
+
 use super::*;
 use crate::platforms::memory_pressure::{HostMemory, PressureLevel};
 
@@ -17,7 +20,6 @@ const FOREGROUND_APP: i64 = 0x0480_0000;
 
 const IMPORTANCE_FOREGROUND: i32 = 100;
 const IMPORTANCE_SERVICE: i32 = 300;
-const PROCESS_STATE_TOP: i32 = 2;
 const PROCESS_STATE_SERVICE: i32 = 10;
 /// `RunningAppProcessInfo.FLAG_HAS_ACTIVITIES`.
 const HAS_ACTIVITIES: i32 = 1 << 2;

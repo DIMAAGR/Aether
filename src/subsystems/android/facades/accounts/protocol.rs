@@ -1,4 +1,7 @@
 //! Validate fields and caller claims before changing the account map.
+
+use crate::core::constants::android::parcel::VAL_PARCELABLE;
+
 use super::*;
 
 /// Set or remove one entry of an account, within the limits of the store.
@@ -80,9 +83,8 @@ fn write_nullable(reply: &mut Writer, value: Option<&str>) {
 }
 
 // `Parcel.writeValue`.
-pub(super) const VAL_STRING: i32 = 0;
-pub(super) const VAL_INTEGER: i32 = 1;
-const VAL_PARCELABLE: i32 = 4;
+pub(super) use crate::core::constants::android::parcel::VAL_INTEGER;
+pub(super) use crate::core::constants::android::parcel::VAL_STRING;
 
 /// `writeMap` of package names and visibilities.
 pub(super) fn visibilities(request: &mut Reader<'_>) -> io::Result<Vec<(String, i32)>> {

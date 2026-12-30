@@ -19,7 +19,7 @@ const SCREEN: (&str, &str) = (
 pub(in super::super) const CANCELED: i32 = 4;
 /// `AccountManager` asks again when the result has it.
 const RETRY: &str = "retry";
-pub(super) const RESULT_OK: i32 = -1;
+pub(super) use crate::core::constants::android::activity::RESULT_OK;
 
 /// Both response paths carry a retry only after the grant was saved.
 fn retry(allowed: bool) -> Option<PrivateExtras> {
@@ -74,8 +74,8 @@ fn bundle_of(mut entries: Vec<(&str, i32, Writer, Vec<u64>)>) -> io::Result<Priv
 /// `newGrantCredentialsPermissionIntent`, without the category that only the
 /// notification of the system reads.
 fn screen(consent: &Consent, uid: u32) -> io::Result<PrivateExtras> {
-    const VAL_STRING: i32 = 0;
-    const VAL_INTEGER: i32 = 1;
+    use crate::core::constants::android::parcel::VAL_INTEGER;
+    use crate::core::constants::android::parcel::VAL_STRING;
     let (mut account, mut kind, mut response, mut asker) = (
         Writer::default(),
         Writer::default(),

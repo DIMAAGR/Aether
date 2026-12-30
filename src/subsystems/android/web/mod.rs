@@ -1,6 +1,9 @@
 //! The pages of an app (AET-226). The classes of the provider run in the app
 //! and speak to a service of the session, which speaks to the window. This is
 //! the way between them: it checks each message and reads none.
+
+use crate::core::constants::units::MIB;
+
 pub(crate) mod provider;
 
 use std::{
@@ -41,7 +44,8 @@ const HEAD: usize = 20;
 /// Bytes in a piece. The provider counts characters, of up to three bytes.
 const PIECE: usize = 240_000;
 /// Bytes on their way to a window that does not read them.
-const BACKLOG: usize = 64 << 20;
+
+const BACKLOG: usize = 64 * MIB as usize;
 
 /// One piece of a message. The text goes on in the next one while `more`.
 #[derive(Debug, PartialEq, Eq)]

@@ -5,7 +5,7 @@
 use super::*;
 use std::sync::LazyLock;
 
-pub(super) const DESCRIPTOR: &str = "com.android.internal.app.IAppOpsService";
+pub(super) use crate::core::constants::android::interfaces::APP_OPS as DESCRIPTOR;
 pub(super) const CHECK: u32 = 1;
 const NOTE: u32 = 2;
 const START_WATCHING: u32 = 5;

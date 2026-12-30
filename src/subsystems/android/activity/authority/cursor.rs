@@ -3,6 +3,9 @@
 //! An answer that fits one window needs no state: every such cursor is the
 //! same node. A longer one stays here until the app closes it, and the app
 //! asks for each window with `getWindow`.
+
+use crate::core::constants::units::KIB;
+
 use super::*;
 use crate::platforms::table_query::Value;
 
@@ -19,7 +22,8 @@ const GET_EXTRAS: u32 = 5;
 const CLOSE: u32 = 7;
 
 /// What a window may take of a parcel of 28 KiB, beside the column names.
-const WINDOW: usize = 20 * 1024;
+
+const WINDOW: usize = 20 * KIB as usize;
 const SLOT: usize = 16;
 
 pub(super) type Row = Vec<Value>;

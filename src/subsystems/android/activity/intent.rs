@@ -17,7 +17,7 @@ impl Intent {
         info: &crate::android::package::parcel_info::ActivityInfo,
     ) -> io::Result<Self> {
         use crate::android::package::{ACTION_MAIN, CATEGORY_LAUNCHER};
-        const NEW_TASK: i32 = 0x1000_0000;
+        use crate::core::constants::android::activity::NEW_TASK;
         const MULTIPLE_TASK: i32 = 0x0800_0000;
         const NEW_DOCUMENT: i32 = Intent::CLEAR_WHEN_TASK_RESET;
         let component = &info.component;

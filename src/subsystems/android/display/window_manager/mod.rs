@@ -13,6 +13,12 @@
 //!
 //! The rest of the interface is refused with
 //! `UnsupportedOperationException` and logged as `unanswered`.
+
+use crate::core::constants::android::binder::{INTERFACE, PING, UNKNOWN_TRANSACTION};
+use crate::core::constants::android::parcel::{
+    EX_BAD_PARCELABLE, EX_ILLEGAL_STATE, EX_SECURITY, EX_UNSUPPORTED_OPERATION,
+};
+
 use super::{
     window_authority::WindowAuthority,
     window_parcels::SESSION,
@@ -68,14 +74,6 @@ const HAS_NAVIGATION_BAR: u32 = 73;
 const GET_WINDOW_INSETS: u32 = 114;
 
 const MAX_SESSIONS: usize = 16;
-
-const PING: u32 = 0x5f50_4e47;
-const INTERFACE: u32 = 0x5f4e_5446;
-const UNKNOWN_TRANSACTION: i32 = -74;
-const EX_SECURITY: i32 = -1;
-const EX_BAD_PARCELABLE: i32 = -2;
-const EX_ILLEGAL_STATE: i32 = -5;
-const EX_UNSUPPORTED_OPERATION: i32 = -7;
 
 /// An r1 `Session`: its node, its process and its callback.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

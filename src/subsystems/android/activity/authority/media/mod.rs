@@ -30,7 +30,7 @@ pub(super) use observed::Observed;
 
 pub(super) const PROVIDER_NODE: u64 = FIRST_FACADE_NODE - 3;
 pub(super) const AUTHORITY: &str = "media";
-const ROOT: &str = "/storage/emulated/0";
+use crate::core::constants::android::storage::EMULATED_ROOT as ROOT;
 const VOLUME: &str = "external_primary";
 const MAX_ROWS: usize = 100_000;
 const MAX_DEPTH: usize = 32;

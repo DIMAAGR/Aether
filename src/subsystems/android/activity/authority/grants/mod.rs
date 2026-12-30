@@ -2,6 +2,9 @@
 //! user, the answer is recorded for the next sessions and the Activity that
 //! asked receives the result. Also the calls of `IPermissionManager` an app
 //! makes about itself. The rules are those of `permissions::requests`.
+
+use crate::core::constants::android::activity::RESULT_OK;
+
 use super::{accounts::choice, *};
 use crate::android::{
     activity::transaction::ActivityResult,
@@ -20,7 +23,6 @@ pub(super) const REQUEST_PERMISSIONS: &str = "android.content.pm.action.REQUEST_
 pub(super) const NAMES: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_NAMES";
 const RESULTS: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_RESULTS";
 const POST_NOTIFICATIONS: &str = "android.permission.POST_NOTIFICATIONS";
-const RESULT_OK: i32 = -1;
 // IPermissionManager.aidl, android-15.0.0_r1.
 const GET_PERMISSION_INFO: u32 = 3;
 const SHOULD_SHOW_RATIONALE: u32 = 18;

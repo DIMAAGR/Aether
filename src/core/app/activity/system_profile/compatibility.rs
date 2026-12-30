@@ -1,6 +1,9 @@
 //! Rules shared by permission binding and per-target compatibility queries.
 //! Split permissions refer to immutable platform rules. Feature discovery
 //! adds device state to an owned collector and must not mutate those rules.
+
+use crate::core::constants::units::MIB;
+
 use super::*;
 
 pub(super) fn compat_config() -> io::Result<Vec<(String, &'static str)>> {
@@ -27,7 +30,7 @@ pub(super) fn compat_config() -> io::Result<Vec<(String, &'static str)>> {
 }
 
 pub(in super::super) fn verified_xml(root: &File, path: &str, digest: &str) -> io::Result<String> {
-    const LIMIT: u64 = 1 << 20;
+    const LIMIT: u64 = MIB;
     let mut xml = String::new();
     source(root, path)?
         .take(LIMIT + 1)

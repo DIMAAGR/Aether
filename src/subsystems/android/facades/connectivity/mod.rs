@@ -1,6 +1,9 @@
 //! `ConnectivityManager`. The way out of the Mac is one validated, unmetered
 //! Ethernet network. Without a default route there is no network, and the
 //! queries answer what r1 answers then.
+
+use crate::core::constants::android::parcel::EX_SERVICE_SPECIFIC;
+
 use super::*;
 use crate::{
     android::binder::bundle,
@@ -50,7 +53,6 @@ const CALLBACK_IP_CHANGED: i32 = 7;
 const DEFAULT_NETWORK: i64 = 1 << 12 | 1 << 13 | 1 << 14 | 1 << 28 | 1 << 37;
 /// ConnectivityService.MAX_NETWORK_REQUESTS_PER_UID.
 pub(super) const MAX_REQUESTS: usize = 100;
-const EX_SERVICE_SPECIFIC: i32 = -8;
 const TOO_MANY_REQUESTS: i32 = 1;
 
 mod callbacks;

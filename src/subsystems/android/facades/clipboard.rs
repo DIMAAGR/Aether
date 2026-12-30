@@ -1,5 +1,8 @@
 //! The clipboard of one session (r1 `ClipboardService`). The clip stays in
 //! memory, belongs to the app that set it and never reaches the host pasteboard.
+
+use crate::core::constants::units::MIB;
+
 use super::*;
 use crate::android::binder::FixturePrincipal;
 
@@ -16,7 +19,8 @@ const REMOVE_LISTENER: u32 = 8;
 const HAS_TEXT: u32 = 9;
 const DISPATCH_CHANGED: u32 = 1;
 /// A Binder transaction holds less than this.
-const MAX_CLIP: usize = 1 << 20;
+
+const MAX_CLIP: usize = MIB as usize;
 const MAX_LISTENERS: usize = 32;
 
 /// `SET_CLIP_SOURCE` and access notifications belong to system callers.

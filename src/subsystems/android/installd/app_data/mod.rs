@@ -1,5 +1,8 @@
 //! Data directories of each app. Ported from `InstalldNativeService.cpp`,
 //! `utils.cpp` and `fs.cpp` of Android 15 r1.
+
+use crate::core::constants::android::identity::FIRST_APPLICATION_UID as FIRST_APP;
+
 mod creation;
 mod migration;
 mod paths;
@@ -23,7 +26,6 @@ const FORCE: i32 = 1 << 13;
 
 const USER_RANGE: u32 = 100_000;
 const AID_SYSTEM: u32 = 1000;
-const FIRST_APP: u32 = 10_000;
 const LAST_APP: u32 = 19_999;
 const FIRST_CACHE_GID: u32 = 20_000;
 const FIRST_SHARED_GID: u32 = 50_000;
@@ -36,7 +38,7 @@ const INODE_CODE_CACHE: &CStr = c"user.inode_code_cache";
 const DEFAULT_STORAGE: &CStr = c"user.default";
 
 /// `file_contexts` entry for `/data/misc/profiles/cur/<user>/<package>`.
-const PROFILE_LABEL: &str = "u:object_r:user_profile_data_file:s0";
+use crate::core::constants::android::storage::PROFILE_DATA as PROFILE_LABEL;
 
 // SELinux directory class, by permission number minus one.
 const DIRECTORY: u16 = 8;

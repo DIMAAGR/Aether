@@ -10,6 +10,9 @@
 //! archive(s), `commit` gives the app the intent that opens the question, as r1
 //! does. That intent leads to **Aether Installer**, and to the settings first
 //! when the user has not allowed this source.
+
+use crate::core::constants::units::GIB;
+
 use super::{
     file_bridge::FileBridge,
     handoff::{START_ABORTED, START_INTENT_NOT_RESOLVED},
@@ -40,7 +43,8 @@ pub(crate) fn is_session_write(node: u64, code: u32) -> bool {
 const MAX_SESSIONS: usize = 32;
 const MAX_CALLBACKS: usize = 16;
 const MAX_SPLITS: usize = 64;
-const MAX_SPLIT_BYTES: u64 = 1 << 30;
+
+const MAX_SPLIT_BYTES: u64 = GIB;
 const STAGING_PREFIX: &str = "aether-pi-";
 
 pub(super) const GET_PACKAGE_INSTALLER: u32 = 137;

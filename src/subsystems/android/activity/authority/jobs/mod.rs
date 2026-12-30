@@ -4,6 +4,10 @@
 //! charge allow it. It ends with the session, as r1 ends it with a force
 //! stop. Nothing here polls: the session wakes for the next time a job names
 //! and for a change of the network.
+
+use crate::core::constants::android::parcel::EX_NULL_POINTER;
+use crate::core::constants::android::version::UPSIDE_DOWN_CAKE;
+
 use super::services::Holder;
 use super::*;
 use crate::android::{
@@ -20,8 +24,7 @@ mod protocol;
 pub(super) const FIRST_JOB_NODE: u64 = 1 << 38;
 const LAST_JOB_NODE: u64 = 1 << 39;
 
-const EX_NULL_POINTER: i32 = -4;
-const DESCRIPTOR: &str = "android.app.job.IJobScheduler";
+use crate::core::constants::android::interfaces::JOB_SCHEDULER as DESCRIPTOR;
 const SCHEDULE: u32 = 1;
 const ENQUEUE: u32 = 2;
 const CANCEL: u32 = 4;
@@ -47,7 +50,6 @@ const COMPONENT: &str = "android.content.ComponentName";
 const BIND_JOB_SERVICE: &str = "android.permission.BIND_JOB_SERVICE";
 const BOOT_COMPLETED: &str = "android.permission.RECEIVE_BOOT_COMPLETED";
 const NETWORK_STATE: &str = "android.permission.ACCESS_NETWORK_STATE";
-const UPSIDE_DOWN_CAKE: i32 = 34;
 
 const CONSTRAINT_DEVICE_IDLE: i32 = 1 << 2;
 const FLAG_EXPEDITED: i32 = 1 << 4;

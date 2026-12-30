@@ -1,6 +1,9 @@
 //! `PackageUserState` of the components an app turned on or off itself with
 //! `PackageManager.setComponentEnabledSetting`. The declared value of the
 //! manifest stays as it is, since `ComponentInfo.enabled` reports it.
+
+use crate::core::constants::units::KIB;
+
 use super::super::axml::Attribute;
 use super::*;
 use std::collections::BTreeMap;
@@ -9,7 +12,8 @@ const DEFAULT: i32 = 0;
 const ENABLED_STATE: i32 = 1;
 /// `COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED`.
 const LAST_STATE: i32 = 4;
-const MAX_RECORD: usize = 64 * 1024;
+
+const MAX_RECORD: usize = 64 * KIB as usize;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::subsystems::android::package) struct ComponentStates(BTreeMap<String, i32>);

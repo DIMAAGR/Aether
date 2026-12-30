@@ -1,10 +1,13 @@
 //! A worker is ready only after a complete matching record. Watch its exit
 //! independently so that a partial last line cannot satisfy the contract.
+
+use crate::core::constants::units::MIB;
+
 use super::*;
 use crate::platforms::trace::Watch;
 use std::time::Instant;
 
-const MAX_LINE: usize = 1024 * 1024;
+const MAX_LINE: usize = MIB as usize;
 
 pub(super) fn wait(
     log: &mut File,

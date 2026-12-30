@@ -1,5 +1,8 @@
 //! Own archive recognition and bounded traversal. Readers share the open
 //! descriptor and check its stamp after use, even when the path has changed.
+
+use crate::core::constants::units::{GIB, KIB, MIB};
+
 use super::{Component, Distribution, ErrorKind, GappsError, Properties, Stamp, open_gapps};
 use crate::shared::codecs::{
     lzip::{Limits, LzipReader},
@@ -13,9 +16,11 @@ use std::{
 };
 
 /// The build of Open GApps compresses with this dictionary.
-const DICTIONARY: u32 = 128 << 20;
-const MAX_COMPONENT: u64 = 2 << 30;
-const MAX_FILE: u64 = 1 << 30;
+
+const DICTIONARY: u32 = 128 * MIB as u32;
+const MAX_COMPONENT: u64 = 2 * GIB;
+const MAX_FILE: u64 = GIB;
+const MAX_UPDATER: u64 = 64 * KIB;
 const MAX_RECORDS: usize = 4096;
 const RATIO: u64 = 200;
 
@@ -167,8 +172,8 @@ fn unproven(zip: &ZipFile) -> io::Result<GappsError> {
     };
     if zip.find("build.prop").is_some()
         && has("system/")
-        && let Some(updater) = zip.find(UPDATER).filter(|e| e.size <= 64 * 1024)
-        && String::from_utf8_lossy(&zip.read(updater, 64 * 1024)?)
+        && let Some(updater) = zip.find(UPDATER).filter(|e| e.size <= MAX_UPDATER)
+        && String::from_utf8_lossy(&zip.read(updater, MAX_UPDATER)?)
             .contains("MindTheGapps installer")
     {
         return Ok(known("MindTheGapps"));

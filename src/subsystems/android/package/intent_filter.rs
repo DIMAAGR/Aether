@@ -34,7 +34,7 @@ const PATH_PATTERN: AndroidAttr = AndroidAttr {
     name: "pathPattern",
     id: 0x0101_002c,
 };
-const CATEGORY_DEFAULT: &str = "android.intent.category.DEFAULT";
+use crate::core::constants::android::intent::CATEGORY_DEFAULT;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct ActivityFilter {

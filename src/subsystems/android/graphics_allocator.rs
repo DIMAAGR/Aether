@@ -1,5 +1,12 @@
 //! Android 15 IAllocator v2, single-buffer shared CPU producer profile.
 //! The supervisor grants one private Binder channel after a graphical producer is admitted.
+
+use crate::core::constants::android::parcel::{
+    EX_BAD_PARCELABLE as BAD_PARCEL, EX_SECURITY as SECURITY,
+    EX_UNSUPPORTED_OPERATION as UNSUPPORTED,
+};
+use crate::core::constants::units::MIB;
+
 use super::binder::{
     Domain, FixturePrincipal, Parcel, SharedRegion, TYPE_FD,
     host_service::{Call, HostService, NODE, Service, Stability},
@@ -17,18 +24,16 @@ pub(super) fn authorized_producer(uid: u32, context: &[u8]) -> bool {
 pub(crate) const DESCRIPTOR: &str = "android.hardware.graphics.allocator.IAllocator";
 const NAME: &str = "android.hardware.graphics.allocator.IAllocator/default";
 const HASH: &str = "9499fec09c544e9de5be3c87125721600f8ade66";
-const SECURITY: i32 = -1;
-const BAD_PARCEL: i32 = -2;
-const UNSUPPORTED: i32 = -7;
 const SERVICE_SPECIFIC: i32 = -8;
 const NO_RESOURCES: i32 = 1;
 /// r1 has no such limit. Windows take up to 124 MiB, and an app that keeps
 /// its images in hardware bitmaps has one buffer for each. Pages are only
 /// taken from the Mac once something draws on them.
-const BUDGET: u64 = 512 << 20;
+
+const BUDGET: u64 = 512 * MIB;
 const MAX_OUTSTANDING: usize = 512;
 /// One buffer, which has to fit a single texture upload of the GL driver.
-pub(crate) const MAX_SIZE: u64 = 64 << 20;
+pub(crate) const MAX_SIZE: u64 = 64 * MIB;
 
 /// Both Binder and ashmem must admit the exact size granted by IAllocator.
 /// Descriptor rights, backing lengths and credits are checked separately.

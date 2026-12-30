@@ -6,11 +6,11 @@ use crate::subsystems::android::inode::Identity;
 use std::io;
 
 const USER_DATA: &str = "u:object_r:system_data_file:s0:c512,c768";
-const SYSTEM_DATA: &str = "u:object_r:system_data_file:s0";
+use crate::core::constants::android::storage::SYSTEM_DATA;
 const USER_PARENT: &str = "u:object_r:system_userdir_file:s0";
 const PROFILE_ROOT: &str = "u:object_r:user_profile_root_file:s0";
 const PROFILE_USER: &str = "u:object_r:user_profile_root_file:s0:c512,c768";
-const PROFILE_DATA: &str = "u:object_r:user_profile_data_file:s0";
+use crate::core::constants::android::storage::PROFILE_DATA;
 const SANDBOX: &str = "u:object_r:sdk_sandbox_system_data_file:s0:c512,c768";
 
 const SYSTEM: u32 = 1000;

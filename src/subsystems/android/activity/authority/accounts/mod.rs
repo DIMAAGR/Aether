@@ -6,6 +6,9 @@
 //! request for the authenticator of another app goes to the session of that
 //! one, whose authority binds the service, keeps the token and checks what came
 //! back. The app that asked never has an object of the other one.
+
+use crate::core::constants::android::parcel::EX_NULL_POINTER;
+
 use super::{neighbors::other_package, services::Holder, *};
 use crate::android::{
     binder::bundle::{Extra, PrivateExtras},
@@ -24,8 +27,6 @@ mod adding;
 pub(super) mod choice;
 mod consent;
 pub(super) use consent::CANCELED;
-
-const EX_NULL_POINTER: i32 = -4;
 
 /// The binder of each session, never recycled.
 pub(super) const FIRST_ACCOUNT_NODE: u64 = 1 << 37;

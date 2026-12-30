@@ -61,7 +61,7 @@ fn skip_alerts(request: &mut Reader<'_>) -> io::Result<()> {
         // VibrationEffect.Composed: a list of length-prefixed Parcelables
         // and the repeat index.
         request.list(|segment| {
-            const VAL_PARCELABLE: i32 = 4;
+            use crate::core::constants::android::parcel::VAL_PARCELABLE;
             if segment.i32()? != VAL_PARCELABLE {
                 return Err(invalid());
             }

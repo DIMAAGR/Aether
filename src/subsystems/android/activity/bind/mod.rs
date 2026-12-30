@@ -2,6 +2,9 @@
 //! proxy writes it. Only the shape an ordinary app start produces is
 //! written: only private providers, no instrumentation, profiler, backup,
 //! autofill or content capture.
+
+use crate::core::constants::android::parcel::VAL_STRING;
+
 use super::configuration::{CompatibilityInfo, Configuration};
 use crate::subsystems::android::{
     binder::{
@@ -20,7 +23,6 @@ use std::{fs::File, io, sync::Arc};
 
 pub(crate) const DESCRIPTOR: &str = "android.app.IApplicationThread";
 pub(crate) const BIND_APPLICATION: u32 = 5;
-const VAL_STRING: i32 = 0;
 const VAL_IBINDER: i32 = 15;
 
 // The fixed r1 allowlist in ArrayMap wire order, sorted stably by Java

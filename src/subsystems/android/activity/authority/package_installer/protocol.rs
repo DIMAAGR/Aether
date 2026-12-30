@@ -9,9 +9,9 @@ pub(in super::super) fn status_fill_intent(
     package_name: Option<&str>,
     preapproval: Option<i32>,
 ) -> Option<Intent> {
-    const VAL_STRING: i32 = 0;
-    const VAL_INTEGER: i32 = 1;
-    const VAL_BOOLEAN: i32 = 9;
+    use crate::core::constants::android::parcel::VAL_BOOLEAN;
+    use crate::core::constants::android::parcel::VAL_INTEGER;
+    use crate::core::constants::android::parcel::VAL_STRING;
     let count = 2
         + i32::from(message.is_some())
         + i32::from(package_name.is_some())

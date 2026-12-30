@@ -10,11 +10,13 @@
 //! `FIRST_NODE` plus the reference that the first side holds. References are
 //! never issued twice, so neither are the nodes.
 
+use crate::core::constants::android::binder::{TYPE_BINDER, TYPE_HANDLE};
+
 mod lifecycle;
 mod outgoing;
+use wire::object;
 mod wire;
 
-use wire::object;
 use super::{
     Delivery, Domain, Parcel, STRONG, WEAK,
     host_service::HostEvent,
@@ -51,11 +53,9 @@ const MAX_PINS: usize = 2048;
 /// One stream for each pair and one for what belongs to no conversation.
 pub(crate) const STREAMS: usize = 2 * PAIRS + 1;
 
-const TYPE_BINDER: u32 = 0x7362_2a85;
-const TYPE_HANDLE: u32 = 0x7368_2a85;
 const ACCEPTS_FDS: u32 = 0x100;
 const OBJECT: usize = 24;
-const PROVIDER: &str = "android.content.IContentProvider";
+use crate::core::constants::android::interfaces::CONTENT_PROVIDER as PROVIDER;
 const RETAIN: u8 = 2;
 const RELEASE: u8 = 3;
 const DEAD_OBJECT: i32 = -32;

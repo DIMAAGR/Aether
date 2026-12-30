@@ -15,6 +15,12 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
+
+use crate::core::constants::android::binder::{INTERFACE, PING, UNKNOWN_TRANSACTION};
+use crate::core::constants::android::parcel::{
+    EX_BAD_PARCELABLE, EX_ILLEGAL_ARGUMENT, EX_NULL_POINTER, EX_SECURITY, EX_UNSUPPORTED_OPERATION,
+};
+
 pub(crate) use super::intent_filter::Wanted;
 pub(crate) use super::search::SearchLookup;
 use super::{
@@ -42,7 +48,7 @@ mod state;
 pub(crate) use others::{Other, PLATFORM, Subject};
 pub(super) use properties::check as check_properties;
 
-pub(crate) const DESCRIPTOR: &str = "android.content.pm.IPackageManager";
+pub(crate) use crate::core::constants::android::interfaces::PACKAGE_MANAGER as DESCRIPTOR;
 const IS_PACKAGE_AVAILABLE: u32 = 2;
 pub(crate) const GET_PACKAGE_INFO: u32 = 3;
 const GET_PACKAGE_UID: u32 = 5;
@@ -54,7 +60,7 @@ const GET_APPLICATION_ENABLED_SETTING: u32 = 90;
 const IS_INSTANT_APP: u32 = 150;
 const CAN_REQUEST_PACKAGE_INSTALLS: u32 = 160;
 /// Asking whether an app may install others needs this in its manifest.
-const REQUEST_INSTALL_PACKAGES: &str = "android.permission.REQUEST_INSTALL_PACKAGES";
+use crate::core::constants::android::identity::REQUEST_INSTALL_PACKAGES;
 /// The codes `named` answers.
 const NAMED: [u32; 8] = [
     CAN_REQUEST_PACKAGE_INSTALLS,
@@ -89,8 +95,6 @@ const GET_PERMISSION_CONTROLLER_PACKAGE_NAME: u32 = 144;
 const GET_SDK_SANDBOX_PACKAGE_NAME: u32 = 145;
 const GET_PROPERTY: u32 = 208;
 const QUERY_PROPERTY: u32 = 209;
-const PING: u32 = 0x5f50_4e47;
-const INTERFACE: u32 = 0x5f4e_5446;
 /// Replies that read caller grants, store visibility or installation permission.
 pub(crate) const CHOICE_READERS: [u32; 5] = [
     CAN_REQUEST_PACKAGE_INSTALLS,
@@ -126,18 +130,12 @@ const ANSWERED: [u32; 25] = [
     GET_SDK_SANDBOX_PACKAGE_NAME,
     QUERY_PROPERTY,
 ];
-const UNKNOWN_TRANSACTION: i32 = -74;
-const EX_SECURITY: i32 = -1;
-const EX_BAD_PARCELABLE: i32 = -2;
-const EX_ILLEGAL_ARGUMENT: i32 = -3;
-const EX_NULL_POINTER: i32 = -4;
-const EX_UNSUPPORTED_OPERATION: i32 = -7;
 /// `PackageManager.GET_RESOLVED_FILTER`.
 const GET_RESOLVED_FILTER: i64 = 0x40;
 /// `PackageManager.DONT_KILL_APP`.
 const DONT_KILL_APP: i32 = 1;
 /// `Process.FIRST_APPLICATION_UID`.
-const FIRST_APPLICATION_UID: u32 = 10000;
+use crate::core::constants::android::identity::FIRST_APPLICATION_UID;
 
 // Ordered by package name. The image review checks this projection against
 // every pinned APK. A different installation remains usable without it.

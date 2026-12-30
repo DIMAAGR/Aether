@@ -1,4 +1,9 @@
 //! Read-only Android 15 r1 GateKeeperProxy for a session without enrollment.
+
+use crate::core::constants::android::parcel::{
+    EX_SECURITY as SECURITY, EX_UNSUPPORTED_OPERATION as UNSUPPORTED,
+};
+
 use super::binder::{
     Domain, FixturePrincipal,
     host_service::{Call, HostClient, HostService, Stability},
@@ -10,10 +15,8 @@ use std::{fs::File, io, os::unix::net::UnixStream};
 
 const NAME: &str = "android.service.gatekeeper.IGateKeeperService";
 const GET_SECURE_USER_ID: u32 = 4;
-const SECURITY: i32 = -1;
 const MALFORMED: i32 = -2;
 const STATE: i32 = -5;
-const UNSUPPORTED: i32 = -7;
 
 fn query(call: &Call<'_>, directory: &File) -> Result<i64, i32> {
     if call.pid == 0 || call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {

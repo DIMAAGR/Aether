@@ -1,5 +1,7 @@
 //! Session-private backing for init's persistent_properties.proto.
 
+use crate::core::constants::units::MIB;
+
 use crate::android::binder::refusal::note;
 use std::{
     fs::{self, File, OpenOptions},
@@ -11,7 +13,8 @@ use std::{
 
 const FILE: &str = "persistent_properties";
 const TEMP: &str = "persistent_properties.tmp";
-const MAX_STORE: usize = 16 * 1024 * 1024;
+
+const MAX_STORE: usize = 16 * MIB as usize;
 
 pub(super) struct Persistent {
     root: PathBuf,

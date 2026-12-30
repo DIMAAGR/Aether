@@ -21,7 +21,7 @@ pub(super) const IDENTITY: [u32; 5] = [
 const MATCH: i32 = 0;
 const NO_MATCH: i32 = -3;
 const UNKNOWN_PACKAGE: i32 = -4;
-pub(crate) const PLATFORM: &str = "android";
+pub(crate) use crate::core::constants::android::identity::PLATFORM_PACKAGE as PLATFORM;
 
 /// Another app that the caller sees, with the UID it has in this session.
 pub(crate) struct Other {

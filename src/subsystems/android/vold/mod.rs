@@ -2,6 +2,11 @@
 //! 15 r1 system/vold/{VoldNativeService,Checkpoint,FsCrypt,IdleMaint}.cpp.
 //! Copyright (C) The Android Open Source Project, Apache License 2.0.
 
+use crate::core::constants::android::parcel::{
+    EX_BAD_PARCELABLE as BAD_PARCEL, EX_SECURITY as SECURITY,
+    EX_UNSUPPORTED_OPERATION as UNSUPPORTED,
+};
+
 mod endpoint;
 mod session;
 
@@ -38,9 +43,6 @@ const NEEDS_CHECKPOINT: u32 = 53;
 const COMMIT_CHANGES: u32 = 57;
 const SUPPORTS_CHECKPOINT: u32 = 62;
 const SUPPORTS_BLOCK_CHECKPOINT: u32 = 63;
-const SECURITY: i32 = -1;
-const BAD_PARCEL: i32 = -2;
-const UNSUPPORTED: i32 = -7;
 const ILLEGAL_STATE: i32 = -5;
 
 /// Inventory from the trusted supervisor, after the storage owner has

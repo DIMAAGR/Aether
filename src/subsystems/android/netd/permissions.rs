@@ -1,6 +1,10 @@
 //! Android 15 NetworkController::mUsers. Full UID membership for selecting
 //! restricted networks is separate from INTERNET / UPDATE_DEVICE_STATS by
 //! appId in control::Lease. It never confers a host socket or network.
+
+use crate::core::constants::android::identity::FIRST_APPLICATION_UID as FIRST_APP;
+use crate::core::constants::android::parcel::EX_ILLEGAL_ARGUMENT;
+
 use super::{
     Call, DESCRIPTOR, EX_BAD_PARCELABLE, EX_ILLEGAL_STATE, EX_SECURITY, Reader, authorize, refusal,
 };
@@ -8,8 +12,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) const SET: u32 = 70;
 pub(super) const CLEAR: u32 = 71;
-const EX_ILLEGAL_ARGUMENT: i32 = -3;
-const FIRST_APP: u32 = 10_000;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Access {

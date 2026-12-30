@@ -21,6 +21,12 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
+
+use crate::core::constants::android::binder::{INTERFACE, PING, UNKNOWN_TRANSACTION};
+use crate::core::constants::android::parcel::{
+    EX_BAD_PARCELABLE, EX_ILLEGAL_ARGUMENT, EX_SECURITY, EX_UNSUPPORTED_OPERATION,
+};
+
 use super::DisplayConfiguration;
 use crate::subsystems::android::{
     activity::authority::App,
@@ -67,14 +73,6 @@ const CALLBACK_DESCRIPTOR: &str = "android.hardware.display.IDisplayManagerCallb
 const ON_DISPLAY_EVENT: u32 = 1;
 /// Processes with a callback at once.
 const MAX_CALLBACKS: usize = 32;
-
-const PING: u32 = 0x5f50_4e47;
-const INTERFACE: u32 = 0x5f4e_5446;
-const UNKNOWN_TRANSACTION: i32 = -74;
-const EX_SECURITY: i32 = -1;
-const EX_BAD_PARCELABLE: i32 = -2;
-const EX_ILLEGAL_ARGUMENT: i32 = -3;
-const EX_UNSUPPORTED_OPERATION: i32 = -7;
 
 /// An `IDisplayManagerCallback`, one per process.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -385,11 +385,11 @@ impl Declared {
         self.embedding_certs = (self.activity_references(super::app_info::KNOWN_EMBEDDING_CERTS.id).into_iter())
             .filter_map(|id| Some((id, super::resource_table::strings(table, id)?)))
             .collect();
-        const TYPE_STRING: u8 = 0x03;
+        use crate::core::constants::android::resources::TYPE_STRING;
         const TYPE_FLOAT: u8 = 0x04;
         const TYPE_FIRST_INT: u8 = 0x10;
         const TYPE_LAST_INT: u8 = 0x1f;
-        const TYPE_INT_BOOLEAN: u8 = 0x12;
+        use crate::core::constants::android::resources::TYPE_INT_BOOLEAN;
         for attribute in self.component_references() {
             let Value::Reference(id) = attribute.value else {
                 continue;

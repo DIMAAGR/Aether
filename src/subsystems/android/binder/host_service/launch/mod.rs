@@ -7,8 +7,8 @@ use std::{io::Read, os::unix::net::UnixStream};
 #[cfg(feature = "counter-audit")]
 mod fault;
 mod info;
-const PM: &str = "android.content.pm.IPackageManager";
-const AM: &str = "android.app.IActivityManager";
+use crate::core::constants::android::interfaces::ACTIVITY_MANAGER as AM;
+use crate::core::constants::android::interfaces::PACKAGE_MANAGER as PM;
 const DESCRIPTOR: u32 = 0x5f4e5446;
 const DENIED: ErrorKind = ErrorKind::PermissionDenied;
 const BAD: ErrorKind = ErrorKind::InvalidData;

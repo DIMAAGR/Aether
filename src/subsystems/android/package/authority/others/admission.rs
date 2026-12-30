@@ -62,7 +62,7 @@ impl PackageAuthority {
 
     /// An app that this session does not know may be one of the system.
     pub(super) fn app_of(&self, caller: u32, uid: u32) -> Result<Named<'_>, Refusal> {
-        const SYSTEM_UID: u32 = 1000;
+        use crate::core::constants::android::identity::SYSTEM_UID;
         if uid == SYSTEM_UID {
             return Ok(Named::Platform);
         }

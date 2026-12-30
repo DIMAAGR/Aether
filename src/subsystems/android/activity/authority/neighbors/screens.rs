@@ -1,13 +1,15 @@
 //! Activities of other installed apps (AET-200, part 7). The app that asks
 //! goes on in its own session. The one that owns the screen checks the
 //! request again, opens it and tells the result.
+
+use crate::core::constants::android::activity::RESULT_OK;
+
 use super::*;
 use crate::android::activity::{authority::handoff::*, transaction::LaunchActivity};
 
 /// `ActivityStarter` limits nothing here. A session has few windows.
 const MAX_SCREENS: usize = 8;
 const RESULT_CANCELED: i32 = 0;
-const RESULT_OK: i32 = -1;
 /// Who wants the result is the list of accounts of the other window.
 const BY_SYSTEM: i32 = 2;
 

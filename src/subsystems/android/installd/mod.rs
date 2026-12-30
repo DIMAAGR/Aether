@@ -3,6 +3,12 @@
 //!
 //! Copyright (C) The Android Open Source Project, Apache License 2.0.
 
+use crate::core::constants::android::binder::{INTERFACE, PING};
+use crate::core::constants::android::parcel::{
+    EX_BAD_PARCELABLE, EX_ILLEGAL_ARGUMENT, EX_SECURITY, EX_SERVICE_SPECIFIC,
+    EX_UNSUPPORTED_OPERATION,
+};
+
 mod app_data;
 mod contexts;
 mod endpoint;
@@ -168,17 +174,8 @@ const METHODS: [&str; 52] = [
     "enableFsverity",
 ];
 
-const PING: u32 = 0x5f50_4e47;
-const INTERFACE: u32 = 0x5f4e_5446;
-
 const AID_ROOT: u32 = 0;
 const AID_SYSTEM: u32 = 1000;
-
-const EX_SECURITY: i32 = -1;
-const EX_BAD_PARCELABLE: i32 = -2;
-const EX_ILLEGAL_ARGUMENT: i32 = -3;
-const EX_UNSUPPORTED_OPERATION: i32 = -7;
-const EX_SERVICE_SPECIFIC: i32 = -8;
 
 // Linux error numbers: PackageManager reads them.
 const EPERM: i32 = 1;

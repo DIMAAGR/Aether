@@ -1,13 +1,14 @@
 //! `ActivityInfo.isTranslucentOrFloating` of a declared theme: whether the
 //! Activity below stays on screen. r1 `ActivityRecord` reads it from the
 //! style in the resources of the app, never from the window.
+
+use crate::core::constants::android::resources::{TYPE_INT_BOOLEAN, TYPE_REFERENCE};
+
 use super::resource_table::{complex_entries, lookup};
 use crate::shared::codecs::binary::little_endian::{u16_at, u32_at};
 
 const WINDOW_IS_FLOATING: u32 = 0x0101_0057;
 const WINDOW_IS_TRANSLUCENT: u32 = 0x0101_0058;
-const TYPE_REFERENCE: u8 = 0x01;
-const TYPE_INT_BOOLEAN: u8 = 0x12;
 const SDK: u16 = 35;
 const MAX_DEPTH: usize = 64;
 

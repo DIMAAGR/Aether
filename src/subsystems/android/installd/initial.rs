@@ -1,10 +1,13 @@
 //! Private, single-use Core -> installd operation, before any app runs.
 //! The supervisor supplies both endpoints and the leased directory. No
 //! caller-chosen path, principal, service lookup, or peer-provided policy.
+
+use crate::core::constants::units::KIB;
+
 use super::*;
 use std::{collections::BTreeSet, io::ErrorKind::InvalidData, net::Shutdown, time::Duration};
 
-const LIMIT: u64 = 64 * 1024;
+const LIMIT: u64 = 64 * KIB;
 
 // Darwin can refuse setsockopt after both writers have shut down,
 // even with a complete reply queued. Set deadlines before the first send.

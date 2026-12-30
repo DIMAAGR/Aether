@@ -4,13 +4,17 @@
 //! change is told to the sessions joined to this one, and the session that
 //! owns the provider tells the others. A session that is not joined to it
 //! does not hear.
+
+use crate::core::constants::units::KIB;
+
 use super::*;
 use crate::android::facades::content::{Notice, named};
 use crate::android::package::app_info::provider_class;
 
 const MAX_VISITORS: usize = 64;
 /// How much of a message the URIs take.
-const MAX_NEWS: usize = 256 << 10;
+
+const MAX_NEWS: usize = 256 * KIB as usize;
 
 impl<A: App> ActivityAuthority<'_, A> {
     /// Tell the other session where this one answers.

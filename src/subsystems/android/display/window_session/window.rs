@@ -198,7 +198,7 @@ impl Window {
             return Ok(bounds);
         }
         const TOP_LEFT: i32 = 0x30 | 0x03;
-        const FLAG_SCALED: i32 = 0x4000;
+        use crate::core::constants::android::window::FLAG_SCALED;
         // A returning window keeps the size it had when it was covered.
         if (self.layout.is_none() && !self.returning)
             || attrs.gravity != TOP_LEFT
