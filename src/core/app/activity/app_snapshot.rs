@@ -73,10 +73,7 @@ fn jars<'a>(manifest: &'a str, paths: &BTreeSet<&str>) -> io::Result<Vec<&'a str
     let mut rows = Vec::new();
     for line in manifest.lines() {
         let mut fields = line.split_ascii_whitespace();
-        let (Some(kind), Some(path)) = (fields.next(), fields.next()) else {
-            continue;
-        };
-        if !paths.contains(path) {
+        let Some((kind, path)) = selected_jar(&mut fields, paths) else {
             continue;
         };
         let Some(value) = fields.next() else {
@@ -103,6 +100,15 @@ fn jars<'a>(manifest: &'a str, paths: &BTreeSet<&str>) -> io::Result<Vec<&'a str
     Ok(rows)
 }
 
+fn selected_jar<'a>(
+    fields: &mut std::str::SplitAsciiWhitespace<'a>,
+    paths: &BTreeSet<&str>,
+) -> Option<(&'a str, &'a str)> {
+    let kind = fields.next()?;
+    let path = fields.next()?;
+    paths.contains(path).then_some((kind, path))
+}
+
 // The classpath picks names only. Projected APEX versions can differ from
 // the base image. Freeze the verified rows before publishing the snapshot.
 pub(super) struct Projection {
@@ -116,9 +122,14 @@ impl Projection {
             .lines()
             .filter_map(|row| row.split_ascii_whitespace().nth(1))
             .filter(|name| {
-                ["permission", "extservices", "adservices", "tethering"]
-                    .iter()
-                    .any(|module| name.starts_with(&format!("/apex/com.android.{module}/javalib/")))
+                [
+                    "/apex/com.android.permission/javalib/",
+                    "/apex/com.android.extservices/javalib/",
+                    "/apex/com.android.adservices/javalib/",
+                    "/apex/com.android.tethering/javalib/",
+                ]
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
             })
             .collect();
         let rows = jars(manifest, &paths)?
@@ -129,7 +140,12 @@ impl Projection {
     }
 
     fn check(&self, manifest: &str) -> io::Result<()> {
-        if jars(manifest, &self.paths)? != self.rows {
+        // Freeze already validated each complete row. Match the same selection
+        // byte for byte, including order and multiplicity, without a second set.
+        let rows = manifest.lines().filter(|line| {
+            selected_jar(&mut line.split_ascii_whitespace(), &self.paths).is_some()
+        });
+        if !rows.eq(self.rows.iter().map(String::as_str)) {
             return Err(io::ErrorKind::InvalidData.into());
         }
         Ok(())
@@ -242,10 +258,13 @@ pub(super) fn add_trusted_roots(logs: &Path) -> io::Result<()> {
     for (name, text) in roots {
         private_files::open(&dir, name.as_bytes(), false, true, true)?
             .write_all(text.as_bytes())?;
-        rows.push_str(&format!(
-            "file {DIRECTORY}/{name} {} 0 0 644\nalias {SYSTEM_DIRECTORY}/{name} {DIRECTORY}/{name}\n",
+        use std::fmt::Write as _;
+        writeln!(
+            rows,
+            "file {DIRECTORY}/{name} {} 0 0 644\nalias {SYSTEM_DIRECTORY}/{name} {DIRECTORY}/{name}",
             sha256_hex(text.as_bytes())
-        ));
+        )
+        .expect("writing to a String cannot fail");
     }
     private_files::open_for_append(&out, session_files::MANIFEST_NAME.as_bytes(), false)?
         .write_all(rows.as_bytes())

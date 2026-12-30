@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Core 2–11](../docs/research/reconstrucao/core_onda2.md#revisita-core-2-a-11). Cobertura inicial em reconciliação. Preservados os oito inventários.
+
 [Core 427–455](../docs/research/reconstrucao/core_onda2.md#core-427-a-455). A chegada à última linha não prova revisão integral. Sem crédito duplicado nas revisitas de 431–439, 443, 446 e 453.
 
 [418–426](../docs/research/reconstrucao/core_onda2.md#core-418-a-426). Observação não bloqueante unificada no serviço do Core.

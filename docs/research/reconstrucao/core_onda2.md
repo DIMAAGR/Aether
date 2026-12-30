@@ -1,5 +1,26 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Revisita Core 2 a 11
+
+Após eb151384, os seis fluxos afetados indicados pelo GitNexus passavam por verify_pending_app. F3KKiqgs confirmou quatro casos nativos e XtT1EUGE três de administração. O primeiro inventário de revisões por arquivo não é usado como prova da segunda onda.
+
+| Linha | Decisão por método de app_snapshot |
+|---|---|
+| 2 descend | Uma abertura por componente intermediário. Só criar em projeção, preservar o descritor de origem. Revisita. |
+| 3 relative | Devolve posse do pai para criação. Clona o descritor da raiz só para uma folha sem diretório intermediário. |
+| 4 source | Empresta a raiz, abre a folha e exige arquivo regular. Não reutilizar o descritor de outra leitura. |
+| 5 project | Reabrir pelo nome após clonar para verificar a publicação efetiva, inclusive após troca do pai. |
+| 6 jars | Na captura inicial, validar unicidade, pares file/fs, dígitos hexadecimais inclusive maiúsculas e metadados exatos. A identidade canônica minúscula tem outro contrato. |
+| 7 freeze | Uma vez por projeção. Prefixos literais dos quatro módulos substituem formatação por linha do classpath. Retém linhas próprias após a vida do manifesto. |
+| 8 check | A cada criação, comparar o mesmo subconjunto de linhas já validado em ordem, sem remontar conjunto e vetor. Igualdade exige ambos os iteradores esgotados. |
+| 9 native_pin | Exige uma única entrada por caminho de JNI. A segunda consulta no iterador detecta duplicata. |
+| 10 create | Validar a projeção antes da composição do manifesto. Preservar ordem de publicação, verificações e propriedade dos descritores. |
+| 11 add_trusted_roots | Escrever cada arquivo antes de acrescentar as linhas ao buffer de manifesto. Uma única publicação final. Formatar no próprio buffer. |
+
+Indicadores. Dez endereços reexaminados, sem extrapolar cobertura. Otimização de duas alocações novas para zero na comparação da fixture. Uma seleção compartilhada entre jars e check. Nenhuma nova migração entre proprietários, mudança de QGK ou evento de runtime. Mantidas as garantias de validação da primeira leitura. A frequência é por operação, sem benchmark de abertura.
+
+Validação em macOS Apple Silicon. uzL72MSL mediu duas alocações e falhou no limite zero. 4PZbZ1wC passou quatro casos, ampliados para cinco em 8HMX2gEX. O caso das raízes verifica bytes e ausência de alocação de formatação com buffer reservado e digest simulado, sem medir o cálculo do digest ou a E/S. dqvjcVLZ passou dez testes nativos de app_snapshot, regime e snapshot com keystore,telemetry. Sem bateria integral ou M00.
+
 ## Core 427 a 455
 
 A fila compactada verificada tem 455 linhas com cabeçalho. Os números são endereços históricos. Oito filas originais preservadas. Este recorte inclui revisitas já documentadas em [fachada](#fachada-e-leituras-do-container) e [prévia](#identidade-da-prévia). O fim do arquivo não equivale a 454 revisões comprovadas.

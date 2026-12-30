@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+[App snapshot](../research/reconstrucao/core_onda2.md#revisita-core-2-a-11). Two fresh allocations became zero in the frozen-row comparison pilot. Five pilots and ten native tests passed. Pending-app checks after eb151384 passed four native tests and three administration pilots.
+
 [Typed APK findings](../research/reconstrucao/core_onda2.md#core-427-a-455). The final focused runs passed 22 native tests, 32 admission pilots and 23 profiling pilots. Diagnostic wording no longer determines admission.
 
 - 30 Dec 2026 · [AET-246 graphics and gate constants](../../tasks/246-bases-core.md#décima-segunda-rodada) · 331 graphics and Binder tests, 23 event tests and 81 admin tests passed. Reconstruction passed 18 graphics and 19 event cases. The Inspector selector rejected the catalog at R248-VOL1. M00 stopped at workspace formatting.

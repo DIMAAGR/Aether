@@ -1,5 +1,9 @@
 # AET-248 · Supervisão, eventos e IPC de sessão
 
+[Snapshot de aplicação](../docs/research/reconstrucao/core_onda2.md#revisita-core-2-a-11). Seleção única para congelamento e conferência da projeção.
+
+Revisita das linhas 2–11 da fila Core. Em app_snapshot, separar a seleção das linhas do classpath da validação inicial. Comparar a projeção congelada por ordem e bytes, preservando rejeição de duplicatas e diferenças de metadados. Medir alocações novas no piloto com manifesto válido e linhas extras. Não dispensar a reabertura nomeada após clone.
+
 [Estado de filhos](../docs/research/reconstrucao/core_onda2.md#core-418-a-426). Repetição limitada a Interrupted, preservados status e erros de posse.
 
 Plano 418–426. Ampliar a observação não bloqueante de Running em services/supervision para devolver o estado de saída e repetir apenas Interrupted. Migrar observações de processos, amostras, serviços, artd, servidor, instalador e caminho direto. Manter sinais, prazos, verificação de status e coleta nos consumidores atuais. Piloto com interrupção seguida de saída, filho vivo e ECHILD. Não usar sinal para inferir posse. Verificar pilotos de supervisão e testes nativos. Reverter junto com os sete consumidores.

@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+[Projeção de JARs](../docs/research/reconstrucao/core_onda2.md#revisita-core-2-a-11). Comparação sem coleção temporária no piloto.
+
 [Diagnóstico tipado e revisão 427–455](../docs/research/reconstrucao/core_onda2.md#core-427-a-455). Decisão sobre avisos nativos separada da mensagem.
 
 [Supervisão 418–426](../docs/research/reconstrucao/core_onda2.md#core-418-a-426). Quinze pontos em sete arquivos migraram para Running.

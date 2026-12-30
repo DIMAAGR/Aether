@@ -2,6 +2,7 @@
 import unittest
 
 from .package_cache import FILES
+from .allocations import FRESH_COUNTER
 from .private_directory import creation_helpers
 from .selecao import ROOT, pilot
 
@@ -65,6 +66,67 @@ def snapshot(body):
 
 
 class AppSnapshot(unittest.TestCase):
+    def test_trusted_root_rows_append_without_a_temporary_string(self):
+        text = SOURCE.read_text()
+        start = text.index("fn add_trusted_roots(")
+        marker = ".write_all(text.as_bytes())?;"
+        start = text.index(marker, start) + len(marker)
+        emit = text[start:text.index("\n    }", start)]
+        pilot(FRESH_COUNTER + r"""
+const DIRECTORY: &str = "/roots";
+const SYSTEM_DIRECTORY: &str = "/system/roots";
+fn sha256_hex(bytes: &[u8]) -> &'static str {
+    assert_eq!(bytes, b"fixture");
+    "digest"
+}
+fn main() {
+    let mut rows = String::with_capacity(256);
+    let before = FRESH.load(Relaxed);
+    for name in ["a.0", "b.0"] {
+        let text = "fixture";
+""" + emit + r"""
+    }
+    assert_eq!(FRESH.load(Relaxed), before);
+    assert_eq!(rows, concat!(
+        "file /roots/a.0 digest 0 0 644\nalias /system/roots/a.0 /roots/a.0\n",
+        "file /roots/b.0 digest 0 0 644\nalias /system/roots/b.0 /roots/b.0\n",
+    ));
+}
+""")
+
+    def test_frozen_rows_need_no_scratch_allocations(self):
+        text = SOURCE.read_text()
+        start = text.index("fn jars")
+        section = text[start:text.index("fn native_pin", start)].replace("pub(super) ", "")
+        pilot(FRESH_COUNTER + r"""
+use std::{io, collections::BTreeSet};
+const CLASSPATH: &str = "a /apex/com.android.permission/javalib/core.jar\n\
+                         b /apex/com.android.permission.extra/javalib/not-selected.jar\n\
+                         c /apex/com.android.tethering/javalib/net.jar";
+""" + section + r"""
+fn main() {
+    let mut lines = Vec::new();
+    for path in ["/apex/com.android.permission/javalib/core.jar",
+                 "/apex/com.android.tethering/javalib/net.jar"] {
+        lines.push(format!("file {path} {} 1000 1000 0644", "A".repeat(64)));
+        lines.push(format!("fs {path} 01"));
+    }
+    let good = lines.join("\n");
+    let projection = Projection::freeze(&good).unwrap();
+    let mixed = format!("ignored\n{good}\nfs /other 00");
+    let before = FRESH.load(Relaxed);
+    projection.check(&mixed).unwrap();
+    let allocated = FRESH.load(Relaxed) - before;
+    assert_eq!(allocated, 0);
+    lines.swap(0, 2);
+    for bad in [lines.join("\n"), good.replace(" 0644", " 0666"),
+                good.replace(" 01", " 02"), format!("{good}\n{}", lines[0]),
+                lines[1..].join("\n")] {
+        assert!(projection.check(&bad).is_err());
+    }
+}
+""")
+
     def test_nested_parent(self):
         snapshot(r"""
 fn main() {
