@@ -1,5 +1,17 @@
 # Dynamic execution & memory profiler (`AET-206`)
 
+## Aether Traces
+
+Open a Core v2 JSON capture from `--trace` in the offline timeline.
+
+```sh
+python3 -B tools/profile/build_report.py trace.json --out target/profile/trace.html --repo .
+```
+
+Filter by event, module, thread or span. A parent link records a call or handoff. The first retained event defines time zero. Missing counters appear as `n/d`. A filtered or incomplete capture cannot establish total calls. Keep the capture local.
+
+The [external macOS observer](../../docs/research/reconstrucao/concorrencia_abertura.md#instrumentação-e-reprodução) measures the process tree during a separate `--bench -l` run. Its per-core rows show host occupancy. The two reports use independent clocks and sessions.
+
 Permanent opt-in profiling tools for Aether on macOS Apple Silicon. Zero runtime cost when `--features alloc-profile` is disabled (default).
 
 ## Build instrumented release (keeps uninstrumented `target/release/aether` untouched)

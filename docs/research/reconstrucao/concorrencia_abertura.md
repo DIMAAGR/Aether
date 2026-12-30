@@ -43,6 +43,16 @@ A sessão 3154157f1c733dd2f892414f381732dd tem 124 varreduras iniciadas na janel
 
 ## Dependências verificadas e lacunas
 
+### O custo da projeção APEX
+
+Em e554, 3154 e f7c7, reuse-apex.json mediu exatamente 72 objetos, 2.762 chamadas e 172.842.755 bytes. A conferência de comprimentos do inventário e do laço de 65.536 bytes em shared/algorithms/digest.rs reproduziu as três contagens incluindo leituras de EOF. Há quatro containers (77.626.397 bytes), 56 arquivos extraídos (95.203.510), oito verificações de record.json (5.478) e quatro de identidades e classpaths (7.370). Os 10.515 bytes dos quatro entries.tsv passam por sha256_hex fora do contador de streams. Não confundir o contador com o total de I/O físico.
+
+role_apex.rs 251–346 verifica as identidades, abre os módulos em ordem, confere registro, container e inventário, clona, valida os arquivos projetados e rejeita entradas adicionais. Depois confere os registros novamente e repete a verificação externa. Os dois grupos de dados grandes têm representações diferentes. Não eliminar a validação da cópia nem as revalidações finais. As verificações repetidas somam 12.848 bytes, 0,0074% do volume contado. Remover chamadas baratas não atacaria o maior volume.
+
+30/12, experiência local apex_probe na pasta codex-aet241.3Ig35Vbd. Cópias privadas temporárias dos 60 arquivos grandes, validadas pelos digests fixados, e o leitor Rust real com sha2 0.11.0. 7cyABZiy vermelho, 5scKouEX verde para sobreposição com barreira e precedência de erro, xwToWLtu compilação release offline, 6Xrf86h4 execução. Digest inválido em cada metade recusado nos dois modos. Duas rodadas de aquecimento e 12 pares alternados. Mediana sequencial 75,435 ms, com um auxiliar por lote de quatro módulos 42,754 ms. Todos os 12 pares favoreceram a divisão 2+2, mediana das diferenças 32,769 ms.
+
+Isto mede a passagem sobre cópias quentes em laboratório. Não mede clone, enumeração, revogação simultânea, custo de projeção real ou ganho de startup. Antes de transferir ao runtime, provar o efeito de ler módulos ainda não admitidos após falha anterior, ordem de publicação, cancelamento, custo adicional de pilha, descritores e pressão. O contador ACTIVE de reuse.rs é local à thread. Um auxiliar sem propagação sumiria do relatório. Não foi criada thread no runtime.
+
 ```mermaid
 flowchart LR
   A[Seleção e identidade] --> B[Plano QuickCore]
@@ -72,6 +82,10 @@ O grafo é parcial. Linhas pontilhadas indicam atividades com duração independ
 - Em cada frente registrar chamadores, operação, frequência real, limites da janela, espera e posse de mutex, filas, IPC, I/O, alocação, tempo inclusivo e exclusivo, perdas, erro, revisão e comparação. Manter indisponível o motivo de espera sem sinal do dono. Não deduzir contenção pela diferença entre duração e CPU. Ainda faltam vínculos emissão→recepção e aquisições, inclusive no ART. A visualização do Studio identifica a inferência temporal e o JSON preserva critical com critical_basis. CSV legado permanece inalterado.
 
 ## Instrumentação e reprodução
+
+30/12 · O construtor HTML aceita diretamente o JSON v2 de --trace do Core. O vínculo vem de parent e span, inclusive após handoff. Preserva tempos inclusivos e exclusivos, contagens de eventos retidos e métricas opcionais. A estimativa temporal vem de critical_ns. O relatório não transforma a transferência em prova de espera. Filtragem, descarte, expiração, fragmentação ou pai ausente sinalizam captura parcial. Timestamps inteiros têm a origem subtraída antes do JavaScript. O relatório não exporta a identidade de sessão. Não combinar com uma captura externa de outra execução.
+
+R241-TRC1 a TRC4. Vermelhos SToN0PZh e N3InpRIc, verdes Q8fuHTH6, oPcORhKa, FkxL5kC1 e x7xoPMvV (17 controles na projeção). Exportador real, relógio manual e duas threads. Cargo check keystore,telemetry na projeção RSikq8xP com 22 avisos antes da correção de cache. measure_report.py, BIf4V5Bx, 2.048 eventos sintéticos, três pares de aquecimento, vinte medidos. Mediana e p95 em ms de leitura JSON em memória 2,291 e 2,401. Com validação e projeção 12,860 e 13,536. Custo offline, sem renderização. Instruções em [tools/profile](../../../tools/profile/README.md#aether-traces).
 
 O relatório offline de tools/profile é uma primeira visualização. Não altera o binário do runtime. O SDK local oferece proc_listchildpids, PROC_PIDLISTTHREADS, PROC_PIDTHREADINFO e host_processor_info. O observador externo amostra apenas a árvore criada e os ticks globais, não publica nomes nem endereços. Intervalo mínimo pedido de 20 ms, até 1.500 leituras, 64 processos e 256 posições por PID. Zero na posição é ausência. O relógio de stages.jsonl é diferente do uptime de apresentação. Não sobrepor os dois sem calibração.
 

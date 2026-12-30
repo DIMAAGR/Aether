@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+30 Dec 2026 · [AET-247](../tasks/247-admissao-identidade.md) · Isolated keystore and telemetry checks AqAwTu49 and HFSrnPMY passed with 22 warnings. Rustfmt Jf1hSIpR flagged dispatch and the unchanged delete signature in creation.rs from cb439cd7. Formatted dispatch, six service checks passed in JfmI9Lpv. Storage and dispatch passed abYrQcuS. The pre-existing frozen signature remains a formatting difference.
+
+30 Dec 2026 · [Core traces and APEX](../research/reconstrucao/concorrencia_abertura.md) · Keystore and telemetry check passed with 22 warnings. Seventeen focused checks passed. One helper reduced median verification time on warmed APEX copies from 75.435 to 42.754 ms in the lab. [Cache replacement](../research/reconstrucao/tdd_installd_paths.md) reproduced and rejected. One Darwin test and 21 adjacent checks passed in isolation. No runtime parallelism added.
+
 30 Dec 2026 · [AET-241 and AET-249](../research/reconstrucao/concorrencia_abertura.md) · Isolated keystore check passed with 12 warnings. The projection passed 21 package, 6 service and 12 observer and timeline checks. The synthetic service name transfer dropped from 36.81 to 19.92 ns median. A separate Notes run on build 229 recorded more CPU time than elapsed time in 55 of 103 intervals. No startup gain attributed to the service change.
 
 30 Dec 2026 · [AET-241 and AET-247](../research/reconstrucao/concorrencia_abertura.md) · Notes QuickCore build 229 on the working tree. CLI to Metal took 2,612.614 ms and 3,033.334 ms with the external sampler. Both runs started under memory pressure. The difference does not isolate observer cost. Five recovered package pilots, 16 adjacent checks and ten timeline and observer checks passed. Full validation pending.

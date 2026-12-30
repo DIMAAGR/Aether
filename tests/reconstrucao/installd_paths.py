@@ -9,6 +9,7 @@ use std::{cell::RefCell,collections::BTreeMap,ffi::CStr,io,rc::Rc};
 mod storage{
 use super::*;
 #[derive(Default)]pub struct Tree{
+    pub replace_on_stat:Option<String>,
     pub nodes:BTreeMap<String,(Identity,u64)>,pub noted:BTreeMap<(String,&'static str),u64>,
     pub opens:Vec<String>,pub reads:Vec<String>,pub writes:Vec<String>,next:u64,
 }
@@ -46,7 +47,21 @@ impl Directory{
         let mut tree=self.tree.borrow_mut();tree.writes.push(self.path.clone());
         tree.nodes.get_mut(&self.path).unwrap().0=identity.clone();Ok(())
     }
-    pub fn inode(&self)->io::Result<u64>{Ok(self.tree.borrow().nodes[&self.path].1)}
+    pub fn inode(&self)->io::Result<u64>{
+        let mut t=self.tree.borrow_mut();
+        let (identity,pinned)=t.nodes[&self.path].clone();
+        if t.replace_on_stat.as_ref()==Some(&self.path){
+            t.replace_on_stat=None;
+            t.put(&self.path,identity);
+        }
+        Ok(pinned)
+    }
+    pub fn cache_inode(&self,name:&CStr,cache:&Self)->io::Result<u64>{
+        let held=cache.inode()?;
+        let path=self.child(name.to_str().unwrap());
+        if held!=self.tree.borrow().nodes[&path].1{return Err(io::ErrorKind::PermissionDenied.into())}
+        Ok(held)
+    }
     pub fn noted_inode(&self,name:&CStr)->io::Result<Option<u64>>{
         Ok(self.tree.borrow().noted.get(&(self.path.clone(),attribute(name))).copied())
     }
@@ -205,6 +220,17 @@ fn main(){
         }
     }
     assert!(paid.iter().all(|p|p.2==1),"{paid:?}");
+    // Rename after preparation. The open descriptor still identifies the old cache.
+    for name in ["cache","code_cache"]{
+        let path=format!("data/dev.fixture/{name}");
+        data.tree.borrow_mut().replace_on_stat=Some(path.clone());
+        let previous=inode(&path);
+        let changed=app.create_app_data(&args);
+        assert_ne!(inode(&path),previous);
+        assert!(changed.status.is_err(),"accepted a detached {name}");
+        assert_eq!(changed.ce_inode,-1);
+        assert_eq!(app.create_app_data(&args).status,Ok(()));
+    }
 }
 """)
 

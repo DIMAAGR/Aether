@@ -232,7 +232,9 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     // STOP and PEEK discard the parcel after the same manifest checks.
     fn service_class(&self, intent: &Intent) -> Result<Option<String>, Refusal> {
-        Ok(self.resolved_service(intent)?.and_then(|info| info.component.item.name))
+        Ok(self
+            .resolved_service(intent)?
+            .and_then(|info| info.component.item.name))
     }
 
     fn resolved_service(&self, intent: &Intent) -> Result<Option<ServiceInfo>, Refusal> {

@@ -122,8 +122,9 @@ impl AppData<'_> {
                 .create_data_directory(&ce_path(user), uid, args)
                 .and_then(|(directory, caches)| {
                     // Caches can then be found while names are encrypted.
-                    for (cache, attribute) in caches.iter().zip([INODE_CACHE, INODE_CODE_CACHE]) {
-                        let inode = cache.inode()?;
+                    let names = [(c"cache", INODE_CACHE), (c"code_cache", INODE_CODE_CACHE)];
+                    for (cache, (name, attribute)) in caches.iter().zip(names) {
+                        let inode = directory.cache_inode(name, cache)?;
                         if directory.noted_inode(attribute)? != Some(inode) {
                             directory.note_inode(attribute, inode)?;
                         }

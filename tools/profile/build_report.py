@@ -107,7 +107,7 @@ const REPO = __REPO_ROOT__;
 const state = {
   app: Object.keys(DATA.apps)[0] || "",
   cmp: "",
-  tab: Object.values(DATA.apps)[0]?.concurrency ? "timeline" : "overview",
+  tab: Object.values(DATA.apps)[0]?.concurrency || Object.values(DATA.apps)[0]?.spans ? "timeline" : "overview",
   sub: "",
   proc: "",
   q: "",
@@ -392,7 +392,42 @@ function concurrencyChart(trace) {
     </svg></div></div>`;
 }
 
+function spanChart(graph) {
+  const number = n => n == null ? "n/d" : esc(n) + " ns";
+  const scale = 800 / Math.max(graph.duration, 1);
+  const groups = new Map();
+  for (const row of graph.rows) {
+    const key = row.module + " · " + row.name + " · " + row.line;
+    groups.set(key, (groups.get(key) || 0) + 1);
+  }
+  const rows = graph.rows.filter(r => !state.q ||
+    [r.module, r.name, "T"+r.thread, "#"+r.span].join(" ").toLowerCase().includes(state.q))
+    .sort((a,b) => a.thread.localeCompare(b.thread,"en",{numeric:true}) || a.offset-b.offset);
+  const links = new Set(rows.map(r=>r.span));
+  const body = rows.map(r => {
+    const key = r.module + " · " + r.name + " · " + r.line;
+    const parent = r.parent == null ? "—" : links.has(r.parent)
+      ? `<a href="#span-${esc(r.parent)}">#${esc(r.parent)}</a>` : "#" + esc(r.parent) + " · ausente";
+    return `<tr id="span-${esc(r.span)}"><td>T${esc(r.thread)}</td><td>#${esc(r.span)}</td><td>${parent}</td>
+      <td>${esc(key)} · ${groups.get(key)} chamadas</td>
+      <td><svg width="805" height="15"><rect x="${r.offset*scale}" y="1" height="13"
+        width="${Math.max(1, r.inclusive_ns*scale)}" fill="${r.outcome==="Error" || r.outcome==="Panicked" ? "#ff856e" : "#58ccbe"}">
+        <title>+${number(r.offset)} · ${esc(r.outcome)}</title></rect></svg></td>
+      <td>${number(r.inclusive_ns)}</td><td>${number(r.exclusive_ns)}</td>
+      <td>${number(r.critical_ns)}</td>
+      <td>${number(r.cpu_ns)}</td><td>${number(r.wait_ns)}</td>
+      <td>${esc(r.allocations ?? "n/d")}</td><td>${esc(r.bytes)}</td></tr>`;
+  }).join("");
+  return `<div class="panel"><h2>Aether Traces · PID ${esc(graph.pid)} · ${number(graph.duration)}</h2>
+    <p>${graph.partial ? "Captura parcial" : "Captura fechada"} · ${rows.length} de ${graph.rows.length} eventos.
+    Contagens por ponto registrado. A origem é o primeiro evento da captura. O pai registra chamada ou transferência.
+    A sobreposição indica duração simultânea. Não determina execução em núcleos distintos nem caminho crítico.</p>
+    <div class="flame-box"><table><tr><th>Thread</th><th>Evento</th><th>Pai</th><th>Local</th><th>Tempo desde a origem</th>
+    <th>Inclusivo</th><th>Exclusivo</th><th>Estimativa temporal</th><th>CPU</th><th>Espera</th><th>Alocações</th><th>Bytes</th></tr>${body}</table></div></div>`;
+}
+
 function renderTimeline(d) {
+  if (d.spans) return spanChart(d.spans);
   const svg = openingChart(d.baseline);
   const bq = d.binder_qgk || {};
   const evs = (bq.binder_events || []).filter(e => !state.q || JSON.stringify(e).toLowerCase().includes(state.q));
@@ -767,8 +802,70 @@ def _safe_sample(sample):
             "sources": sources}
 
 
+def _core_trace(raw):
+    """Project a single v2 capture, preserving nullable metrics and integer clocks."""
+    def check(ok):
+        if not ok:
+            raise ValueError("invalid Core trace")
+
+    def integer(value):
+        check(isinstance(value, str) and re.fullmatch(r"0|[1-9][0-9]{0,19}", value))
+        result = int(value)
+        check(result < 2**64)
+        return result
+
+    pid = raw.get("pid")
+    check(type(pid) is int and 0 < pid < 2**31 and isinstance(raw.get("events"), list))
+    loss = raw.get("loss")
+    check(isinstance(loss, dict))
+    partial = (raw.get("closed") is not True or raw.get("fragmented") is not False
+               or raw.get("expired") is not False or "selection" in raw
+               or integer(raw.get("discarded")) != 0
+               or any(integer(loss.get(k)) for k in ("invalid", "depth", "full", "disconnected")))
+    rows, by_id = [], {}
+    for event in raw["events"]:
+        check(isinstance(event, dict))
+        row = {k: event.get(k) for k in ("name", "module", "line", "thread", "span", "trace",
+                                          "parent", "outcome", "bytes")}
+        for key in ("name", "module"):
+            check(isinstance(row[key], str) and re.fullmatch(r"[A-Za-z0-9_./:-]{1,256}", row[key]))
+            check(not row[key].startswith("/") and ".." not in row[key])
+        check(type(row["line"]) is int and 0 <= row["line"] < 2**32)
+        check(row["outcome"] in ("Point", "Returned", "Ok", "Error", "Panicked"))
+        check(integer(row["thread"]) > 0 and integer(row["span"]) > 0 and row["span"] not in by_id)
+        integer(row["trace"])
+        integer(row["bytes"])
+        if row["parent"] is not None:
+            check(0 < integer(row["parent"]) < integer(row["span"]))
+        start, end = integer(event.get("start_ns")), integer(event.get("end_ns"))
+        check(end - start == integer(event.get("inclusive_ns")))
+        row.update(offset=start, inclusive_ns=end-start)
+        for key in ("exclusive_ns", "critical_ns", "cpu_ns", "wait_ns", "allocations"):
+            row[key] = event.get(key)
+            if row[key] is not None:
+                value = integer(row[key])
+                if key == "exclusive_ns":
+                    check(value <= end-start)
+        rows.append(row)
+        by_id[row["span"]] = row
+    origin = min((r["offset"] for r in rows), default=0)
+    duration = max((r["offset"] + r["inclusive_ns"] - origin for r in rows), default=0)
+    check(duration < 2**53)
+    for row in rows:
+        row["offset"] -= origin
+        if row["parent"] is not None:
+            parent = by_id.get(row["parent"])
+            if parent is None:
+                partial = True
+            else:
+                check(parent["trace"] == row["trace"])
+    return dict(pid=pid, duration=duration, rows=rows, partial=partial)
+
+
 def _report_data(path):
     bundle = json.loads(Path(path).read_text())
+    if bundle.get("v") == 2 and bundle.get("mode") == "Trace":
+        return {"apps": {"trace": {"app": "trace", "pkg": "Core v2", "spans": _core_trace(bundle)}}}
     for app in bundle["apps"].values():
         app["binder_qgk"] = _safe_sample(app.get("binder_qgk"))
         for key in ("baseline", "instrumented"):

@@ -1585,3 +1585,8 @@ R241-CON5	python	tests.reconstrucao.concurrency.Concurrency.test_binding	-
 R249-SCL1	python	tests.reconstrucao.service_class.ServiceClass.test_consumed_name	-
 R241-CON6	python	tests.reconstrucao.concurrency.Concurrency.test_cpu_overlap	-
 R241-CON7	python	tests.reconstrucao.concurrency.Concurrency.test_trace_landing	-
+R241-TRC1	python	tests.reconstrucao.core_timeline.CoreTimeline.test_relationships	-
+R241-TRC2	python	tests.reconstrucao.core_timeline.CoreTimeline.test_invalid	-
+R241-TRC3	python	tests.reconstrucao.core_timeline.CoreTimeline.test_chart	-
+R241-TRC4	python	tests.reconstrucao.core_timeline.CoreTimeline.test_core_export	-
+R247-IPT3	lib	subsystems::android::installd::storage::tests::cache_must_still_name_the_pinned_directory	keystore

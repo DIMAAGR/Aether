@@ -80,6 +80,20 @@ impl Directory {
         Ok(self.0.metadata()?.ino())
     }
 
+    /// The open handle survives a rename. Check the current name without
+    /// following links before publishing the inode on its parent.
+    pub(super) fn cache_inode(&self, name: &std::ffi::CStr, cache: &Self) -> io::Result<u64> {
+        let pinned = cache.0.metadata()?;
+        let current = private_files::status_of_component(&self.0, name)?;
+        if !pinned.is_dir()
+            || current.st_dev as u64 != pinned.dev()
+            || current.st_ino != pinned.ino()
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(pinned.ino())
+    }
+
     /// Inode of a cache directory, kept on its parent.
     pub(super) fn noted_inode(&self, attribute: &std::ffi::CStr) -> io::Result<Option<u64>> {
         Ok(private_files::attribute(&self.0, attribute)?
@@ -208,6 +222,26 @@ pub(super) mod tests {
             assert_eq!(fs::read(self.0.join("outside/secret")).unwrap(), b"host");
             fs::remove_dir_all(&self.0).unwrap();
         }
+    }
+
+    #[test]
+    fn cache_must_still_name_the_pinned_directory() {
+        let sandbox = Sandbox::new();
+        let parent = Directory(sandbox.open());
+        let path = sandbox.0.join("data/cache");
+        fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
+        let cache = parent.open("cache").unwrap();
+        let held = cache.inode().unwrap();
+        assert_eq!(parent.cache_inode(c"cache", &cache).unwrap(), held);
+        fs::rename(&path, sandbox.0.join("data/old")).unwrap();
+        assert!(parent.cache_inode(c"cache", &cache).is_err());
+        symlink("old", &path).unwrap();
+        assert!(parent.cache_inode(c"cache", &cache).is_err());
+        fs::remove_file(&path).unwrap();
+        fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
+        assert!(parent.cache_inode(c"cache", &cache).is_err());
+        let replacement = parent.open("cache").unwrap();
+        assert_ne!(parent.cache_inode(c"cache", &replacement).unwrap(), held);
     }
 
     fn identity() -> Identity {
