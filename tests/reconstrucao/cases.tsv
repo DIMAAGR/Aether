@@ -917,6 +917,10 @@ R249-SUB1	python	tests.reconstrucao.binder_submission.BinderSubmission.test_boun
 R249-SUB2	python	tests.reconstrucao.binder_submission.BinderSubmission.test_submission	-
 R249-SUB3	python	tests.reconstrucao.binder_submission.BinderSubmission.test_refusal	-
 R248-VD1	python	tests.reconstrucao.visual_dispatch.VisualDispatch.test_receipt_sequence	-
+R248-SLOT1	python	tests.reconstrucao.visual_dispatch.VisualDispatch.test_package_generation	-
+R248-SLOT2	lib	core::foundation::synchronization::tests::one_binding_and_one_consumer_per_generation	keystore,telemetry
+R248-ROOT1	python	tests.reconstrucao.visual_code.VisualCode.test_direct_roots_at_every_boundary	-
+R248-ROOT2	python	tests.reconstrucao.visual_dispatch.VisualDispatch.test_storage_changes_before_and_after_consumption	-
 R248-VD2	python	tests.reconstrucao.visual_dispatch.VisualDispatch.test_partial_and_revocation	-
 R248-VD3	python	tests.reconstrucao.visual_dispatch.VisualDispatch.test_owner_finish	-
 R245-NEXT2	python	tests.reconstrucao.profile_next.ProfileNext.test_admin	-

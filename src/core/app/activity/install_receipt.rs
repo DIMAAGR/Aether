@@ -1,15 +1,16 @@
 //! One private installd witness per visual request. No adapter endpoint,
 //! transcript or previous launch can supply an app-data receipt.
 use super::*;
+use crate::core::foundation::synchronization::LaunchSlot;
 use crate::platforms::fd_events;
 use std::os::fd::AsFd;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Arc;
 use std::time::Instant;
 
 const DENIED: io::ErrorKind = io::ErrorKind::PermissionDenied;
 
 #[derive(Clone, Default)]
-pub(super) struct Grant(Arc<OnceLock<Mutex<Option<UnixStream>>>>);
+pub(super) struct Grant(Arc<LaunchSlot<UnixStream>>);
 
 pub(super) struct Registered {
     reader: UnixStream,
@@ -72,19 +73,12 @@ fn expect(
 impl Grant {
     pub(super) fn issue(&self) -> io::Result<UnixStream> {
         let (reader, writer) = UnixStream::pair()?;
-        self.0.set(Mutex::new(Some(reader))).map_err(|_| DENIED)?;
+        self.0.bind(reader).map_err(|_| DENIED)?;
         Ok(writer)
     }
 
     pub(super) fn register(&self, volume: &File) -> io::Result<Registered> {
-        let mut reader = self
-            .0
-            .get()
-            .ok_or(DENIED)?
-            .lock()
-            .map_err(|_| DENIED)?
-            .take()
-            .ok_or(DENIED)?;
+        let mut reader = self.0.take().ok_or(DENIED)?;
         let data = data_id(volume)?;
         // installd sends ICE1, dev and ino. Never read into a queued APP1.
         let mut expected = [0; 20];

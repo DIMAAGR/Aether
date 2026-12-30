@@ -6,6 +6,7 @@ mod code;
 mod dispatch;
 
 use super::*;
+use crate::core::foundation::synchronization::LaunchSlot;
 use std::sync::{Arc, OnceLock};
 
 #[cfg(test)]
@@ -19,7 +20,7 @@ pub(super) use code::{
 pub(super) struct Decisions {
     pub receipt: install_receipt::Grant,
     pub trace: bool,
-    pub pending: Arc<std::sync::Mutex<Option<package_cache::Pending>>>,
+    pub pending: Arc<LaunchSlot<package_cache::Pending>>,
     pub setup: Option<Arc<package_cache::Setup>>,
     pub cache: Arc<OnceLock<bool>>,
     pub dispatch: binder_domain::DispatchGate,
@@ -27,12 +28,10 @@ pub(super) struct Decisions {
 
 impl Decisions {
     pub(super) fn bind_packages(&self, pending: package_cache::Pending) -> io::Result<()> {
-        let mut slot = self.pending.lock().map_err(|_| DENIED)?;
-        if slot.is_some() || self.cache.get().is_some() {
+        if self.cache.get().is_some() {
             return Err(DENIED.into());
         }
-        *slot = Some(pending);
-        Ok(())
+        self.pending.bind(pending).map_err(|_| DENIED.into())
     }
 
     pub(super) fn cache_decision(
@@ -46,12 +45,7 @@ impl Decisions {
             return Err(DENIED.into());
         }
         let result = reuse::measure(self.trace, logs, "cache", || {
-            let pending = self
-                .pending
-                .lock()
-                .map_err(|_| DENIED)?
-                .take()
-                .ok_or(DENIED)?;
+            let pending = self.pending.take().ok_or(DENIED)?;
             let cold = self.trace
                 && std::env::var_os("AETHER_COUNTER_COLD_SCAN").as_deref() == Some("1".as_ref());
             pending.prepare(volume, owner, logs, cold, recovery_code)

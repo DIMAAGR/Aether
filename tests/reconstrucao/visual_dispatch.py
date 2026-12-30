@@ -3,6 +3,7 @@ from textwrap import dedent
 import unittest
 
 from .selecao import ROOT, function, pilot
+from .visual_request import LAUNCH_SLOT
 
 SOURCE = ROOT / "src/core/app/activity/visual_request/mod.rs"
 DISPATCH = SOURCE.with_name("dispatch.rs")
@@ -137,6 +138,64 @@ mod platforms {pub mod unix_stream {
 
 
 class VisualDispatch(unittest.TestCase):
+    def test_package_generation(self):
+        source = SOURCE.read_text()
+        field = next(line for line in source.splitlines() if "pub pending:" in line)
+        methods = source.split("impl Decisions {", 1)[1].split("\n}", 1)[0]
+        methods = methods.replace("pub(super) ", "")
+        pilot(LAUNCH_SLOT + r"""
+use crate::core::foundation::synchronization::LaunchSlot;
+use std::{fs::File, io, path::Path, sync::{Arc, OnceLock}};
+const DENIED: io::ErrorKind = io::ErrorKind::PermissionDenied;
+struct InstalledCode;
+fn identity(_: &File) -> io::Result<[u8; 16]> {Ok([1;16])}
+mod reuse {
+    use super::*;
+    pub fn measure<T>(_:bool,_:&Path,_:&str,f:impl FnOnce()->T)->T {f()}
+}
+mod package_cache {
+    use super::*;
+    pub struct Pending(pub Box<dyn FnOnce()->io::Result<[u8;2]>>);
+    impl Pending {
+        pub fn prepare(self,_:&File,_:[u8;16],_:&Path,_:bool,_:Option<&InstalledCode>)
+            ->io::Result<[u8;2]> {(self.0)()}
+    }
+}
+use package_cache::Pending;
+#[derive(Clone, Default)]
+struct Decisions {
+    trace: bool,
+    cache: Arc<OnceLock<bool>>,
+""" + field + "\n}\nimpl Decisions {" + methods + r"""
+}
+fn main()->io::Result<()> {
+    let volume=File::open(".")?;
+    let logs=Path::new(".");
+    let unexpected=||Pending(Box::new(||panic!("a second preparation ran")));
+    for fail in [true,false] {
+        let decisions=Decisions::default();
+        let other=decisions.clone();
+        decisions.bind_packages(Pending(Box::new(move ||{
+            assert_eq!(other.bind_packages(unexpected()).unwrap_err().kind(),DENIED);
+            if fail {Err(io::ErrorKind::InvalidData.into())} else {Ok([0,1])}
+        })))?;
+        assert_eq!(decisions.bind_packages(unexpected()).unwrap_err().kind(),DENIED);
+        assert_eq!(decisions.cache_decision(&volume,[0;16],logs,None).unwrap_err().kind(),DENIED);
+        let result=decisions.cache_decision(&volume,[1;16],logs,None);
+        if fail {
+            assert_eq!(result.unwrap_err().kind(),io::ErrorKind::InvalidData);
+            assert!(decisions.cache.get().is_none());
+        } else {
+            assert_eq!(result?,[0,1]);
+            assert_eq!(decisions.cache.get(),Some(&true));
+        }
+        assert_eq!(decisions.bind_packages(unexpected()).unwrap_err().kind(),DENIED);
+        assert_eq!(decisions.cache_decision(&volume,[1;16],logs,None).unwrap_err().kind(),DENIED);
+    }
+    Ok(())
+}
+""")
+
     def check_protocol(self, body):
         parent = SOURCE.read_text()
         if DISPATCH.exists():

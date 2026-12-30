@@ -2,6 +2,7 @@
 import unittest
 
 from .selecao import ROOT, function, pilot
+from .visual_request import LAUNCH_SLOT
 
 CORE = ROOT / "src/core"
 ACTIVITY = CORE / "app/activity"
@@ -28,7 +29,7 @@ class ProofInputs(unittest.TestCase):
         # are the only platform seams, with all data queued before reading.
         body = source[source.index("use super::*;"):source.index("#[cfg(test)]")]
         body = body.replace(function(source, "data_id"), IDENTITY)
-        pilot(ALLOC + RECEIPTS + "mod receipt {\n" + body + "\n}")
+        pilot(ALLOC + LAUNCH_SLOT + RECEIPTS + "mod receipt {\n" + body + "\n}")
 
     def test_manifest(self):
         pilot(ALLOC + FILES + snapshot() + MANIFEST)
