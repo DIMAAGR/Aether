@@ -654,3 +654,12 @@ fn launches_keep_refused_samples_outside_the_statistics() {
         }
     }
 }
+#[test]
+fn dormant_service_is_observed_but_not_requested() {
+    use aether_admin::gates::State as Hold;
+    assert_eq!(crate::rows::hold(Hold::Dormant), "sem pedidos");
+    assert_ne!(
+        crate::rows::hold(Hold::Dormant),
+        crate::rows::hold(Hold::NotObserved)
+    );
+}

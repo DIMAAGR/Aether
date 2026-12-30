@@ -1,4 +1,5 @@
 from pathlib import Path
+import tomllib
 import unittest
 
 from plan import STAGES, identity, plan, stage, title, version
@@ -7,6 +8,17 @@ BETA = ("1.0.0+2", "beta")
 
 
 class ReleasePlan(unittest.TestCase):
+    def test_cli_and_dashboard_ship_the_same_build(self):
+        root = Path(__file__).resolve().parents[2]
+        expected = version((root / "Cargo.toml").read_text())
+        for folder in (root, root / "tests/support/dashboard"):
+            with self.subTest(folder=folder.name):
+                package = tomllib.loads((folder / "Cargo.toml").read_text())["package"]
+                locked = tomllib.loads((folder / "Cargo.lock").read_text())["package"]
+                self.assertEqual(package["version"], expected)
+                self.assertEqual([p["version"] for p in locked if p["name"] == package["name"]],
+                                 [expected])
+
     def test_push(self):
         for old in (("1.0.0+1", "beta"), ("0.9.0+2", "beta"), None):
             self.assertEqual(plan(BETA, "refs/heads/main", old), "v1.0.0-beta+2")

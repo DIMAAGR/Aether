@@ -64,6 +64,7 @@ pub fn name(s: &Session) -> String {
 pub fn hold(state: Hold) -> &'static str {
     match state {
         Hold::NotObserved => "não observado",
+        Hold::Dormant => "sem pedidos",
         Hold::Preparing => "preparando",
         Hold::Acquired => "adquirido",
         Hold::Retained => "retido",
@@ -413,6 +414,7 @@ fn why(g: &Gate, x: &Session) -> String {
     let closed = x.at("visual.preview.closed");
     match g.state {
         Hold::NotObserved => "Nenhum evento desta sessão cita o gate.".into(),
+        Hold::Dormant => "O serviço informou que ainda não recebeu pedidos.".into(),
         Hold::Preparing => "Pedido feito. A prontidão ainda não foi confirmada.".into(),
         Hold::Acquired => format!(
             "{} continua na sessão, e esta capacidade pertence a ela.",
