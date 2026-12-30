@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Posições 240–251](../docs/research/reconstrucao/core_onda2.md#prévia-e-inventário-de-containers). Preservadas as fronteiras entre prévia, decisão de instalação e observação. Nova contagem por método separada da fila histórica.
+
 [Conversão no Binder](../docs/research/reconstrucao/fases.md#conversão-no-binder). Dois consumidores usam o codificador compartilhado. R241-DIST1 cobre ambos os padrões da CLI e substituição explícita.
 
 [R241-GB01](../docs/research/reconstrucao/fases.md#marcador-de-graphicbuffer). Marcador consolidado no alocador Android com dois consumidores. Sem alteração de política.

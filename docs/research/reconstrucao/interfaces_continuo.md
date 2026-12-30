@@ -14,10 +14,10 @@ Os objetos locais `wave2/*.queue.tsv` do catálogo da campanha passaram pela
 comparação SHA-256 após descompressão. Cruzamento por arquivo, posição e
 método com [revisoes.tsv](indices/revisoes.tsv), sem somar revisitas.
 
-| Caminho | Originais | Mesma posição | Outras revisões registradas | Pareceres desta fase |
-|---|---:|---:|---:|---:|
-| src/interfaces | 139 | 103 | 26 | 138 |
-| src/platforms | 722 | 686 | 159 | 5 |
+| Caminho | Originais | Mesma posição | Outras revisões registradas | Pareceres da onda | Pareceres fora da onda |
+|---|---:|---:|---:|---:|---:|
+| src/interfaces | 139 | 103 | 26 | 138 | 26 |
+| src/platforms | 722 | 686 | 159 | 129 | 6 |
 
 Os 861 originais têm referência histórica. Dos 72 deslocados, 64 têm nome
 único no arquivo. Em `macos/iosurface_hub/mod.rs` os dois conjuntos de
@@ -36,13 +36,13 @@ entradas fora de `src/interfaces`, sob coordenação geral.
 | cli/natural/parser | 27 | 27 |
 | cli/profile | 1 | 1 |
 | platforms/macos | 275 | 5 |
-| macos/app_launcher | 1 | 0 |
+| macos/app_launcher | 1 | 1 |
 | macos/iosurface_hub | 35 | 0 |
 | macos/memory | 73 | 0 |
 | macos/metal | 32 | 0 |
-| macos/private_files | 49 | 0 |
-| macos/process | 49 | 0 |
-| macos/signals | 25 | 0 |
+| macos/private_files | 49 | 49 |
+| macos/process | 49 | 49 |
+| macos/signals | 25 | 25 |
 | macos/thread_pointer | 87 | 0 |
 | macos/window | 80 | 0 |
 | macos/window/state | 16 | 0 |
@@ -64,6 +64,41 @@ do Settings e os pontos de entrada de empacotamento. Nenhum crédito de CLI
 para essas quatro filas.
 
 ## Fronteiras examinadas
+
+* `macos/private_files` soma 49 originais mais `entry` e `remove_tree`.
+  O par de operações sobre atributos no descritor aberto e na entrada sem
+  abertura converge em `read_attribute`. Abrir e fechar o arquivo regular
+  durante a inspeção da entrada afetaria os bloqueios POSIX. Ver
+  `subsystems/android/inode.rs:92,100`. Em `readonly_clone` o nome passa
+  por CString e rejeição de barra antes de fclonefileat. Só depois do
+  clone `unlinked_reader` verifica o componente e remove o nome até em
+  falha de abertura. Não adiantar essa validação sem controlar a ordem de
+  erros para nome vazio, ponto, barra, NUL e diretório recusado.
+
+* `macos/process` contém 49 originais e quatro revisões fora da onda
+  (`inherited_streams`, `snapshot`, `follow_parent` e `watch_child`).
+  No grafo `9543d343` a consulta por arquivo passou de `ready_to_fork`
+  para `inherit_private_fd`, sem registrar `sealed`, `adopt_broker_fds`
+  e `inherit_adapter_endpoint`. Context Mode confirmou as três declarações
+  em `process/mod.rs:407,456,491`. A busca qualificada por `process::sealed`
+  retornou 56 nomes de chamadores distintos, incluindo testes. Essa
+  contagem não prova cobertura total. Revalidar o recibo de relações antes
+  de qualquer substituição. A coleta nativa via `WaitChild` atende tanto
+  `std::process::Child` como `iosurface_hub::SpawnedProc`. A classificação
+  de saída e o orçamento da operação continuam no supervisor.
+
+* As 26 decisões de CLI fora da onda preservam as posições originais de
+  `revisoes.tsv`. Há 24 em `profile`, uma em `completion/context.rs`
+  e uma em `natural/validation.rs`. O atalho de perfil natural produz
+  argumentos, enquanto `profile/request.rs` separa as extensões e escolhe
+  um pedido tipado. Os dois `parse_profile_command` formam uma cadeia.
+  A abertura direta e a reserva Next admitem opções diferentes.
+* Em `macos/signals` o grafo não resolve vários acessos ao estado Darwin.
+  `subsystems/linux/signals/mod.rs:118–199` comprova os empréstimos no
+  trampoline e o retorno ao contexto. `alt_stack.rs:30–117` mantém a
+  reserva e `actions.rs:143,288` escolhe ação e espera. A máscara da
+  thread e a do frame são estados distintos, preservados pelas duas
+  operações homônimas. Não transferir ABI Darwin ou posse da pilha ao Core.
 
 * `apps.rs:96,104` remove sobreposição entre pendentes e containers só
   nos vetores devolvidos a `json` e `table`. A existência e a ordem dos

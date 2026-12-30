@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241 · [Core até 251](reconstrucao/core_onda2.md#prévia-e-inventário-de-containers). Próximo 252, publication::matches_set. Preservar o piloto de memória adiado. Reconciliar os demais métodos revisados anteriormente sem somar revisitas.
+
 AET-241 · [Reconciliação por área](reconstrucao/fases.md#conversão-no-binder). Consolidação hexadecimal em Shared, 537 pareceres submetidos antes da publicação e quatro criações separadas. Concluir conferências de migração e manter pendências identificadas.
 
 AET-241 · [Checkpoint conjunto](reconstrucao/fases.md#inventário-arquitetural). Retomar as filas por identidade, distinguir parecer de aceite, verificar recibos antigos das consolidações e nova localização dos consumidores. Prosseguir na arquitetura.

@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241 · [Prévia e inventário de containers](../docs/research/reconstrucao/core_onda2.md#prévia-e-inventário-de-containers). Fila do Core até 251, governança por identidade em andamento.
+
 AET-241 · [Conversão no Binder e validação da distribuição](../docs/research/reconstrucao/fases.md#conversão-no-binder). Barreira arquitetural ainda aberta para análise.
 
 AET-241 · [Barreira arquitetural](../docs/research/reconstrucao/fases.md#inventário-arquitetural). 404 decisões submetidas no primeiro checkpoint, sem autorização para a fase de desempenho.

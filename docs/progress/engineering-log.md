@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- [AET-241 · Container preview](../research/reconstrucao/core_onda2.md#prévia-e-inventário-de-containers) · 12 focused pilots passed across APK sets, admission, preview and ownership. No integrated Android run.
+
 - [AET-241 · Binder capture](../research/reconstrucao/fases.md#conversão-no-binder) · Three native tests and 11 pilots passed, including distribution defaults with explicit overrides. The governance suite passed 36 tests. No timing claim.
 
 - [AET-241 · GraphicBuffer marker](../research/reconstrucao/fases.md#marcador-de-graphicbuffer) · 13 native tests and three pilots passed. The Linux export and Android reader use one marker definition and retain independent checks.

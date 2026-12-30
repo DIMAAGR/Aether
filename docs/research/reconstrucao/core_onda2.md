@@ -1,5 +1,24 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Prévia e inventário de containers
+
+Posições 240–251 da seleção original. O [registro por identidade](indices/fase_core.tsv) distingue os métodos originais inclusive os cinco leitores auxiliares do inventário fora desse intervalo.
+
+- 240 Received.read. Recebe base e partes, rejeita uma parte isolada, usa o digest dos bytes inspecionados e delega a autenticação ao domínio Android. A coordenação da seleção permanece no Core.
+- 241 digest. Compõe a identidade do conjunto na ordem dos splits. O mesmo contrato serve à observação de mudanças.
+- 242 complete. A instalação confere partes requeridas. A abertura de um conjunto já admitido preserva o contrato anterior.
+- 243 preview_install. Mantém descrição e impeditivos separados de autorização. O tempo de vida dos buffers é uma oportunidade para a etapa posterior. O piloto experimental fica fora da árvore.
+- 244 existing_for_preview. A consulta opcional de versão, instalador e assinatura serve apenas à apresentação.
+- 245 silent_update_from_store. A operação efetiva exige alvo versionado e revalida origem, assinatura e versão. Não reutilizar a projeção opcional como prova de autorização. A faixa de package_source possui política diferente da rejeição CLI. Decisão numérica ainda pendente.
+- 246 check_stored. Na instalação a base é conferida antes dos splits e seu descritor é liberado.
+- 247 others. Fornece um iterador sobre os mapas ordenados pelo recibo. O consumidor escolhe quanto tempo os conserva.
+- 248 verify_splits. Interrompe na primeira falha e libera cada mapa após conferência.
+- 249 admitted_splits. Ao abrir, retém os mapas necessários após validar a identidade no mesmo recibo.
+- 250 installed_now. changed_packages instala observadores antes das leituras e mantém descritores inclusive para diretórios incompletos. Registro posterior à leitura perderia mudanças intermediárias.
+- 251 container_states. Enumera diretórios e relocações por nome, preserva prioridade do caminho canônico e propaga falhas de permissão. Compartilha seleção dos candidatos com installed_now sem abrir observadores para simples listagem.
+
+Revisão original até 251/454. No registro comum do coordenador há 60 pareceres em 985 identidades, com 16 já conferidos pelo agente de Shared. Arquitetura e consumidores sem nova migração neste recorte. Reutilizadas as operações de leitura admitida e de enumeração. QGK e instrumentação sem mudança. Nenhuma otimização nova. Validação de grupo nK9RA6b8 com 12 pilotos de aprovação, conjuntos de APK, admissão, prévia e propriedade. Sem execução Android integrada. Próximo 252, publication::matches_set.
+
 ## Reset e vínculo visual
 
 XBM9WqCI passou cinco testes nativos, incluindo dois de vínculo. O responsável por Shared conferiu as 16 posições iniciais de fase_core.tsv, responsabilidades e evidências em vAsphF0z, S8vHFv5x, XJOrRgnI e XBM9WqCI. A fonte complementa o grafo em idle, launch e Marker::new. Os testes por grupo não demonstram execução individual de todos os métodos.
