@@ -250,10 +250,7 @@ fn own_directory<'a>(path: &'a str, package: &str) -> Option<std::str::Split<'a,
 fn make_all<'a>(root: &File, below: impl Iterator<Item = &'a str>) -> io::Result<()> {
     let mut directory = private_files::open_directory(root, b"0")?;
     for part in below {
-        match private_files::make_directory(&directory, part.as_bytes()) {
-            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
-            _ => directory = private_files::open_directory(&directory, part.as_bytes())?,
-        }
+        directory = private_files::ensure_directory(&directory, part.as_bytes())?;
     }
     Ok(())
 }

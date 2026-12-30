@@ -2,6 +2,7 @@
 import unittest
 
 from .selecao import ROOT, function, pilot
+from .private_directory import creation_helpers
 
 
 class Volumes(unittest.TestCase):
@@ -307,6 +308,7 @@ mod package_cache{
 }
 mod private_files{
     use super::*;
+""" + creation_helpers() + r"""
     pub fn make_directory(_:&File,_:&[u8])->io::Result<()>{panic!("must not create")}
     pub fn open_directory(parent:&File,name:&[u8])->io::Result<File>{
         match (parent.0,name){

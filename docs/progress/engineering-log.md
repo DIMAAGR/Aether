@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+2026-12-30 · [AET-247 / R247-DIR1–2](../research/reconstrucao/core_onda2.md#criação-de-diretórios-privados). Five user-directory opens instead of ten and one default-directory initialization instead of two in an isolated concurrent pilot. All 24 focused Python cases and one exact macOS library test passed. Locked offline checks passed with 24 and 14 warnings. Two additional baseline checks APX9 and REC4 failed before modifying their target methods.
+
 2026-12-30 · [AET-247 / R247-PW7](../research/reconstrucao/core_onda2.md#memória-da-seleção-de-candidatos). Peak live bytes above the input snapshot during candidate selection fell from 31,968 to zero on this toolchain for 512 packages, with and without relocation indices. Both listing orders still required three directory probes. All 23 focused tests, inventory.rs formatting and both locked offline checks passed. The checks emitted 24 and 14 warnings.
 
 2026-12-30 · [AET-247 / R247-PW5–6](../research/reconstrucao/core_onda2.md#inventário-de-containers). Listing and package observation now share canonical selection and metadata error handling. Directory probes fell from seven to three in the synthetic listing. Both entry orders passed. All 22 focused tests and rustfmt on inventory.rs passed. Locked offline checks passed with 24 warnings for keystore with telemetry and 14 for keystore alone.

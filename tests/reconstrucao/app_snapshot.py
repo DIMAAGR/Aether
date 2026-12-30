@@ -2,6 +2,7 @@
 import unittest
 
 from .package_cache import FILES
+from .private_directory import creation_helpers
 from .selecao import ROOT, pilot
 
 
@@ -21,6 +22,7 @@ fn directory(path: &str) -> File {
 mod private_files {
     use super::*;
     pub use descriptors::{open, open_directory};
+""" + creation_helpers() + r"""
     pub fn make_directory(dir: &File, name: &[u8]) -> io::Result<()> {
         MAKES.fetch_add(1, Relaxed);
         let name = std::str::from_utf8(name).unwrap();

@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+30/12 · [AET-247](../docs/research/reconstrucao/core_onda2.md#criação-de-diretórios-privados). Oito consumidores passaram a usar a operação do host. Um criador por usuário no piloto. Duas provas de integridade anteriores em revisão.
+
 30/12 · [AET-247](../docs/research/reconstrucao/core_onda2.md#memória-da-seleção-de-candidatos). Reuso dos nomes da enumeração em listagem e observação, medido com 512 pacotes.
 
 30/12 · [AET-247 e AET-241](../docs/research/reconstrucao/core_onda2.md#inventário-de-containers). Listagem e observação compartilham candidatos. Recusa de acesso a diretório movido chega ao chamador.

@@ -3,6 +3,7 @@ import re
 import unittest
 
 from .selecao import ROOT, function, pilot
+from .private_directory import creation_helpers
 from .unix_retire import host
 
 
@@ -49,6 +50,7 @@ mod package{
     pub fn loadable_library(b:Vec<u8>)->(Vec<u8>,Option<Late>){(b,Some(Late{offset:1,size:2,data:3}))}
 }
 mod private_files{use super::*;
+""" + creation_helpers() + r"""
     pub fn same_version(_:&fs::Metadata,_:&fs::Metadata)->io::Result<()>{Ok(())}
     pub fn make_directory(_:&File,n:&[u8])->io::Result<()>{fs::create_dir(std::str::from_utf8(n).unwrap())}
     pub fn open_directory(_:&File,n:&[u8])->io::Result<File>{File::open(std::str::from_utf8(n).unwrap())}

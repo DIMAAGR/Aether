@@ -51,11 +51,7 @@ pub(super) fn managed(home: &Path, leaf: &[u8], create: bool) -> io::Result<File
         leaf,
     ] {
         if create {
-            match files::make_directory(&parent, name) {
-                Ok(()) => (),
-                Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
-                Err(e) => return Err(e),
-            }
+            files::make_directory_if_missing(&parent, name)?;
         }
         parent = files::open_directory(&parent, name)?;
         let m = parent.metadata()?;

@@ -4,6 +4,7 @@ import unittest
 from .allocations import FRESH_COUNTER
 from .linux_memory import method
 from .selecao import ROOT, pilot
+from .private_directory import creation_helpers
 
 ANDROID = ROOT / "src/subsystems/android"
 
@@ -185,6 +186,7 @@ type File=();
 const EMULATED:&str="/storage/emulated/0";
 mod private_files{
     use super::*;
+""" + creation_helpers() + r"""
     pub static LOG:std::sync::Mutex<Vec<(u8,Vec<u8>)>>=std::sync::Mutex::new(Vec::new());
     pub fn open_directory(_: &File,n:&[u8])->io::Result<File>{
         LOG.lock().unwrap().push((0,n.to_vec()));Ok(())

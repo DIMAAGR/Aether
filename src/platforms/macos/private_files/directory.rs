@@ -292,6 +292,22 @@ pub(super) fn directory_at(dir: &File, name: &CStr) -> io::Result<File> {
     Ok(file)
 }
 
+/// Returns true only for the caller that actually created the component.
+/// AlreadyExists says nothing about its type or identity. Open it before use.
+pub(crate) fn make_directory_if_missing(dir: &File, name: &[u8]) -> io::Result<bool> {
+    match make_directory(dir, name) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// Even for a fresh entry, use the same no-follow and exact-spelling checks.
+pub(crate) fn ensure_directory(dir: &File, name: &[u8]) -> io::Result<File> {
+    make_directory_if_missing(dir, name)?;
+    open_directory(dir, name)
+}
+
 pub(crate) fn make_directory(dir: &File, name: &[u8]) -> io::Result<()> {
     let name = component(name)?;
     // SAFETY: mkdirat receives one validated component and a live directory descriptor.
@@ -452,5 +468,48 @@ pub(crate) fn status_of_component(dir: &File, name: &CStr) -> io::Result<libc::s
             return Err(io::Error::last_os_error());
         }
         Ok(status.assume_init())
+    }
+}
+
+#[cfg(test)]
+mod reconstrucao_diretorios {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, symlink};
+
+    #[test]
+    fn creation_keeps_directory_checks() {
+        let mut nonce = [0; 8];
+        crate::platforms::process::entropy(&mut nonce).unwrap();
+        let root = std::env::temp_dir().join(format!(
+            "aether-private-dir-{:016x}",
+            u64::from_ne_bytes(nonce)
+        ));
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        let parent = File::open(&root).unwrap();
+        let start = std::sync::Barrier::new(2);
+        let winners = std::thread::scope(|scope| {
+            let create = || {
+                start.wait();
+                make_directory_if_missing(&parent, b"data").unwrap()
+            };
+            let a = scope.spawn(create);
+            let b = scope.spawn(create);
+            [a.join().unwrap(), b.join().unwrap()]
+        });
+        assert_ne!(winners[0], winners[1]);
+        let data = ensure_directory(&parent, b"data").unwrap();
+        let expected = fs::metadata(root.join("data")).unwrap();
+        assert_eq!(data.metadata().unwrap().ino(), expected.ino());
+        assert_eq!(expected.mode() & 0o077, 0);
+        assert!(ensure_directory(&parent, b"cache").is_ok());
+        fs::write(root.join("file"), b"preserve").unwrap();
+        symlink("data", root.join("link")).unwrap();
+        for name in [b"file".as_slice(), b"link", b"data/nested", b".."] {
+            assert!(ensure_directory(&parent, name).is_err());
+        }
+        assert_eq!(fs::read(root.join("file")).unwrap(), b"preserve");
+        assert!(!root.join("data/nested").exists());
+        fs::remove_dir_all(root).unwrap();
     }
 }

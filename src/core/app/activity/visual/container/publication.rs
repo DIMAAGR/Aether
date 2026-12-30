@@ -246,11 +246,7 @@ fn write_update(
     let gen_dir_name = next_gen.to_string();
     let new_base = format!("package/{gen_dir_name}/base.apk");
     let pkg_dir = files::open_directory(&dir.0, b"package")?;
-    match files::make_directory(&pkg_dir, gen_dir_name.as_bytes()) {
-        Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(e),
-        _ => {}
-    }
-    let gen_dir = files::open_directory(&pkg_dir, gen_dir_name.as_bytes())?;
+    let gen_dir = files::ensure_directory(&pkg_dir, gen_dir_name.as_bytes())?;
     apks.publish(&gen_dir, true)?;
     let merged_source = match (new_source, old.install_source) {
         (Some(mut incoming), Some(previous)) => {

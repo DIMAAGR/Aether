@@ -32,10 +32,7 @@ fn descend<'a>(root: &File, guest: &'a str, create: bool) -> io::Result<(Option<
         let parent = directory.as_ref().unwrap_or(root);
         let component = name.as_bytes();
         if create {
-            match private_files::make_directory(parent, component) {
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-                other => other?,
-            }
+            private_files::make_directory_if_missing(parent, component)?;
         }
         directory = Some(private_files::open_directory(parent, component)?);
     }

@@ -5,23 +5,18 @@ use super::*;
 /// for the package when its process starts.
 pub(super) fn storage_of(home: &Path, package: &str) -> io::Result<PathBuf> {
     let root = managed(home, b"Storage", true)?;
-    let make = |parent: &File, name: &str| -> io::Result<File> {
-        match files::make_directory(parent, name.as_bytes()) {
-            Err(e) if e.kind() != ErrorKind::AlreadyExists => Err(e),
-            _ => files::open_directory(parent, name.as_bytes()),
-        }
-    };
-    let new = files::open_directory(&root, b"0").is_err();
-    let user = make(&root, "0")?;
+    let new = files::make_directory_if_missing(&root, b"0")?;
+    let user = files::open_directory(&root, b"0")?;
     if new {
         for name in STANDARD_DIRECTORIES {
-            make(&user, name)?;
+            files::ensure_directory(&user, name.as_bytes())?;
         }
     }
-    let android = make(&user, "Android")?;
-    make(&android, "media")?;
-    for name in ["data", "obb"] {
-        make(&make(&android, name)?, package)?;
+    let android = files::ensure_directory(&user, b"Android")?;
+    files::ensure_directory(&android, b"media")?;
+    for name in [b"data".as_slice(), b"obb"] {
+        let area = files::ensure_directory(&android, name)?;
+        files::ensure_directory(&area, package.as_bytes())?;
     }
     Ok(home.join("Library/Application Support/Aether/Storage"))
 }

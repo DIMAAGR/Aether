@@ -81,10 +81,7 @@ pub(super) fn declaration() -> io::Result<policy::Declaration> {
 
 fn child(parent: &File, name: &[u8], create: bool) -> io::Result<File> {
     if create {
-        match files::make_directory(parent, name) {
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
-            other => other?,
-        }
+        files::make_directory_if_missing(parent, name)?;
     }
     let dir = files::open_directory(parent, name)?;
     let (m, owner) = (dir.metadata()?, parent.metadata()?.uid());

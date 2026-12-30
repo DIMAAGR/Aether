@@ -31,11 +31,7 @@ fn requested(socket: &UnixStream) -> io::Result<bool> {
 /// reach. They outlive the opening and go away with the installation.
 fn programs(store: &Path) -> io::Result<OsString> {
     let store = File::open(store)?;
-    match private_files::make_directory(&store, b"graphics-programs") {
-        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
-        _ => {}
-    }
-    let directory = private_files::open_directory(&store, b"graphics-programs")?;
+    let directory = private_files::ensure_directory(&store, b"graphics-programs")?;
     private_files::path_of(&directory).map(OsString::from_vec)
 }
 

@@ -51,14 +51,8 @@ impl Session {
             "gatekeeper" => {
                 let data = private(private_files::open_directory(&self.volume()?, b"data")?)?;
                 let misc = private_files::open_directory(&data, b"misc")?;
-                match private_files::make_directory(&misc, b"gatekeeper") {
-                    Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
-                    _ => {}
-                }
-                grant(
-                    command,
-                    private(private_files::open_directory(&misc, b"gatekeeper")?)?,
-                );
+                let gatekeeper = private_files::ensure_directory(&misc, b"gatekeeper")?;
+                grant(command, private(gatekeeper)?);
             }
             "keystore" => {
                 let root = self.volume()?;

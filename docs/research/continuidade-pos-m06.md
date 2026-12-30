@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12 · [Criação de diretórios e reservas](reconstrucao/core_onda2.md#criação-de-diretórios-privados) sobre ed2f8241. Fase 3. Antes de alterar prepare_runtime ou open_cache_dir, reconciliar APX9 e REC4 com os métodos originais. Duas falhas anteriores nessas provas em lN3VD1UU.
+
 30/12 · [Inventário e memória](reconstrucao/core_onda2.md#memória-da-seleção-de-candidatos) sobre f31cfcd3. Retomar Core 262–265 e 266–273. As filas e os pontos de retomada originais permanecem em uso. Conferir o grafo na nova revisão.
 
 30/12 · [Core 246–251](reconstrucao/core_onda2.md#inventário-de-containers) sobre 7f4e01f8. Fase 3. Conferir no grafo a convergência de installed_now e container_states. Seguir para Core 262–265 e as operações de posse em 266–273. Testar custo de listagem sem cache antes de propor outra estrutura.

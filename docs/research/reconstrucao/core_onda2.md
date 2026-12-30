@@ -1,5 +1,30 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Criação de diretórios privados
+
+30/12 · Sobre ed2f8241. A inspeção de chamadas por alias complementou GitNexus, que omitiu chamadas a make_directory. O impacto de open_directory e directory_at é crítico. Suas implementações foram preservadas. Oito consumidores retiraram os tratamentos locais de AlreadyExists. make_directory_if_missing informa se mkdirat criou a entrada. ensure_directory exige depois a abertura por descritor com os controles existentes de componente, grafia e links. A operação de sistema pertence a platforms/macos/private_files. Decidir se é permitido criar, qual proprietário aceitar e quando exigir reserva exclusiva continua no chamador.
+
+| Fila | Uso, frequência e decisão |
+|---|---|
+| Arquivos 33 make_directory | Uma tentativa por componente solicitado. O contrato exclusivo preserva AlreadyExists. Só os novos auxiliares aceitam uma entrada prévia e a abertura continua obrigatória antes do uso. |
+| Core 2 descend e 283 child | Percorrem componentes em preparação ou leitura. Não criar no caminho de consulta. Conservar os testes de UID e modo no ambiente. |
+| Activity 749 make_all | Abrir em sequência por descritor, parando no primeiro erro. Sem interpretar existência como autorização. |
+| Core 262 storage_of | Por preparação, decidir primeira criação pelo resultado da criação da pasta do usuário. Uma abertura por pedido. Preservar remoções feitas pelo usuário. O retorno da criação não é barreira de conclusão das 12 subpastas. |
+| 263 storage_root e 264 shared_storage | Administração só abre a raiz existente. A preparação de binding cria o armazenamento quando necessário. A política de criação não pode ser a mesma nas duas rotas. |
+| 265 forget_storage | Remoção por pacote em data, obb e media. Ignorar ausência e propagar outras falhas. Nenhuma criação ou remoção do restante do usuário. |
+| 266 denied e 267 same | Erro de recusa e conferência de identidade no descritor atual em cada passagem de posse. Preservar abertura após mudança de nome. |
+| 268 for_directory e 269 create | Uma reserva por operação. Dispositivo e UID compatíveis antes de compor a identidade da nota. Criação exclusiva. |
+| 270 matches e 271 require | Conferência da nota na recuperação ou operação protegida. Ausência ou formato inválido não permitem executar a ação. Não memorizar o resultado entre operações. |
+| 272 move_exclusive e 273 release | Conferir reserva e origem antes da troca sem substituição. Conferir a nota de novo na liberação. Manter os limites de cada chamada, sem prometer atomicidade entre elas. |
+| 274 install e 275 hide | Diretório novo da instalação exige exclusividade. Ocultar usa a posse recebida e verifica a identidade antes e depois da troca. Não adotar criação idempotente aqui. |
+| 276 discard e 277 recover | Revalidar antes de remover. Percurso linear restrito às entradas temporárias próprias. Pular ocupada ou desaparecida. Sem distribuir exclusão e recuperação por workers. |
+
+Indicadores independentes do recorte. Revisão individual de 20 posições adicionais, 84 distintas nesta sequência. Otimização de dez para cinco aberturas da pasta 0 e duas para uma tentativa de criar Alarms no piloto. Duplicação eliminada em oito consumidores. Arquitetura com operação compartilhada no host, sem nova divisão do Core. QGK mantém criação exclusiva e reserva por identidade. Consumidores em app_snapshot, ANGLE, Gatekeeper, ambiente, localização, armazenamento compartilhado, publicação e Activity. Observabilidade local por contadores, sem novo evento de produção.
+
+Validação DIR1 vermelha ypkluNkD e verde gVmHfdWJ. KDjtUdNe passou 24 testes após incluir Gatekeeper. DIR2 nativo iCijmsNR, gSQ6Cbld e ZwwU5KUf com um caso por execução, 16 avisos de compilação na última. O caso final sincroniza dois criadores e cobre tipo de arquivo, link, nome inválido e modo em diretório privado temporário. Não executa instalação real. Checks keystore com e sem telemetry Jt4i8sVJ e hoKQxYCO. Sem diferenças novas de rustfmt em uR6WfZny, l1CrXc2y e eOSWqN6P. Catálogo com 1.660 IDs distintos.
+
+O hash de grants.rs protege a região de testes. APX9 divergiu no hash agregado de visual. REC4 esperava hex_digest em verifier. Ambos falharam em lN3VD1UU antes de tocar recovery e cache. Comparar os controles com o histórico antes de migrar esses pontos. O registro da transação foi apenas inspecionado. Nenhum caso de transação anterior contado como executado.
+
 ## Memória da seleção de candidatos
 
 30/12 · Sobre f31cfcd3. A medição motivou revisar a árvore temporária introduzida na extração. A entrada de files::entries já possui o vetor de nomes. Em candidates, converter os bytes em String sem copiar, recusar nomes inválidos, remover o sufixo, ordenar por pacote e preferir o diretório a um índice de mesmo nome. Eliminar vizinhos repetidos antes das consultas. candidate_directory restaura a extensão canônica na capacidade da própria String apenas durante a abertura. Os consumidores ficam com a posse do nome. A saída persistente do observador continua em BTreeMap.
