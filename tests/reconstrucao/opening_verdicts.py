@@ -101,6 +101,82 @@ fn main(){
         # The other scopes need a session. Every spawn of theirs hands its link over.
         for path, threads in [("mod.rs", 2), ("angle.rs", 1), ("participants.rs", 1), ("presenter/mod.rs", 2)]:
             text = (DIRECT / path).read_text().split("\n#[cfg(test)]\nmod ")[0]
-            spawns = len(re.findall(r"scope\.spawn\(", text))
-            links = len(re.findall(r"scope\.spawn\(move \|\|(?: -> [\w:<>() ]+)?\s*\{?\s*link\.run\(", text))
+            spawn = r"(?:scope\.spawn\(|\.spawn_scoped\(scope,\s*)"
+            spawns = len(re.findall(spawn, text))
+            links = len(re.findall(spawn + r"move \|\|(?: -> [\w:<>() ]+)?\s*\{?\s*link\.run\(", text))
             self.assertEqual((spawns, links, text.count("stages::link()")), (threads,) * 3, path)
+
+    def test_direct_broker_start_failure(self):
+        source = (DIRECT / "participants.rs").read_text()
+        body = cut(source, "let result = std::thread::scope(move |scope| {",
+                   "result.and(evaluator.finish(Duration::from_secs(3)))")
+        body = body.replace("std::thread::Builder::new()", "Builder(deny)")
+        services = ROOT / "src/core/services"
+        pilot(f'''mod core {{
+            pub mod services {{
+                #[path="{services}/supervision.rs"] pub mod supervision;
+                #[path="{services}/concurrency/mod.rs"] pub mod concurrency;
+            }}
+        ''' + DIRECT_SCOPE.replace("BODY", body) + "\n}\nfn main(){core::run()}")
+
+
+DIRECT_SCOPE = r"""
+use std::{io,time::Duration,thread,sync::atomic::{AtomicUsize,Ordering}};
+static EVENTS:AtomicUsize=AtomicUsize::new(0);
+fn event(bit:usize){assert_eq!(EVENTS.fetch_or(bit,Ordering::SeqCst)&bit,0)}
+struct Builder(bool);
+impl Builder{
+    fn spawn_scoped<'s,'e:'s>(self,s:&'s thread::Scope<'s,'e>,
+        f:impl FnOnce()->io::Result<()>+Send+'s)->io::Result<thread::ScopedJoinHandle<'s,io::Result<()>>>{
+        if self.0 {Err(io::ErrorKind::WouldBlock.into())}
+        else {thread::Builder::new().spawn_scoped(s,f)}
+    }
+}
+struct Endpoint;
+impl Drop for Endpoint{fn drop(&mut self){event(1)}}
+struct Evaluator;
+impl Evaluator{
+    fn finish(self,t:Duration)->io::Result<()>{
+        assert_eq!(t,Duration::from_secs(3));assert_eq!(EVENTS.load(Ordering::SeqCst)&1,1);
+        event(2); Ok(())
+    }
+}
+mod stages{
+    pub struct Link;
+    pub fn link()->Link{Link}
+    impl Link{pub fn run(self,f:impl FnOnce()->super::io::Result<()>)->super::io::Result<()>{
+        super::event(4); f()
+    }}
+}
+enum Principal{ServiceManager}
+mod binder{
+    use super::*;
+    pub fn supervise(_:(),_:(),_:Option<((),())>,_:Vec<((),Principal)>,_:Option<()>,
+                     _:Option<()>,fail:bool)->io::Result<()>{
+        event(8);
+        if fail {Err(io::ErrorKind::BrokenPipe.into())}else{Ok(())}
+    }
+}
+struct Direct{manager:(),participants:(),properties:(),display:()}
+impl Direct{
+    fn exercise(self,deny:bool,control:bool,refused:bool)->io::Result<()>{
+        let policy=();let readiness=();let evaluator=Evaluator;let end=Endpoint;
+        let consume=move || {
+            event(16);drop(end);
+            if refused {Err(io::ErrorKind::PermissionDenied.into())}else{Ok(())}
+        };
+        BODY
+    }
+}
+pub fn run(){
+    for (deny,fail,refused,error) in [
+        (true,false,false,Some(io::ErrorKind::WouldBlock)),
+        (false,true,true,Some(io::ErrorKind::PermissionDenied)),
+        (false,true,false,Some(io::ErrorKind::BrokenPipe)),(false,false,false,None)] {
+        EVENTS.store(0,Ordering::SeqCst);
+        let direct=Direct{manager:(),participants:(),properties:(),display:()};
+        assert_eq!(direct.exercise(deny,fail,refused).err().map(|e|e.kind()),error);
+        assert_eq!(EVENTS.load(Ordering::SeqCst),if deny {3}else{31});
+    }
+}
+"""

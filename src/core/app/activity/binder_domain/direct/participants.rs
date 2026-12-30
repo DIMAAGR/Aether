@@ -85,8 +85,9 @@ impl Direct {
         )?
         .ok_or(io::ErrorKind::PermissionDenied)?;
         // SAFETY: the session owner retains the fixed-size clones through join.
-        let readiness =
-            timed_result("session.properties", 0, || unsafe { snapshot::visual_readiness(logs) })?;
+        let readiness = timed_result("session.properties", 0, || unsafe {
+            snapshot::visual_readiness(logs)
+        })?;
         let control = if trace || measure {
             Some(binder::SessionControl::Observe {
                 output: trace.then(|| log(logs, "authority.stderr")).transpose()?,
@@ -100,7 +101,7 @@ impl Direct {
             timed_result("session.policy", 0, || binder_policy::direct(logs))?;
         let result = std::thread::scope(move |scope| {
             let link = stages::link();
-            let broker = scope.spawn(move || {
+            let broker = std::thread::Builder::new().spawn_scoped(scope, move || {
                 link.run(move || {
                     binder::supervise(
                         policy,
@@ -112,13 +113,13 @@ impl Direct {
                         control,
                     )
                 })
-            });
+            })?;
             // Consume all client ends before joining, including on spawn failure.
             let operation = consume();
-            let transport = broker
-                .join()
-                .map_err(|_| io::Error::other("direct Binder broker"))?;
-            operation.and(transport)
+            crate::core::services::concurrency::collect_scoped(
+                operation,
+                [("direct Binder broker", broker)],
+            )
         });
         result.and(evaluator.finish(Duration::from_secs(3)))
     }

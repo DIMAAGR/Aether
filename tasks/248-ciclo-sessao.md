@@ -1,5 +1,7 @@
 # AET-248 · Supervisão, eventos e IPC de sessão
 
+30/12 · [R248-DIR1](../docs/research/reconstrucao/core_onda2.md#binder-direto). Terceiro consumidor de collect_scoped. Recusa da thread preserva fim do avaliador e dispensa o cliente.
+
 30/12 · [BDM4 e OBS4](../docs/research/reconstrucao/core_onda2.md#coordenação-de-monitores-por-operação). Avaliador e broker consomem collect_scoped. Recusa parcial e pânicos múltiplos verificados.
 
 30/12 · [R248-OBS1–3](../docs/research/reconstrucao/core_onda2.md). O adaptador usa a guarda compartilhada do Core desde o spawn. Falha de instalação, espera, EOF e coleta verificados. Prazos e falhas secundárias seguem abertos.

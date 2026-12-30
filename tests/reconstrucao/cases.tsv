@@ -1644,3 +1644,4 @@ R248-OBS1	python	tests.reconstrucao.observed_child.ObservedChild.test_adapter_ow
 R248-OBS2	python	tests.reconstrucao.observed_child.ObservedChild.test_partial_and_wait_failure	-
 R248-OBS3	python	tests.reconstrucao.observed_child.ObservedChild.test_native_eof_and_explicit_exit	-
 R248-OBS4	python	tests.reconstrucao.observed_child.ObservedChild.test_scoped_failures	-
+R248-DIR1	python	tests.reconstrucao.opening_verdicts.OpeningVerdicts.test_direct_broker_start_failure	-

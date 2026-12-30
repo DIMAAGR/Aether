@@ -6,7 +6,7 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
-from .selecao import ROOT, pilot
+from .selecao import ROOT, function, pilot
 
 
 ACT = ROOT / "src/core/app/activity"
@@ -215,7 +215,9 @@ fn main(){
     def test_direct(self):
         source = self.participant_source("direct/participants.rs")
         prepare = source[source.index("    pub(super) fn prepare("):].split("\n    }", 1)[0]
-        pilot(EVENTS + DIRECT + prepare.replace("pub(super) fn", "fn") + "\n    }\n}" + DIRECT_CASES)
+        confine = function((ACT / "app_worker.rs").read_text(), "confine")
+        pilot(EVENTS + DIRECT.replace("CONFINE_BODY", confine)
+              + prepare.replace("pub(super) fn", "fn") + "\n    }\n}" + DIRECT_CASES)
 
 
 EVENTS = r'''
@@ -261,7 +263,9 @@ struct Service;
 struct Command; struct Stdio;
 impl Stdio{fn null(){}}
 impl Command{
- fn env(&mut self,_:&str,_:())->&mut Self{self}
+ fn env(&mut self,name:&str,_:())->&mut Self{
+  event(match name{"TMPDIR"=>8,"fixture"=>9,_=>panic!("unexpected env")});self
+ }
  fn stdin(&mut self,_:()){}
 }
 impl Service{
@@ -285,6 +289,8 @@ mod app_worker{
     pub vold:UnixStream,pub worker:UnixStream,pub allocator:UnixStream}
  pub const CONFINEMENT:&str="fixture";
  pub struct Guard;
+ mod confinement{pub type Profile=super::Guard;}
+ CONFINE_BODY
  impl Guard{pub fn text(&self){}}
  pub fn hosted_base(_:(),_:&Path)->io::Result<Guard>{event(7);Ok(Guard)}
 }
@@ -310,7 +316,7 @@ fn main(){
    assert!(!events().contains(&5));
  }
  let (d,c)=run(true,true,0).unwrap();
- assert_eq!(events(),vec![1,2,3,4,5,6,7]);
+ assert_eq!(events(),vec![1,2,3,4,5,6,7,8,9]);
  assert_eq!(PAIRS.get(),10);
  assert_eq!((d.display.0,d.properties.0),(1,10));
  assert_eq!(d.participants.len(),8);

@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12 · [Binder direto](reconstrucao/core_onda2.md#binder-direto) sobre f771bbf9. Três consumidores da coleta com escopo. Seguir pela fila Serviços 101 e supervise_observed, preservando as dependências de RULES.md e a posse de emissores.
+
 30/12 · [Coordenação dos monitores](reconstrucao/core_onda2.md#coordenação-de-monitores-por-operação) sobre 3769395d. Coleta comum do broker e avaliador. Prosseguir com Direct::supervise, ligação do trace e falha de criação. Manter ordem e propriedade dos canais.
 
 30/12 · Fase 3 sobre 37c27d02. [Core, mapa e filas da onda 2](reconstrucao/core_onda2.md). ObservedChild integra a guarda desde spawn. Preservadas as oito filas originais. Próxima revisão em Broker::supervise e seus monitores, sem antecipar bateria. Investigar falha parcial, ordem de coleta e precedência de recusa. Permanecem pendentes prazos e erros secundários.
