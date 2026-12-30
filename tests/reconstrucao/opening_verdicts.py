@@ -46,7 +46,8 @@ class OpeningVerdicts(unittest.TestCase):
                 found.setdefault(label, (kind, name))
         hidden = {label: at for label, at in found.items() if at[0] != "timed_result"}
         self.assertEqual(set(hidden), OPAQUE, hidden)
-        self.assertEqual(len(found), 29)
+        self.assertIn("companion.binder", found)
+        self.assertEqual(len(found), 30)
 
     def test_failure(self):
         """A stage that fails is recorded as failed and stops the ones after it."""

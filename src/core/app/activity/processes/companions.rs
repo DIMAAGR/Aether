@@ -1,6 +1,10 @@
 //! Additional processes share the admitted code, never the first channel.
 use super::*;
 
+// Bound the local handoff like the direct Binder manager handshake.
+// The activity attach deadline is separate.
+const COMPANION_READY_TIMEOUT: Duration = Duration::from_secs(12);
+
 /// What starts another process of an app that is already open. It has the
 /// code, data and limits of the first one, and no channel in common with it.
 pub(super) struct Companions {
@@ -47,10 +51,21 @@ impl Companions {
         let (elapsed_millis, uptime_millis) = start_millis()?;
         let mut worker = timed_result("companion.spawn", 0, || prepared.spawn_observed(None))?;
         worker.require_live()?;
-        self.arrivals
-            .send(Arrival::Process(server))
-            .map_err(|_| io::ErrorKind::NotConnected)?;
-        // It loads the app only now that its channel has an owner.
+        timed_result("companion.binder", 0, || -> io::Result<()> {
+            let (installed, ready) = std::sync::mpsc::sync_channel(0);
+            self.arrivals
+                .send(Arrival::Process(server, installed))
+                .map_err(|_| io::ErrorKind::NotConnected)?;
+            // Enqueueing alone does not guarantee a live reader. A rendezvous
+            // also prevents a late receiver from accepting an abandoned channel.
+            ready
+                .recv_timeout(COMPANION_READY_TIMEOUT)
+                .map_err(|error| match error {
+                    std::sync::mpsc::RecvTimeoutError::Timeout => io::ErrorKind::TimedOut,
+                    std::sync::mpsc::RecvTimeoutError::Disconnected => io::ErrorKind::NotConnected,
+                })?;
+            Ok(())
+        })?;
         worker.release_activity(|_| Ok(()))?;
         let pid = worker.child.0.id();
         self.running.push(worker);

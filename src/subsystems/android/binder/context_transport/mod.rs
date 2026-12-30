@@ -254,7 +254,7 @@ impl Drop for RevokeDisplay {
 /// A participant that enters a domain already open.
 pub(crate) enum Arrival {
     /// One more process of the hosted app.
-    Process(UnixStream),
+    Process(UnixStream, std::sync::mpsc::SyncSender<()>),
     /// Another app, whose session is on the other side of a bridge.
     Neighbor(UnixStream, &'static super::policy::PeerIdentity),
 }
@@ -552,13 +552,20 @@ pub(crate) fn supervise_observed(
             let authority = &authority;
             scope.spawn(move || {
                 for arrival in arrivals {
-                    let (channel, role) = match arrival {
-                        Arrival::Process(channel) => (channel, FixturePrincipal::VisualProbe(app)),
+                    let (channel, role, installed) = match arrival {
+                        Arrival::Process(channel, ready) => {
+                            (channel, FixturePrincipal::VisualProbe(app), Some(ready))
+                        }
                         Arrival::Neighbor(channel, other) => {
-                            (channel, FixturePrincipal::OtherApp(other))
+                            (channel, FixturePrincipal::OtherApp(other), None)
                         }
                     };
-                    scope.spawn(move || {
+                    let reader = std::thread::Builder::new().spawn_scoped(scope, move || {
+                        // Acknowledge ownership before any Binder operation.
+                        // The caller may be waiting inside the activity authority.
+                        if installed.is_some_and(|ready| ready.send(()).is_err()) {
+                            return;
+                        }
                         if let Err(error) = serve(authority, channel, role, None, None, None) {
                             let _ = writeln!(
                                 io::stderr(),
@@ -567,6 +574,11 @@ pub(crate) fn supervise_observed(
                             );
                         }
                     });
+                    if let Err(error) = reader {
+                        // Dropping the closure closes the channel and cancels
+                        // its rendezvous. Unrelated arrivals remain admissible.
+                        let _ = writeln!(io::stderr(), "later participant thread: {error}");
+                    }
                 }
             });
         }

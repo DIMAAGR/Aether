@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+30/12 · [AET-248](248-ciclo-sessao.md). Confirmada a posse do canal de cada processo adicional no piloto. Oito casos focais passaram.
+
 30/12 · [AET-248](248-ciclo-sessao.md). Seis controles focais passaram na revisão da ativação de artd.
 
 30/12 · [AET-241 e AET-249](249-autoridades-android.md). Resultado dos monitores compartilhado entre Binder e Core. Onze controles focais passaram.

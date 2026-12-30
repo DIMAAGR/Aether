@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12 · [Core 122 e Serviços 101](reconstrucao/core_onda2.md#confirmação-do-processo-adicional) sobre 5b1e2501. R248-CAR1 passou. Próximo cruzamento nas filas Activity 544 e Core 200, confirmar espera, cancelamento e custo de canais sem confundir reserva de janela, amostragem e fila de tarefas. Manter os oito inventários originais e indicadores separados. Continuam abertos os prazos e a coleta terminal dos leitores tardios.
+
 30/12 · [Ativação de artd](reconstrucao/core_onda2.md#ativação-de-artd). Revisada Serviços 94. Próxima entrada Core 122, verificar a diferença entre enfileirar Arrival e instalar o leitor antes de liberar o processo. Preservar protocolo dos vizinhos, prazos, isolamento e cancelamento.
 
 30/12 · [Resultado de monitores](reconstrucao/core_onda2.md#resultado-compartilhado-entre-binder-e-core) sobre 42c31092. Serviços 101, Linux 950–951 e AND-561. Preservar as filas. Revisar posse, cancelamento e coleta de chegadas tardias e artd, sem importar services no subsistema. Não antecipar integração ou M00.

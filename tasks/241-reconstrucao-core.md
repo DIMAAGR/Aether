@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+30/12 · [Segunda onda, Core 122](../docs/research/reconstrucao/core_onda2.md#confirmação-do-processo-adicional). Transferência para o leitor antes de RUN_ACTIVITY e veredito de espera no trace.
+
 30/12 · [Resultado de monitores](../docs/research/reconstrucao/core_onda2.md#resultado-compartilhado-entre-binder-e-core). Uma regra comum migrou de Binder e da coleta com escopo para foundation. As seis divisões foram preservadas.
 
 30/12 · [Concorrência por operação](../docs/research/reconstrucao/core_onda2.md#coordenação-de-monitores-por-operação). Sem divisão adicional no Core. Preservados os oito inventários da onda 2.
