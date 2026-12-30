@@ -1,6 +1,7 @@
 //! One private installd witness per visual request. No adapter endpoint,
 //! transcript or previous launch can supply an app-data receipt.
 use super::*;
+use crate::core::contracts::install_receipt;
 use crate::core::foundation::synchronization::LaunchSlot;
 use crate::platforms::fd_events;
 use std::os::fd::AsFd;
@@ -81,10 +82,7 @@ impl Grant {
         let mut reader = self.0.take().ok_or(DENIED)?;
         let data = data_id(volume)?;
         // installd sends ICE1, dev and ino. Never read into a queued APP1.
-        let mut expected = [0; 20];
-        expected[..4].copy_from_slice(b"ICE1");
-        expected[4..12].copy_from_slice(&data.0.to_le_bytes());
-        expected[12..].copy_from_slice(&data.1.to_le_bytes());
+        let expected = install_receipt::registration(data.0, data.1);
         expect(&mut reader, &expected, false, Duration::from_secs(12))?;
         if data_id(volume)? != data {
             return Err(DENIED.into());
@@ -128,17 +126,9 @@ impl Registered {
     ) -> io::Result<()> {
         // Size the wire record from admission, never from the peer.
         // The fixed part is tag, uid, target SDK and two 64-bit inodes.
-        use crate::core::constants::android::storage::INSTALL_RECEIPT_HEADER_BYTES;
-        let package = app.package().as_bytes();
-        let mut expected = Vec::with_capacity(INSTALL_RECEIPT_HEADER_BYTES + package.len());
-        expected.extend_from_slice(tag);
         let uid = crate::android::binder::FixturePrincipal::VisualProbe(app).uid();
-        expected.extend(uid.to_le_bytes());
-        // Both operations bind the manifest targetSdkVersion.
-        expected.extend(i32::from(app.target_sdk()).to_le_bytes());
-        expected.extend(ce.to_le_bytes());
-        expected.extend(de.to_le_bytes());
-        expected.extend_from_slice(package);
+        let expected =
+            install_receipt::receipt(tag, uid, i32::from(app.target_sdk()), ce, de, app.package());
         expect(&mut self.reader, &expected, true, Duration::from_secs(1))?;
         if data_id(volume)? != self.data {
             return Err(DENIED.into());

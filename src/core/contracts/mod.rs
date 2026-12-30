@@ -2,6 +2,7 @@ pub(super) mod diagnostic_event;
 #[cfg(feature = "keystore")]
 pub(super) mod gate_snapshot;
 pub mod graphics;
+pub(crate) mod install_receipt;
 #[cfg(feature = "keystore")]
 pub(super) mod launch;
 pub(crate) mod profile_storage;

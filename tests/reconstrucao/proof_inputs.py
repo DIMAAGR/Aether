@@ -19,6 +19,24 @@ def snapshot():
 
 
 class ProofInputs(unittest.TestCase):
+    def test_receipt_layout(self):
+        snapshot_pilot(r"""
+use crate::core::contracts::install_receipt as wire;
+fn main() {
+    let first = 0x0807060504030201;
+    let second = 0x1817161514131211;
+    let data = wire::registration(first, second);
+    assert_eq!(&data, b"ICE1\x01\x02\x03\x04\x05\x06\x07\x08\x11\x12\x13\x14\x15\x16\x17\x18");
+    for tag in [b"APP1", b"OPN1"] {
+        let app = wire::receipt(tag, 0x44332211, -2, first, second, "org.test");
+        assert_eq!(&app[..4], tag);
+        assert_eq!(&app[4..12], b"\x11\x22\x33\x44\xfe\xff\xff\xff");
+        assert_eq!(&app[12..28], &data[4..]);
+        assert_eq!(&app[28..], b"org.test");
+    }
+}
+""")
+
     def test_engine(self):
         source = (CORE / "contracts/graphics.rs").read_text()
         start = source.index("impl GraphicsEngine")
@@ -30,7 +48,10 @@ class ProofInputs(unittest.TestCase):
         # are the only platform seams, with all data queued before reading.
         body = source[source.index("use super::*;"):source.index("#[cfg(test)]")]
         body = body.replace(function(source, "data_id"), IDENTITY)
-        slot = LAUNCH_SLOT.replace("mod core {", f'mod core {{ #[path="{CONSTANTS}"] pub mod constants;')
+        contract = CORE / "contracts/install_receipt.rs"
+        slot = LAUNCH_SLOT.replace(
+            "mod core {", f'mod core {{ #[path="{CONSTANTS}"] pub mod constants; '
+            f'pub mod contracts {{ #[path="{contract}"] pub mod install_receipt; }}')
         pilot(ALLOC + slot + RECEIPTS + "mod receipt {\n" + body + "\n}")
 
     def test_manifest(self):

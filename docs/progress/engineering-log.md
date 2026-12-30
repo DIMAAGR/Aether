@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+2026-12-30 · [AET-247](../research/reconstrucao/core_onda2.md#recibos-de-instalação-em-contracts). 88 focused native tests passed, one pinned-image fixture ignored. 41 pilots passed. The library also built without default features. Development build 232 predates this change.
+
 2026-12-30 · [Development build 232](../research/reconstrucao/core_onda2.md#release-de-desenvolvimento-02374-build-232). CLI and dashboard 0.23.74 verified, including compact output. QuickCore presented frames for org.fossify.math. No full application or lifecycle test.
 
 2026-12-30 · [AET-241](../research/reconstrucao/core_onda2.md#android-shared-e-platforms-em-paralelo). 62 native tests passed after the Android change, including 40 installd, 15 ZIP and 7 IOSurface hub tests. Seven focused pilots passed. The ZIP capacity comparison covered 1,470 admitted combinations.

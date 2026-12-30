@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Contrato de recibos](../docs/research/reconstrucao/core_onda2.md#recibos-de-instalação-em-contracts) · Nova implementação em core/contracts com migração de produtor e leitor. Sem incremento fictício da fila core.
+
 [0.23.74+232](../docs/research/reconstrucao/core_onda2.md#release-de-desenvolvimento-02374-build-232) · CLI e dashboard locais. Nenhuma conclusão de marco ou regressão integral.
 
 [Revisão contínua](../docs/research/reconstrucao/core_onda2.md#android-shared-e-platforms-em-paralelo) · Limpeza de recursos na criação de IOSurface, preparação de argumentos, reserva ZIP e caminhos de installd.

@@ -100,9 +100,8 @@ pub fn serve_with_receipt(
         if !prepared {
             return Err(io::Error::other("missing internal CE layout"));
         }
-        stream.write_all(b"ICE1")?;
-        stream.write_all(&meta.dev().to_le_bytes())?;
-        stream.write_all(&meta.ino().to_le_bytes())?;
+        let frame = crate::core::contracts::install_receipt::registration(meta.dev(), meta.ino());
+        stream.write_all(&frame)?;
     }
     println!("installd: registered");
     let app_data = AppData {

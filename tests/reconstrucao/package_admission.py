@@ -65,6 +65,17 @@ class PackageAdmission(unittest.TestCase):
         return next(m[2] for m in METHOD.finditer(self.owner(path)) if m[3] == name)
 
     def before_literal_moves(self, unit, source):
+        if unit == ("app_data", "migration"):
+            signature = """    pub(in super::super) fn fixup_app_data(
+        &self,
+        uuid: &Option<String>,
+        flags: i32,
+    ) -> Result<(), Failure> {"""
+            self.assertEqual(source.count(signature), 1)
+            source = source.replace(signature, "    pub(in super::super) fn fixup_app_data("
+                                    "&self, uuid: &Option<String>, flags: i32) -> Result<(), Failure> {")
+        if unit == ("installd", "protocol"):
+            source = self.before_stderr(source)
         if unit == ("app_data", "creation"):
             storage = self.owner(CONSTANTS / "android/storage.rs")
             self.assertIn('pub(crate) const APP_DIR_PREFIX: &str = "/data/app/";', storage.splitlines())
@@ -179,7 +190,21 @@ class PackageAdmission(unittest.TestCase):
     parent.sync_all()""")
         return source
 
+    def before_stderr(self, source):
+        # Only the two diagnostics exercised per owner by installd_stderr.
+        write = "let _ = writeln!(io::stderr(), "
+        self.assertEqual(source.count(write), 2)
+        return source.replace(write, "eprintln!(")
+
     def daemon_history(self, content, tests):
+        content = self.before_stderr(content)
+        binding = "use crate::core::contracts::install_receipt::receipt;"
+        self.assertEqual(content.count(binding), 1)
+        contract = CORE.parents[1] / "contracts/install_receipt.rs"
+        encoder = self.method(contract, "receipt")
+        signature, body = encoder.split(" {\n", 1)
+        signature = " ".join(signature.split()).replace("( ", "(").replace(", )", ")")
+        content = content.replace(binding, signature + " {\n" + body)
         storage = self.owner(CONSTANTS / "android/storage.rs")
         self.assertIn("pub(crate) const INSTALL_RECEIPT_HEADER_BYTES: usize =\n"
                       "    4 + size_of::<u32>() + size_of::<i32>() + 2 * size_of::<u64>();", storage)
@@ -211,6 +236,13 @@ class PackageAdmission(unittest.TestCase):
         return content.replace(current, original), tests.replace(addition, "")
 
     def before_reopen(self, endpoint):
+        # The registration vector is checked independently by test_receipt_layout.
+        frame = """        let frame = crate::core::contracts::install_receipt::registration(meta.dev(), meta.ino());
+        stream.write_all(&frame)?;"""
+        self.assertEqual(endpoint.count(frame), 1)
+        endpoint = endpoint.replace(frame, """        stream.write_all(b"ICE1")?;
+        stream.write_all(&meta.dev().to_le_bytes())?;
+        stream.write_all(&meta.ino().to_le_bytes())?;""")
         # 48a2c7d1 relies on DIRECTORIES having just been checked by reopen.
         # Require adjacency. No intervening operation may invalidate the proof.
         branches = """    let (data, prepared) = if reopen {

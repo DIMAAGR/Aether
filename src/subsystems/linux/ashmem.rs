@@ -244,16 +244,12 @@ impl Region {
         })))
     }
 
-    // Android 15 GraphicBuffer::flatten, prefixed by Parcel's length and
-    // descriptor count. Match the immutable words issued with this region.
     pub(super) fn graphics_credit(&self) -> Option<Arc<File>> {
-        self.0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .credit
-            .clone()
+        self.state().credit.clone()
     }
 
+    // Android 15 GraphicBuffer::flatten, prefixed by Parcel's length and
+    // descriptor count. Match the immutable words issued with this region.
     pub(super) fn drawing(&self, prefix: &[u8]) -> Option<(u64, Arc<File>)> {
         let state = self.state();
         let issued = state.graphics?;
@@ -299,7 +295,7 @@ impl Region {
         if state.memory.is_some() {
             return -EINVAL;
         }
-        state.name = name.to_vec();
+        name.clone_into(&mut state.name);
         0
     }
 

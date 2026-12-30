@@ -58,8 +58,9 @@ impl Manifest {
         flags: i64,
     ) -> io::Result<Vec<ProviderInfo>> {
         let mut found = Vec::new();
-        for (declaration, class) in declarations(self)?.iter().zip(classes) {
-            if classes.iter().filter(|other| *other == class).count() != 1 {
+        for (index, (declaration, class)) in declarations(self)?.iter().zip(classes).enumerate() {
+            // Earlier classes were already checked against every later class.
+            if classes[index + 1..].contains(class) {
                 return Err(unsupported("provider absent or declared twice"));
             }
             found.extend(project(self, app.clone(), declaration, flags)?);

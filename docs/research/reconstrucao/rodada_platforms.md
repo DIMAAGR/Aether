@@ -1840,3 +1840,136 @@ endereços, identificadores de navegação ou dados de formulários. Manter
 controles de recusa, destruição durante carregamento, resposta tardia,
 perda do processo de conteúdo e cancelamento do gesto. Não há prova de
 equivalência com Android pela leitura do delegate.
+
+### Metal e montagem
+
+| Fonte em macos | Operação | Custo e limite |
+| --- | --- | --- |
+| metal/compose.metal | corner · 18 | Por vértice, projetar posição e coordenada da origem conforme o registro preparado em metal/mod.rs. |
+| metal/compose.metal | fill · 24 | Por fragmento sólido retornar a cor sem buscar textura. |
+| metal/compose.metal | paint · 28 | Por fragmento de imagem, amostrar textura e combinar opacidade e cor. Manter o ensaio de mesclagem e recorte. |
+| thread_pointer/cell.S | aether_guest_tp · 9 | Armazenamento por thread inicializado pelo carregador. Não compartilhar estado mutável entre sessões. |
+| thread_pointer/cell.S | aether_current_tls_cell · 20 | Resolver célula da thread chamadora. Distinguir primeira resolução de acesso repetido. |
+| thread_pointer/cell.S | aether_guest_tp_descriptor · 33 | Fornecer o descritor do modelo ao adaptador de estratégia. |
+| thread_pointer/bridge_frame.S | aether_save_frame · 4 | Macro de preservação sem custo de despacho adicional. O código gerado é parte do custo por acesso. |
+| thread_pointer/bridge_frame.S | aether_restore_frame · 41 | Repor o estado na mesma sequência de execução. Não eliminar preservação por resultado parcial. |
+| thread_pointer/slot.S | aether_tls_slot_bridge | Combina as macros e o acesso à célula corrente, usado pelo adaptador de ponteiro. |
+| thread_pointer/slot.S | aether_x18_bridge | Usa o mesmo quadro com a célula lógica de x18, sem misturar os dois estados. |
+| thread_pointer/probe.S | tls_snap · 7 | Capturar estado do ensaio antes e depois de cada acesso. |
+| thread_pointer/probe.S | tls_case · 54 | Gerar 20 casos de preservação da ABI, sem tratá-los como execuções realizadas. |
+| thread_pointer/probe.S | aether_probe_spin · 202–212 | Delimitar trecho próprio de espera do ensaio. |
+| thread_pointer/check.S | aether_tls_check · 5–24 | Consumir valores preservados depois da operação de teste. |
+| thread_pointer/check.S | tls_snapshot · 27 | Macro de captura usada pela fixture de regressão. |
+| thread_pointer/check.S | aether_tls_snapshot · 85–161 | Observar registradores e indicadores antes e depois do acesso próprio. |
+| thread_pointer/variants.S | frame_save · 3 e frame_restore · 37 | Par de macros do ensaio de variantes. Conferir paridade com a referência sem introduzir dependência no caminho de produção. |
+| thread_pointer/variants.S | aether_tls_pthread_bridge · 75 | Variante de medição do acesso via pthread. |
+| thread_pointer/variants.S | aether_bench_frame · 92 | Isolar custo do quadro na medição por componente. |
+| thread_pointer/variants.S | aether_bench_accessor · 104 | Isolar o custo de acesso. |
+| thread_pointer/variants.S | aether_bench_thunk · 118 | Medir a operação intermediária separadamente da preparação. |
+
+### Conferência e limites da rodada
+
+A conferência em `7e2cb2a6` encontrou 722 posições originais com os
+nomes e multiplicidades esperados, 210 definições Rust adicionais e 169
+funções com atributo de teste nas linhas registradas. Os 318 nós das
+tabelas Swift e C foram contados separadamente. Primeira consulta de
+conferência misturou 305 linhas Swift com os auxiliares Rust. Corrigido
+o delimitador por seção e repetida a verificação sem mudar as filas.
+
+GitNexus em `7f4b1b22` não resolveu doze definições Rust com a mesma
+combinação de arquivo, nome e proximidade de até quinze linhas.
+A fonte inclui quatro callbacks de janela, probes, três funções de
+processo, uma variante de published_jit e três implementações WaitChild.
+Os nós do grafo incluem também closures e protótipos externos. A diferença
+não equivale a código morto. O único arquivo de src/platforms divergente
+da base do grafo nessa conferência era iosurface_hub/mod.rs.
+
+A leitura e os pilotos não aprovam a pasta. A comparação histórica por
+nome ainda exige recibos de relações atualizados, relatório incremental
+e revisão independente. Sobreposições de geometria e entrada entre
+Swift e Rust precisam de prova de paridade antes de qualquer migração
+ao Core. A restauração de portas após criação continua pendente. Não
+foram executados Cargo, regressão integral, M00 ou benchmarks pelo
+responsável deste recorte. Não há ganho de tempo declarado a partir da
+redução de alocações.
+
+### Plano pendente · restauração de portas após spawn
+
+Proposta para decisão do Core, sem mudança de comportamento nesta rodada.
+Os dois chamadores reais aplicam `?` antes de construir Spawned::Posix
+e ViewProc::Posix. Portanto, transformar diretamente uma restauração
+malsucedida em retorno de erro pode deixar sem proprietário um filho
+que já começou. A mudança exige definir como a sessão encerra ou
+recupera o estado do processo que fez o lançamento.
+
+1. Em piloto com operações simuladas, separar resultado do lançamento,
+   da restauração e da limpeza. Exercitar as quatro combinações de
+   sucesso e falha das duas primeiras chamadas. Registrar ordem e posse
+   dos recursos, sem imprimir identificadores de portas ou ambiente.
+2. Após sucesso do lançamento, transferir o PID imediatamente a um
+   proprietário local, antes de qualquer saída por falha. Sem sucesso
+   não construir um identificador de filho nem enviar sinal. Preservar
+   o erro original se a restauração também falhar.
+3. Se a restauração falhar, impedir nova troca de portos na seção
+   coordenada até decisão de recuperação. O mutex atual só alcança
+   participantes deste caminho. Verificar os demais lançamentos do
+   Core antes de aceitar essa barreira como suficiente.
+4. No caso com filho criado, consultar estado sob posse exclusiva. Se
+   terminou, recolher uma vez. Se estiver confirmado vivo, solicitar
+   término e recolher com prazo. Se a consulta falhar, não enviar sinal
+   por suposição. O plano de sessão deve manter a posse até resolver
+   coleta ou falha terminal. Não assumir que Drop confirma o término.
+5. Validar no host isolado limpeza dos atributos, direitos e memória da
+   consulta original separadamente. Confirmar em ANGLE e na janela
+   ausência de segundo lançamento enquanto houver estado indeterminado.
+   Preservar controles de término concorrente e prazo vencido. Não
+   aplicar a mudança sem definir destino da posse no erro de coleta.
+
+A revisão histórica também diferencia publicações privadas, quadro
+retido e retirada aguardando apresentador. A ausência de uma chave no
+mapa não prova que o direito em pending_forward possa ser liberado.
+O teste deve exercitar registro, retirada, quadro ainda vivo, eventual
+troca de apresentador e destruição, observando uma entrega ou liberação
+por direito. Uma política de descarte antecipado depende dessa prova.
+
+### Integração proposta com a supervisão existente
+
+- ANGLE passa por `direct/mod.rs:131–185`. A thread de
+  `angle::acquire` retorna ao join do provedor e o resultado passa por
+  `operation.and(release)` e `domain.supervise`. É preciso preservar
+  evidência da falha de restauração mesmo quando operation já falhou.
+  Usar o diagnóstico da sessão antes da combinação dos resultados,
+  identificando a fase de falha e o resultado de coleta, sem portas,
+  ambiente ou argumentos. O incidente deve reprovar o caso positivo.
+- A janela passa por `direct/presenter/window.rs:188,221–242`.
+  Falha de restauração não é uma desconexão normal após apresentação.
+  Não converter a falha em GONE, nem sinalizar ocioso ou pronto.
+  O supervisor deve iniciar o encerramento da operação, reter o
+  proprietário e transmitir o erro a quem aguarda o lançamento.
+- Em ambos os caminhos guardar SpawnedProc desde o sucesso do spawn.
+  Se a recuperação não puder acabar no adaptador, transportar o
+  proprietário junto da falha até o supervisor, antes da conversão em
+  io::Error. Reutilizar WaitChild, try_wait e wait_for_exit para a
+  observação com o prazo já fornecido por `session.drain_timeout` ou
+  `self.timeout`. As rotinas terminate_child e terminate_observed hoje
+  recebem Child. Avaliar extensão local ao contrato WaitChild somente
+  se os dois tipos puderem preservar a mesma confirmação de vida, a
+  sinalização ao filho observado e a coleta exclusiva por waitpid.
+  Uma falha de sinalização exige nova consulta, sem declarar coleta.
+  No esgotamento do prazo conservar a responsabilidade no supervisor
+  até confirmar a coleta, sem perder o diagnóstico inicial.
+- Exigir de ambos os consumidores ausência de resposta
+  positiva, uma única observação terminal por filho, nenhuma nova
+  sinalização depois dela, cancelamento observável da sessão e nenhum
+  novo lançamento com estado de portas indeterminado. Injetar falha de
+  restauração simultânea a erro da operação principal, saída precoce,
+  interrupção da espera, consulta recusada, sinal recusado e estouro
+  do prazo. A escolha de recuperação do processo hospedeiro permanece
+  aberta. Esta proposta não autoriza alteração automática do runtime.
+
+Como controle do comportamento atual,
+`run-20261230-160638.cH15AyiK` executou com código zero os quatro
+testes de `display_owners.DisplayOwners.test_hub`, `posix_watch`
+e `posix_cleanup` em tests.reconstrucao. Eles cobrem a distribuição
+das funções e as corridas de observação e limpeza existentes. A injeção
+de falha de restauração proposta acima ainda não foi executada.

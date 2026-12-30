@@ -1,4 +1,57 @@
-# AET-241 · Rodada Linux 621–632
+# AET-241 · Rodada Linux
+
+## Plano · linux 633–640
+
+Na base 7e2cb2a6, as oito filas verificadas por SHA-256 contêm 380 posições
+Linux em linux (621–1000) e 452 em arquivos (160–611). A árvore tem 88
+arquivos Rust. Manter o vínculo por arquivo e método mesmo após deslocamentos.
+
+Em set_name, substituir a construção de outro vetor por cópia no destino
+já reservado, preservando a recusa após materialização e o mutex. Verificar
+em piloto isolado redução, esvaziamento, crescimento dentro da capacidade,
+conteúdo e rejeição sem mutação. Reutilizar state em graphics_credit.
+O crédito é consultado também em transferências de fontes, perfil e ajustes.
+Conservar a consulta separada até provar o contrato de todas as variantes.
+Reverter localmente se mudar a recusa ou a propriedade do descritor.
+
+### Revisão e prova de 633–640
+
+| Posição | Método | Custo, sincronização e consumidor |
+|---|---|---|
+| 633 | graphics_credit | submit_parcel clona Arc opcional sob mutex, agora por state, mantendo recuperação de poison. |
+| 634 | drawing | submit_parcel valida os 88 bytes finais e as palavras imutáveis antes de clonar o leitor. Custo limitado sob mutex. O crédito segue separado. |
+| 635 | received_fonts | receive_parcel cria nome fixo para delegar a received. |
+| 636 | received | Valida limites antes de readonly_shm e arredonda por página. Só depois publica memória de leitura em Arc, sem leitor reexportável. |
+| 637 | set_name | SET_NAME copia até 255 bytes sob mutex. clone_into reutiliza a capacidade disponível. Mesmo limite e recusa com memória. |
+| 638 | set_size | SET_SIZE muda escalar antes do mapeamento. Manter a validação de tamanho efetivo em view. |
+| 639 | set_allowed | SET_PROT_MASK só reduz permissões sob a mesma guarda. |
+| 640 | pin | PIN e UNPIN verificam memória, alinhamento e limite com soma verificada. Comprimento zero usa o restante. Sem paginação adicional. |
+
+No suplemento de ashmem, ioctl separa FILES, Region e cópia para SPACE.
+read_name lê fragmentos até NUL ou limite. view materializa uma vez e
+constrói o nome a cada vista. Há diagnóstico de falha de criação sob a guarda.
+Não há relógio ou log novo nos oito métodos. A autoridade continua no
+subsistema Linux, sem serviço Core, registro QGK ou ajuste configurável.
+
+O GitNexus 7f4b1b22 não resolveu as chamadas de produção de graphics_credit,
+drawing e set_name. Conferidas em binder/submission.rs e ashmem.rs.
+O piloto isolado `python3 -B -m unittest tests.reconstrucao.linux_region`
+detectou a troca do endereço do vetor em `run-20261230-161112.cnpfZ2l6`
+e passou em `run-20261230-161120.HgKfZUQo`, inclusive recusa após mapeamento.
+O primeiro ensaio `161054.uVdLsQdX` falhou na extração do impl, corrigida
+antes da comparação. A consulta de ajuda do coletor saiu 127 sem executar
+teste. Sem medição de tempo, contagem de chamadas reais ou prova diferencial.
+Pendente integração nativa, relatório incremental e revisão independente.
+
+### Plano · 641–702
+
+Na instalação de EPOLLWAKEUP, Queue::attach produz um vetor do prefixo e
+um String decimal sob o mutex. Reservar prefixo e até 20 dígitos, escrever
+direto no vetor e verificar nomes e alocações novas com 1, 10 e u64::MAX.
+Preservar exclusividade, a consulta do pipe e o prefixo reservado usado em
+suspend_blocker. Reversão local na geração do nome. A busca por token em
+epoll::wait requer analisar manutenção de índices, remoções e custo do caso
+unitário antes de mudar o algoritmo.
 
 ## Revisão individual
 

@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241/247 · [Contrato de recibos](reconstrucao/core_onda2.md#recibos-de-instalação-em-contracts) sobre 7e2cb2a6. Core retoma em 106, records.rs. Leitura e emissão de recibos integradas à revisão de pacotes. Build local 232 antecede a mudança.
+
 AET-241 · [Release local 0.23.74+232](reconstrucao/core_onda2.md#release-de-desenvolvimento-02374-build-232) sobre e11c9fe2. Core permanece em 106. Revisão ICE1 entre endpoint e Grant pendente. Manter checkpoints das pastas.
 
 AET-241 · [Rodada paralela](reconstrucao/core_onda2.md#android-shared-e-platforms-em-paralelo) sobre 5a7f3261. Core continua em 106. Preservar as filas por pasta até reconciliar também métodos novos e repetidos. Revalidar antes de agregar cobertura.

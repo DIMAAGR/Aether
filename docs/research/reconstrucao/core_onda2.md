@@ -1,5 +1,17 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Recibos de instalação em contracts
+
+Sobre 7e2cb2a6, fila pacotes 91, 93, 111 e 112, integrada aos leitores do Core. GitNexus e fonte confirmaram que a chamada de event_source não aparecia entre os consumidores do antigo receipt. A cobertura da fila core continua na posição 106 a revisar.
+
+- Reconstrução e duplicação. [install_receipt](../../../src/core/contracts/install_receipt.rs) define os dois layouts privados, sem serviço ou dependência de hospedeiro. registration codifica os 20 bytes de ICE1. receipt, transferido de installd, grava tipo, UID, SDK assinado, inodes e pacote. O supervisor deixou de montar uma segunda versão dos dois formatos.
+- Consumidores. serve_with_receipt e Grant::register usam registration. create e event_source fornecem APP1 e OPN1 a receipt, Registered::verify deriva a expectativa de suas próprias entradas. A ordem de campos e os prazos não mudaram. O contrato não aceita tamanho ou identidade vindos do par para construir a expectativa.
+- Revisão individual suplementar. data_id reabre o diretório a cada conferência. issue vincula um único leitor. register toma o canal antes de conferir o volume e repete a leitura de identidade após ICE1. open confere a identidade antes do sinal O. consume espera APP1. verify exige fim de fluxo e identidade atual após o último quadro. expect usa um único prazo por etapa mesmo com interrupções e fragmentação. Nunca consumir o início do quadro seguinte ao ler ICE1.
+- Custo. Uma chamada write_all substitui três no registro inicial, sem prometer uma única syscall. No piloto de leitura, zero alocações no quadro inicial e uma no final após descontar o controle do canal. Sem paralelizar a troca ordenada. Sem nova política de QGK, opção de Settings ou log por fragmento.
+- Frentes. [Android](rodada_android.md) reduziu alocações na leitura de seapp e nomes de processo. O piloto de 32 classes passou de 1.024 a 496 comparações. [Linux](rodada_linux.md) 633–640 reutiliza o buffer de nome e o acesso ao estado. [Platforms](rodada_platforms.md) documenta restauração Mach ainda pendente. Não somar métricas de filas sobrepostas.
+- TDD e instrumentos. 7baP79j2 falhou sem o novo módulo. 6ZaLv8qs revelou duas diferenças históricas. tNTUGNw9 passou após recompor apenas a migração, a mudança de stderr e a assinatura reformatada de fixup_app_data. Fingerprints anteriores preservados. O caso R247-WIRE1 usa bytes conhecidos, SDK negativo e valores assimétricos. R247-PI2 mantém os controles de sockets.
+- Validação no macOS. RnHey5rw esgotou espaço ao gravar a saída do compilador. Após limpeza de caches gerados, CARGO_PROFILE_TEST_DEBUG=0 e dois jobs, 8mMAH4IV passou 58 testes. Seleção ampliada buGksElB passou 88, com settings_provider_matches_the_captured_holder ignorado por requerer imagem fixada. wWeXyeFW passou 41 pilotos. RycEaPe3 compilou sem features. kCYio4v0 verificou formatação dos recibos. 9dmGX8fK e z87zNzlh passaram mapa e consumidores. tEWkr9AS reproduziu os 16 caminhos de BM9ThFIZ. Integração, revisão independente e M00 pendentes.
+
 ## Release de desenvolvimento 0.23.74 build 232
 
 ADR 078, correções compatíveis sobre e11c9fe2 com a manutenção de stderr do [installd](rodada_android.md). Abertura de QuickCore para teste local no macOS. Não há instalador nem tag nesta entrega.

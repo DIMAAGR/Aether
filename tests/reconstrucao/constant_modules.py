@@ -7,6 +7,7 @@ CORE = f"""
 mod core {{
     #[path="{CONSTANTS}"] pub mod constants;
     pub mod contracts {{
+        #[path="{ROOT}/src/core/contracts/install_receipt.rs"] pub mod install_receipt;
         #[path="{ROOT}/src/core/contracts/gate_snapshot.rs"] pub mod gate_snapshot;
     }}
 }}

@@ -47,9 +47,9 @@ impl Level {
             Self::None => format!("u:object_r:{data_type}:{}", level.unwrap_or("s0")),
             Self::App => format!("u:object_r:{data_type}:s0:c{app_low},c{app_high}"),
             Self::User => format!("u:object_r:{data_type}:s0:c{user_low},c{user_high}"),
-            Self::All => format!(
-                "u:object_r:{data_type}:s0:c{app_low},c{app_high},c{user_low},c{user_high}"
-            ),
+            Self::All => {
+                format!("u:object_r:{data_type}:s0:c{app_low},c{app_high},c{user_low},c{user_high}")
+            }
         }
     }
 }
@@ -101,10 +101,14 @@ fn matches(pattern: &Option<String>, value: &str) -> bool {
 
 impl Entry {
     fn parse(line: &str) -> Option<Self> {
-        let flag = |value: &str| match value.to_ascii_lowercase().as_str() {
-            "true" => Some(true),
-            "false" => Some(false),
-            _ => None,
+        let flag = |value: &str| {
+            if value.eq_ignore_ascii_case("true") {
+                Some(true)
+            } else if value.eq_ignore_ascii_case("false") {
+                Some(false)
+            } else {
+                None
+            }
         };
         fn once(slot: &mut Option<String>, value: &str) -> Option<()> {
             if value.is_empty() {
@@ -117,7 +121,14 @@ impl Entry {
         for token in line.split_ascii_whitespace() {
             let (key, value) = token.split_once('=')?;
             let selector = &mut entry.selector;
-            match key.to_ascii_lowercase().as_str() {
+            let normalized;
+            let key = if key.bytes().any(|byte| byte.is_ascii_uppercase()) {
+                normalized = key.to_ascii_lowercase();
+                normalized.as_str()
+            } else {
+                key
+            };
+            match key {
                 "issystemserver" => selector.system_server = flag(value)?,
                 "isephemeralapp" => selector.ephemeral = Some(flag(value)?),
                 "user" => once(&mut selector.user, value)?,

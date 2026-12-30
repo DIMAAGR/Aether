@@ -99,9 +99,9 @@ pub(super) fn component_process(
     app: &ApplicationInfo,
     component: &Element<'_>,
 ) -> io::Result<Option<String>> {
-    match component.string(PROCESS)?.filter(|name| !name.is_empty()) {
+    match component.text(PROCESS)?.filter(|name| !name.is_empty()) {
         None => Ok(app.process_name.clone()),
-        Some(name) => compound_name(&manifest.package, &name, "process").map(Some),
+        Some(name) => compound_name(&manifest.package, name, "process").map(Some),
     }
 }
 
@@ -119,13 +119,13 @@ fn reserved_global_process(package: &str, name: &str) -> bool {
     if name == package {
         return false;
     }
-    let lower = name.to_ascii_lowercase();
-    matches!(
-        lower.as_str(),
-        "system" | "android" | "com.android" | "dev.aether"
-    ) || lower.starts_with("android.")
-        || lower.starts_with("com.android.")
-        || lower.starts_with("dev.aether.")
+    name.eq_ignore_ascii_case("system")
+        || ["android", "com.android", "dev.aether"].iter().any(|root| {
+            matches!(name.as_bytes().get(root.len()), None | Some(b'.'))
+                && name
+                    .get(..root.len())
+                    .is_some_and(|prefix| prefix.eq_ignore_ascii_case(root))
+        })
 }
 
 /// Validates and resolves an `android:process` declaration according to Android

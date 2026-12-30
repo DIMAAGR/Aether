@@ -236,6 +236,18 @@ compilador no piloto privado. A variante não está no runtime e não mede
 latência ou RSS. Pendente integração após a release, com substituição da
 variante temporária pelo teste do parser definitivo.
 
+Integração posterior à release. A prova com o parser efetivo contou 465
+alocações antes e falhou em `89oHxvHS` porque chaves minúsculas e mistas
+tinham o mesmo custo. Após integrar a comparação ASCII e o empréstimo de
+chaves minúsculas, `ryKUtv3Q` passou 2/2 com 275 alocações da tabela.
+Rustfmt apontou uma disposição preexistente em Level::label na linha 47
+em `I0oSio8J`, ajustada em `ohymgypM` e conferida em `9R9fT8Hz`.
+A prova final exige limites de três e seis alocações para uma regra de
+três chaves minúsculas e mistas respectivamente, sem exigir alocação se
+uma implementação futura puder dispensá-la.
+`evidence-run python3 -B -m unittest tests.reconstrucao.installd_seapp tests.reconstrucao.installd.Installd.test_label`
+passou 2/2 em `2ZmRIsYt` e confirmou as 275 alocações. Nenhum cache novo.
+
 ### Pacotes 151–174 · componentes e atributos
 
 Context e impact dos 24 símbolos em 7f4b1b22, mais complete e string.
@@ -278,3 +290,165 @@ interface de quem armazena o valor. Plano para 168 e 170 em prova isolada
 com ausência, nome simples, privado, global, reservado em caixa mista,
 fronteira não ASCII e atributo de tipo errado. Preservar ordem de recusa,
 nomes e erros. Medir alocações por chamada sem tocar o runtime da release.
+
+### Pacotes 175–190 · criação e projeção de ApplicationInfo
+
+Mesmo grafo e consulta individual. A fonte acrescentou consumidores de
+parse_declarations, base64_url e bundle. O trabalho é por leitura de
+manifesto ou resposta, sem carga medida em dispositivo.
+
+| Posição e método | Impacto | Custo e decisão |
+|---|---:|---|
+| 175 parse_with_libraries | 19 | Consultas de aplicação e pacote recusam sharedUserId fora de android antes de chamar 177. |
+| 176 parse_declarations | 0 | settings_provider chama 177 sem resolução de bibliotecas. Não aplicar implicitamente a mesma guarda de 175. |
+| 177 parse_declarations_with_libraries | 10 | Valida dependências, propriedades, migração e processos antes de projetar a declaração. Afinidade e processo temporários podem usar text como 168. Não mover validações. A cópia de metadata ocorre mesmo sem GET_META_DATA. |
+| 178 code_path | 37 | Gera caminho a partir de dois identificadores de 16 bytes. Duas strings intermediárias em 179 são elimináveis por escrita no destino, preservando padding e separadores. |
+| 179 base64_url | 0 | 178 e o teste em app_info.rs utilizam alfabeto URL com preenchimento e capacidade calculada, custo linear. |
+| 180 default_se_info | 12 | Instalação, lista e publicação formatam SDK por registro. Manter ausência de :complete até o consumidor específico. |
+| 181 image_info | 2 | image_entry obtém flags, SDK e versão de parse_base com keystore. Evita montar ApplicationInfo completo. |
+| 182 scan_info_with_libraries | 9 | start_package e verificação de bibliotecas consomem apenas info de 175. scan_info (3) é auxiliar de teste. |
+| 183 debuggable | 14 | Instalação e autorização consultam somente DEBUGGABLE. Ausência dá false, tipo incorreto é erro. |
+| 184 target_sdk | 22 | Fluxos de admissão, visibilidade e instalação usam SDK mínimo com padrão 1 antes do alvo. Não substituir por constante. |
+| 185 check_flags | 19 | Consultas da aplicação e pacote recusam a máscara não atendida. Formatação apenas em erro. |
+| 186 apply_shared_libraries | 10 | serve_visual e 187 projetam duas listas lineares, caminhos e descrições. Vazio deixa o objeto intacto. |
+| 187 application | 19 | Valida caminho antes da cópia de info e condiciona metadata e bibliotecas às flags. Splits possuem listas próprias de nomes e diretórios. |
+| 188 split_names | 11 | 187 e resposta de pacote preservam a ordem dos splits. Cada campo possui os nomes. |
+| 189 install | 9 | 187 materializa diretórios CE e DE, fonte pública e privada, ABI e timestamp. A seleção padrão não dispensa os dois campos. |
+| 190 bundle | 1 | Aplicação, provider, serviço e launcher preservam tipos e última ocorrência de cada chave. retain a cada item custa O(n²) até o limite de entradas distintas. Preservar a posição da última ocorrência e recusa no primeiro excesso. |
+
+Resultado 168, 170 e 177. Após a release, o
+[piloto de processos](../../../tests/reconstrucao/package_process_names.py)
+usou os métodos de validação e as expressões de projeção reais com
+atributos em memória. Na primeira execução `e2RjymvJ`, a presença de
+nome privado ou global custou duas alocações por componente e quatro
+por par processo e afinidade. Houve 12 alocações em 12 consultas de
+reserva. O piloto ajustou a visibilidade dos tipos sintéticos. Os dois
+consumidores agora emprestam os valores via text até produzir o resultado.
+A reserva considera o nome completo ou o prefixo com ponto, compara
+ASCII sem copiar e preserva a exceção exata do próprio pacote e a
+regra separada de system. O conjunto
+`evidence-run python3 -B -m unittest tests.reconstrucao.package_process_names tests.reconstrucao.component_projection tests.reconstrucao.package_snapshots`
+passou 10/10 em `pNLmzNaL`, com uma, duas e zero alocações respectivamente.
+Ausência e vazio mantiveram seus resultados e custos. Incluídos os
+controles de erro de tipo, nome inválido, fronteira UTF-8, caixa e
+prefixo não reservado. Rustfmt passou em `TJx9S3hF`. Reversão local
+dos dois arquivos. Sem nova política de processo ou estado de sessão.
+
+### Plano 191 · nomes repetidos de providers
+
+O grafo retorna zero chamadores de Manifest::provider_infos, mas complete
+o usa com o vetor de provider_classes. Cada posição percorre todas as
+classes, inclusive posições anteriores já comprovadamente únicas.
+Testar a hipótese de comparar apenas com o sufixo, sem coleção auxiliar.
+Instrumentar a igualdade no piloto com 32 nomes e verificar a posição do
+primeiro erro, inclusive quando a duplicata está no fim. Cada classe anterior
+já teve todo o seu sufixo conferido. Evitar pré-validação global que mude a
+precedência de erros de projeção. Reversão ao laço original.
+
+Resultado. O [contador de igualdade](../../../tests/reconstrucao/provider_comparisons.py)
+observou 1.024 comparações antes, em `gzYdgqtN`, e 496 depois para 32
+classes distintas, ainda O(n²). A duplicata final das posições 30, 2 e 0
+interrompeu antes de projetar a primeira ocorrência, como antes.
+`evidence-run python3 -B -m unittest tests.reconstrucao.provider_comparisons tests.reconstrucao.component_projection tests.reconstrucao.package_visibility`
+passou 12/12 em `npLcN8cR`, rustfmt em `htY43moR`.
+
+### Reintegração dos recibos e retorno nativo
+
+Depois do levantamento inicial, o coordenador migrou a codificação para
+[core/contracts/install_receipt.rs](../../../src/core/contracts/install_receipt.rs).
+Nas posições 91, 93, 111 e 112 vale esse contrato compartilhado de OPN1,
+ICE1 e APP1. A função local da posição 111 e as três escritas da posição
+93 identificam o estado anterior. A escolha do evento, a validação do
+volume e a decisão de entregar o recibo continuam sob installd. O
+coordenador confirmou em `8mMAH4IV` os 40 testes de installd, incluindo
+três de seapp, 17 de package::app_info e um de recibo do Core. Essa
+evidência não substitui o controle específico da posição 191.
+
+### Plano 219 · listagem de pacotes com stderr interrompido
+
+Preservar a representação serializada, os avisos e os erros do próprio
+pacote. Diante de uma entrada adicional inválida ou de MATCH_APEX, um
+erro do canal de diagnóstico não deve impedir a resposta. Reutilizar a
+matriz do piloto de listagem em um filho com o outro extremo de stderr
+fechado. Verificar bytes e a vida útil das projeções. Alterar apenas as
+três escritas e reverter localmente se houver mudança de contrato.
+
+### Pacotes 192–204 · providers e authenticators
+
+Context e impact individuais com consumidores complementados na fonte.
+O método attr de 201 saiu do módulo. O grafo confirmou os quatro nomes
+de atributos específicos e o construtor em constants/android/manifest.rs.
+
+| Posição e método | Impacto | Consumidor e decisão |
+|---|---:|---|
+| 192 provider_classes | 1 | own_providers e complete validam o vetor inteiro de nomes antes da projeção. Manter precedência de erro. |
+| 193 binding_providers | 6 | Preparação e provas selecionam o processo de app para 194. |
+| 194 process_providers | 7 | providers_in e 193 projetam antes de recusar nomes e autoridades repetidos, inclusive entre processos. Filtro precede duas ordenações estáveis, por hash e depois prioridade. Avaliar comparação por prioridade e hash sob demanda, sem perder empates. |
+| 195 offered_provider_with_libraries | 1 | provider procura classe antes de materializar aplicação externa e bibliotecas. Ausência dispensa a cópia. |
+| 196 shares | 15 | 194 e provider_class comparam listas separadas por ponto e vírgula sem alocar. Produto das cardinalidades no pior caso. |
+| 197 declarations | 20 | Entradas de consulta e projeção verificam tamanho do inventário antes de emprestar a fatia. |
+| 198 declared_name | 10 | 192 e provider_class resolvem classe apenas para a declaração relevante. Preservar distinção entre nome ausente e inventário incompleto. |
+| 199 pattern | 11 | project e 200 aceitam um único padrão. A concatenação de atributos permitidos aloca por padrão. Avaliar após verificar check_attributes e consumidores. |
+| 200 path_permission | 10 | project respeita precedência da permissão de leitura e escrita sobre a comum. Sem ambas, mantém erro explícito. |
+| 201 attr | 23 no construtor central | A posição antiga não tem símbolo local. Usar a tabela central de atributos, sem reintroduzir definição. |
+| 202 declared | 0 | discovery.rs usa serviços descritos, evita abrir recursos se não há serviço e lê XML limitado por serviço. |
+| 203 parse | 2 | 202 valida raiz, preserva IDs e aceita tipo literal ou referência. Tipo ausente ou vazio não entra no inventário. |
+| 204 text | 3 | 203 exige recurso string único sem configuração específica. Não substituir pela primeira tradução. |
+
+Adições em app_provider.rs. provider_info (5) exige exatamente uma
+declaração da classe antes da projeção. provider_class (7) faz busca
+linear por autoridade. project (14) verifica perfil, atributos e
+habilitação antes de projetar permissões, caminho e metadata. A cópia
+de ApplicationInfo anterior ao filtro pode ser dispensável para entradas
+descartadas, mas os consumidores que já transferem propriedade não devem
+pagar uma cópia nova. Pendente prova focal por cenário.
+
+### Pacotes 205–226 · autoridade de pacotes
+
+O acesso mutável ao serviço serializa o estado desta instância. A descoberta
+de vizinhos passa por identity.rs e pages.rs. As referências da tabela
+incluem chamadas não resolvidas pelo grafo, especialmente métodos de
+trait e chamadas entre módulos. As contagens seguem a revisão inicial.
+
+| Posição e método | Impacto | Consumidor e decisão |
+|---|---:|---|
+| 205 own_user_only | 0 | info e 219 retiram MATCH_ANY_USER para loja ou ausência da máscara. Os demais recebem EX_SECURITY. |
+| 206 malformed | 0 | Conversão uniforme de erro de leitura para EX_BAD_PARCELABLE. |
+| 207 unanswered | 0 | Despacho e projeção distinguem operação não suportada de pedido malformado. |
+| 208 finish | 0 | Verificação constante de cauda após os campos em cada leitor. |
+| 209 answer | 35 | Service consulta 211 antes de despachar e conserva erro de transporte separado de exceção. |
+| 210 oneway | 1 | NOTIFY_DEX_LOAD verifica token, demais códigos geram aviso sem resposta. |
+| 211 reply_flags | 36 | Busca em listas fixas de códigos mais verificação de nó. Sem registro adicional. |
+| 212 unknown | 0 | identity.rs resolve sujeitos por nome, UID ou autoridade com todos os pacotes. Custo cresce com pacotes e providers. Subject::All continua explícito. |
+| 213 admit | 0 | identity.rs e pages.rs substituem pacote no lugar ou acrescentam ao fim. Manter ordem e unicidade por nome. |
+| 214 everyone | 2 | 212 e 218 encadeiam pacotes locais e outros por empréstimo. |
+| 215 other | 2 | 216 só retorna o vizinho se o UID consta nos pacotes locais. Duas buscas lineares. |
+| 216 seen | 1 | 217 e 225 usam vizinho admitido ou verificação de propriedade. Não unificar ausência e recusa. |
+| 217 named_app | 0 | others.rs trata ausência e plataforma antes de resolver por 216. |
+| 218 app_of | 0 | others.rs trata UID de sistema à parte e restringe chamador na busca dos demais. |
+| 219 installed_list | 0 | dispatch valida usuário, opções e dono antes do percurso. Erro do pacote próprio interrompe. Erro de vizinho é avisado e o percurso continua. Não repetir projeções para contar registros. |
+| 220 bound | 1 | direct_activity valida UID convertível, nome e propriedade antes de retornar manifesto. |
+| 221 declared | 4 | 222, 225 e query_property verificam todas as declarações. Último valor prevalece, sem omitir erro posterior. |
+| 222 check | 1 | 177 chama check_properties sem nome procurado para validar o conjunto. |
+| 223 write | 3 | 225 e query_property codificam o tipo, inclusive distinção entre recurso e inteiro. |
+| 224 required | 2 | Leitores de propriedades rejeitam valor nulo com EX_NULL_POINTER. Não confundir com string vazia. |
+| 225 property | 0 | dispatch consome cauda antes de exigir nome e pacote. Verifica usuário, visibilidade e escopo antes da busca. |
+| 226 component_setting | 1 | dispatch autoriza apenas o proprietário, valida estado e classe, evita gravação idempotente e só sinaliza encerramento depois de salvar. |
+
+Resultado 219. O [piloto](../../../tests/reconstrucao/installed_lists.py)
+com erro em pacote vizinho, APEX e stderr fechado encerrou o filho com
+101 em `oCPpK3mz`. Com escritas falíveis,
+`evidence-run python3 -B -m unittest tests.reconstrucao.installed_lists`
+passou 3/3 em `s9yes58l`, incluindo comparação dos bytes esperados.
+Zero consultas dispensáveis de assinatura e pico de uma projeção viva
+no modelo. Rustfmt passou em `YVqefeOL`. Nenhuma mudança de autorização.
+
+Outros consumidores da mesma pasta. dispatch (0) separa leituras nomeadas,
+estado, propriedades e inventários. query_property (0) recusa inventário
+incompleto antes de listar. Em projection.rs, placed (2) aplica os ajustes
+de plataforma e themed (3) conserva o overlay. reported_signing (0) evita
+consultas sem as máscaras. application_info (0) e package_info (0) respeitam
+as bibliotecas resolvidas. direct_activity (0) exige bound, own (2) vincula
+nome e UID e absent (2) restringe a inferência de ausência à imagem
+admitida. named (0) e info (0) distinguem respostas nulas, autorização e
+recusa por método. Não criar cache por nome compartilhado entre chamadores.

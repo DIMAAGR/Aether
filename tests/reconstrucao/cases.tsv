@@ -1708,3 +1708,8 @@ R241-SPAWN2	python	tests.reconstrucao.platforms_spawn.SpawnInputs.test_program_a
 R241-SURFACE2	python	tests.reconstrucao.platforms_surface.SurfaceCreation.test_partial_creation	-
 R241-ZIPCAP1	python	tests.reconstrucao.shared_zip_reservation.SharedZipReservation.test_initial_capacity	-
 R247-STDERR1	python	tests.reconstrucao.installd_stderr.InstalldStderr.test_closed_stderr	-
+R247-WIRE1	python	tests.reconstrucao.proof_inputs.ProofInputs.test_receipt_layout	-
+R247-SEAPP2	python	tests.reconstrucao.installd_seapp.InstalldSeapp.test_session	-
+R247-PROCESS4	python	tests.reconstrucao.package_process_names.PackageProcessNames.test_processes	-
+R247-PROVIDER4	python	tests.reconstrucao.provider_comparisons.ProviderComparisons.test_duplicate_order	-
+R241-REGION2	python	tests.reconstrucao.linux_region.LinuxRegion.test_reuse_name_until_mapping	-

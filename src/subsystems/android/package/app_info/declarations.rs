@@ -76,15 +76,15 @@ fn parse_declarations_with_libraries(
             Some(_) => return Err(unsupported("android:fullBackupContent of another type")),
         };
     }
-    let task_affinity = match app.string(TASK_AFFINITY)? {
+    let task_affinity = match app.text(TASK_AFFINITY)? {
         None => Some(package.to_owned()),
         Some(name) if name.is_empty() => None,
-        Some(name) => Some(compound_name(package, &name, "taskAffinity")?),
+        Some(name) => Some(compound_name(package, name, "taskAffinity")?),
     };
-    let process_name = match app.string(PROCESS)? {
+    let process_name = match app.text(PROCESS)? {
         None => package.to_owned(),
         Some(name) if name.is_empty() => package.to_owned(),
-        Some(name) => compound_name(package, &name, "process")?,
+        Some(name) => compound_name(package, name, "process")?,
     };
     if app.bool(false, CANT_SAVE_STATE)? && process_name != package {
         return Err(invalid(

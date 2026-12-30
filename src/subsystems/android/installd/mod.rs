@@ -213,19 +213,7 @@ struct Installed<'a> {
     pending: Option<UnixStream>,
 }
 
-// The supervisor verifies these fields independently. The caller owns
-// the receipt type, eligibility and single-use endpoint.
-fn receipt(tag: &[u8; 4], uid: u32, sdk: i32, ce: u64, de: u64, package: &str) -> Vec<u8> {
-    use crate::core::constants::android::storage::INSTALL_RECEIPT_HEADER_BYTES;
-    let mut record = Vec::with_capacity(INSTALL_RECEIPT_HEADER_BYTES + package.len());
-    record.extend_from_slice(tag);
-    record.extend(uid.to_le_bytes());
-    record.extend(sdk.to_le_bytes());
-    record.extend(ce.to_le_bytes());
-    record.extend(de.to_le_bytes());
-    record.extend_from_slice(package.as_bytes());
-    record
-}
+use crate::core::contracts::install_receipt::receipt;
 
 fn create(
     proof: &mut Option<(String, UnixStream)>,

@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241 · [Recibos e consumidores](../docs/research/reconstrucao/core_onda2.md#recibos-de-instalação-em-contracts) consolidados, acompanhamento de Android, Linux e plataformas separado.
+
 AET-241 · [Build 232](../docs/research/reconstrucao/core_onda2.md#release-de-desenvolvimento-02374-build-232) disponível para teste local. Execução de QuickCore com apresentação de quadros.
 
 AET-241 · [Android, Shared e Platforms](../docs/research/reconstrucao/core_onda2.md#android-shared-e-platforms-em-paralelo) · revisão por pasta e controles focais da segunda onda.

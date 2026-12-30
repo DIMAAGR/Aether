@@ -1,5 +1,9 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+[ICE1, APP1 e OPN1](../docs/research/reconstrucao/core_onda2.md#recibos-de-instalação-em-contracts) · Codificação comum em contracts, autoridade e verificação permanecem independentes. Conferência de limites, fragmentação, encerramento e alocações.
+
+Plano sobre 7e2cb2a6 · Consolidar a representação dos recibos ICE1, APP1 e OPN1 em core/contracts/install_receipt.rs. Confrontar os bytes com vetores independentes, incluindo valores assimétricos, SDK assinado, pacote e limites de campos. Preservar elegibilidade e dados locais independentes, ordem de verificação de identidade, prazos, fragmentação, encerramento e uso único. O installd oferece o quadro inicial em uma chamada write_all. Reverter produtores e leitores juntos em caso de divergência.
+
 [Build 232](../docs/research/reconstrucao/core_onda2.md#release-de-desenvolvimento-02374-build-232) · Falha de escrita de diagnóstico em stderr não interrompe o protocolo. Teste fechado em rodada_android.
 
 [Limpeza de diretórios de installd](../docs/research/reconstrucao/core_onda2.md#android-shared-e-platforms-em-paralelo) · Quatro formatações caem para uma na falha inicial com CE e DE. Mantidos ordem e erro.
