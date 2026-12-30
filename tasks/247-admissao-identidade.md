@@ -1,5 +1,7 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+[Build 232](../docs/research/reconstrucao/core_onda2.md#release-de-desenvolvimento-02374-build-232) · Falha de escrita de diagnóstico em stderr não interrompe o protocolo. Teste fechado em rodada_android.
+
 [Limpeza de diretórios de installd](../docs/research/reconstrucao/core_onda2.md#android-shared-e-platforms-em-paralelo) · Quatro formatações caem para uma na falha inicial com CE e DE. Mantidos ordem e erro.
 
 [Pending::bind](../docs/research/reconstrucao/core_onda2.md#core-98-a-105-e-leitura-dos-pins) · Leitura limitada a cinco campos para validar aridade quatro. Sem alteração do arquivo de pins.

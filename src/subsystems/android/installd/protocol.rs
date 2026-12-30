@@ -138,7 +138,7 @@ fn dispatch(
                     "unsupported user storage",
                 ));
             }
-            eprintln!("installd: createUserData internal CE user 0");
+            let _ = writeln!(io::stderr(), "installd: createUserData internal CE user 0");
         }
         "destroyCeSnapshotsNotSpecified" => {
             // r1 InstalldNativeService.cpp:1824. Only an empty rollback
@@ -160,7 +160,7 @@ fn dispatch(
                     "unsupported CE snapshot inventory",
                 ));
             }
-            eprintln!("installd: empty CE snapshot inventory");
+            let _ = writeln!(io::stderr(), "installd: empty CE snapshot inventory");
         }
         "rmPackageDir" => {
             let name = input.string().map_err(malformed)?;

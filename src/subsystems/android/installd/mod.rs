@@ -255,10 +255,10 @@ fn create(
             &args.package,
         );
         if let Err(error) = stream.write_all(&record) {
-            eprintln!("installd: launch receipt: {error}");
+            let _ = writeln!(io::stderr(), "installd: launch receipt: {error}");
         }
     }
-    eprintln!("installd: {args:?} -> {created:?}");
+    let _ = writeln!(io::stderr(), "installd: {args:?} -> {created:?}");
     created
 }
 

@@ -1,5 +1,14 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Release de desenvolvimento 0.23.74 build 232
+
+ADR 078, correções compatíveis sobre e11c9fe2 com a manutenção de stderr do [installd](rodada_android.md). Abertura de QuickCore para teste local no macOS. Não há instalador nem tag nesta entrega.
+
+- CLI em target/release/aether. GTy9mnop, cargo build --offline --release --locked --features keystore,telemetry --bin aether -j 3 com CARGO_INCREMENTAL=0. Assinatura local verificada em HKXrCCwe. SHA-256 1ad260c7ca1fa88c19ed617b39fa6eed938b10d346591ad2780b952474286c3b em FgMsTMPY. Cópia anterior em target/release-test-231/aether.
+- Dashboard. MtETMJq3 atualizou a compilação independente, mas Jcxbbgn2 ainda reportou 231 via CLI. LRKuj1uY usou --manifest-path tests/support/dashboard/Cargo.toml --target-dir target. r3vmOFUh verificou os dois manifestos, lockfiles, o hash da CLI e as versões da CLI e do dashboard direto e via CLI, inclusive saída compacta.
+- v16Nxapj, target/release/aether run org.fossify.math on quickcore. Uma janela de entrada e seis quadros apresentados no trecho observado. Não houve erro de arquivo ausente nesse trecho. Sessão deixada aberta para o mantenedor, sem conclusão sobre encerramento ou interação.
+- Sem incremento de cobertura por método pela compilação. A revisão de Shared reconciliou as filas conforme [relatório](rodada_shared.md). Permanecem as provas em lote e a revisão independente.
+
 ## Android Shared e Platforms em paralelo
 
 Base 5a7f3261. Resultados dos agentes registrados por método em [Android](rodada_android.md), [Platforms](rodada_platforms.md) e [Shared](rodada_shared.md). Os intervalos são checkpoints das filas com sobreposição entre arquivos e host. Não somar linhas como cobertura única.

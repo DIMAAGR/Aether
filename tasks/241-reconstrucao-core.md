@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[0.23.74+232](../docs/research/reconstrucao/core_onda2.md#release-de-desenvolvimento-02374-build-232) · CLI e dashboard locais. Nenhuma conclusão de marco ou regressão integral.
+
 [Revisão contínua](../docs/research/reconstrucao/core_onda2.md#android-shared-e-platforms-em-paralelo) · Limpeza de recursos na criação de IOSurface, preparação de argumentos, reserva ZIP e caminhos de installd.
 
 [Core 98–105](../docs/research/reconstrucao/core_onda2.md#core-98-a-105-e-leitura-dos-pins) · Prova de custo do parser. Revisão de publicação e das validações em ambos os lados da troca de manifesto.

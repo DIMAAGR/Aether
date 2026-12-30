@@ -184,6 +184,22 @@ Das 179 declarações, 114 correspondem a itens de Host. As 65 restantes se dist
 
 As quatro fachadas sem fn são os módulos raiz, algorithms, codecs e binary. Não há capacidade configurável nova para Settings. Nenhuma rota justifica migração ao Core nesta rodada. O recibo incremental, a confirmação dos consumidores na revisão entregue e a revisão independente continuam separados do cruzamento de nomes e dos testes focais.
 
+## Conferência funcional e validação
+
+O cruzamento por nome e posição atual no Context Mode confirmou 114 linhas Host e 109 Arquivos, sem faltantes nas duas filas. Uma primeira correspondência de 141 apontou para a closure local da linha 525. A correção para `check_overlaps` na linha 541 foi conferida na fonte. As 65 declarações adicionais incluem 36 testes considerando também o atributo condicional entre test e fn em zip/mod.rs:379. Aos 18 arquivos Rust soma-se a fixture `codecs/lzip_reference.lzma1`, de 5.253 bytes. Seu hash coincide com [o registro anterior](restantes_core.md). A conferência do hash confirma o insumo. A execução do leitor aparece separadamente no teste LZIP.
+
+| Recibo | Resultado focal | Limite |
+|---|---|---|
+| `cMbaqKHD` | Antes da edição, 36 casos de shared aprovados, incluindo 5 LZIP. O seletor retornou também 12 de subsystems. | Não contar os 48 como casos da pasta. |
+| `k5u3D5su` | Sete pilotos aprovados no conjunto do coordenador. O de reserva verificou 1.470 combinações. | Uma prova desta frente, sem medição de latência. |
+| `rDcOzSFx` | Após a alteração, os 15 testes de shared no recorte ZIP passaram. Os outros 47 são de platforms e subsystems. | Reexecução focal. Não somar ao total de testes únicos. |
+
+O [estudo anterior](restantes_core.md) mantém questões de fronteira que a simplificação da reserva não resolve. Em TAR e ZIP, política do destino, colisões de nomes no hospedeiro, orçamento agregado e descarte de resultados parciais em erro tardio cabem ao consumidor. O leitor incremental pode entregar bytes antes da verificação final. Preservar o controle do consumidor ao comparar esse caminho com a leitura integral. O reuso dos modelos LZIP já tem [pilotos próprios](tdd_shared_codecs.md). A leitura por callback e a leitura integral de ZIP agora compartilham as funções de admissão, avanço e conclusão de etapas em extraction.rs, preservando estratégias distintas de saída.
+
+**Proposta transversal pendente para 130.** O grafo apontou dois chamadores diretos e mais um por nível nas duas profundidades seguintes. A fonte confirmou o único consumidor de produção em [authentication.rs:97](../../../src/subsystems/android/package/settings/signing/authentication.rs#L97) e o teste em zip/mod.rs:316. Mover a interpretação específica do bloco APK para package exigiria alterar o consumidor, a exposição da localização do diretório e os testes. Antes de uma mudança conjunta, preservar os controles de ausência, tamanho máximo, leituras posicionais e propagação de erro. A responsabilidade de interpretar o pacote é do subsistema Android. Não criar uma autoridade do Core para esse formato. Nenhuma alteração foi feita nesse contrato.
+
+**Dependências do lote.** Reconciliar o recibo de relações na revisão atualizada, os consumidores históricos e as perguntas do relatório incremental. Submeter as decisões à revisão independente. A validação integrada e a regressão M00 continuam reservadas ao lote autorizado. As evidências focais não fecham a AET-241.
+
 ## Reavaliação dos consumidores anteriores
 
 Para 59, a fonte atual confirma os dois consumidores de produção mostrados pelo grafo, `digest_open_apk` em apk_input.rs:59 e `commit_session` em package_installer.rs:954. O teste de digest.rs:183 é um terceiro local explícito. O registro de 51–64 abaixo descreve o recorte histórico anterior, inclusive os nomes que deixaram de chamar diretamente o método. Em 102 o impacto ascendente foi de um nó por nível até a terceira profundidade. Em 112, três diretos e dois indiretos. Em 138 não houve chamador resolvido apesar da chamada genérica confirmada na fonte. Não inferir ausência de uso a partir do grafo.
