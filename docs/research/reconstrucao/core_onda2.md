@@ -1,5 +1,21 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Reset e vínculo visual
+
+Fila 231–239. GitNexus em 678366da e fonte de 71174b51. binding_check permaneceu idêntico e o commit intermediário alterou somente o cálculo de uso e a descrição no arquivo de administração.
+
+- 231 reset_app. A CLI encerra a execução em segundo plano após validar o nome. Só esquece armazenamento após reset bem-sucedido.
+- 232 reset. Recupera pendências, toma exclusividade e mantém os volumes durante as renomeações, sincronizando recibos antes de dados. A ordem permite recuperar interrupções. A remoção aguarda as renomeações e mantém os descritores.
+- 233 collect. Recolhe apenas entradas de remoção reconhecidas antes de adquirir os volumes.
+- 234 opened. launch grava a última abertura em segundos Unix como atributo. Uma falha de registro é diagnóstica.
+- 235 launcher. Após construir o intent confere componente, pacote e UID da aplicação. A igualdade do nome isolado seria insuficiente.
+- 236 permission_differences. Na projeção comum evita comparar campo a campo a própria fatia. Em listas distintas compara conteúdo. Só coleta os nomes da segunda lista em caso de divergência. BTreeSet mantém ordem e unicidade. Cada autoridade resolve a definição e verifica o próprio UID.
+- 237 permission_equivalence. Reutiliza solicitações no produto comum, recalcula para low RAM e dispensa registros apenas se ambas estiverem vazias. Libera a imagem antes de instalar no registro de diagnóstico.
+- 238 note. Somente falhas alocam texto por contrato.
+- 239 failures. verify_pending_app mantém diagnósticos de provider, launcher, permissões e compatibilidade visual. Independência dos erros preservada inclusive sem propriedades.
+
+Custo e duplicação — seis projeções de nomes passaram a três para três solicitações iguais, inclusive em listas alocadas separadamente. Mantidas duas consultas e duas verificações por autoridade para os dois nomes distintos. Instrumentação — contador em R249-P1. Arquitetura, consumidores e QGK — sem mudança de proprietário ou concessão. Validação — wCWi5Ybc vermelho, GJV76h29 verde com nove pilotos. Hkf2GyKF formatação, Gx7Kqzko migração e 6b9FIblg consumidores passaram. GmqlqGuo mantém as 16 divergências históricas. Próximo 240, container/approval.
+
 ## Medição de armazenamento
 
 Validação nativa y6ejNAn3 com três testes aprovados. A atualização do GitNexus falhou em C0rie3Di e FD8VDDW6 no componente nativo e passou em C69wzeq3 com GITNEXUS_WORKER_POOL_SIZE=1. Busca e arestas da Store confirmadas em 678366da. O analisador limitou os candidatos a pontos de entrada. A ausência de aresta não exclui consumidores.

@@ -14,7 +14,13 @@ class PermissionCost(unittest.TestCase):
         pilot(r"""
 use std::{collections::{BTreeMap,BTreeSet},io,cell::Cell};
 #[derive(PartialEq,Eq)] struct Definition { name:String, owner:u8 }
-#[derive(PartialEq,Eq)] struct Requested { name:String }
+use std::sync::atomic::{AtomicUsize,Ordering::Relaxed};
+static NAMES:AtomicUsize=AtomicUsize::new(0);
+#[derive(PartialEq,Eq)] struct Name(String);
+impl Name {
+    fn as_str(&self)->&str { NAMES.fetch_add(1,Relaxed); &self.0 }
+}
+#[derive(PartialEq,Eq)] struct Requested { name:Name }
 #[derive(Default)]
 struct Permissions {
     entries:BTreeMap<String,Definition>,
@@ -47,7 +53,7 @@ fn main(){
         let name="z".to_string();
         registry.entries.insert(name.clone(),Definition{name,owner});
     }
-    let request=|name:&str|Requested{name:name.to_owned()};
+    let request=|name:&str|Requested{name:Name(name.to_owned())};
     let left=[request("z"),request("a001"),request("z")];
     let right=[request("different-result"),request("z")];
     let result=permission_differences(&installed,&runtime,&left,&right,10001).unwrap();
@@ -58,6 +64,15 @@ fn main(){
     let counts=(installed.scans.get()+runtime.scans.get(),installed.gets.get()+runtime.gets.get());
     println!("scanned, direct {counts:?}");
     assert_eq!(counts,(0,8));
+    assert_eq!(NAMES.swap(0,Relaxed),6);
+    let separate=[request("z"),request("a001"),request("z")];
+    for same in [&left,&separate] {
+        for r in [&installed,&runtime] {r.checks.set(0);r.gets.set(0);}
+        let differences=permission_differences(&installed,&runtime,&left,same,10001).unwrap();
+        assert_eq!(differences,["z"]);
+        for r in [&installed,&runtime] {assert_eq!((r.gets.get(),r.checks.get()),(2,2));}
+        assert_eq!(NAMES.swap(0,Relaxed),3);
+    }
 }
 """)
 

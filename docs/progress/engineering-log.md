@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- [AET-241 · Core 231–239](../research/reconstrucao/core_onda2.md#reset-e-vínculo-visual) · Nine pilots and five native tests passed. Matching request lists now yield three name reads instead of six in the fixture. Both registries still check each distinct name.
+
 - [AET-241 · Storage accounting](../research/reconstrucao/core_onda2.md#medição-de-armazenamento) · Five pilots and three native tests passed. Building the nine paths with simulated I/O now takes zero fresh allocations, down from seven.
 
 - [AET-241 · Store paths](../research/reconstrucao/core_onda2.md#partição-da-store) · 16 pilots and 16 native tests passed, eight ignored. The path test covers three shard prefixes and distinguishes host paths from Store keys.

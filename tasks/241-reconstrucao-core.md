@@ -1,5 +1,9 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Resultado 231–239](../docs/research/reconstrucao/core_onda2.md#reset-e-vínculo-visual). R249-P1 com três projeções em vez de seis para listas iguais. XBM9WqCI com cinco testes nativos aprovados.
+
+**Onda 2 · Core 231–239 · plano.** Preservar sequência de reset e conferir a coleta dos nomes no diagnóstico de vínculo. Medir a projeção de solicitações iguais emprestadas ou independentes e de listas distintas. Conferir proprietário, definição, negação, UID e erro em autoridades independentes antes e depois. Reversão restrita à coleta de nomes.
+
 [Resultado 220–230](../docs/research/reconstrucao/core_onda2.md#medição-de-armazenamento). Cinco pilotos e três testes nativos passaram. Sem migração arquitetural neste recorte.
 
 **Onda 2 · Core 220–230 · plano.** Isolar as alocações de composição dos caminhos em occupied. Cobrir volumes atual e antigo, dados CE/DE, cache compartilhado e ausência de diretório. Conservar ordem, raiz fixada e propagação de erros. Avaliar transferir a propriedade do digest em describe sem copiar. Reversão local em visual/administration.

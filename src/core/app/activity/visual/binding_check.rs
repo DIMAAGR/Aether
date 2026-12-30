@@ -42,12 +42,18 @@ fn permission_differences(
     uid: u32,
 ) -> io::Result<Vec<String>> {
     let mut differences = Vec::new();
-    if installed_requests != runtime_requests {
+    // Only the names are shared. Both authorities must still be checked.
+    let extra = if std::ptr::eq(installed_requests, runtime_requests)
+        || installed_requests == runtime_requests
+    {
+        &[][..]
+    } else {
         differences.push("filtros ou split de permissões".into());
-    }
+        runtime_requests
+    };
     let names: BTreeSet<_> = installed_requests
         .iter()
-        .chain(runtime_requests)
+        .chain(extra)
         .map(|p| p.name.as_str())
         .collect();
     // Permissions::register keys both registries by the declared name.
