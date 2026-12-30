@@ -109,6 +109,181 @@ mod tests {
     }
 
     #[test]
+    fn migration_rechecks_names_before_discarding_data() -> io::Result<()> {
+        for (parent, home) in [
+            ("data", false),
+            ("user_de/0", false),
+            ("data", true),
+            ("user_de/0", true),
+        ] {
+            let sandbox = Sandbox::new();
+            let mut service = app_data(&sandbox);
+            service.create_app_data(&args()).status.unwrap();
+            let root = sandbox.0.join("data");
+            let ce = root.join("data").join(CONTROLLER);
+            let de = root.join("user_de/0").join(CONTROLLER);
+            fs::write(ce.join("source"), b"CE")?;
+            fs::write(de.join("target"), b"DE")?;
+            let path = if home {
+                format!("{parent}/{CONTROLLER}")
+            } else {
+                parent.into()
+            };
+            let held = root.join("held");
+            let original = root.join(&path);
+            let identity = service.data.walk(&path)?.identity()?;
+            service.authorize = Box::new(move |_, _, bits| {
+                if bits == RMDIR {
+                    fs::rename(&original, &held)?;
+                    use std::os::unix::fs::DirBuilderExt;
+                    fs::DirBuilder::new().mode(0o700).create(&original)?;
+                    let replacement = Directory::private(fs::File::open(&original)?)?;
+                    replacement.set_identity(&identity)?;
+                }
+                Ok(())
+            });
+            let result = service.migrate_app_data(&None, CONTROLLER, 0, STORAGE_DE);
+            assert!(root.join("held").exists(), "{path}");
+            assert!(result.is_err(), "{path}");
+            assert!(root.join(&path).is_dir());
+            let saved = |home: &std::path::Path| {
+                let original = root.join(&path);
+                match home.strip_prefix(original) {
+                    Ok(suffix) => root.join("held").join(suffix),
+                    Err(_) => home.to_owned(),
+                }
+            };
+            assert_eq!(fs::read(saved(&ce).join("source"))?, b"CE");
+            assert_eq!(fs::read(saved(&de).join("target"))?, b"DE");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn migration_rechecks_all_identities_across_policy_calls() -> io::Result<()> {
+        for (path, home, permission) in [
+            ("data", true, SETATTR),
+            ("data", true, RMDIR),
+            ("data", false, RMDIR),
+            ("user_de/0", false, ADD_NAME),
+            ("user_de/0", true, MOVE),
+        ] {
+            let sandbox = Sandbox::new();
+            let mut service = app_data(&sandbox);
+            service.create_app_data(&args()).status.unwrap();
+            let parent = service.data.walk(path)?;
+            let writer = if home {
+                parent.open(CONTROLLER)?
+            } else {
+                parent
+            };
+            let ce = service.data.walk("data")?.open(CONTROLLER)?;
+            let de = service.data.walk("user_de/0")?.open(CONTROLLER)?;
+            let changed = Rc::new(Cell::new(false));
+            let ran = Rc::clone(&changed);
+            service.authorize = Box::new(move |_, _, bits| {
+                if bits == permission {
+                    let mut identity = writer.identity()?;
+                    identity.uid += 1;
+                    writer.set_identity(&identity)?;
+                    ran.set(true);
+                }
+                Ok(())
+            });
+            let result = service.migrate_app_data(&None, CONTROLLER, 0, STORAGE_DE);
+            assert!(changed.get());
+            assert!(result.is_err(), "{path} {home} {permission}");
+            assert_eq!(
+                service.data.walk("data")?.open(CONTROLLER)?.inode()?,
+                ce.inode()?
+            );
+            assert_eq!(
+                service.data.walk("user_de/0")?.open(CONTROLLER)?.inode()?,
+                de.inode()?
+            );
+            if permission == SETATTR {
+                assert!(!ce.has_mark(DEFAULT_STORAGE)?);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn migration_does_not_mark_ce_if_de_becomes_default_during_setattr() -> io::Result<()> {
+        let sandbox = Sandbox::new();
+        let mut service = app_data(&sandbox);
+        service.create_app_data(&args()).status.unwrap();
+        let de = service.data.walk("user_de/0")?.open(CONTROLLER)?;
+        service.authorize = Box::new(move |_, _, bits| {
+            if bits == SETATTR {
+                de.mark(DEFAULT_STORAGE)?;
+            }
+            Ok(())
+        });
+        assert!(
+            service
+                .migrate_app_data(&None, CONTROLLER, 0, STORAGE_CE)
+                .is_err()
+        );
+        assert!(
+            !service
+                .data
+                .walk("data")?
+                .open(CONTROLLER)?
+                .has_mark(DEFAULT_STORAGE)?
+        );
+        assert!(
+            service
+                .data
+                .walk("user_de/0")?
+                .open(CONTROLLER)?
+                .has_mark(DEFAULT_STORAGE)?
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn migration_rejects_a_new_default_and_honors_both_directions() -> io::Result<()> {
+        let sandbox = Sandbox::new();
+        let mut service = app_data(&sandbox);
+        service.create_app_data(&args()).status.unwrap();
+        let de = service.data.walk("user_de/0")?.open(CONTROLLER)?;
+        let inode = de.inode()?;
+        service.authorize = Box::new(move |_, _, bits| {
+            if bits == RMDIR {
+                de.mark(DEFAULT_STORAGE)?;
+            }
+            Ok(())
+        });
+        assert!(
+            service
+                .migrate_app_data(&None, CONTROLLER, 0, STORAGE_DE)
+                .is_err()
+        );
+        assert_eq!(
+            service.data.walk("user_de/0")?.open(CONTROLLER)?.inode()?,
+            inode
+        );
+
+        let sandbox = Sandbox::new();
+        let service = app_data(&sandbox);
+        let original = service.create_app_data(&args());
+        original.status.unwrap();
+        for (flag, path) in [(STORAGE_DE, "user_de/0"), (STORAGE_CE, "data")] {
+            for _ in 0..2 {
+                service
+                    .migrate_app_data(&None, CONTROLLER, 0, flag)
+                    .unwrap();
+                let moved = service.data.walk(path)?.open(CONTROLLER)?;
+                assert!(moved.has_mark(DEFAULT_STORAGE)?);
+                assert_eq!(moved.inode()? as i64, original.ce_inode);
+            }
+            service.create_app_data(&args()).status.unwrap();
+        }
+        Ok(())
+    }
+
+    #[test]
     fn deletion_rechecks_both_labels_after_authorization() -> io::Result<()> {
         let sandbox = Sandbox::new();
         let mut service = app_data(&sandbox);

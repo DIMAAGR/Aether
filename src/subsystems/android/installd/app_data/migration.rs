@@ -15,44 +15,91 @@ impl AppData<'_> {
         let user = check_user(user)?;
         check_volume(uuid)?;
         check_package(package)?;
-        let (ce, de) = (ce_path(user), de_path(user));
-        let (target, source) = match flags & STORAGE_DE != 0 {
-            true => (&de, &ce),
-            false => (&ce, &de),
-        };
-        self.migrate(package, &ce, &de, target, source)
-            .map_err(|e| Failure::io(&e, format!("default storage of {package}")))
+        self.migrate(
+            package,
+            &ce_path(user),
+            &de_path(user),
+            flags & STORAGE_DE != 0,
+        )
+        .map_err(|e| Failure::io(&e, format!("default storage of {package}")))
     }
 
-    pub(super) fn migrate(
-        &self,
-        package: &str,
-        ce: &str,
-        de: &str,
-        target: &str,
-        source: &str,
-    ) -> io::Result<()> {
-        let marked = |path: &str| -> io::Result<bool> {
-            open_optional(&self.data.walk(path)?, package)?
-                .map_or(Ok(false), |directory| directory.has_mark(DEFAULT_STORAGE))
+    pub(super) fn migrate(&self, package: &str, ce: &str, de: &str, to_de: bool) -> io::Result<()> {
+        let inspect = |path: &str| {
+            let parent = self.data.walk(path)?;
+            let home = open_optional(&parent, package)?;
+            let marked = home
+                .as_ref()
+                .map_or(Ok(false), |d| d.has_mark(DEFAULT_STORAGE))?;
+            Ok::<_, io::Error>((parent, home, marked))
         };
-        // Without a mark on either, the data has always been in CE storage.
-        if !marked(ce)? && !marked(de)? {
-            let directory = self.data.walk(ce)?.open(package)?;
-            self.require(&directory.identity()?.label, SETATTR)?;
-            directory.mark(DEFAULT_STORAGE)?;
-        }
-        if marked(target)? {
+        let (ce_parent, ce_home, ce_marked) = inspect(ce)?;
+        if ce_marked && !to_de {
             return Ok(());
         }
-        let (target, source) = (self.data.walk(target)?, self.data.walk(source)?);
-        let replaced = target.open(package)?;
-        let moved = source.open(package)?;
-        self.require(&moved.identity()?.label, MOVE)?;
-        self.require(&source.identity()?.label, REMOVE_NAME)?;
-        self.require(&target.identity()?.label, ADD_NAME)?;
-        self.delete(&target, package, &replaced)?;
-        source.hand_over(package, &target)
+        let (de_parent, de_home, de_marked) = inspect(de)?;
+        if de_marked && to_de {
+            return Ok(());
+        }
+        let ce_home = ce_home.ok_or(io::ErrorKind::NotFound)?;
+        // Without a mark on either, the data has always been in CE storage.
+        if !ce_marked && !de_marked {
+            let initial = ce_home.identity()?;
+            self.require(&initial.label, SETATTR)?;
+            // A concurrent selection of DE invalidates the assumption that
+            // neither storage has a default. Never add a second mark then.
+            let (current, home, marked) = inspect(de)?;
+            current.verify_same(&de_parent)?;
+            match (&home, &de_home) {
+                (Some(now), Some(held)) if !marked => now.verify_same(held)?,
+                (None, None) => {}
+                _ => return Err(io::ErrorKind::PermissionDenied.into()),
+            }
+            self.data.walk(ce)?.verify_same(&ce_parent)?;
+            ce_parent.open(package)?.verify_same(&ce_home)?;
+            ce_home.verify_identity(&initial)?;
+            ce_home.mark(DEFAULT_STORAGE)?;
+            if !to_de {
+                return Ok(());
+            }
+        }
+        let ce = (ce, ce_parent, ce_home);
+        let de = (de, de_parent, de_home.ok_or(io::ErrorKind::NotFound)?);
+        let ((from, source, moved), (to, target, replaced)) =
+            if to_de { (ce, de) } else { (de, ce) };
+
+        // All five decisions must refer to one set of identities. Calling
+        // delete here would authorize the destination against a later read.
+        let moving = moved.identity()?;
+        let leaving = source.identity()?;
+        let entering = target.identity()?;
+        let retiring = replaced.identity()?;
+        self.require(&moving.label, MOVE)?;
+        self.require(&leaving.label, REMOVE_NAME)?;
+        self.require(&entering.label, ADD_NAME)?;
+        self.require(&entering.label, REMOVE_NAME)?;
+        self.require(&retiring.label, RMDIR)?;
+
+        let verify_transfer = || {
+            self.data.walk(from)?.verify_same(&source)?;
+            self.data.walk(to)?.verify_same(&target)?;
+            source.verify_identity(&leaving)?;
+            target.verify_identity(&entering)?;
+            moved.verify_identity(&moving)?;
+            if !moved.has_mark(DEFAULT_STORAGE)? {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            Ok::<_, io::Error>(())
+        };
+        verify_transfer()?;
+        replaced.verify_identity(&retiring)?;
+        if replaced.has_mark(DEFAULT_STORAGE)? {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        source.open(package)?.verify_same(&moved)?;
+        target.remove_pinned(package, &replaced)?;
+        verify_transfer()?;
+        source.hand_over(package, &target, &moved)
     }
 
     /// Delete what a crash left halfway and any name no package can have. Like

@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+30/12 · [AET-247, migração CE/DE](../docs/research/reconstrucao/tdd_installd_paths.md#migração-entre-ce-e-de). Quatro controles novos. Menos leituras no retorno imediato CE e mais verificações na transferência. Fase 3 em curso.
+
 30/12 · [Pacotes e concorrência](../docs/research/reconstrucao/tdd_installd_paths.md#identidade-e-remoção). Intercalações de autorização reproduzidas e corrigidas em installd. Custo local adicional medido. A relação com T0→T8 permanece aberta.
 
 30/12 · [Relatório Core v2](../docs/research/reconstrucao/concorrencia_abertura.md#instrumentação-e-reprodução) com eventos por thread, transferência, métricas opcionais e indicação de perdas. A verificação de APEX com um auxiliar foi medida em cópias temporárias. AET-247 corrigiu a troca de nome de cache CE reproduzida durante o preparo.

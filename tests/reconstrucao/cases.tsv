@@ -1594,3 +1594,7 @@ R247-IPT4	lib	subsystems::android::installd::storage::tests::home_identity_must_
 R247-IPT5	lib	subsystems::android::installd::app_data::tests::deletion_cannot_follow_a_replacement_after_authorization	keystore
 R247-IPT6	lib	subsystems::android::installd::app_data::tests::deletion_rechecks_both_labels_after_authorization	keystore
 R247-IPT7	lib	subsystems::android::installd::storage::tests::retirement_preserves_a_replacement_and_an_occupied_source	keystore
+R247-IPT8	lib	subsystems::android::installd::app_data::tests::migration_rechecks_names_before_discarding_data	keystore
+R247-IPT9	lib	subsystems::android::installd::app_data::tests::migration_rechecks_all_identities_across_policy_calls	keystore
+R247-IPT10	lib	subsystems::android::installd::app_data::tests::migration_rejects_a_new_default_and_honors_both_directions	keystore
+R247-IPT11	lib	subsystems::android::installd::app_data::tests::migration_does_not_mark_ce_if_de_becomes_default_during_setattr	keystore

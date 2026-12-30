@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12 · Fase 3 sobre 9be7b0c4. [Migração CE/DE](reconstrucao/tdd_installd_paths.md#migração-entre-ce-e-de). R247-IPT8–11 e APX4 aprovados. Manter abertas a posse do volume entre processos, a recuperação depois de descartar o destino e a medição T0→T8. A árvore inicial tinha alterações da onda 2 fora de installd. Consolidá-las por frente, sem executar legado, bateria integrada ou M00.
+
 30/12 · Fase 3 sobre e58fb2fc. [R247-IPT2 e 4–7](reconstrucao/tdd_installd_paths.md#identidade-e-remoção) passaram na projeção com 11 testes nativos, 22 controles em cada árvore e check com 22 avisos. Rustfmt dos quatro arquivos passou. O custo local aumentou. Próximo passo em app_data/migration.rs é verificar origem, destino e autorizações antes da remoção. Manter aberta a auditoria T0→T8, sem antecipar baterias.
 
 30/12 · Verificação HFSrnPMY passou com 22 avisos. Rustfmt acusou também a assinatura de delete em creation.rs já presente em cb439cd7 e coberta pelo congelamento. Preservada até revisão desse método. A documentação oficial de hooks do Codex associa exec_command a Bash. O replay local não comprova que esta sessão carregou a definição confiável. Não ativar o candidato sem validar a entrega e as exceções no cliente.

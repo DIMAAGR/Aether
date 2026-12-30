@@ -116,10 +116,23 @@ impl Directory {
         private_files::set_attribute(&self.0, attribute, &[])
     }
 
-    /// Move one directory, under the same name, where nothing has that name.
-    pub(super) fn hand_over(&self, name: &str, to: &Self) -> io::Result<()> {
-        self.open(name)?;
-        private_files::rename(&self.0, name.as_bytes(), &to.0, name.as_bytes(), false)
+    /// Compare open directories, including their device. Directory::open
+    /// also enforces exact spelling on a case-insensitive volume.
+    pub(super) fn verify_same(&self, held: &Self) -> io::Result<()> {
+        let expected = held.0.metadata()?;
+        let current = self.0.metadata()?;
+        if (current.dev(), current.ino()) != (expected.dev(), expected.ino()) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(())
+    }
+
+    /// Removal of the old destination can take time. Check the source again
+    /// and never report a different directory as successfully transferred.
+    pub(super) fn hand_over(&self, name: &str, to: &Self, held: &Self) -> io::Result<()> {
+        self.open(name)?.verify_same(held)?;
+        private_files::rename(&self.0, name.as_bytes(), &to.0, name.as_bytes(), false)?;
+        to.open(name)?.verify_same(held)
     }
 
     pub(super) fn single_file(&self, name: &str) -> io::Result<(Identity, u64)> {
@@ -174,11 +187,7 @@ impl Directory {
     /// Only the directory checked by the policy may be retired. Preserve
     /// the exact-spelling check even on case-insensitive volumes.
     pub(super) fn remove_pinned(&self, name: &str, held: &Self) -> io::Result<()> {
-        let expected = held.0.metadata()?;
-        let current = self.open(name)?.0.metadata()?;
-        if (current.dev(), current.ino()) != (expected.dev(), expected.ino()) {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
+        self.open(name)?.verify_same(held)?;
         let staging = deleted_name()?;
         private_files::rename(&self.0, name.as_bytes(), &self.0, staging.as_bytes(), false)?;
         self.finish_removal(name, &staging, held)

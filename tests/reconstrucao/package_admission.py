@@ -75,49 +75,61 @@ fn main(){
             "paths": ("valid_package", "check_user", "uid", "sandbox_paths", "subdirectories"),
             "creation": ("installed_inodes", "create_locked", "prepare_profiles", "remove_stage", "destroy"),
             "migration": ("migrate", "cleanup_invalid_package_dirs", "fixup_group"),
-        }, 33, "fac4d20a155b41867f1fd377b32cbbc0be64ad37258bf67e3f1fb09dacd98221",
-           "5b0e386e7995438cdf174a256ee60e4177de3f054962f3cecba134a6974ba760",
-           revised=("cleanup_invalid_package_dirs", "create_locked"))
+        }, 31, "b00a4291fe221d3da890eec25008b72f8758b49e20d3afcf2cdbd2571a0d39fc",
+           "e1f6cfe3e8456e0bc28b26abcfb1b36b6de88a1acf52688ab65df0052d417c58",
+           revised=("cleanup_invalid_package_dirs", "create_locked", "migrate_app_data", "migrate"))
 
     def test_migration(self):
         migrate = self.method(ANDROID / "installd/app_data/migration.rs", "migrate")
         pilot(r'''
 use std::{io,cell::RefCell};
 const SETATTR:u32=1; const MOVE:u32=2;const REMOVE_NAME:u32=3;const ADD_NAME:u32=4;
+const RMDIR:u32=7;
 const DEFAULT_STORAGE:u32=0;
 thread_local!{static STEPS:RefCell<Vec<u32>>=RefCell::new(vec![]);}
+thread_local!{static READS:RefCell<[u32;5]>=RefCell::new([0;5]);}
+fn read(i:usize){READS.with_borrow_mut(|r|r[i]+=1);}
 fn step(i:u32){STEPS.with_borrow_mut(|s|s.push(i));}
 struct Dir(bool);
 struct Identity{label:String}
 fn open_optional(d:&Dir,n:&str)->io::Result<Option<Dir>>{d.open(n).map(Some)}
 impl Dir{
-    fn walk(&self,s:&str)->io::Result<Self>{Ok(Dir(s=="ce"))}
-    fn open(&self,n:&str)->io::Result<Self>{assert_eq!(n,"a.b");Ok(Dir(self.0))}
-    fn has_mark(&self,_:u32)->io::Result<bool>{Ok(self.0)}
-    fn identity(&self)->io::Result<Identity>{Ok(Identity{label:String::new()})}
+    fn walk(&self,s:&str)->io::Result<Self>{read(0);Ok(Dir(s=="ce"))}
+    fn open(&self,n:&str)->io::Result<Self>{read(1);assert_eq!(n,"a.b");Ok(Dir(self.0))}
+    fn has_mark(&self,_:u32)->io::Result<bool>{read(2);Ok(self.0)}
+    fn identity(&self)->io::Result<Identity>{read(3);Ok(Identity{label:String::new()})}
     fn mark(&self,_:u32)->io::Result<()>{panic!("already marked")}
-    fn hand_over(&self,_:&str,to:&Dir)->io::Result<()>{
-        assert!(self.0&&!to.0);step(6);Err(io::ErrorKind::Interrupted.into())
+    fn verify_same(&self,held:&Dir)->io::Result<()>{assert_eq!(self.0,held.0);Ok(())}
+    fn verify_identity(&self,_:&Identity)->io::Result<()>{read(4);Ok(())}
+    fn remove_pinned(&self,n:&str,child:&Dir)->io::Result<()>{
+        assert_eq!(n,"a.b");assert!(!self.0&&!child.0);step(5);Ok(())
+    }
+    fn hand_over(&self,n:&str,to:&Dir,held:&Dir)->io::Result<()>{
+        assert_eq!(n,"a.b");assert!(self.0&&held.0&&!to.0);step(6);Err(io::ErrorKind::Interrupted.into())
     }
 }
 struct App{data:Dir,deny:u32}
 impl App{
     fn require(&self,_:&str,p:u32)->io::Result<()>{
-        step(p);if self.deny==p{Err(io::ErrorKind::PermissionDenied.into())}else{Ok(())}
-    }
-    fn delete(&self,target:&Dir,_:&str,child:&Dir)->io::Result<()>{
-        assert!(!target.0&&!child.0);step(5);Ok(())
+        step(p);if STEPS.with_borrow(|s|s.len() as u32)==self.deny{
+            Err(io::ErrorKind::PermissionDenied.into())
+        }else{Ok(())}
     }
 ''' + migrate + r'''
 }
 fn main(){
-    for (deny,expected,steps) in [
-        (ADD_NAME,io::ErrorKind::PermissionDenied,vec![2,3,4]),
-        (0,io::ErrorKind::Interrupted,vec![2,3,4,5,6])]{
+    let order=[MOVE,REMOVE_NAME,ADD_NAME,REMOVE_NAME,RMDIR,5,6];
+    for deny in 0..=5 {
+        let (expected,steps)=if deny==0 {(io::ErrorKind::Interrupted,&order[..])}
+            else {(io::ErrorKind::PermissionDenied,&order[..deny as usize])};
         let app=App{data:Dir(false),deny};
-        app.migrate("a.b","ce","de","ce","de").unwrap();
-        assert_eq!(app.migrate("a.b","ce","de","de","ce").unwrap_err().kind(),expected);
+        app.migrate("a.b","ce","de",false).unwrap();
+        // Direct calls in migrate, excluding storage internals and policy.
+        assert_eq!(READS.take(),[1,1,1,0,0]);
+        assert_eq!(app.migrate("a.b","ce","de",true).unwrap_err().kind(),expected);
         assert_eq!(STEPS.take(),steps);
+        let reads=READS.take();
+        if deny==0 {assert_eq!(reads,[6,3,5,4,7]);}
     }
 }''')
 
