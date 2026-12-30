@@ -25,7 +25,7 @@ impl<T> LaunchSlot<T> {
 }
 
 #[cfg(test)]
-mod tests {
+mod reconstrucao {
     use super::*;
     use std::sync::Barrier;
     use std::thread;

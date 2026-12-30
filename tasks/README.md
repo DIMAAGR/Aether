@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-242 · [Seletor da segunda onda](../docs/research/reconstrucao/core_onda2.md#seletor-da-segunda-onda-após-1f1dd986) voltou a reconhecer o catálogo. 17 casos executados por nome exato.
+
 AET-242 · [Mapa reconciliado](../docs/research/reconstrucao/core_onda2.md#mapa-de-destinos-após-2f965ade) sem destinos ausentes ou parciais nem arquivos sem vínculo. Controle legado separado ainda falha.
 
 AET-241/247 · [Mensagens de lançamento](../docs/research/reconstrucao/core_onda2.md#core-47-a-64--mensagens-de-lançamento) em core/contracts, três consumidores migrados. 16 testes Rust aprovados, um ignorado, 28 pilotos aprovados.

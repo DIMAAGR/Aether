@@ -1,5 +1,13 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Seletor da segunda onda após 1f1dd986
+
+Em `8gqN7c3M`, R165-ADM1 não pôde ser selecionado por causa da primeira entrada fora do namespace reservado, linha 921. Mantido o seletor estrito. Mover apenas os 17 testes da campanha para módulos reconstrucao preserva os testes legados fora da seleção.
+
+- `WUMsImuk` e `MA3ICDuz` listam 1.588 testes cada. A diferença simétrica contém exatamente os 17 nomes antigos e seus novos nomes. Os 84 casos lib registrados estão na listagem com keystore e telemetry. Corpos iguais após descontar indentação, mesmos IDs, alvos e features.
+- `HruRMoG6` 17 testes exatos aprovados em uma thread. `ONEuAXBI` 13 pilotos de observação aprovados e `MANzjCB8` cinco do seletor. Uma linha vazia extra apontada em `6NGrhXLg` foi removida, formatação aprovada em `aykoN7Vj`.
+- `hyhf8vLU` aponta 16 caminhos legados. A única diferença frente a `zjiOb2VZ` é a resolução de container.rs pelo mapa. Nenhuma alteração em legacy.json, focused.py ou aprovações. Sem crédito adicional nos indicadores da segunda onda. Integração e M00 pendentes.
+
 ## Mapa de destinos após 2f965ade
 
 O relatório `coiCoMSW` encontrou 86 itens sem vínculo no índice Git além de uma linha parcial e uma ausente. O histórico confirma a mudança de container.rs para container/mod.rs em `bc4b0b52` e a divisão de units.rs entre mod.rs e bytes.rs em `63ee6ff1`. A origem permanece no plano e na base congelada.

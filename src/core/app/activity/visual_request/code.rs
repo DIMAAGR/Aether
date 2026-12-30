@@ -25,31 +25,36 @@ pub(in super::super) fn read_apk_snapshot(
     Ok(bytes)
 }
 
-#[test]
-fn apk_snapshot_preserves_offset_and_checks_version() -> io::Result<()> {
-    use std::io::{Seek, Write};
-    use std::os::unix::fs::OpenOptionsExt;
+#[cfg(test)]
+mod reconstrucao {
+    use super::*;
 
-    let path = std::env::temp_dir().join(format!("aether-apk-snapshot-{}", std::process::id()));
-    let mut file = fs::OpenOptions::new()
-        .create_new(true)
-        .read(true)
-        .write(true)
-        .mode(0o600)
-        .open(&path)?;
-    fs::remove_file(path)?;
-    file.write_all(b"content")?;
-    let version = file.metadata()?;
-    for stage in [None, Some("bind.read")] {
-        assert_eq!(read_apk_snapshot(&file, &version, stage)?, b"content");
-        assert_eq!(file.stream_position()?, 7);
+    #[test]
+    fn apk_snapshot_preserves_offset_and_checks_version() -> io::Result<()> {
+        use std::io::{Seek, Write};
+        use std::os::unix::fs::OpenOptionsExt;
+
+        let path = std::env::temp_dir().join(format!("aether-apk-snapshot-{}", std::process::id()));
+        let mut file = fs::OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .write(true)
+            .mode(0o600)
+            .open(&path)?;
+        fs::remove_file(path)?;
+        file.write_all(b"content")?;
+        let version = file.metadata()?;
+        for stage in [None, Some("bind.read")] {
+            assert_eq!(read_apk_snapshot(&file, &version, stage)?, b"content");
+            assert_eq!(file.stream_position()?, 7);
+        }
+        file.write_all(b"!")?;
+        assert!(read_apk_snapshot(&file, &version, None).is_err());
+        file.set_len(3)?;
+        let error = read_apk_snapshot(&file, &version, Some("bind.read")).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+        Ok(())
     }
-    file.write_all(b"!")?;
-    assert!(read_apk_snapshot(&file, &version, None).is_err());
-    file.set_len(3)?;
-    let error = read_apk_snapshot(&file, &version, Some("bind.read")).unwrap_err();
-    assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
-    Ok(())
 }
 
 fn installed_directory(volume: &File, package: &str) -> io::Result<File> {

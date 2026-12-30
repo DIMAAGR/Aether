@@ -264,63 +264,104 @@ pub(super) mod tests {
         }
     }
 
-    #[test]
-    fn retirement_preserves_a_replacement_and_an_occupied_source() {
-        for occupied in [false, true] {
-            let sandbox = Sandbox::new();
-            let parent = Directory(sandbox.open());
-            let data = sandbox.0.join("data");
-            let create = |name: &str, marker: &[u8]| {
-                fs::DirBuilder::new()
-                    .mode(0o700)
-                    .create(data.join(name))
-                    .unwrap();
-                fs::write(data.join(name).join("marker"), marker).unwrap();
-            };
-            create("source", b"authorized");
-            let held = parent.open("source").unwrap();
-            fs::rename(data.join("source"), data.join("held")).unwrap();
-            create("source", b"replacement");
-            fs::rename(data.join("source"), data.join("staging")).unwrap();
-            if occupied {
-                create("source", b"new");
-            }
-            assert!(parent.finish_removal("source", "staging", &held).is_err());
-            assert_eq!(fs::read(data.join("held/marker")).unwrap(), b"authorized");
-            if occupied {
-                assert_eq!(fs::read(data.join("source/marker")).unwrap(), b"new");
-                assert_eq!(
-                    fs::read(data.join("staging/marker")).unwrap(),
-                    b"replacement"
-                );
-            } else {
-                assert_eq!(
-                    fs::read(data.join("source/marker")).unwrap(),
-                    b"replacement"
-                );
-                assert!(!data.join("staging").exists());
+    mod reconstrucao {
+        use super::*;
+
+        #[test]
+        fn retirement_preserves_a_replacement_and_an_occupied_source() {
+            for occupied in [false, true] {
+                let sandbox = Sandbox::new();
+                let parent = Directory(sandbox.open());
+                let data = sandbox.0.join("data");
+                let create = |name: &str, marker: &[u8]| {
+                    fs::DirBuilder::new()
+                        .mode(0o700)
+                        .create(data.join(name))
+                        .unwrap();
+                    fs::write(data.join(name).join("marker"), marker).unwrap();
+                };
+                create("source", b"authorized");
+                let held = parent.open("source").unwrap();
+                fs::rename(data.join("source"), data.join("held")).unwrap();
+                create("source", b"replacement");
+                fs::rename(data.join("source"), data.join("staging")).unwrap();
+                if occupied {
+                    create("source", b"new");
+                }
+                assert!(parent.finish_removal("source", "staging", &held).is_err());
+                assert_eq!(fs::read(data.join("held/marker")).unwrap(), b"authorized");
+                if occupied {
+                    assert_eq!(fs::read(data.join("source/marker")).unwrap(), b"new");
+                    assert_eq!(
+                        fs::read(data.join("staging/marker")).unwrap(),
+                        b"replacement"
+                    );
+                } else {
+                    assert_eq!(
+                        fs::read(data.join("source/marker")).unwrap(),
+                        b"replacement"
+                    );
+                    assert!(!data.join("staging").exists());
+                }
             }
         }
-    }
 
-    #[test]
-    fn cache_must_still_name_the_pinned_directory() {
-        let sandbox = Sandbox::new();
-        let parent = Directory(sandbox.open());
-        let path = sandbox.0.join("data/cache");
-        fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
-        let cache = parent.open("cache").unwrap();
-        let held = cache.inode().unwrap();
-        assert_eq!(parent.named_inode(c"cache", &cache).unwrap(), held);
-        fs::rename(&path, sandbox.0.join("data/old")).unwrap();
-        assert!(parent.named_inode(c"cache", &cache).is_err());
-        symlink("old", &path).unwrap();
-        assert!(parent.named_inode(c"cache", &cache).is_err());
-        fs::remove_file(&path).unwrap();
-        fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
-        assert!(parent.named_inode(c"cache", &cache).is_err());
-        let replacement = parent.open("cache").unwrap();
-        assert_ne!(parent.named_inode(c"cache", &replacement).unwrap(), held);
+        #[test]
+        fn cache_must_still_name_the_pinned_directory() {
+            let sandbox = Sandbox::new();
+            let parent = Directory(sandbox.open());
+            let path = sandbox.0.join("data/cache");
+            fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
+            let cache = parent.open("cache").unwrap();
+            let held = cache.inode().unwrap();
+            assert_eq!(parent.named_inode(c"cache", &cache).unwrap(), held);
+            fs::rename(&path, sandbox.0.join("data/old")).unwrap();
+            assert!(parent.named_inode(c"cache", &cache).is_err());
+            symlink("old", &path).unwrap();
+            assert!(parent.named_inode(c"cache", &cache).is_err());
+            fs::remove_file(&path).unwrap();
+            fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
+            assert!(parent.named_inode(c"cache", &cache).is_err());
+            let replacement = parent.open("cache").unwrap();
+            assert_ne!(parent.named_inode(c"cache", &replacement).unwrap(), held);
+        }
+
+        #[test]
+        fn home_identity_must_survive_cache_preparation() {
+            let sandbox = Sandbox::new();
+            let home = Directory(sandbox.open());
+            let expected = identity();
+            assert!(home.verify_identity(&expected).is_err());
+            home.set_identity(&expected).unwrap();
+            let other_writer = Directory(sandbox.open());
+            for changed in [
+                Identity {
+                    uid: 1001,
+                    ..expected.clone()
+                },
+                Identity {
+                    gid: 1001,
+                    ..expected.clone()
+                },
+                Identity {
+                    mode: 0o700,
+                    ..expected.clone()
+                },
+                Identity {
+                    label: "u:object_r:other:s0".into(),
+                    ..expected.clone()
+                },
+            ] {
+                home.verify_identity(&expected).unwrap();
+                other_writer.set_identity(&changed).unwrap();
+                assert_eq!(
+                    home.verify_identity(&expected).unwrap_err().kind(),
+                    io::ErrorKind::PermissionDenied
+                );
+                assert_eq!(home.identity().unwrap(), changed);
+                other_writer.set_identity(&expected).unwrap();
+            }
+        }
     }
 
     fn identity() -> Identity {
@@ -329,43 +370,6 @@ pub(super) mod tests {
             gid: 1000,
             mode: 0o2771,
             label: "u:object_r:system_data_file:s0:c512,c768".into(),
-        }
-    }
-
-    #[test]
-    fn home_identity_must_survive_cache_preparation() {
-        let sandbox = Sandbox::new();
-        let home = Directory(sandbox.open());
-        let expected = identity();
-        assert!(home.verify_identity(&expected).is_err());
-        home.set_identity(&expected).unwrap();
-        let other_writer = Directory(sandbox.open());
-        for changed in [
-            Identity {
-                uid: 1001,
-                ..expected.clone()
-            },
-            Identity {
-                gid: 1001,
-                ..expected.clone()
-            },
-            Identity {
-                mode: 0o700,
-                ..expected.clone()
-            },
-            Identity {
-                label: "u:object_r:other:s0".into(),
-                ..expected.clone()
-            },
-        ] {
-            home.verify_identity(&expected).unwrap();
-            other_writer.set_identity(&changed).unwrap();
-            assert_eq!(
-                home.verify_identity(&expected).unwrap_err().kind(),
-                io::ErrorKind::PermissionDenied
-            );
-            assert_eq!(home.identity().unwrap(), changed);
-            other_writer.set_identity(&expected).unwrap();
         }
     }
 

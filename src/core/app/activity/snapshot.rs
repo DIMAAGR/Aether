@@ -177,30 +177,34 @@ pub(super) fn create(logs: &Path, role: Role) -> io::Result<()> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn system_session_pins_the_directory_and_refuses_links() -> io::Result<()> {
-        use std::fs;
-        use std::os::unix::fs::{DirBuilderExt, MetadataExt, symlink};
+    mod reconstrucao {
+        use super::*;
 
-        let mut id = [0; 16];
-        process::entropy(&mut id)?;
-        let root = std::env::temp_dir().join(format!("session-{:x}", u128::from_ne_bytes(id)));
-        fs::DirBuilder::new().mode(0o700).create(&root)?;
-        let logs = root.join("logs");
-        fs::create_dir(&logs)?;
-        let system = logs.join("session");
-        fs::create_dir(logs.join("app-session"))?;
-        assert!(package_cache::session(&logs).is_err());
-        fs::create_dir(&system)?;
-        let pinned = package_cache::session(&logs)?;
-        symlink(&logs, root.join("alias"))?;
-        assert!(package_cache::session(&root.join("alias")).is_err());
-        let original = logs.join("original");
-        fs::rename(&system, &original)?;
-        symlink("app-session", &system)?;
-        assert!(package_cache::session(&logs).is_err());
-        assert_eq!(pinned.metadata()?.ino(), fs::metadata(original)?.ino());
-        fs::remove_dir_all(root)
+        #[test]
+        fn system_session_pins_the_directory_and_refuses_links() -> io::Result<()> {
+            use std::fs;
+            use std::os::unix::fs::{DirBuilderExt, MetadataExt, symlink};
+
+            let mut id = [0; 16];
+            process::entropy(&mut id)?;
+            let root = std::env::temp_dir().join(format!("session-{:x}", u128::from_ne_bytes(id)));
+            fs::DirBuilder::new().mode(0o700).create(&root)?;
+            let logs = root.join("logs");
+            fs::create_dir(&logs)?;
+            let system = logs.join("session");
+            fs::create_dir(logs.join("app-session"))?;
+            assert!(package_cache::session(&logs).is_err());
+            fs::create_dir(&system)?;
+            let pinned = package_cache::session(&logs)?;
+            symlink(&logs, root.join("alias"))?;
+            assert!(package_cache::session(&root.join("alias")).is_err());
+            let original = logs.join("original");
+            fs::rename(&system, &original)?;
+            symlink("app-session", &system)?;
+            assert!(package_cache::session(&logs).is_err());
+            assert_eq!(pinned.metadata()?.ino(), fs::metadata(original)?.ino());
+            fs::remove_dir_all(root)
+        }
     }
 
     #[test]

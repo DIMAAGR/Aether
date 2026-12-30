@@ -315,14 +315,18 @@ mod tests {
         Ok((dir, parent, lease))
     }
 
-    #[test]
-    fn settings_probes_never_expose_partial_names() {
-        for (name, suffix) in [
-            ("settings_global.xml", ".fallback.extra"),
-            ("settings_table_longer_than_the_buffer.xml", ""),
-        ] {
-            let result = probe_settings_files(name, &[suffix], |_| panic!("partial path"));
-            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::WriteZero);
+    mod reconstrucao {
+        use super::*;
+
+        #[test]
+        fn settings_probes_never_expose_partial_names() {
+            for (name, suffix) in [
+                ("settings_global.xml", ".fallback.extra"),
+                ("settings_table_longer_than_the_buffer.xml", ""),
+            ] {
+                let result = probe_settings_files(name, &[suffix], |_| panic!("partial path"));
+                assert_eq!(result.unwrap_err().kind(), io::ErrorKind::WriteZero);
+            }
         }
     }
 

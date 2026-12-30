@@ -347,38 +347,42 @@ pub(super) fn install(bytes: &[u8]) -> io::Result<bool> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn pending_scan_skips_unrelated_entries_before_copy() -> io::Result<()> {
-        use std::os::unix::fs::symlink;
-        let mut nonce = [0; 16];
-        process::entropy(&mut nonce)?;
-        let root = std::env::temp_dir().join(format!(
-            "aether-pending-scan-{:032x}",
-            u128::from_ne_bytes(nonce)
-        ));
-        fs::DirBuilder::new().mode(0o700).create(&root)?;
-        let result = (|| {
-            let directory = File::open(&root)?;
-            for i in 0..64 {
-                fs::create_dir(root.join(format!("temporary-{i}")))?;
-            }
-            fs::create_dir(root.join("installed-org.example.app"))?;
-            fs::write(root.join("installed-org.example.file"), b"")?;
-            symlink(
-                "installed-org.example.app",
-                root.join("installed-org.example.link"),
-            )?;
-            let selected = pending_directories(&directory)?;
-            assert_eq!(selected, [(b"installed-org.example.app".to_vec(), true)]);
-            assert!(pending_package("org.example.app"));
-            assert!(!pending_package("com.android.systemui"));
-            assert!(!pending_package("org..app"));
-            assert!(pending_package(&format!("org.{}", "x".repeat(226))));
-            assert!(!pending_package(&format!("org.{}", "x".repeat(227))));
-            Ok(())
-        })();
-        fs::remove_dir_all(root)?;
-        result
+    mod reconstrucao {
+        use super::*;
+
+        #[test]
+        fn pending_scan_skips_unrelated_entries_before_copy() -> io::Result<()> {
+            use std::os::unix::fs::symlink;
+            let mut nonce = [0; 16];
+            process::entropy(&mut nonce)?;
+            let root = std::env::temp_dir().join(format!(
+                "aether-pending-scan-{:032x}",
+                u128::from_ne_bytes(nonce)
+            ));
+            fs::DirBuilder::new().mode(0o700).create(&root)?;
+            let result = (|| {
+                let directory = File::open(&root)?;
+                for i in 0..64 {
+                    fs::create_dir(root.join(format!("temporary-{i}")))?;
+                }
+                fs::create_dir(root.join("installed-org.example.app"))?;
+                fs::write(root.join("installed-org.example.file"), b"")?;
+                symlink(
+                    "installed-org.example.app",
+                    root.join("installed-org.example.link"),
+                )?;
+                let selected = pending_directories(&directory)?;
+                assert_eq!(selected, [(b"installed-org.example.app".to_vec(), true)]);
+                assert!(pending_package("org.example.app"));
+                assert!(!pending_package("com.android.systemui"));
+                assert!(!pending_package("org..app"));
+                assert!(pending_package(&format!("org.{}", "x".repeat(226))));
+                assert!(!pending_package(&format!("org.{}", "x".repeat(227))));
+                Ok(())
+            })();
+            fs::remove_dir_all(root)?;
+            result
+        }
     }
 
     #[test]

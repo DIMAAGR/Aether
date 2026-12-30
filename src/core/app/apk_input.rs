@@ -47,7 +47,7 @@ pub(super) fn with_open_apk<T>(
 }
 
 #[cfg(test)]
-mod tests {
+mod reconstrucao {
     use super::*;
     use std::io::{Read, Write};
     use std::os::fd::OwnedFd;

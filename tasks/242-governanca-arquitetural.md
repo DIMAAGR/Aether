@@ -1,5 +1,9 @@
 # AET-242 · Governança do código e inventário das provas
 
+[Correção do catálogo focal](../docs/research/reconstrucao/core_onda2.md#seletor-da-segunda-onda-após-1f1dd986) · 84 nomes de biblioteca localizados, 17 casos movidos. Regras e inventário congelado preservados.
+
+Plano de correção do seletor focal após `8gqN7c3M`. Reconciliar os 17 testes da campanha listados pelo Rust em `WUMsImuk` fora do namespace exigido. Manter IDs, features, corpos, controles negativos e nomes legados. Verificar o catálogo inteiro, a listagem de biblioteca e a execução exata desses 17 casos. Não alterar focused.py nem congelar nova baseline.
+
 [Reconciliação dos destinos](../docs/research/reconstrucao/core_onda2.md#mapa-de-destinos-após-2f965ade) · migration.py aprovado e cinco testes aprovados. legacy.json preservado.
 
 Reconciliação do mapa em `2f965ade`. Comparar origens e destinos com o índice Git, preservar a base original, registrar adições com sua procedência no suplemento e controlar arquivos sem vínculo sem ampliar exclusões. Para ativos sem tarefa explícita no commit, a AET-242 registra apenas a custódia do inventário. Revisão de métodos, consumo e execução exigem evidências independentes.
