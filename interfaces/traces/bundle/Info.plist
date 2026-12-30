@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key><string>aether-traces</string>
+    <key>CFBundleIdentifier</key><string>dev.aether.traces</string>
+    <key>CFBundleName</key><string>Aether Traces</string>
+    <key>CFBundleDisplayName</key><string>Aether Traces</string>
+    <key>CFBundleIconFile</key><string>Traces.icns</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleDevelopmentRegion</key><string>pt_BR</string>
+    <key>CFBundleShortVersionString</key><string>VERSION_NUMBER</string>
+    <key>CFBundleVersion</key><string>BUILD_NUMBER</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key><string>Aether Traces</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>CFBundleTypeExtensions</key>
+            <array><string>json</string><string>jsonl</string><string>aetrace</string></array>
+        </dict>
+    </array>
+</dict>
+</plist>
