@@ -1,5 +1,16 @@
 import AppKit
 import Foundation
+import os
+
+// Observe the viewer in Instruments without appending to the capture it reads.
+private let viewer = OSSignposter(subsystem: "dev.aether.traces", category: "Viewer")
+
+private func measured<T>(_ name: StaticString, _ body: () throws -> T) rethrows -> T {
+    guard viewer.isEnabled else { return try body() }
+    let state = viewer.beginInterval(name, id: viewer.makeSignpostID())
+    defer { viewer.endInterval(name, state) }
+    return try body()
+}
 
 struct Span: Decodable {
     let name: String
@@ -17,8 +28,13 @@ struct Span: Decodable {
     }
 
     func matches(_ query: String) -> Bool {
-        query.isEmpty || [name, module, file, outcome, String(pid), thread.map(String.init)]
-            .compactMap { $0 }.contains { $0.localizedCaseInsensitiveContains(query) }
+        if query.isEmpty || name.localizedCaseInsensitiveContains(query) { return true }
+        if module?.localizedCaseInsensitiveContains(query) == true { return true }
+        if file?.localizedCaseInsensitiveContains(query) == true { return true }
+        if outcome?.localizedCaseInsensitiveContains(query) == true { return true }
+        if String(pid).localizedCaseInsensitiveContains(query) { return true }
+        guard let thread else { return false }
+        return String(thread).localizedCaseInsensitiveContains(query)
     }
 }
 
@@ -138,9 +154,9 @@ final class Browser: ObservableObject {
     @Published var failure: String?
     @Published var loading = false
     @Published var selected: Int?
-    @Published var query = "" { didSet { filter() } }
-    @Published var errorsOnly = false { didSet { filter() } }
-    @Published var order = Order.time { didSet { filter() } }
+    @Published var query = "" { didSet { if query != oldValue { filter() } } }
+    @Published var errorsOnly = false { didSet { if errorsOnly != oldValue { filter() } } }
+    @Published var order = Order.time { didSet { if order != oldValue { filter() } } }
     @Published var visible: [Int] = []
     private var scanID = UUID()
     private var loadID = UUID()
@@ -199,12 +215,13 @@ final class Browser: ObservableObject {
         current = url
         failure = nil
         capture = nil
-        errorsOnly = false
-        query = ""
+        if !visible.isEmpty { visible = [] }
+        if errorsOnly { errorsOnly = false }
+        if !query.isEmpty { query = "" }
         loading = true
         selected = nil
         worker.async {
-            let result = Result { try Capture.load(url) }
+            let result = Result { try measured("Read capture") { try Capture.load(url) } }
             DispatchQueue.main.async {
                 guard self.loadID == id else { return }
                 self.loading = false
@@ -220,16 +237,24 @@ final class Browser: ObservableObject {
     }
 
     func filter() {
-        guard let rows = capture?.rows else { visible = []; return }
-        var ids = rows.indices.filter { (!errorsOnly || rows[$0].failed) && rows[$0].matches(query) }
-        switch order {
-        case .time: break
-        case .cost: ids.sort { rows[$0].duration > rows[$1].duration }
-        case .own: ids.sort { (rows[$0].own ?? 0) > (rows[$1].own ?? 0) }
-        case .name: ids.sort { rows[$0].name < rows[$1].name }
+        guard let rows = capture?.rows else { return }
+        measured("Filter capture") {
+            let errors = errorsOnly
+            let text = query
+            let all = !errors && text.isEmpty
+            func includes(_ index: Int) -> Bool {
+                (!errors || rows[index].failed) && rows[index].matches(text)
+            }
+            var ids = all ? Array(rows.indices) : rows.indices.filter(includes)
+            switch order {
+            case .time: break
+            case .cost: ids.sort { rows[$0].duration > rows[$1].duration }
+            case .own: ids.sort { (rows[$0].own ?? 0) > (rows[$1].own ?? 0) }
+            case .name: ids.sort { rows[$0].name < rows[$1].name }
+            }
+            visible = ids
+            if let selected, rows.indices.contains(selected), all || includes(selected) { return }
+            selected = ids.first
         }
-        visible = ids
-        if let selected, ids.contains(selected) { return }
-        selected = ids.first
     }
 }

@@ -36,6 +36,7 @@ interfaces/traces/README.md	AET-245	Uso e construção do visualizador de traces
 interfaces/traces/Sources/Application.swift	AET-245	Entrada do aplicativo nativo de traces
 interfaces/traces/Sources/Capture.swift	AET-245	Carregamento da captura no aplicativo
 interfaces/traces/Sources/Viewer.swift	AET-245	Apresentação de eventos e intervalos
+interfaces/traces/Tests/filter.swift	AET-245	Seleção, ordenação e controle de publicações redundantes no visualizador
 interfaces/traces/bundle.sh	AET-245	Montagem e assinatura do aplicativo de traces
 interfaces/traces/bundle/Info.plist	AET-245	Metadados do bundle do visualizador
 interfaces/traces/check.py	AET-245	Verificação do aplicativo de traces

@@ -1,5 +1,7 @@
 # AET-245 · Controle do perfil e diagnóstico estruturado
 
+[Leitura e filtragem](../docs/research/reconstrucao/rodada_traces.md) · piloto Swift e compilação otimizada aprovados. Medição com Instruments ativo pendente.
+
 30/12/2026 · O Traces usa `AetherTraces.icon` e `interfaces/compile-icon.sh` como os demais apps (20cc5844). Instalação local, comparação de ICNS e assinatura estrita rJq1uGSZ, leitor N8rIxAUT. Variante clara validada. Escuro e vidro dependem de Xcode 26.
 
 30/12/2026 · [Visualizador local do Aether Traces](../docs/research/reconstrucao/core_onda2.md#aether-traces-local) instalado e validado. A equivalência dos controles de produção, a medição de custo e a validação integrada permanecem abertas.

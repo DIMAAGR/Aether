@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Frente interfaces](../docs/research/reconstrucao/rodada_traces.md) · três métodos Swift suplementares, sem crédito na fila CLI.
+
 [Distribuição da segunda onda](../docs/research/reconstrucao/frentes_onda2.md) · 40 blocos, 5.471 métodos originais, 679 arquivos. Atribuição por arquivo, sem alteração de cobertura.
 
 [Seletor de casos](../docs/research/reconstrucao/core_onda2.md#seletor-da-segunda-onda-após-1f1dd986) · namespace corrigido, preservados IDs e cobertura. Não somar como métodos revisados.

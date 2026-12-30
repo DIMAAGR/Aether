@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-245 · [Filtro do Traces](../docs/research/reconstrucao/rodada_traces.md) evita publicações redundantes, com intervalos de leitura e filtragem em Instruments.
+
 AET-241 · [Nove frentes por pasta](../docs/research/reconstrucao/frentes_onda2.md) mais Core e coordenação. A partição preserva as oito filas.
 
 AET-242 · [Seletor da segunda onda](../docs/research/reconstrucao/core_onda2.md#seletor-da-segunda-onda-após-1f1dd986) voltou a reconhecer o catálogo. 17 casos executados por nome exato.

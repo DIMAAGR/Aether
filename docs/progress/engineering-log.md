@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+2026-12-30 · [AET-245 Traces filters](../research/reconstrucao/rodada_traces.md). The Swift probe observed three to zero repeated filter publications and two to one reset publications. Optimized build passed. No installation.
+
 2026-12-30 · [AET-241 folder assignments](../research/reconstrucao/frentes_onda2.md). Checked all 5,471 original positions and 679 original source files across 40 disjoint blocks. Assignment counts do not measure reviewed methods.
 
 2026-12-30 · [AET-242 focused selector](../research/reconstrucao/core_onda2.md#seletor-da-segunda-onda-após-1f1dd986). Both lists contain 1,588 tests. All 17 renamed cases passed, as did 13 observation pilots and five selector tests.
