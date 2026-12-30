@@ -48,24 +48,33 @@ pub(crate) fn idmap() -> Vec<u8> {
         out.extend(value.as_bytes());
         out.resize(out.len().next_multiple_of(4), 0);
     }
-    let mut out = Vec::new();
+    const ENTRY_BYTES: usize = 12;
+    let count = COLORS.lines().count() as u32;
+    let section = ENTRY_BYTES * count as usize;
     // The two checksums serve idmap2, which rewrites a stale file.
-    for value in [IDMAP_MAGIC, IDMAP_VERSION, 0, 0, POLICIES, 1] {
+    let header = [IDMAP_MAGIC, IDMAP_VERSION, 0, 0, POLICIES, 1];
+    let strings = [TARGET, OVERLAY, "dynamic", ""];
+    let data = [0, count, count, 1, 0, 0];
+    // An empty string pool: its length and header, no strings.
+    let pool = [0x1c, 0x001c_0001, 0x1c, 0, 0, 0x100, 0x1c, 0];
+    let words = header.len() + strings.len() + data.len() + pool.len();
+    let padded = strings
+        .iter()
+        .map(|s| s.len().next_multiple_of(4))
+        .sum::<usize>();
+    let mut out = Vec::with_capacity(4 * words + padded + 2 * section + CONFIG_SIZE as usize);
+    for value in header {
         word(&mut out, value);
     }
-    for value in [TARGET, OVERLAY, "dynamic", ""] {
+    for value in strings {
         text(&mut out, value);
     }
-    let count = COLORS.lines().count() as u32;
-    for value in [0, count, count, 1, 0, 0] {
+    for value in data {
         word(&mut out, value);
     }
     // The idmap stores all keys before the values. Reserve those slots
     // so each row can supply both fields without a second hex conversion.
-    const ENTRY_BYTES: usize = 12;
     let keys = out.len();
-    let section = ENTRY_BYTES * count as usize;
-    out.reserve(2 * section);
     out.resize(keys + section, 0);
     for (index, (id, color)) in colors().enumerate() {
         let at = keys + ENTRY_BYTES * index;
@@ -78,9 +87,7 @@ pub(crate) fn idmap() -> Vec<u8> {
     }
     word(&mut out, CONFIG_SIZE);
     out.resize(out.len() + CONFIG_SIZE as usize - 4, 0);
-    // An empty string pool: its header and no string.
-    word(&mut out, 0x1c);
-    for value in [0x001c_0001, 0x1c, 0, 0, 0x100, 0x1c, 0] {
+    for value in pool {
         word(&mut out, value);
     }
     out

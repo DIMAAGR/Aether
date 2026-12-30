@@ -65,6 +65,32 @@ class PackageAdmission(unittest.TestCase):
         return next(m[2] for m in METHOD.finditer(self.owner(path)) if m[3] == name)
 
     def before_literal_moves(self, unit, source):
+        if unit == ("package_cache", "records"):
+            # Keep both original reads in the historical digest. test_state_reads
+            # exercises the current shared body and error order through all callers.
+            call = "read_installed_state(volume, owner, "
+            for args, old in [
+                ("app.package, app.version, app.target", "app"),
+                ("\n        volume,\n        owner,\n        app.package(),\n"
+                 "        app.version(),\n        app.target_sdk(),\n    ", "app.into()"),
+            ]:
+                current = (call if old == "app" else "read_installed_state(") + args + ")"
+                self.assertEqual(source.count(current), 1)
+                source = source.replace(current, call + old + ")")
+            shared = next(m[2] for m in METHOD.finditer(source) if m[3] == "read_installed_state")
+            signature, body = shared.split(" {\n", 1)
+            body = body.removesuffix("\n}").replace(
+                "    // Preserve storage errors ahead of an invalid SDK in another package.\n", "")
+            statement = "    read_installed_state(volume, owner, package, version, target)"
+            self.assertEqual(source.count(statement), 1)
+            source = source.replace(statement, body.replace("target.try_into()", "u16::try_from(target)"))
+            signature = signature.replace(
+                "    package: &str,\n    version: i64,\n    target: impl TryInto<u16>,",
+                "    app: PackageIdentity<'_>,")
+            body = body.replace("        package,\n        version,\n"
+                                "        target.try_into().map_err(|_| io::ErrorKind::InvalidData)?,",
+                                "        app.package,\n        app.version,\n        app.target,")
+            source = source.replace(shared, signature + " {\n" + body + "\n}")
         if unit == ("app_data", "migration"):
             signature = """    pub(in super::super) fn fixup_app_data(
         &self,
@@ -441,6 +467,72 @@ fn main(){
             "e3e188a5a7313215b87ad83ed4af38aee25b7ba9de18c455cd94482252b5621c"),
            revised=("blob", "framework_status", "image", "store"))
         self.assertIn('include_str!("../package_cache.lock")',front)
+
+    def test_state_reads(self):
+        owner = CORE / "package_cache/records.rs"
+        readers = "\n".join(self.method(owner, name) for name in (
+            "read_installed_state", "installed_state", "state_of_another", "check_pending_state"))
+        pilot(r"""
+use std::{cell::Cell, io::{self, ErrorKind::*}};
+const PACKAGES: &[u8] = b"p";
+const RESTRICTIONS: &[u8] = b"r";
+struct File { step: Cell<u8>, fail: u8 }
+fn verified_store(f:&File, owner:[u8;16]) -> io::Result<&File> {
+    assert_eq!(owner, [3;16]);
+    assert_eq!(f.step.replace(1), 0);
+    if f.fail == 1 { return Err(PermissionDenied.into()); }
+    Ok(f)
+}
+impl File {
+    fn read(&self, path:&[u8]) -> io::Result<Vec<u8>> {
+        let step=self.step.get()+1;
+        self.step.set(step);
+        assert_eq!(path, [PACKAGES,RESTRICTIONS][usize::from(step-2)]);
+        if step==self.fail { return Err(if step==2 {NotFound} else {Interrupted}.into()); }
+        Ok(path.to_vec())
+    }
+}
+mod settings {
+    pub type LaunchState = u16;
+    pub fn package_state(p:&[u8],r:&[u8],name:&str,v:i64,sdk:u16)->std::io::Result<u16> {
+        assert_eq!((p,r,name,v),(super::PACKAGES,super::RESTRICTIONS,"a.b",42));
+        Ok(sdk)
+    }
+}
+struct AdmittedApp;
+impl AdmittedApp {
+    fn package(&self)->&'static str {"a.b"}
+    fn version(&self)->i64 {42}
+    fn target_sdk(&self)->u16 {35}
+}
+#[derive(Clone, Copy)]
+struct PackageIdentity<'a>{package:&'a str,version:i64,target:u16}
+impl From<AdmittedApp> for PackageIdentity<'_> {
+    fn from(_:AdmittedApp)->Self {panic!("unneeded full installation identity")}
+}
+struct StoppedInstallation { state:u16, code:u16 }
+fn verify_stopped_installation(f:&File,app:PackageIdentity,state:&u16)->io::Result<u16>{
+    assert_eq!(f.step.replace(4),3);
+    assert_eq!(*state,app.target);
+    Ok(7)
+}
+""" + readers + r"""
+fn main() {
+    let file=|fail| File{fail,step:Cell::new(0)};
+    for (fail,expected) in [(1,PermissionDenied),(2,NotFound),(3,Interrupted),(0,InvalidData)] {
+        for target in [-1,65536] {
+            assert_eq!(state_of_another(&file(fail),[3;16],"a.b",42,target).unwrap_err().kind(),expected);
+        }
+    }
+    for target in [0,35,65535] {
+        assert_eq!(state_of_another(&file(0),[3;16],"a.b",42,target).unwrap(),target as u16);
+    }
+    let id=PackageIdentity{package:"a.b",version:42,target:34};
+    let stopped=check_pending_state(&file(0),[3;16],id).unwrap();
+    assert_eq!((stopped.state,stopped.code),(34,7));
+    assert_eq!(installed_state(&file(0),[3;16],AdmittedApp).unwrap(),35);
+}
+""")
 
     def test_pin_fields(self):
         bind = self.method(CORE / "package_cache/product.rs", "bind")

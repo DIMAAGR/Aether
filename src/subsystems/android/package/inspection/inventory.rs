@@ -52,16 +52,15 @@ pub(crate) fn manifest_from_bytes(bytes: &[u8]) -> Result<Manifest, ApkError> {
 pub(crate) fn outline(bytes: &[u8], digest: &str) -> Result<Outline, ApkError> {
     let archive = ZipArchive::parse(bytes)?;
     let manifest = whole_manifest(&archive, &mut Budget(MAX_TOTAL_EXTRACTED))?;
-    let mut abis: Vec<String> = (archive.entries().iter())
+    let mut abis: Vec<&str> = (archive.entries().iter())
         .filter_map(|entry| native_abi(&entry.name))
-        .map(str::to_owned)
         .collect();
     abis.sort_unstable();
     abis.dedup();
     Ok(Outline {
         sha256: digest.to_owned(),
         manifest,
-        abis,
+        abis: abis.into_iter().map(str::to_owned).collect(),
     })
 }
 

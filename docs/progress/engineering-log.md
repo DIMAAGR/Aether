@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+2026-12-30 · [AET-247](../research/reconstrucao/core_onda2.md#core-106-a-115-e-estado-instalado). Package-state tests and 31 pilots passed. Two original ELF images were compared against the new page selection. The 97-library ABI fixture used 5 allocations instead of 98, the single-library fixture used 3 instead of 2.
+
 2026-12-30 · [AET-247](../research/reconstrucao/core_onda2.md#recibos-de-instalação-em-contracts). 88 focused native tests passed, one pinned-image fixture ignored. 41 pilots passed. The library also built without default features. Development build 232 predates this change.
 
 2026-12-30 · [Development build 232](../research/reconstrucao/core_onda2.md#release-de-desenvolvimento-02374-build-232). CLI and dashboard 0.23.74 verified, including compact output. QuickCore presented frames for org.fossify.math. No full application or lifecycle test.

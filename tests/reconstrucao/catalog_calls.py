@@ -3,6 +3,7 @@ import json
 import unittest
 
 from .allocations import FRESH_COUNTER
+from .constant_modules import CORE
 from .selecao import PACKAGE, ROOT, function, pilot
 
 
@@ -26,7 +27,7 @@ def config(main):
     source = replace_once(source, 'let get = |key: &str| {',
                           'let get = |key: &str| { if key=="name"{super::NAMES.fetch_add(1,super::Relaxed);}')
     source = replace_once(source, "(String, String)| k == key)", "(String, String)| {crate::COMPS.fetch_add(1,crate::Relaxed); k == key})")
-    pilot(r"""
+    pilot(CORE + r"""
 use std::sync::atomic::{AtomicUsize,Ordering::Relaxed};
 static MAP:AtomicUsize=AtomicUsize::new(0);
 static NAMES:AtomicUsize=AtomicUsize::new(0);
@@ -64,7 +65,7 @@ def gapps(main):
     render = (root / "render.rs").read_text()
     codec = (ROOT / "src/shared/codecs/json.rs").read_text()
     writer = function(codec, "write_array") + "\n" + function(codec.replace("pub fn quoted(", "pub(crate) fn quoted("), "quoted")
-    pilot(FRESH_COUNTER + r"""
+    pilot(FRESH_COUNTER + CORE + r"""
 static PUSH:AtomicUsize=AtomicUsize::new(0);
 static GROUP:AtomicUsize=AtomicUsize::new(0);
 static REASON:AtomicUsize=AtomicUsize::new(0);
@@ -180,18 +181,37 @@ fn main(){
         }
     }
     let mut calls=vec![];
+    let mut buffer=Vec::new();
     for (p,k) in [("a/overlay/a.apk",Kind::Overlay),("a/app/a.apk",Kind::App{signed:true}),
                   ("lib64/x.so",Kind::NativeLibrary),("framework/a.jar",Kind::JavaLibrary),
                   ("etc/b.xml",Kind::Configuration),("srec/s",Kind::Speech),("other.APK",Kind::Other)]{
         PUSH.store(0,Relaxed);
-        let result=Item::read("c",p,16,&mut Reader(0,false)).unwrap();
+        let result=Item::read("c",p,16,&mut Reader(0,false),&mut buffer).unwrap();
         calls.push(PUSH.load(Relaxed));
         assert_eq!(result.kind,k);assert_eq!(result.sha256,"16");
-        assert_eq!(Item::read("c",p,16,&mut Reader(0,true)).unwrap_err().kind(),io::ErrorKind::BrokenPipe);
+        assert_eq!(Item::read("c",p,16,&mut Reader(0,true),&mut buffer).unwrap_err().kind(),io::ErrorKind::BrokenPipe);
     }
-    let unsigned=Item::read("c","a.apk",2,&mut &b"ab"[..]).unwrap();
+    let unsigned=Item::read("c","a.apk",2,&mut &b"ab"[..],&mut buffer).unwrap();
     assert_eq!(unsigned.kind,Kind::App{signed:false});
     println!("scan pushes {calls:?}");assert_eq!(calls,[0,2,0,0,0,0,0]);
+}
+""")
+
+    def test_component_buffer(self):
+        gapps(r"""
+fn main() {
+    let mut buffer = Vec::new();
+    FRESH.store(0, Relaxed);
+    for size in 0..32 {
+        let bytes = [1u8;32];
+        let item = Item::read("c","x",size as u64,&mut &bytes[..size],&mut buffer).unwrap();
+        assert_eq!(item.sha256.parse::<usize>().unwrap(),size);
+        assert_eq!(item.kind,Kind::Other);
+    }
+    let count = FRESH.load(Relaxed);
+    println!("32 inventory entries: {count} fresh allocations");
+    // Three owned strings per entry, one shared read buffer.
+    assert!(count <= 3 * 32 + 1);
 }
 """)
 

@@ -125,7 +125,7 @@ pub(in super::super) fn check_pending_state(
     owner: [u8; 16],
     app: PackageIdentity<'_>,
 ) -> io::Result<StoppedInstallation> {
-    let state = read_installed_state(volume, owner, app)?;
+    let state = read_installed_state(volume, owner, app.package, app.version, app.target)?;
     let code = verify_stopped_installation(volume, app, &state)?;
     Ok(StoppedInstallation { state, code })
 }
@@ -135,7 +135,13 @@ pub(in super::super) fn installed_state(
     owner: [u8; 16],
     app: AdmittedApp,
 ) -> io::Result<settings::LaunchState> {
-    read_installed_state(volume, owner, app.into())
+    read_installed_state(
+        volume,
+        owner,
+        app.package(),
+        app.version(),
+        app.target_sdk(),
+    )
 }
 
 /// Of an app that is not the one of this session, whose APK was verified.
@@ -146,28 +152,24 @@ pub(in super::super) fn state_of_another(
     version: i64,
     target: i32,
 ) -> io::Result<settings::LaunchState> {
-    let store = verified_store(volume, owner)?;
-    settings::package_state(
-        &store.read(PACKAGES)?,
-        &store.read(RESTRICTIONS)?,
-        package,
-        version,
-        u16::try_from(target).map_err(|_| io::ErrorKind::InvalidData)?,
-    )
+    read_installed_state(volume, owner, package, version, target)
 }
 
 fn read_installed_state(
     volume: &File,
     owner: [u8; 16],
-    app: PackageIdentity<'_>,
+    package: &str,
+    version: i64,
+    target: impl TryInto<u16>,
 ) -> io::Result<settings::LaunchState> {
     let store = verified_store(volume, owner)?;
+    // Preserve storage errors ahead of an invalid SDK in another package.
     settings::package_state(
         &store.read(PACKAGES)?,
         &store.read(RESTRICTIONS)?,
-        app.package,
-        app.version,
-        app.target,
+        package,
+        version,
+        target.try_into().map_err(|_| io::ErrorKind::InvalidData)?,
     )
 }
 

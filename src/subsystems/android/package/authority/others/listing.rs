@@ -11,6 +11,8 @@ impl PackageAuthority {
         request: &mut Reader<'_>,
         reply: &mut Writer,
     ) -> Result<(), Refusal> {
+        use std::io::Write;
+
         let flags = request.i64().map_err(malformed)?;
         let user = request.i32().map_err(malformed)?;
         finish(request)?;
@@ -35,7 +37,8 @@ impl PackageAuthority {
                     .installed
                     .application_info(flags, now)
                     .inspect_err(|error| {
-                        eprintln!(
+                        let _ = writeln!(
+                            io::stderr(),
                             "package-authority: skipped {} in getInstalledApplications: {error}",
                             other.installed.manifest.package
                         );
@@ -54,7 +57,10 @@ impl PackageAuthority {
         // the system image, and the modules of the image are not listed yet.
         let only_system = flags & MATCH_FACTORY_ONLY != 0;
         if flags & MATCH_APEX != 0 {
-            eprintln!("package-authority: APEX packages left out of getInstalledPackages");
+            let _ = writeln!(
+                io::stderr(),
+                "package-authority: APEX packages left out of getInstalledPackages"
+            );
         }
         let flags = flags & !(MATCH_FACTORY_ONLY | MATCH_APEX);
         if flags & !(app_info::ANSWERED_FLAGS | app_info::PARTS) != 0 {
@@ -79,7 +85,8 @@ impl PackageAuthority {
         let others = self.others.iter().filter_map(|other| {
             build_pkg(&other.installed, &other.requested)
                 .inspect_err(|error| {
-                    eprintln!(
+                    let _ = writeln!(
+                        io::stderr(),
                         "package-authority: skipped {} in getInstalledPackages: {error}",
                         other.installed.manifest.package
                     );

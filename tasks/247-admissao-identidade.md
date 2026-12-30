@@ -1,5 +1,9 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+[Estado instalado](../docs/research/reconstrucao/core_onda2.md#core-106-a-115-e-estado-instalado) · Verificação e leitura de réplicas agora comuns aos três caminhos. Precedência dos erros preservada.
+
+Plano 106–115 sobre a5babdc4 · Centralizar a leitura das duas réplicas de estado e usar só pacote, versão e SDK em installed_state. Não projetar UID ou digest para leitura. Exercitar chamadas extraídas com armazenamento sintético e comparar prioridade de falhas de verificação, pacotes, restrições e SDK. Conservar validação adicional do código em check_pending_state e as transições de escrita.
+
 [ICE1, APP1 e OPN1](../docs/research/reconstrucao/core_onda2.md#recibos-de-instalação-em-contracts) · Codificação comum em contracts, autoridade e verificação permanecem independentes. Conferência de limites, fragmentação, encerramento e alocações.
 
 Plano sobre 7e2cb2a6 · Consolidar a representação dos recibos ICE1, APP1 e OPN1 em core/contracts/install_receipt.rs. Confrontar os bytes com vetores independentes, incluindo valores assimétricos, SDK assinado, pacote e limites de campos. Preservar elegibilidade e dados locais independentes, ordem de verificação de identidade, prazos, fragmentação, encerramento e uso único. O installd oferece o quadro inicial em uma chamada write_all. Reverter produtores e leitores juntos em caso de divergência.

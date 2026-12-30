@@ -103,14 +103,15 @@ impl Item {
         path: &str,
         size: u64,
         content: &mut dyn Read,
+        buffer: &mut Vec<u8>,
     ) -> io::Result<Self> {
         // Overlays are hashed like all other files but never become candidates.
         let kind = Kind::of(path);
         let mut scan = matches!(kind, Kind::App { .. }).then(SignatureScan::default);
         let mut hash = Sha256::new();
-        let mut buffer = vec![0; CHUNK];
+        buffer.resize(CHUNK, 0);
         loop {
-            match content.read(&mut buffer) {
+            match content.read(buffer) {
                 Ok(0) => break,
                 Ok(n) => {
                     hash.update(&buffer[..n]);

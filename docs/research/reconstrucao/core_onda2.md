@@ -1,5 +1,29 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Core 106 a 115 e estado instalado
+
+Base a5babdc4, fila core original em package_cache/records.rs. GitNexus e conferência de fonte identificaram consumidores de installed_state ausentes nas arestas. Frequências por fluxo, sem amostragem.
+
+| Posição | Método | Decisão e custo |
+|---|---|---|
+|106|package_records|replace_code e settle. Ler só PACKAGES após conferir a autoridade das duas réplicas.|
+|107|commit_update|Na atualização, validar versão antiga e nova com as mesmas restrições. Preservar app ID e exigir mudança de caminho e imagem única antes de substituir.|
+|108|publish_checked|No provisionamento, confirmar ausência da identidade e validar lista e dados antes da criação. Reler as duas réplicas e confirmar vínculo antes de publicar identidade.|
+|109|verify_stopped_installation|Publicação e admissão pendente. Conferir estado parado, UID, tempos, caminho do código e inodes dos dados. Não armazenar autorização em cache.|
+|110|check_pending_state|Instalação e conferência de recibo. Reusar leitura, preservar verificação do código e entrega de posse em StoppedInstallation.|
+|111|installed_state|Worker, recuperação e abertura visual. Usar pacote, versão e SDK do admitido sem projetar digest e UID de PackageIdentity.|
+|112|state_of_another|Identidade de vizinho. Delegar a mesma leitura com SDK i32, sem antecipar erro de conversão.|
+|113|read_installed_state|Uma abertura verificada, leitura de pacotes e restrições nessa ordem. Converter SDK somente após ambas. Tipos u16 e i32 sem despacho dinâmico.|
+|114|component_used|Transição sob a lease do volume, entregando a autoridade verificada ao commit.|
+|115|commit_component_use|Reutilizar os bytes do sistema e conferir que só stopped mudou. Não fundir as leituras da transação com uma nova abertura.|
+
+- Core, duplicação e consumidores. Os três caminhos de leitura compartilham a sequência anterior. PackageIdentity continua necessário na publicação. Sem novo serviço, alteração QGK ou capacidade de Settings. Não paralelizar dependências de versão e publicação.
+- Validação focal. zMp9H51j mostrou projeção de identidade dispensável, CDS9x4tZ confirmou a remoção. R247-READ5 controla contagens e ordem com falha injetada em cada leitura, SDK inválido e limites. O hash histórico continua cobrindo os corpos originais. SoGUiepQ passou 46 testes, dois ignorados por requerer worker confinado e arquivo histórico. O filtro EventHub não selecionou teste nativo específico. A prova do nome é R241-WAKE2.
+- [Linux](rodada_linux.md). EventHub evita uma alocação de nome. Verity usa append_hex de shared e preserva as duas fixtures originais por adaptação exclusiva de teste. CuUeC5cT detectou uma diferença histórica corrigida em IiiJ0wkw, que voltou aos 16 caminhos de BM9ThFIZ. xbLr2Qjb identificou o contrato dos recibos sem linha suplementar. 6s8aaBCs confirmou o mapa após registro. Consumidores em 6cJ8fo1G.
+- [Execution](rodada_execution.md). Após validação dos segmentos disjuntos e ordenados, alinhamento e aplicação das proteções usam a mesma janela por página. TTY1ubO8 falhou antes da implementação. hhF8zvP1 passou 11 testes, sete de execução, incluindo W^X. WQLqjw5A comparou 49.288 bytes sintéticos e 30.896 reais, com os dois diagnósticos de rejeição. Sem medida de tempo ou RSS.
+- [Android](rodada_android.md). A inspeção de componentes reutiliza um buffer por chamada. A projeção das ABIs copia só valores distintos. Para 97 bibliotecas no piloto, 98 para 5 alocações, mantendo cinco realocações. Uma biblioteca passa de duas para três alocações. Não generalizar o ganho sem perfil do conjunto real. A alteração de fonte muda RULES e implica reexame.
+- Instrumentação pelos pilotos de alocação e equivalência. rQzm9sGm detectou seletor fora do namespace focal e imports da fixture de catálogo. Após correção, Ywj4yycB passou 31 pilotos. NuU5RjSf passou seis testes de verity, sete de GApps e um de inspeção, com dois cenários de recuperação ignorados. 6MAyt5Sf passou sem features. Integração, revisão independente e M00 pendentes.
+
 ## Recibos de instalação em contracts
 
 Sobre 7e2cb2a6, fila pacotes 91, 93, 111 e 112, integrada aos leitores do Core. GitNexus e fonte confirmaram que a chamada de event_source não aparecia entre os consumidores do antigo receipt. A cobertura da fila core continua na posição 106 a revisar.

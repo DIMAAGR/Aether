@@ -98,7 +98,8 @@ fn main(){
     for enabled in [false,true]{
         authority.microg_compat_enabled=enabled;
         for (code,f,ids) in [
-            (36,0,&[1,3,4,5][..]),(39,0,&[1,3,4,5]),(36,MATCH_FACTORY_ONLY,&[3]),
+            (36,0,&[1,3,4,5][..]),(36,MATCH_APEX,&[1,3,4,5]),
+            (39,0,&[1,3,4,5]),(36,MATCH_FACTORY_ONLY,&[3]),
             (36,64,&[1,3,5]),(36,0x08000000,&[1,3,5]),(36,0x08000040,&[1,3,5])
         ]{
             REPORTS.store(0,Relaxed);
@@ -137,6 +138,24 @@ fn main(){
 
 
 class InstalledLists(unittest.TestCase):
+    def test_closed_stderr(self):
+        cases = MODEL.replace("fn main(){", "fn exercise(){")
+        pilot(source() + cases + r"""
+    assert_eq!((excess,peak), (0,1));
+}
+fn main(){
+    use std::{os::{fd::OwnedFd,unix::net::UnixStream},process::{Command,Stdio}};
+    if std::env::args().nth(1).is_some() {
+        return exercise();
+    }
+    let (peer, channel) = UnixStream::pair().unwrap();
+    drop(peer);
+    let status = Command::new(std::env::current_exe().unwrap())
+        .arg("closed").stderr(Stdio::from(OwnedFd::from(channel))).status().unwrap();
+    assert!(status.success(), "{status}");
+}
+""")
+
     def test_projection(self):
         pilot(source() + MODEL + "assert_eq!(excess,0);\n}")
 

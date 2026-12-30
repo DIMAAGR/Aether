@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241/247 · [Estado instalado](reconstrucao/core_onda2.md#core-106-a-115-e-estado-instalado) sobre a5babdc4. Próxima posição 116 em package_cache/recovery.rs. Conferir histórico e suplementos de Linux e Execution. Android segue após 366.
+
 AET-241/247 · [Contrato de recibos](reconstrucao/core_onda2.md#recibos-de-instalação-em-contracts) sobre 7e2cb2a6. Core retoma em 106, records.rs. Leitura e emissão de recibos integradas à revisão de pacotes. Build local 232 antecede a mudança.
 
 AET-241 · [Release local 0.23.74+232](reconstrucao/core_onda2.md#release-de-desenvolvimento-02374-build-232) sobre e11c9fe2. Core permanece em 106. Revisão ICE1 entre endpoint e Grant pendente. Manter checkpoints das pastas.

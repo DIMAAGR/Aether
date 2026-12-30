@@ -1713,3 +1713,12 @@ R247-SEAPP2	python	tests.reconstrucao.installd_seapp.InstalldSeapp.test_session	
 R247-PROCESS4	python	tests.reconstrucao.package_process_names.PackageProcessNames.test_processes	-
 R247-PROVIDER4	python	tests.reconstrucao.provider_comparisons.ProviderComparisons.test_duplicate_order	-
 R241-REGION2	python	tests.reconstrucao.linux_region.LinuxRegion.test_reuse_name_until_mapping	-
+R247-READ5	python	tests.reconstrucao.package_admission.PackageAdmission.test_state_reads	-
+R249-PV10	python	tests.reconstrucao.installed_lists.InstalledLists.test_closed_stderr	-
+R241-WAKE2	python	tests.reconstrucao.linux_wakeup.LinuxWakeup.test_one_buffer_per_registration	-
+R247-COLORS1	python	tests.reconstrucao.dynamic_colors.DynamicColors.test_layout	-
+R241-VERITY2	python	tests.reconstrucao.linux_verity_name.VerityName.test_exact_names	-
+R241-PAGE1	lib	subsystems::execution::elf::aligned::reconstrucao::page_window_matches_full_scan_at_boundaries_and_gaps	keystore,telemetry
+R241-PAGE2	lib	subsystems::execution::elf::aligned::reconstrucao::rejects_overflow_before_selecting_pages	keystore,telemetry
+R247-CATX7	python	tests.reconstrucao.catalog_calls.CatalogCalls.test_component_buffer	-
+R247-ABI4	python	tests.reconstrucao.outline_abis.OutlineAbis.test_distinct_names	-

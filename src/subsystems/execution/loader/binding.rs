@@ -1,5 +1,5 @@
 use super::{LoadError, LoadedImage};
-use crate::subsystems::execution::elf::{ElfImage, RelocationSource, Symbol};
+use crate::subsystems::execution::elf::{ElfImage, RelocationSource, Symbol, page_segments};
 
 /// Endereço virtual da imagem antes da aplicação da base de carga.
 #[repr(transparent)]
@@ -88,16 +88,14 @@ impl LoadedImage {
         let last_page = image.segments().last().expect("PT_LOAD admitido").page_range().1;
         let relro = image.relro().map(|r| (r.vaddr(), r.end()));
         let mut page_vaddr = first_page;
+        let mut remaining = image.segments();
         while page_vaddr < last_page {
             let page_end = page_vaddr + PAGE_SIZE;
             let mut has_exec = false;
             let mut has_mut_write = false;
             // Um segmento não decide a página inteira. Mesmo após achar
             // código, conferir escrita residual dos vizinhos fora de RELRO.
-            for s in image.segments() {
-                if s.vaddr() >= page_end || s.end() <= page_vaddr {
-                    continue;
-                }
+            for s in page_segments(&mut remaining, page_vaddr) {
                 let flags = s.flags();
                 has_exec |= flags.execute;
                 if !flags.write {

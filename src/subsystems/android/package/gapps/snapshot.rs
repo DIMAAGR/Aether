@@ -14,8 +14,15 @@ impl Distribution {
     /// The files of one component. Decompresses it, and it alone.
     pub fn inspect(&self, component: &Component) -> Result<Vec<Item>, GappsError> {
         let mut items = Vec::new();
+        let mut buffer = Vec::new();
         self.walk(component, |path, size, content| {
-            items.push(Item::read(&component.name, path, size, content)?);
+            items.push(Item::read(
+                &component.name,
+                path,
+                size,
+                content,
+                &mut buffer,
+            )?);
             Ok(())
         })?;
         if items.is_empty() {

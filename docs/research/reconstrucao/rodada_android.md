@@ -452,3 +452,265 @@ as bibliotecas resolvidas. direct_activity (0) exige bound, own (2) vincula
 nome e UID e absent (2) restringe a inferência de ausência à imagem
 admitida. named (0) e info (0) distinguem respostas nulas, autorização e
 recusa por método. Não criar cache por nome compartilhado entre chamadores.
+
+### Plano 260 · publicação de cores
+
+app_snapshot.rs consome files uma vez por preparação, enquanto a projeção
+usa apenas o caminho OVERLAY. A reserva de idmap cobre as duas seções
+principais e deixa configuração e pool para crescimento posterior.
+Medir alocações da construção e comparar os bytes completos das duas
+saídas contra a disposição de referência. Reservar o destino contando
+cabeçalhos, textos alinhados, entradas, configuração e pool, sem novo
+cache ou segunda conversão dos valores. Reverter se os bytes mudarem.
+
+### Pacotes 227–263 · XML, estado, inspeção e cores
+
+Mesmo grafo de referência. Duas funções parse de AXML desambiguadas por
+UID. O grafo não resolveu o chamador de files. A pesquisa na fonte
+identificou app_snapshot.rs e separou o uso do caminho em projection.rs.
+As contagens são de impacto upstream, inclusive testes, não de frequência.
+
+| Posição e método | Impacto | Consumidores, custo e decisão |
+|---|---:|---|
+| 227 parse | 2 | Autenticador, locale, parser e produto passam XML à implementação compartilhada. Não importar orçamentos exclusivos de drawable. |
+| 228 drawable | 0 | Metadados de ícone limitam a 512 eventos e 512 KiB de orçamento. |
+| 229 chunk_header | 7 | parse_xml e leitura de chunks conferem limites, alinhamento e tamanho antes de fatiar. |
+| 230 spend | 5 | element debita inclusive namespace reutilizado. Não equiparar bytes lógicos a alocações. |
+| 231 StringPool::parse | 0 | AXML e tabela de recursos mantêm fatia emprestada e calculam limites dos offsets com aritmética verificada. |
+| 232 get | 3 | element decodifica somente índice usado. Não pré-materializar strings não referenciadas. |
+| 233 utf8_length | 3 | 234 lê comprimento de um ou dois bytes, falha em truncamento. |
+| 234 utf8_string | 3 | 232 usa o primeiro comprimento para localizar o segundo, valida o intervalo UTF-8 e cria o valor próprio. |
+| 235 for_target | 6 | compat_changes e changes validam configurações e aplicam limite do dispositivo. BTreeMap preserva ordem e detecta IDs repetidos. O(n log n). |
+| 236 parse | 1 | 238 valida nome, estados não padrão e unicidade antes de publicar o mapa. |
+| 237 record | 0 | 241 intercala alteração na ordem do mapa sem cloná-lo e omite DEFAULT. Percurso linear. |
+| 238 restore_component_states | 0 | binding e módulo restauram somente após parse integral. |
+| 239 component_state | 1 | 226 e 240 consultam classe com padrão zero em O(log n). |
+| 240 component_enabled | 0 | Projeções usam valor declarado apenas no padrão. |
+| 241 set_component_state | 0 | 226 valida novamente existência e faixa, limita registro a 64 KiB, chama save antes de mudar memória. Duplicação de validação protege a entrada direta. |
+| 242 digest | 1 | Avaliação constante sobre fontes de inspeção para versionar regras. Não é medição de execução. |
+| 243 name | 8 | 246 e 248 formatam nome local pelo identificador. |
+| 244 verdict | 8 | Mesmo valor textual de regras na leitura e na publicação. Preservar formato. |
+| 245 examined | 9 | admission_check exige identificador válido e registro privado correspondente. Falta leva à inspeção. |
+| 246 kept | 11 | 245 e 247 leem objeto limitado e comparam bytes. Não memorizar resultado entre acessos. |
+| 247 remember | 14 | admission_check grava só se o registro válido faltar. A nova leitura observa outra publicação concorrente. |
+| 248 keep | 9 | 247 publica por private_files. Falha permite reexame futuro. |
+| 249 DexStream::new | 1 | Inventário inicializa acumulador e cabeçalho fixo uma vez por entrada. |
+| 250 push | 1 | Inventário alimenta blocos sem guardar corpo. Conserva exclusão dos 12 bytes iniciais mesmo divididos entre leituras. |
+| 251 finish | 0 | Valida comprimento, campos e checksum antes de retornar. Conservar erros distintos. |
+| 252 parse_header_fields | 2 | 251 e parser de teste exigem assinatura, dígitos da versão, ordem de bytes e tamanhos compatíveis. |
+| 253 is_dex_entry | 10 | inspect_internal distingue classes.dex de multidex decimal, recusa 1 explícito e zero inicial. |
+| 254 label | 0 | fmt apresenta categoria estática de erro, sem alocação. |
+| 255 new | 2 | read e from materializam mensagem apenas em falha. |
+| 256 fmt | 0 | Display escreve categoria e detalhe no destino do chamador. |
+| 257 from | 0 | Conversão de erro ZIP mantém categoria Archive e detalhe específico. |
+| 258 colors | 4 | 260 converte cada linha da tabela fixada uma vez para dois inteiros hexadecimais. |
+| 259 overlay | 1 | 263 serializa cabeçalho FRRO de 16 bytes. |
+| 260 idmap | 2 | 263 gera chaves e valores em seções distintas. Reserva integral medida abaixo. |
+| 261 word | 4 | 260 e 262 escrevem u32 little endian no mesmo vetor. |
+| 262 text | 3 | 260 prefixa tamanho e alinha a quatro bytes. |
+| 263 files | 0 | A preparação da sessão publica os dois arquivos em caminhos fixos. Sem cache ou alteração da projeção. |
+
+Reconciliação adicional. parse_xml (2) é comum às duas entradas, element
+(3) separa fim e início antes da leitura de atributos e compartilha namespace
+via Arc. utf16_string (3) verifica o intervalo e decodifica pares sem vetor
+intermediário. declares_component (1) consulta atividades e declarações
+no manifesto antes da gravação. O método de erro read delega a new.
+
+Resultado 260. O [piloto](../../../tests/reconstrucao/dynamic_colors.py)
+comparou as 142 linhas da tabela em posições conhecidas, inclusive
+alinhamentos, configuração e pool, totalizando 3.672 bytes do IDMAP
+e 16 do FRRO. `2ZD1yuFD` comprovou igualdade mas contou apenas alocações.
+Conferir o medidor em wire_text.py revelou o contador de realocações
+separado. Em `rfjWmzrL` a asserção completa encontrou uma alocação e
+sete realocações. Após reserva integral e rustfmt `B6AHpC9X`,
+`evidence-run python3 -B -m unittest tests.reconstrucao.dynamic_colors`
+passou 1/1 em `FA3uiS9u`, com uma alocação e zero realocações.
+Rustfmt check passou em `x2GGVwqW`. Sem inferência de tempo ou RSS.
+
+### Plano 275 e 298 · leitura do inventário
+
+Item::read reserva 64 KiB a cada entrada. inspect percorre um componente
+de forma síncrona e sequencial. Comparar 32 leituras independentes de
+arquivos não APK, conservando tamanho consumido, interrupção recuperável,
+falha de leitura e controles com e sem marca. Reutilizar só o espaço de
+leitura no escopo de inspect. O hash e o reconhecimento do APK pertencem
+a cada item. Preservar inspeções concorrentes independentes e evitar
+reserva se walk falhar antes da primeira entrada. Reversão nos dois
+arquivos privados do módulo.
+
+### Pacotes 264–315 · inventário GApps e entrada de ícones
+
+GitNexus context e impact por método, com leitura dos consumidores reais.
+O custo de descompressão depende do conteúdo. O inventário e a cópia são
+operações distintas. Inspeção de metadados não demonstra execução de APK
+ou verificação de assinatura. O piloto de leitura usa um contador de bytes
+como digest simulado.
+
+| Posição e método | Consumidor, trabalho e condição de revisão |
+|---|---|
+| 264 Stamp::of | open e unchanged capturam identidade, tamanho e tempo de modificação pelo descritor. Não reabrir o caminho para validar. |
+| 265 open | Confere tipo, índice ZIP, nomes, ausência de manifesto de APK e formato reconhecido antes de expor o inventário. Não abre componentes por antecipação. |
+| 266 properties | Empréstimo constante das propriedades reconhecidas. |
+| 267 components | Empréstimo da lista na ordem de descoberta. |
+| 268 outside | Empréstimo separado de entradas externas aos grupos. |
+| 269 walk | inspect e copy percorrem TAR/Lzip sob limites, validam prefixo, controle e tamanho e revalidam o arquivo após a visita. |
+| 270 unchanged | 269 e 301 atualizam metadados e confrontam com o carimbo inicial. Não eliminar por já ter havido leitura. |
+| 271 unproven | 265 identifica distribuições conhecidas sem suporte. Busca prefixos e limita leitura do atualizador. |
+| 272 Kind::of | 275 classifica por pasta e extensão. Caminhos de overlay não se tornam APK candidato. |
+| 273 group | count e saída textual agrupam por categoria sem alterar itens. |
+| 274 reason | Texto agrupa motivos estáticos e os compara para ordenar. |
+| 275 read | 298 lê conteúdo em blocos, retoma Interrupted e propaga demais erros. Hash e reconhecimento são locais ao item. Prova abaixo. |
+| 276 place | 281 ignora a pasta inicial de densidade, devolvendo fatia sem cópia. |
+| 277 push | 275 mantém sobreposição entre blocos e limita posições candidatas a 64. Não alimentar para overlay ou arquivo sem APK. |
+| 278 finish | 275 confronta o diretório com as posições observadas no final da leitura. É indício estrutural. |
+| 279 opened | 296 e 297 somam tamanhos do inventário consolidado por percurso linear. |
+| 280 count | Consulta percorre os itens por grupo, sem contador global atualizado a cada mutação. |
+| 281 alternatives | 296 usa BTreeMap de referências por destino. Preservar ordenação e candidatos alternativos. |
+| 282 merge | 300 confronta chave componente e caminho por hash, rejeita conteúdo divergente e preserva primeira ocorrência na ordem de origem. |
+| 283 new | Centraliza categoria e mensagem do erro sem novo registro. |
+| 284 within | 269 e 298 acrescentam nome do componente no ramo de erro. |
+| 285 fmt | Display escreve a mensagem no destino sem string adicional. |
+| 286 from | Traduz erro de entrada e saída, distinguindo corrupção, caminho inválido, limite e operação não suportada. |
+| 287 recognize | 265 exige instalador e propriedades de tamanho limitado antes de chamar 288. |
+| 288 parse | Verifica UTF-8, chaves obrigatórias e unicidade, alfabeto e até 32 bytes por valor. |
+| 289 components | 265 separa grupos e entradas externas, recusa nome vazio ou aninhado e exige quantidade suportada. |
+| 290 Group::id | Identificador estático para saída estruturada. |
+| 291 title | 297 usa título do grupo sem formatar por item. |
+| 292 Kind::id | 296 distingue identificador do tipo da classificação por grupo. |
+| 293 properties | 296 serializa propriedades da distribuição, preservando escape. |
+| 294 component | 296 produz um objeto por componente. A string intermediária é candidata a escrita direta. |
+| 295 amount | 297 mostra tamanhos em formato humano separado de valores numéricos do JSON. |
+| 296 to_json | Percorre componentes, itens, alternativas e entradas externas. Preservar ordem e escapes. O piloto registrou 263 alocações novas no cenário de lista externa. |
+| 297 to_text | Agrupa itens uma vez e ordena por motivo no grupo. Manter estabilidade e evitar novo percurso por categoria. |
+| 298 inspect | 300 e consumidor avulso abrem apenas o componente pedido, recusam vazio e agora compartilham espaço entre leituras desse componente. |
+| 299 copy | Visita até o fim mesmo após copiar. Segunda ocorrência ou falha posterior invalida a saída provisória. |
+| 300 inventory | Hash do pacote, progresso e inspeção sequencial. Soma saturada até 16 GiB antes de merge. Não descontar duplicatas do limite. |
+| 301 sha256 | Leitura por posição em blocos de 1 MiB, seguida de conferência de metadados. Não compartilhar obrigação com hash de cada item. |
+| 302 Package::new | Fixture própria usa PID e contador atômico para distinguir amostras. |
+| 303 Package::open | Encaminha descritor à mesma entrada 265. |
+| 304 drop | Retira somente o arquivo do teste no fim da vida útil. |
+| 305 component | Testes geram TAR próprio e comprimem no formato esperado. |
+| 306 package | Combina os marcadores da distribuição com as entradas sintéticas. |
+| 307 apk | Testa presença e ausência do marcador estrutural sem validar assinatura. |
+| 308 failure | Abre fixture própria e exige falha de reconhecimento. |
+| 309 failure_of | Projeta categoria de erro de 308 para casos negativos. |
+| 310 launcher_metadata | Instalação e prévia analisam ZIP e manifesto sob limites e mantêm falha de ícone separada do rótulo. |
+| 311 launcher_fields | 310 e inspect_permissions dispensam tabela se não há ícone pedido nem referência de rótulo. Reaproveitam a tabela para camadas. |
+| 312 check_png | 311 e layer validam prefixo, IHDR e dimensões entre 1 e 2.048. Não é decodificação completa. |
+| 313 reference | Requer referência de recurso para ícone e camadas. Preservar recusa de literal. |
+| 314 resolve | 311 segue até oito referências com seleção por densidade e SDK e restrições de configuração. Manter limite e recusa de tipo. |
+| 315 attr | Busca linear da primeira ocorrência por nome no elemento, sem mapa adicional. |
+
+Resultado 275 e 298. O [piloto de catálogo](../../../tests/reconstrucao/catalog_calls.py)
+não incluía a constante KIB real em `IuLC5fXO`. Reposta a origem das
+constantes, `YdHpsd0b` mediu 128 alocações novas para 32 itens. A mudança
+em inspect mantém um vetor local, preenchido sob demanda por read. Só
+os n bytes lidos entram no processamento. Em `h8cz8m5q` os cinco casos
+GApps passaram e duas fixtures de configuração falharam por falta de MIB.
+Incluído o mesmo módulo real de constantes nessas fixtures. Rustfmt
+indicou quebra de linha em `IUkYHjo2`, corrigida em `jMSTRhbc` e
+conferida em `tifwBuXA`. O conjunto
+`evidence-run python3 -B -m unittest tests.reconstrucao.catalog_calls`
+passou 7/7 em `n8hBAnJo` com 97 alocações novas. Contagem de chamadas
+de análise [0, 2, 0, 0, 0, 0, 0] para overlay, app e cinco outros tipos.
+Sem extrapolar a economia para RSS ou tempo da distribuição real.
+
+### Plano 340 · ABIs do resumo de inspeção
+
+outline hoje copia cada ABI antes de ordenar e deduplicar. Comparar
+listas sem biblioteca, uma ABI, arquiteturas desconhecidas, duplicatas
+intercaladas e caminhos inválidos. Medir separadamente os nomes das ABIs,
+sem atribuir custo de abertura do ZIP ao algoritmo. Ordenar referências e
+transferir somente nomes distintos para o resultado se o ganho justificar
+o vetor intermediário. Sem alterar a inspeção completa nem reutilizar
+um resumo como validação. A inclusão de inspection/inventory.rs em RULES
+invalida resultados persistentes de inspeção ao mudar o arquivo.
+
+### Pacotes 316–366 · vetor, inspeção e inventários
+
+Context e impact individuais em 7f4b1b22 com os homônimos de Declares
+conferidos por UID e impl. O grafo resolve 20, 28 e 10 símbolos upstream
+pelos métodos do trait e zero pelos métodos concretos. Não inferir desuso
+ou remover implementações. As contagens de custo abaixo são por entrada
+ou consulta, salvo a medição isolada de 340.
+
+| Posição e método | Consumidor e decisão |
+|---|---|
+| 316 color | gradient resolve cor literal ou referenciada. Preservar erro de tipo. |
+| 317 number | Gradientes, viewport e paths exigem valor finito com módulo até 65.536. |
+| 318 path_data | 325 verifica início, tamanho e alfabeto antes de incluir dados no SVG. |
+| 319 viewport | 320 exige vetor completo e dimensões iguais de pelo menos uma unidade. |
+| 320 vector | launcher_fields compõe camadas em uma string. Manter recusa de fundo de cor não opaca. |
+| 321 draw | 320 distingue cor, PNG e caminhos vetoriais e aplica escala por camada. |
+| 322 base64 | 321 codifica PNG diretamente no texto por grupos de três bytes com padding. Não confundir com alfabeto URL de 179. |
+| 323 paint | 325 resolve preenchimento ou contorno, recusa tipo não suportado e evita cor invisível. |
+| 324 gradient | 323 limita a 16 paradas e dá precedência a itens explícitos. |
+| 325 paths | 321 percorre eventos, limita grupos aninhados a oito e controla bytes gerados. |
+| 326 inspect_file | Encadeia leitura limitada e inspeção integral, sem modo implícito de confiança. |
+| 327 read_file | Abre o arquivo uma vez, entrega o descritor a read_stream. |
+| 328 peek_manifest | 329 e 335 abrem apenas o manifesto limitado, com parser escolhido explicitamente. |
+| 329 unverified_manifest_light | Visibilidade e bibliotecas podem dispensar tabela de recursos. Não autoriza execução. |
+| 330 with_peeked_entry | 331 e 332 usam entrada armazenada com intervalo, comprimento e CRC validados ou leitura limitada. Revalidar comprimento após uso. |
+| 331 unverified_manifest_for_providers | owner_of consulta recursos somente se providers têm referências. |
+| 332 resolve_manifest_components | 333 consulta tabela apenas sob demanda do manifesto. |
+| 333 unverified_manifest | Consumidor de aplicação compõe 329 e 332. Sem promoção do resultado a inventário verificado. |
+| 334 provided_libraries_from_file | resolve_optional_libraries_cached seleciona parser de plataforma ou leve e recusa auto_verify. |
+| 335 platform_manifest_from_file | 334 seleciona parse_platform na leitura parcial. |
+| 336 platform_manifest | Leitura em memória do XML para contrato específico da plataforma. |
+| 337 manifest_xml | 336 e revisão de produto extraem manifesto com orçamento limitado. |
+| 338 read_manifest | 337 e 339 exigem entrada de manifesto e compartilham o orçamento recebido. |
+| 339 whole_manifest | 340, 344 e manifest_from_bytes resolvem recursos sem reiniciar orçamento. |
+| 340 outline | prepare, bind_installed_worker e authorize precisam das ABIs distintas, sem materializar todas as bibliotecas. Prova abaixo. |
+| 341 inspect | check recebe inventário integral, incluindo DEX e bibliotecas. |
+| 342 inspect_with_arm64_native_compat_and_digest | Autorização e análise de permissões podem fornecer digest e observador da compatibilidade por biblioteca. |
+| 343 inspect_permissions | Reaproveita arquivo analisado de 344 para launcher_fields. Evitar nova análise do ZIP. |
+| 344 inspect_internal | Lê entradas por fluxo e desconta orçamento. O caminho ARM64 que exige conteúdo completo pode reler a entrada. Manter a distinção até medir a frequência. |
+| 345 Budget::read | Verifica saldo antes de leitura e desconta dados obtidos. Orçamento local por inspeção. |
+| 346 extract_native_library | write_code e probe_apk validam caminho nativo e procuram a entrada pedida. Relação de ABIs alternativas só no erro. |
+| 347 loadable_library | Criação e abertura vizinha usam cópia alinhada apenas quando elegível. Preservar retorno original se indisponível. |
+| 348 built_for_4k | Lê até 4 KiB iniciais do arquivo antes de classificar. Não é comprovação de compatibilidade de execução. |
+| 349 native_code_images | Encaminha bytes a 352 sem alegar verificação prévia. |
+| 350 check | Compara digest esperado antes de criar a representação conferida, custo linear no APK. |
+| 351 images | Consome a representação de 350 ao fornecer digest para 352. |
+| 352 collect_images | Percorre ARM64 com orçamento, distingue intervalos do APK e de bibliotecas e preserva ausência de faixa executável quando necessário. Não alterar W^X. |
+| 353 add_data | Agrega tipos e esquemas de atributos da declaração. Manter indicador de elementos não representados. |
+| 354 accepts | Exige ação e categorias, incluindo DEFAULT, antes de aceitar dados. |
+| 355 accepts_data | Respeita filtros sem dados e esquemas implícitos para MIME. Busca linear nos tipos e esquemas. |
+| 356 same_type | Igualdade ou curingas sem alocação. Comparar tipo e subtipo após separador. |
+| 357 page_aligned | Exige armazenamento direto e alinhamento do deslocamento, sem inferir alinhamento ELF. |
+| 358 Inventory::sha256 | Empréstimo do identificador integral pelo trait. |
+| 359 Inventory::manifest | Empréstimo do manifesto integral pelo trait. |
+| 360 Inventory::has_native | Percorre bibliotecas até localizar ABI ou qualquer biblioteca pedida. |
+| 361 Outline::sha256 | Empréstimo do digest fornecido a 340, sem novo cálculo. |
+| 362 Outline::manifest | Empréstimo do manifesto de 339. |
+| 363 Outline::has_native | Percorre apenas ABIs distintas. Não substitui a inspeção de ELF. |
+| 364 abis | Ordena e deduplica referências para apresentação. Custo O(n log n) sem copiar nomes. |
+| 365 native_abi | 340, 344, 346 e 352 reconhecem exatamente lib, ABI e arquivo .so em três segmentos. |
+| 366 dex_order | 344 ordena numericamente as entradas multidex já selecionadas. |
+
+Adições. read_stream (12) limita a leitura ao máximo mais um byte e
+check_apk_size (13) distingue excesso de leitura válida. manifest_from_bytes
+(0) usa 339. A lista de ABIs em 340, ao contrário da resposta de 364,
+precisa sobreviver à destruição do arquivo.
+
+Resultado 340. O [modelo](../../../tests/reconstrucao/outline_abis.py)
+extrai a projeção e native_abi. Em `XaRp1k64`, para 97 bibliotecas e
+três nomes distintos, houve 98 alocações e cinco realocações, com 128
+posições no vetor retido. Após mover a cópia para depois da ordenação e
+deduplicação de referências, foram cinco alocações e cinco realocações,
+com três posições retidas. Para uma única biblioteca o custo aumentou
+de duas para três alocações, sem realocação. O vetor temporário é o custo
+da mudança. Rever se predominarem arquivos sem repetição.
+`evidence-run python3 -B -m unittest tests.reconstrucao.outline_abis tests.reconstrucao.permission_query`
+passou 4/4 em `voKDl5Gb` e rustfmt em `FwSOAEIm`. O modelo não mede o
+ZIP, a latência ou o consumo de memória do processo.
+
+### Plano 380–383 · bibliotecas Java
+
+requested_java_libraries aloca o nome antes de detectar duplicata e
+consulta REQUIRED duas vezes. Medir as duas operações com sequência
+alternada de dois nomes, obrigatoriedade opcional promovida, ausência
+de atributo, campo estranho, tipo incorreto e nome inválido. Preservar
+ordem de primeira ocorrência e saída própria de provided_java_library_names.
+O empréstimo deve terminar no limite do leitor do manifesto. Reversão
+local em manifest/libraries.rs.

@@ -9,7 +9,7 @@
 use super::{
     CodeRange, ElfError, LoadSegment, PAGE_SIZE, executable_ranges, format_err,
     headers::{self, PT_GNU_RELRO, PT_LOAD, PT_NULL},
-    unsupported,
+    page_segments, unsupported,
 };
 use crate::shared::codecs::binary::little_endian::{u16_at, u32_at, u64_at};
 
@@ -74,11 +74,9 @@ fn overlap(a: (u64, u64), b: (u64, u64)) -> bool {
 
 fn page(segments: &[LoadSegment], relro: (u64, u64), at: u64) -> Option<Page> {
     let span = (at, at + PAGE_SIZE);
-    let here = |s: &&LoadSegment| overlap(span, (s.vaddr, s.end()));
-    let mut found = segments.iter().filter(here).peekable();
-    found.peek()?;
+    segments.first()?;
     let (mut code, mut data, mut mutable) = (false, false, false);
-    for segment in found {
+    for segment in segments {
         code |= segment.flags.execute;
         data |= segment.flags.write;
         mutable |= segment.flags.write
@@ -110,7 +108,9 @@ pub(crate) fn aligned_copy(original: &[u8]) -> Result<Aligned, ElfError> {
     let mut runs: Vec<Run> = Vec::new();
     let mut late = None;
     let mut sealed: Option<(u64, u64)> = None;
+    let mut remaining = segments.as_slice();
     for at in (0..last.end()).step_by(PAGE_SIZE as usize) {
+        let segments = page_segments(&mut remaining, at);
         let Some(page) = page(segments, relro, at) else {
             continue;
         };
@@ -136,9 +136,8 @@ pub(crate) fn aligned_copy(original: &[u8]) -> Result<Aligned, ElfError> {
             run.end = run.file_end;
         }
         if page.late {
-            let within = |s: &&LoadSegment| overlap((at, next), (s.vaddr, s.end()));
-            let mut code = segments.iter().filter(within).filter(|s| s.flags.execute);
-            let written = segments.iter().filter(within).find(|s| s.flags.write);
+            let mut code = segments.iter().filter(|s| s.flags.execute);
+            let written = segments.iter().find(|s| s.flags.write);
             // The code comes before all that is relocated, and that only
             // once: verify_16k_wx_separation refused what stays writable.
             let (Some(only), None, Some(written)) = (code.next(), code.next(), written) else {
@@ -259,10 +258,54 @@ fn sections(original: &[u8], bytes: &mut Vec<u8>) -> Result<(), ElfError> {
 }
 
 #[cfg(test)]
+mod reconstrucao {
+    use super::tests::fixture;
+    use super::*;
+
+    #[test]
+    fn page_window_matches_full_scan_at_boundaries_and_gaps() {
+        let segment = |vaddr, memsz, filesz| LoadSegment {
+            vaddr,
+            memsz,
+            filesz,
+            offset: vaddr,
+            align: 4096,
+            flags: super::super::SegmentFlags { read: true, write: false, execute: false },
+        };
+        let p = PAGE_SIZE;
+        let segments = [
+            segment(0, 4096, 4096),
+            segment(8192, 8192, 0),
+            segment(p, p + 4096, p),
+            segment(4 * p + 4096, 4096, 1),
+        ];
+        let mut remaining = segments.as_slice();
+        for at in (0..6 * p).step_by(p as usize) {
+            let expected = segments.iter().filter(|s| overlap((at, at + p), (s.vaddr, s.end())));
+            assert!(page_segments(&mut remaining, at).iter().eq(expected), "{at:#x}");
+        }
+        assert!(remaining.is_empty());
+    }
+
+    #[test]
+    fn rejects_overflow_before_selecting_pages() {
+        let mut bytes = fixture("libaether_compat_4k_relro.so");
+        let start = u64_at(&bytes, 32) as usize;
+        let load = bytes[start..]
+            .chunks_exact_mut(PHDR)
+            .find(|ph| u32_at(ph, 0) == PT_LOAD)
+            .unwrap();
+        load[16..24].copy_from_slice(&u64::MAX.to_le_bytes());
+        let error = aligned_copy(&bytes).unwrap_err();
+        assert!(error.message.contains("endereço virtual"));
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
-    fn fixture(name: &str) -> Vec<u8> {
+    pub(super) fn fixture(name: &str) -> Vec<u8> {
         let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/elf-compat-4k/build");
         std::fs::read(format!("{directory}/{name}")).expect("tests/fixtures/elf-compat-4k/build.sh")
     }

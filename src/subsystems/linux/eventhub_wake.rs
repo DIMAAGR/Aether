@@ -50,8 +50,10 @@ impl Queue {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         let number = NEXT_NAME.fetch_add(1, Ordering::Relaxed);
-        let mut name = NAME_PREFIX.to_vec();
-        name.extend(number.to_string().bytes());
+        use std::io::Write as _;
+        let mut name = Vec::with_capacity(NAME_PREFIX.len() + 20);
+        name.extend_from_slice(NAME_PREFIX);
+        write!(name, "{number}")?;
         let active = fd_events::pipe_has_data(reader.as_fd())?;
         if active {
             domain.suspend_blocker(true, &name)?;

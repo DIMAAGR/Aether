@@ -41,16 +41,17 @@ fn valid_name(name: &[u8]) -> bool {
             .all(|p| !matches!(p, b"" | b"." | b"..") && !p.contains(&0))
 }
 
+// Legacy fixtures consume bytes for both random identifiers and full digests.
+#[cfg(test)]
 fn hex(bytes: &[u8]) -> Vec<u8> {
-    const HEX: &[u8] = b"0123456789abcdef";
-    bytes
-        .iter()
-        .flat_map(|b| [HEX[(b >> 4) as usize], HEX[(b & 15) as usize]])
-        .collect()
+    crate::shared::algorithms::digest::digest_hex(bytes).into_bytes()
 }
 
 fn object_name(prefix: &[u8], hash: &Hash) -> Vec<u8> {
-    [prefix, &hex(hash)].concat()
+    let mut name = Vec::with_capacity(prefix.len() + 2 * hash.len());
+    name.extend_from_slice(prefix);
+    crate::shared::algorithms::digest::append_hex(&mut name, hash);
+    name
 }
 
 fn encode(identity: &[u8; 16], generation: u64, entries: &Entries) -> Vec<u8> {

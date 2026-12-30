@@ -248,6 +248,22 @@ pub struct LoadSegment {
     flags: SegmentFlags,
 }
 
+/// Visita páginas em ordem crescente após a admissão dos PT_LOAD.
+/// Tanto aligned_copy como o loader compatível recebem de parse_compat_4k
+/// segmentos não vazios e sem sobreposição, em ordem crescente, conforme
+/// headers::admission::validate_load_impl. O limite MAX_VADDR_END garante
+/// que a página seguinte é representável.
+/// Segmentos disjuntos estão em ordem de início e fim. Um segmento que
+/// atravessa a página continua no cursor até a próxima chamada.
+pub(super) fn page_segments<'a>(remaining: &mut &'a [LoadSegment], at: u64) -> &'a [LoadSegment] {
+    while remaining.first().is_some_and(|s| s.end() <= at) {
+        *remaining = &remaining[1..];
+    }
+    let end = at + PAGE_SIZE;
+    let count = remaining.iter().take_while(|s| s.vaddr < end).count();
+    &remaining[..count]
+}
+
 impl LoadSegment {
     pub fn vaddr(&self) -> u64 {
         self.vaddr
