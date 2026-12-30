@@ -4,11 +4,11 @@
 //! record starts to name it in one step, and only then the old code goes away.
 //! A stop between two steps leaves both directories and one record, which
 //! says which of them is the app.
-use crate::core::constants::android::storage as storage_paths;
-use crate::core::constants::android::apk::BASE_APK;
 use super::*;
 use crate::android::package::settings;
 use crate::core::app::admission_check;
+use crate::core::constants::android::apk::BASE_APK;
+use crate::core::constants::android::storage as storage_paths;
 
 /// Leaves only the code that the package record names.
 pub(super) fn settle(volume: &File, owner: [u8; 16], package: &str) -> io::Result<()> {
@@ -26,10 +26,10 @@ fn leave_only(apps: &File, current: &str, package: &str) -> io::Result<()> {
         .strip_prefix(storage_paths::APP_DIR_PREFIX)
         .and_then(|s| s.split_once('/'));
     let prefix = format!("{package}-");
-    for (bucket, directory) in private_files::entries(apps)? {
-        if !directory || !bucket.starts_with(b"~~") {
-            continue;
-        }
+    let buckets = private_files::entries_matching(apps, |name, directory| {
+        directory && name.starts_with(b"~~")
+    })?;
+    for (bucket, _) in buckets {
         let inside = private_files::open_directory(apps, &bucket)?;
         let names = private_files::entries(&inside)?;
         if let Some((parent, leaf)) = target
@@ -37,7 +37,10 @@ fn leave_only(apps: &File, current: &str, package: &str) -> io::Result<()> {
             && names.iter().any(|(name, _)| name == leaf.as_bytes())
         {
             kept = Some((bucket, inside, leaf.as_bytes()));
-        } else if names.iter().all(|(name, _)| name.starts_with(prefix.as_bytes())) {
+        } else if names
+            .iter()
+            .all(|(name, _)| name.starts_with(prefix.as_bytes()))
+        {
             // Also an empty one, whose code was never published.
             old.push((bucket, inside));
         }
@@ -81,7 +84,10 @@ fn installed(volume: &File, package: &str) -> io::Result<(i64, signature::Verifi
     let digest = crate::shared::algorithms::digest::sha256_hex(&bytes);
     visual_request::verified_package(volume, package, &digest)?;
     let (apk, signed) = admission_check::split_profile(&bytes, &digest)?;
-    let version = apk.manifest.version_code.ok_or(io::ErrorKind::InvalidData)?;
+    let version = apk
+        .manifest
+        .version_code
+        .ok_or(io::ErrorKind::InvalidData)?;
     Ok((version, signed))
 }
 
@@ -104,7 +110,9 @@ pub(super) fn replace_code(
         return Err(refused("o código guardado não é o do registro do pacote"));
     }
     if !now.who().may_update(was.who()) {
-        return Err(refused("os dados guardados são de um app com outra assinatura"));
+        return Err(refused(
+            "os dados guardados são de um app com outra assinatura",
+        ));
     }
     if app.version() < old.version {
         return Err(refused("os dados guardados são de uma versão mais nova"));
@@ -140,7 +148,10 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         let code = |bucket: &str, leaf: &str| root.join(format!("~~{bucket}==/{leaf}"));
         let put = |bucket: &str, leaf: &str| -> io::Result<()> {
-            fs::DirBuilder::new().recursive(true).mode(0o700).create(code(bucket, leaf))?;
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(code(bucket, leaf))?;
             fs::write(code(bucket, leaf).join("base.apk"), bucket)
         };
         let settle = |current: &str| leave_only(&File::open(&root)?, current, "org.example");

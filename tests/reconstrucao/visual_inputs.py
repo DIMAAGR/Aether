@@ -132,6 +132,7 @@ static BUILT:AtomicUsize=AtomicUsize::new(0);
 static REMOVED:AtomicUsize=AtomicUsize::new(0);
 static MUTATE:AtomicUsize=AtomicUsize::new(0);
 static BUCKET:AtomicUsize=AtomicUsize::new(0);
+static UNRELATED:AtomicUsize=AtomicUsize::new(0);
 const CURRENT:&str="/data/app/~~A/sample-a";
 struct File {raw:fs::File,path:PathBuf}
 impl File{
@@ -149,10 +150,20 @@ mod private_files {
         Ok(Entry{metadata:path.symlink_metadata()?})
     }
     pub fn entries(dir:&File)->io::Result<Vec<(Vec<u8>,bool)>>{
+        entries_matching(dir,|_,_|true)
+    }
+    pub fn entries_matching(dir:&File,select:impl Fn(&[u8],bool)->bool)->io::Result<Vec<(Vec<u8>,bool)>>{
         let mut list=Vec::new();
         for item in fs::read_dir(&dir.path)? {
             let item=item?;
-            list.push((item.file_name().into_vec(),item.file_type()?.is_dir()));
+            let name=item.file_name();
+            let directory=item.file_type()?.is_dir();
+            if select(name.as_bytes(),directory) {
+                if name.as_bytes().starts_with(b"unrelated-") || name.as_bytes()==b"~~file" {
+                    UNRELATED.fetch_add(1,Relaxed);
+                }
+                list.push((name.into_vec(),directory));
+            }
         }
         // APFS rejects ill-formed names during creation. Exercise the byte
         // classifier at the directory-reader boundary instead.
@@ -210,12 +221,16 @@ fn main()->io::Result<()>{
     fs::create_dir_all(tree.join("~~foreign/sample.other-untouched"))?;
     fs::create_dir(tree.join("~~empty"))?;
     fs::create_dir(tree.join("~~binary"))?;
+    for n in 0..64 {fs::create_dir(tree.join(std::format!("unrelated-{n}")))?}
+    fs::write(tree.join("~~file"),b"keep")?;
     for n in 0..40 {fs::create_dir(tree.join(std::format!("~~B/sample-{n}")))?}
     leave_only(&root,"/data/app/~~other/sample-missing","sample")?;
     assert_eq!(REMOVED.load(Relaxed),0);
     FORMATS.store(0,Relaxed);BUILT.store(0,Relaxed);
     leave_only(&root,CURRENT,"sample")?;
     assert_eq!(REMOVED.load(Relaxed),2);
+    assert_eq!(UNRELATED.load(Relaxed),0,"copied unrelated top-level names");
+    assert_eq!(fs::read(tree.join("~~file"))?,b"keep");
     assert!(!tree.join("~~B").exists());
     assert!(!tree.join("~~empty").exists());
     assert!(tree.join("~~binary").exists());
