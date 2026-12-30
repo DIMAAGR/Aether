@@ -192,7 +192,7 @@ pub(super) fn poll(args: [u64; 6]) -> Result<i64, Pending> {
     drop(space);
     let rows = packed.chunks_exact(POLLFD_SIZE).map(|row| {
         let fd = i32::from_le_bytes(row[..4].try_into().expect("pollfd.fd"));
-        let events = u16::from_le_bytes(row[4..6].try_into().expect("pollfd.events"));
+        let events = crate::shared::codecs::binary::little_endian::u16_at(row, 4);
         (fd, events)
     });
     let ready = match wait(rows, timeout as usize, duration)? {

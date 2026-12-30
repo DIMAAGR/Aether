@@ -2,6 +2,7 @@
 import unittest
 
 from .allocations import FRESH_COUNTER
+from .linux_words import WORDS
 from .selecao import ROOT, function, pilot
 
 SRC = ROOT / "src/subsystems"
@@ -49,7 +50,7 @@ fn cpus()->Result<usize,Pending>{Ok(CPUS.load(Relaxed))}
 
 def case(name, body):
     method = function(DISPATCH, name).replace("super::memory::", "memory::")
-    pilot(FRESH_COUNTER + MEMORY + abi() + method + "\n" + body)
+    pilot(FRESH_COUNTER + MEMORY + WORDS + abi() + method + "\n" + body)
 
 
 class Iovec(unittest.TestCase):
@@ -127,7 +128,7 @@ fn main(){
 
     def test_words(self):
         self.assertTrue(ABI.exists(), "guest vector layout has no common contract")
-        pilot(FRESH_COUNTER + abi() + r'''
+        pilot(FRESH_COUNTER + WORDS + abi() + r'''
 fn main(){
     assert_eq!((iovec::MAX_IOVECS,iovec::IOVEC_SIZE),(1024,16));
     let mut raw=vec![55u8];

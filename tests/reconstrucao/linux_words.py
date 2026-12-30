@@ -17,6 +17,25 @@ def socket_reader(source):
 
 
 class LinuxWords(unittest.TestCase):
+    def test_vector_fields(self):
+        vectors = (LINUX.parent / "guest_abi/iovec.rs").read_text()
+        events = function((LINUX / "fd_events.rs").read_text(), "poll")
+        self.assertIn("u64_at(row, 0)", vectors)
+        self.assertIn("u64_at(row, 8)", vectors)
+        self.assertIn("u16_at(row, 4)", events)
+        pilot(WORDS + "mod iovec {\n" + vectors + "\n}\n" + r"""
+fn main() {
+    let mut bytes = vec![0xab];
+    for entry in [(u64::MAX, 0u64), (1, 0x80ff00aa01234567)] {
+        bytes.extend_from_slice(&entry.0.to_le_bytes());
+        bytes.extend_from_slice(&entry.1.to_le_bytes());
+    }
+    assert_eq!(iovec::entries(&bytes[1..]).collect::<Vec<_>>(),
+               [(usize::MAX, 0), (1, 0x80ff00aa01234567)]);
+    assert_eq!(iovec::entries(&[]).len(), 0);
+}
+""")
+
     def test_offsets(self):
         sockets = (LINUX / "sockets/mod.rs").read_text()
         binder = (LINUX / "binder/mod.rs").read_text()

@@ -1592,6 +1592,7 @@ R247-IDT1	python	tests.reconstrucao.identity_text.IdentityText.test_one_digest_r
 R247-IDT2	python	tests.reconstrucao.identity_text.IdentityText.test_container_package_boundary	-
 R247-IDT3	python	tests.reconstrucao.identity_text.IdentityText.test_container_consumers	-
 R241-LW1	python	tests.reconstrucao.linux_words.LinuxWords.test_offsets	-
+R241-LW2	python	tests.reconstrucao.linux_words.LinuxWords.test_vector_fields	-
 R247-IPT1	python	tests.reconstrucao.installd_paths.InstalldPaths.test_reopened_layout	-
 R247-IPT2	python	tests.reconstrucao.installd_paths.InstalldPaths.test_cache_handles	-
 R247-CVD1	python	tests.reconstrucao.container_digest.ContainerDigest.test_one_digest_per_apk	-

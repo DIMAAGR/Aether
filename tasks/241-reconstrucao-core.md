@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+**Vetores Linux e Guest ABI.** Após revisão conjunta de Shared e Subsystems, entries usa u64_at nos deslocamentos 0 e 8 e poll usa u16_at em 4 nas linhas de tamanho já verificado. Preservados campos assinados e erros. R241-LW2 e onze pilotos relacionados passaram após corrigir a dependência do piloto LCX5.
+
 [Resultado 278–292](../docs/research/reconstrucao/core_onda2.md#ambientes-e-raiz-de-suporte). 649fecb6 consolidou o prefixo em core/constants/paths.rs. R241-SUP1 e R241-SUP2 verdes, 37 casos nativos no total. Dezesseis divergências históricas do inventário permanecem inalteradas.
 
 **Plano 278–292.** Consolidar o prefixo relativo de suporte em core/constants/paths.rs após consulta a Shared, Platforms e Subsystems. Consumidores em display, environment, container, accounts e microg mantêm resolução de HOME, folhas, criação, erros, propriedade e locks. Testar bytes e componentes contra o caminho anterior, abertura e troca de diretório, ausência e publicação. Manter fixtures independentes e abertura componente a componente. Reverter juntos o valor e seus usos se houver divergência. Sem mudança de contrato Android.

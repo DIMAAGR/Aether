@@ -2,6 +2,7 @@
 import unittest
 
 from .allocations import FRESH_COUNTER
+from .linux_words import WORDS
 from .selecao import ROOT, pilot
 
 
@@ -18,7 +19,7 @@ def check(body):
         raise AssertionError("review allocation counter")
     allocator = FRESH_COUNTER.replace("unsafe { System.realloc(",
                                       "GROW.fetch_add(1, Relaxed); unsafe { System.realloc(")
-    pilot(allocator + HARNESS + "\nmod guest {\nuse super::*;\n" + constants + methods
+    pilot(allocator + HARNESS + WORDS + "\nmod guest {\nuse super::*;\n" + constants + methods
           + "\n}\nuse guest::{poll,select};\nfn main(){\n" + body + "\n}")
 
 

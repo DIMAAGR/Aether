@@ -73,10 +73,12 @@ fn main(){
 """)
 
     def test_stream(self):
+        from .constant_modules import UNIT_CONTRACT
         from .iovec import abi
+        from .linux_words import WORDS
         s=src("streams")
         body=s[s.index("const MAX_IOVECS:"):s.index("/// `readv`")].replace("fn write(", "pub(super) fn write(")
-        pilot(BASE + abi() + r"""
+        pilot(BASE + "mod core {" + UNIT_CONTRACT + "}\n" + WORDS + abi() + r"""
 use std::io::{self,IoSlice,Write};
 mod descriptors{#[derive(PartialEq)] pub enum CharacterDevice{Null}}
 static FILES:Mutex<Table>=Mutex::new(Table);
