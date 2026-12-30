@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+30/12 · [AET-241 e AET-248](../docs/research/reconstrucao/core_onda2.md). Propriedade do adaptador e coleta dos monitores migradas para core/services. Provas focais, sem encerramento.
+
 30/12 · [AET-241](241-reconstrucao-core.md). Onda 2 consolidada em f6258dee, 42 casos adicionados ao catálogo e três falhas corrigidas. Sem aceite de marco.
 
 30/12/2026 · [AET-241 e AET-247](../docs/research/reconstrucao/tdd_installd_paths.md#migração-entre-ce-e-de). Migração CE/DE verificada em nove testes nativos e 13 pilotos nas duas árvores. Fase 3 em curso.

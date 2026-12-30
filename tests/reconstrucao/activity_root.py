@@ -1,6 +1,7 @@
 """Probe private intervals of activity::session without launching the Android adapter."""
 import unittest
 
+from .observed_child import services_source
 from .selecao import ROOT, function, pilot
 
 SOURCE = ROOT / "src/core/app/activity/session"
@@ -25,19 +26,17 @@ mod fs {
     }
 }
 struct Worker(bool);
+type Child=Worker;
+impl Worker {
+    fn try_wait(&mut self)->io::Result<Option<Status>>{Ok(Some(Status))}
+    fn kill(&mut self)->io::Result<()>{panic!("already exited")}
+}
 struct Status;
 impl Status {fn success(&self)->bool{true}}
 impl Worker {
     fn wait(&mut self)->io::Result<Status>{
         event("wait");
         if self.0 {Err(ErrorKind::InvalidInput.into())} else {Ok(Status)}
-    }
-}
-struct Monitor(u8);
-impl Monitor {
-    fn join(self)->Result<io::Result<()>,()>{
-        event("join");
-        match self.0 {1=>Ok(Err(ErrorKind::BrokenPipe.into())),2=>Err(()),_=>Ok(Ok(()))}
     }
 }
 mod binder_domain {
@@ -56,8 +55,14 @@ fn collect(hosted:bool,logging:LaunchLogs,phase:Phase,wait_error:bool,
     let regime=Regime;
     let session_logs=Path::new(".");
     let authorized:io::Result<()>=if refused {Err(ErrorKind::InvalidData.into())}else{Ok(())};
-    let mut worker=Worker(wait_error);
-    let monitors=if bad_monitor {[Monitor(1),Monitor(2),Monitor(0)]}else{[Monitor(0),Monitor(0),Monitor(0)]};
+    let mut running=core::services::observation::ObservedChild::<3>::new(Worker(wait_error));
+    for index in 0..3 {
+        running.observe(move || match (bad_monitor,index) {
+            (true,0)=>Err(ErrorKind::BrokenPipe.into()),
+            (true,1)=>panic!("declared monitor failure"),
+            _=>Ok(())
+        })?;
+    }
     BODY
     observed?;
     authorized
@@ -80,7 +85,7 @@ fn main()->io::Result<()> {
     collect(false,Off,Phase::Install,false,false,false)?;
     events(&["wait","join","join","join"]);
     assert_eq!(collect(true,Full,visual(),true,false,false).unwrap_err().kind(),ErrorKind::InvalidInput);
-    events(&["write","wait"]);
+    events(&regular);
     std::fs::write("deny",b"x")?;
     assert_eq!(collect(true,Full,visual(),false,true,false).unwrap_err().kind(),ErrorKind::PermissionDenied);
     events(&marked);
@@ -93,7 +98,7 @@ fn main()->io::Result<()> {
     preserved(collect(true,Full,visual(),false,true,true));
     events(&marked);
     preserved(collect(true,Full,visual(),true,true,true));
-    events(&["write","wait"]);
+    events(&regular);
     preserved(collect(true,Off,visual(),false,false,false));
     events(&regular);
     std::fs::remove_file("activation.jsonl")?;
@@ -247,7 +252,9 @@ class ActivityRoot(unittest.TestCase):
         source = function((SOURCE / "collection.rs").read_text(), "collect")
         start = source.index("    let published =")
         end = source.index("    // The Core's own proof", start)
-        pilot(COLLECTION.replace("BODY", source[start:end]))
+        services = services_source().replace("pub(in crate::core)", "pub(crate)")
+        services = services.replace("let outcome = monitor", 'crate::event("join"); let outcome = monitor')
+        pilot(services + "}\n" + COLLECTION.replace("BODY", source[start:end]))
 
     def test_hosted_decisions(self):
         adapter = (SOURCE / "adapter.rs").read_text()

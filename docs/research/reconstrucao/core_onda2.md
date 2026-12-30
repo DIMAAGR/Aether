@@ -1,0 +1,77 @@
+# AET-241 · Core e revisão por método na segunda onda
+
+30/12/2026 · Fase 3, sessão sobre 37c27d02. Referências relativas a src/core. [Plano por origem e consumidor](plano_core.md) · [76 origens](indices/core.tsv) · [QGK](governo.md). As dimensões abaixo não se somam.
+
+## Confronto com o plano
+
+977a6640 é o pai do primeiro registro da AET-241 (00cfe39e). As 76 entradas de git ls-tree -r --name-only 977a6640 src/core coincidem por caminho com a primeira coluna de core.tsv. A referência do plano c60647e5 também tem 76. Cruzamento da segunda coluna, separada por vírgulas, com a árvore incluindo observation.rs.
+
+| Grupo | Antes | Atual | O que conferir |
+|---|---:|---:|---|
+| app | 66 | 128 | Composição, adaptadores, ordem e publicação |
+| contracts | 3 | 6 | Eventos de diagnóstico, telemetria, nomes de persistência |
+| domain | 2 | 4 | Decisões de admissão e regime |
+| services | 0 | 10 | Configuração, supervisão, observação e seis unidades de telemetria |
+| constants, foundation e fachada | 5 | 5 | Sem ampliação do contrato global |
+| Total | 76 | 153 | Contagem física, sem inferência de aceite |
+
+Das 76 origens, 49 com destino único mantêm caminho e sete saíram dele. Entre as 20 com vários destinos, oito ainda existem e 12 saíram. O plano previa sete mantidas e 13 retiradas nesse último grupo. Há 133 dos 134 destinos literais. A fachada visual/container.rs permanece ao lado das unidades extraídas, em vez de visual/container/mod.rs. A correção física exige migrar simultaneamente os leitores de fonte. Os 20 caminhos fora da coluna de destinos incluem a própria fachada, telemetria, observação e unidades do broker. Não contar um caminho presente como responsabilidade transferida.
+
+## Responsabilidade, remoção e consumidores
+
+| Origem na base | Dono e substituição | Uso verificado e limite |
+|---|---|---|
+| app/policy.rs | domain/admission.rs recebe os tipos e decide. services/configuration.rs recebe Declaration e parse. | policy reexporta os tipos e conserva leitura privada, classificação de falha e ponto de entrada. Nenhuma leitura no domínio. |
+| app/display.rs | services/configuration.rs implementa preference e PreferenceError. | read_preference fornece bytes, limite, fallback e parser para forma, motor e zoom. A política de forma e o acesso ao arquivo continuam no adaptador. |
+| app/activity/regime.rs | domain/regime.rs recebe Regime, parse, name e uses_system_server. | A fachada reexporta Regime e mantém a composição do manifesto. A interpretação do regime já não pertence ao construtor da sessão. |
+| app/activity/binder_policy.rs e app/supervisor.rs | services/supervision.rs recebe Running e a coleta residual. | Avaliador e supervisor usam a mesma guarda. O sinal aceitável e a drenagem dos pipes continuam nos consumidores. O adaptador faltava até esta revisão. |
+| app/activity.rs, sessão | services/observation.rs passa a possuir filho e monitores. Removidos Running local, Child cru, três spawns infalíveis e o laço de join em session/collection.rs. | session::session → collection::spawn → ObservedChild::new/observe → authorize → collection::collect → ObservedChild::collect. A decisão de publicar pertence ao app. |
+| Quatro funções de recurso em app/activity.rs | activity/session/assets.rs, macro asset! e uma célula por chave. | WEB, WINDOW, COUNTER e SCRIPT compartilham seleção e preservam verificação independente. Consolidação interna de app. [Provas](tdd_recursos.md). |
+| Abertura e publicação de perfil | contracts/profile_storage.rs concentra nomes, services/telemetry recebe ativação, produção, agregação e exportação. | visual/next_profile, visual/container/publication e telemetry/activation usam os nomes. app/profile e visual/profiling usam o serviço. Atribuição de CPU e perdas ainda exigem validação. |
+| Evidência de processos | contracts/diagnostic_event.rs define ChildEvent e ArtdPhase. | child_sample, services, artd, managed e installer em binder_domain consomem o contrato. A emissão permanece local. |
+
+As transferências comprovadas acima são sobretudo de app para domínio, contratos e serviços. As mudanças no Binder e em Linux não demonstram por si uma transferência dos subsistemas para o Core.
+
+## Revisão por método
+
+Referências de linha nas filas originais, incluindo o cabeçalho. O arquivo local compactado foi descomprimido antes da comparação com stored_sha256. Preservadas as oito filas, os endereços e os checkpoints. Frequências abaixo derivam do fluxo por operação, sem amostragem de uso real.
+
+| Fila e método | Consumidor, custo e decisão |
+|---|---|
+| Core 192, collection::spawn | Uma vez por sessão admitida. Após lease e registro, instalar a guarda imediatamente. Fechar o Command antes dos leitores. Zero monitores no modo direto, três no hospedado. Os três leitores podem bloquear em paralelo. Falha ao criar o segundo ou terceiro exige recolher os anteriores. |
+| Core 193, collection::collect | Uma espera normal por filho, até três junções. Preservar prioridade do manifesto e evitar evento terminal sem status. Não remover scratch antes dos leitores. Separar erro de observação do status real. |
+| Core 424, cancel_and_wait | Supervisor no cancelamento. Verifica posse, só então sinaliza e espera. Não compartilhar resultado entre filhos. |
+| Core 425, still_running | try_wait pode repetir por interrupção. Saída observada e perda de posse não autorizam kill. Nenhum PID armazenado separadamente. |
+| Core 426, Running::drop | Retaguarda comum do avaliador, supervisor e agora adaptador. Uma consulta de posse mesmo após wait normal. O caminho de descarte não comprova encerramento regular. |
+| Activity 406, bind_for_other | Uma resolução por pedido imediato, antes de conferir exportação e permissão. Pedido adiado conserva o Intent e resolve novamente ao atender. |
+| Activity 641, bind_own | Consumidores locais, conta, job e fila. Resolver por chamada e entrar em bind_resolved. O vizinho pronto usa a resolução da própria autorização. Nenhum cache entre chamadas. |
+| Activity 674, retrieve | Início de serviço e bind convergem em service_record para a busca linear entre registros vivos e o limite de criação. Falha de ligação ainda descarta registro novo ocioso. |
+| Pacotes 67, 68 e 145 | migrate_app_data, migrate e hand_over. [Custo, caminhos de recusa e limites das reconferências](tdd_installd_paths.md#migração-entre-ce-e-de). |
+
+Novos corpos fora da fila original. ObservedChild::new instala Running sem alocar uma lista. observe encontra o primeiro dos três slots livres e registra o handle antes da tentativa seguinte. collect consome a guarda e devolve status e observação separados. join_all retira cada handle uma vez e preserva o primeiro erro. Drop recolhe o filho antes dos leitores. A ordem depende de os escritores do pai terem sido fechados. Descendentes com escritores herdados, espera sem prazo e falha secundária no descarte ainda precisam de prova e tratamento específico. Não atribuir ao serviço garantias de prazo ou de contenção entre processos.
+
+## Pendências e decisões a reavaliar
+
+- AET-248. O broker ainda reúne três monitores com retornos antecipados em pânico. Rever a separação da coleta de threads com escopo e das threads próprias. Preservar prioridade de falhas, encerramento do canal e ordem dos participantes. Vizinho, watcher da janela e amostragem de memória têm condições de desbloqueio diferentes. Mapear os escritores antes de migrar.
+- AET-249 e 251. context_transport, display e supervisão Linux conservam controle de threads. Comparar cancelamento, EOF, erro secundário e posse com a sessão. A resolução do manifesto e as permissões de componentes permanecem no contrato Android. Não deslocar a autoridade de serviço para resolver uma duplicação de consulta.
+- AET-246 e 252. Reavaliar conversões repetidas de preferências nos adaptadores, incluindo Settings, contra os erros tipados já disponíveis. Medir por leitura. Não declarar consolidação de todos os adaptadores com base nos três consumidores do display.
+- AET-165. Correlacionar admissão, posse e retirada na mesma geração até o último escritor. O evento session.core.collected é condicionado à evidência de saída. Ainda não demonstra duração total, Gate OUT de todos os processos ou causalidade T0→T8.
+
+## Indicadores independentes
+
+| Dimensão | Evidência deste recorte |
+|---|---|
+| Segunda revisão | 11 endereços identificados acima. Filas originais de Activity 848, arquivos 610, CLI 153, Core 454, display 681, Linux 999, Pacotes 697 e serviços 1.029. Total de 5.471 entradas. Sem somar revisões anteriores potencialmente sobrepostas. |
+| Custo computacional | Bind imediato novo e existente passou de duas resoluções a uma. Migração tem contagens próprias. Sem ganho temporal atribuído à guarda. |
+| Duplicações | Retirados a segunda consulta do bind imediato e o proprietário local do filho da sessão. |
+| Arquitetura | Uma lacuna concreta da supervisão do adaptador tratada. 133 caminhos literais não constituem taxa de conclusão. |
+| QGK | Posse antes de instalar observadores e retirada antes de retornar na falha parcial. Controle de prazos permanece aberto. |
+| Consumidores | O adaptador passou a usar Running por ObservedChild. Supervisor e avaliador já usavam Running. |
+| Observabilidade | Preservados status, resultado dos monitores e marca terminal. Sem novo evento, opção ou integração de Settings. |
+| Validação | Provas focais abaixo. Sem legado, diferencial, bateria ou M00. |
+
+## Provas R248-OBS
+
+macOS 27.0 arm64, rustc 1.100.1. Recibos locais run-20261230. python3 -B -m unittest tests.reconstrucao.observed_child tests.reconstrucao.activity_root.ActivityRoot.test_manifest_collection tests.reconstrucao.session_transfer tests.reconstrucao.cancel.
+
+WQStxaEq demonstrou a posse crua e a ausência do serviço. SGwYO8F8 expôs import incorreto no piloto. jn6TPcYM revelou atributo interno fora do início da fonte sintética. Corrigidos os dois. VLnnUs5n passou 13 casos. A espera recusada agora também reúne os três monitores e não cria marca terminal. Os pânicos declarados de monitores são controles negativos, com observação do primeiro erro e reunião dos demais. yUWsFqEY acrescentou um caso nativo com EOF de filho privado, capacidade esgotada e saída 17. Rustfmt bAX3iEkC e cargo check --locked --offline -j 2 com keystore,telemetry (21D9uVBi, 24 avisos) e keystore (AXkOE84g, 14 avisos) passaram. Reverter o serviço e o consumidor juntos reabre a falta de guarda durante a preparação parcial.

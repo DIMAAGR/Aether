@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+30 Dec 2026 · [AET-248 adapter supervision](../research/reconstrucao/core_onda2.md). Thirteen focused cases passed and a native child test confirmed EOF on cleanup and preservation of exit status 17. Formatting passed. Offline checks with keystore and with added telemetry passed with 14 and 24 warnings respectively.
+
 30 Dec 2026 · [AET-241 wave 2](../research/continuidade-pos-m06.md). Of 42 previously uncatalogued focused cases, 39 passed on the first run. The three failures and five service controls passed after the fixes. Cargo check passed with 24 warnings. Hook replay in a disposable copy verified seven denials and 16 exceptions.
 
 30 Dec 2026 · [AET-247 storage migration](../research/reconstrucao/tdd_installd_paths.md#migração-entre-ce-e-de). Nine native tests and 13 focused controls passed, the latter in both trees. Cargo check passed with 22 warnings. An already selected CE home now needs one mark read instead of two. Transfer requires extra identity checks. Rustfmt still flags the unchanged fixup_app_data signature.

@@ -1640,3 +1640,6 @@ R248-WCM1	python	tests.reconstrucao.worker_commands.WorkerCommands.test_confinem
 R248-WCM2	python	tests.reconstrucao.worker_commands.WorkerCommands.test_inheritance	-
 R248-WCM3	python	tests.reconstrucao.worker_commands.WorkerCommands.test_names	-
 R248-WCM4	python	tests.reconstrucao.worker_commands.WorkerCommands.test_store	-
+R248-OBS1	python	tests.reconstrucao.observed_child.ObservedChild.test_adapter_ownership	-
+R248-OBS2	python	tests.reconstrucao.observed_child.ObservedChild.test_partial_and_wait_failure	-
+R248-OBS3	python	tests.reconstrucao.observed_child.ObservedChild.test_native_eof_and_explicit_exit	-

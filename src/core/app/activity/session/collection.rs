@@ -1,12 +1,7 @@
-//! Own the adapter and its monitors from spawn through terminal evidence.
+//! Configure adapter observation and publish session evidence after collection.
 //! Drop the command before admission so the parent keeps no remote endpoints.
 use super::*;
-use std::thread::JoinHandle;
-
-pub(super) struct Running {
-    worker: std::process::Child,
-    monitors: Option<[JoinHandle<io::Result<()>>; 3]>,
-}
+use crate::core::services::observation::ObservedChild;
 
 pub(super) fn spawn(
     session: &Session<'_>,
@@ -14,7 +9,7 @@ pub(super) fn spawn(
     mut command: Command,
     observations: Option<[UnixStream; 3]>,
     evaluator: Option<(volume::Binding, binder_policy::Evaluator)>,
-) -> io::Result<Running> {
+) -> io::Result<ObservedChild<3>> {
     let Session {
         store,
         lease,
@@ -32,23 +27,21 @@ pub(super) fn spawn(
     if let Some(r) = record {
         r.services()?;
     }
-    let worker = command.spawn()?;
+    let mut worker = ObservedChild::new(command.spawn()?);
     drop(command);
-    let monitors = hosted.map(|([control, ui, installer], (binding, evaluator))| {
+    if let Some(([control, ui, installer], (binding, evaluator))) = hosted {
         let logs = session_logs.to_owned();
         let store = store.to_owned();
-        [
-            std::thread::spawn(move || evaluator.supervise(control, &logs, &store, binding)),
-            std::thread::spawn(move || readiness::serve(ui)),
-            std::thread::spawn(move || readiness::serve(installer)),
-        ]
-    });
-    Ok(Running { worker, monitors })
+        worker.observe(move || evaluator.supervise(control, &logs, &store, binding))?;
+        worker.observe(move || readiness::serve(ui))?;
+        worker.observe(move || readiness::serve(installer))?;
+    }
+    Ok(worker)
 }
 
 pub(super) fn collect(
     session: &Session<'_>,
-    running: Running,
+    running: ObservedChild<3>,
     authorized: io::Result<visual_request::VisualOutcome>,
     scratch: Option<diagnostics::Scratch>,
 ) -> io::Result<bool> {
@@ -64,11 +57,6 @@ pub(super) fn collect(
         regime,
         ..
     } = *session;
-    let Running {
-        mut worker,
-        monitors,
-    } = running;
-    let monitors = monitors.into_iter().flatten();
     let session_logs = session.work(scratch.as_ref());
     // A manifest write failure must not detach the monitors or retire their
     // scratch directory while the adapter is still winding down.
@@ -81,19 +69,11 @@ pub(super) fn collect(
     } else {
         Ok(())
     };
-    let result = match worker.wait() {
-        Ok(status) => status,
-        // Without an exit status the channels may still be open. Do not
-        // claim collection or hide the earlier publication error.
+    let (result, observed) = match running.collect() {
+        Ok(evidence) => evidence,
+        // Cleanup after a wait failure cannot certify a terminal event.
         Err(error) => return Err(published.err().unwrap_or(error)),
     };
-    let mut observed = Ok(());
-    for monitor in monitors {
-        let outcome = monitor
-            .join()
-            .unwrap_or_else(|_| Err(io::Error::other("session monitor failed")));
-        observed = observed.and(outcome);
-    }
     // A failed adapter leaves cleanup to the Core guards. Every monitor has
     // joined and reaped its children, so the Core states the terminal event.
     let collected = result.success() && observed.is_ok();

@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 from .allocations import FRESH_COUNTER
+from .observed_child import services_source
 from .selecao import ROOT, function, pilot
 
 BASE = ROOT / "src/core/app/activity"
@@ -22,7 +23,8 @@ def run(case, *, scenarios=None):
             (cwd / "session" / (unit + ".rs")).write_text(text)
         (cwd / "session/assets.rs").write_text(ASSETS)
         (cwd / "profile").write_bytes(BASE.with_suffix(".args").read_bytes())
-        (cwd / "main.rs").write_text(PEERS + case)
+        services = services_source().replace("pub(in crate::core)", "pub(crate)") + "}\n"
+        (cwd / "main.rs").write_text(PEERS + services + case)
         subprocess.run(["rustc", "--edition=2024", "--cfg", 'feature="telemetry"',
                         "--cfg", 'feature="counter-audit"', "main.rs"], cwd=cwd, check=True)
         env = {
@@ -80,7 +82,10 @@ class SessionTransfer(unittest.TestCase):
         self.assertTrue((S / "adapter.rs").is_file())
         text = (S / "adapter.rs").read_text()
         collection = (S / "collection.rs").read_text()
-        self.assertIn("[JoinHandle<io::Result<()>>; 3]", collection)
+        self.assertIn("ObservedChild<3>", collection)
+        self.assertEqual(collection.count("worker.observe("), 3)
+        service = (ROOT / "src/core/services/observation.rs").read_text()
+        self.assertIn("[Option<JoinHandle<io::Result<()>>>; N]", service)
         pilot(FRESH_COUNTER + CHANNELS.replace("ENDPOINTS", function(text, "endpoints")))
 
 
@@ -228,7 +233,11 @@ impl Command{
  }}
 struct Child;
 struct Status;
-impl Child{fn wait(&mut self)->io::Result<Status>{step("wait")?;Ok(Status)}}
+impl Child{
+ fn wait(&mut self)->io::Result<Status>{step("wait")?;Ok(Status)}
+ fn try_wait(&mut self)->io::Result<Option<Status>>{Ok(Some(Status))}
+ fn kill(&mut self)->io::Result<()>{panic!("already exited")}
+}
 impl Status{fn success(&self)->bool{!bad("status")}}
 mod platforms{
  pub mod runtime{pub fn root()->&'static std::path::Path{std::path::Path::new("cwd")}}
