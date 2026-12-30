@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+30 Dec · [Installation receipt allocations and test build](../research/reconstrucao/core_onda2.md#recibos-de-instalação-e-alocações). Isolated arm64 release cf1171a4 with keystore, version 0.23.71 build 229. CLI smoke checks and ZIP integrity passed. Separate 8446c5cf codec change passed seven isolated pilot tests, with three native tests on the working tree.
+
 30 Dec · [APK and environment constants](../../tasks/246-bases-core.md#terceira-rodada). All three offline checks passed with warnings. 87 Rust tests and 19 isolated Python cases passed. Ten Rust cases were ignored. Previous permission and graphics findings remain open.
 
 30 Dec · [Shared Android constants](../../tasks/246-bases-core.md#constantes-compartilhadas--30122026). Both offline library checks passed with warnings. Each focused run had 157 passes, one failure and one ignored case. Concurrent permission writes failed with ENOENT in three paired trials on both e4b0de10 and the changed tree. Graphics credit failed once in the wider selection and passed all six paired trials. No full regression.

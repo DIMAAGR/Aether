@@ -1,5 +1,25 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Recibos de instalação e alocações
+
+GitNexus voltou a resolver os métodos após reconstrução QkhMZ5Xp. A fonte em pending.rs complementa o grafo de check_installed. As frequências são estruturais, sem estimativa de tempo de inicialização.
+
+| Core | Operação |
+| --- | --- |
+| 314 | new vincula o candidato ao volume e ao único signatário na instalação. Preservar a validação antes de construir a prova. |
+| 315 | check_signature é usado na instalação e na reabertura. Manter a recusa de origem legada e o confronto com a assinatura verificada. |
+| 316 | check_installed relaciona metadados instalados, proprietário, inode, esquema e signatário sob a concessão do volume. Não substituir essa conferência pela leitura do recibo. |
+| 317 | record serializa na publicação e na conferência canônica. Escrever o sufixo diretamente na String conserva os bytes sem uma String intermediária. |
+| 318 | parse limita os campos emprestados a 14 em memória local, recusa excedentes e conserva campos vazios, esquemas de 11 e 14 campos e a comparação canônica integral. O limite de leitura de 1024 bytes continua no chamador. |
+
+R247-CODEC1 mede alocações novas em corpos reais com política de aplicação simulada. SptERiax registrou leitura e escrita de 6 e 1 no legado, 7 e 2 em v2 e v3 e uma alocação na rejeição de campos excedentes. X9uAdtwF registrou 5 e 1 nos três esquemas e zero no excesso. Não mede realocações, RSS ou latência. Sem migração de autoridade, consumidor, QGK ou instrumentação do runtime. Nenhuma nova opção em Settings.
+
+slLIKNJE aprovou três casos nativos de identidade com 20 avisos. HGF4desh identificou a constante ARM64_ABI ausente no piloto isolado durante alteração paralela de catalog.rs. Importar a declaração do proprietário quando presente preservou o contrato e os casos negativos. gUblctmS e Jm0YMDqw aprovaram sete testes, o segundo na árvore isolada de 8446c5cf. U49YlwRm verificou a biblioteca com keystore e 14 avisos. jL9kvxvr aprovou rustfmt. Governança AMcSGzyw em 8446c5cf contra cf1171a4 com relações do GitNexus. A02a e A06a comprovados. Saída 1 mantém os demais 32 sem prova suficiente. Não fechar o lote.
+
+### Build local para teste
+
+A execução y3JxsLfr na árvore compartilhada coincidiu com alterações paralelas. Para reprodução usar 3QkDzApQ em árvore isolada de cf1171a4, cargo build --release --locked --offline --features keystore -j 3. Aether 0.23.71 build 229, Mach-O arm64, 14 avisos. lF4d8t4Y, 2KPsnN67, Om3rjdS0 e eALFxXlq verificaram versão, ajuda, assinatura local e integridade do ZIP. Sem execução de APK, distribuição oficial, tag ou bateria integral.
+
 ## Origem do volume de Settings
 
 Sobre f4b92f86. GitNexus ainda em b6c45dad na investigação inicial. A fonte completou chamadas não resolvidas na recuperação e reserva.
