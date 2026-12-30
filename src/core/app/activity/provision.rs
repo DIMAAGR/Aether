@@ -1,16 +1,8 @@
 //! Installation and first-unlock stabilization share the same volume lease.
 //! Only Prepare can be retried. Each snapshot rechecks the owner and user.
-use super::{LaunchLogs, Phase, identity, private_files, session, verify_owner, volume};
-use crate::core::constants::android::storage as storage_paths;
-use std::{fs::File, io, os::unix::fs::MetadataExt, path::Path};
-
-pub(super) fn user_directory(volume: &File) -> io::Result<File> {
-    let mut dir = private_files::open_directory(volume, b"data")?;
-    for part in [b"system".as_slice(), b"users", b"0"] {
-        dir = private_files::open_directory(&dir, part)?;
-    }
-    Ok(dir)
-}
+use super::user_settings::{secure_after_recheck, user_directory};
+use super::{LaunchLogs, Phase, identity, session, verify_owner, volume};
+use std::{fs::File, io, path::Path};
 
 pub(super) fn settings_snapshot(
     store: &Path,
@@ -19,17 +11,7 @@ pub(super) fn settings_snapshot(
     user: &File,
 ) -> io::Result<Vec<u8>> {
     verify_owner(store, volume, owner)?;
-    let current = user_directory(volume)?.metadata()?;
-    let pinned = user.metadata()?;
-    if (current.dev(), current.ino()) != (pinned.dev(), pinned.ino()) {
-        return Err(io::ErrorKind::PermissionDenied.into());
-    }
-    Ok(private_files::read_object(
-        user,
-        storage_paths::SECURE_SETTINGS.as_bytes(),
-        storage_paths::MAX_SETTINGS_XML,
-    )?
-    .0)
+    secure_after_recheck(user, volume)
 }
 
 pub(super) fn provision(

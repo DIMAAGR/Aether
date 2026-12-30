@@ -1,5 +1,9 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Resultado 159–161](../docs/research/reconstrucao/core_onda2.md#diretório-de-configurações) · O teste histórico recebe o mesmo File. A implementação final mantém as duas consultas de metadados e evita introduzir estado adicional de identidade.
+
+Plano 159–161 · Transferir o diretório de usuário e a leitura limitada de configurações de provision e grants para activity/user_settings. Guardar dispositivo e inode uma vez junto ao descritor retido. Após cada verificação de volume, reabrir por componentes e comparar antes de ler. Preservar mudanças legítimas da tabela, recusar troca de diretório, links e excesso de tamanho. Não repetir instalação ou alterar o limite de Prepare. Reversão pelos leitores originais.
+
 [Resultado 155–158](../docs/research/reconstrucao/core_onda2.md#perfil-embutido-da-activity) · Oito consultas em cinco consumidores. 61 testes nativos e 22 pilotos passaram, três nativos ignorados.
 
 Plano 155–158 · Extrair a leitura do perfil embutido para services/configuration. WorkerSpec, ART, instalador, adaptador gerenciado e serviços usam os mesmos três campos. Medir linhas percorridas em leituras repetidas, testar primeira ocorrência, espaços, CRLF, valor vazio, opção ausente e raízes distintas. Manter os argumentos brutos do adaptador e a validação de arquivos e permissões por abertura. Reversão pelo leitor anterior em binder_domain e seus cinco consumidores.

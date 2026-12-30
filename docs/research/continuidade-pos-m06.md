@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241 · [Core 159–161](reconstrucao/core_onda2.md#diretório-de-configurações). Próximo 162, regime::manifest. Manter inventário histórico e revisão independente aberta.
+
 AET-241 · [Core 155–158](reconstrucao/core_onda2.md#perfil-embutido-da-activity). Conferir grafo após migração. Próximo 159, provision::user_directory. Permanecem abertos governança incremental e revisão independente.
 
 AET-241 · [Build 232 e supervisão](reconstrucao/core_onda2.md#build-232-e-supervisão). Preservar auxiliares em OUT_DIR. Retomar Core 155 e conferir relatório incremental e revisão independente.

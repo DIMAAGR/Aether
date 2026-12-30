@@ -121,9 +121,11 @@ mod install_receipt;
 mod package_cache;
 mod package_list;
 mod provision;
+mod user_settings;
 #[cfg(test)]
 use provision::settings_snapshot;
-use provision::{provision, user_directory};
+use provision::provision;
+use user_settings::user_directory;
 mod quickcore;
 mod readiness;
 mod regime;

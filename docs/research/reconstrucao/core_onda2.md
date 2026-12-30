@@ -1,5 +1,17 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Diretório de configurações
+
+- 159, user_directory. O Core abre data/system/users/0 por componentes relativos ao volume. O caminho é reaberto para cada comparação. Lease continua a verificar versão e permissões adicionais.
+- 160, settings_snapshot. Primeiro confere o titular do volume. A comparação de dispositivo e inode com o descritor retido precede a leitura limitada de settings_secure.xml pelo descritor.
+- 161, provision. Executa Install uma vez. Até três Prepare, cada um entre duas observações. Uma escrita externa pode ocorrer entre tentativas. Manter as duas verificações por tentativa.
+
+Reconstrução e consumidores. activity/user_settings.rs concentra a travessia, o limite das tabelas e a conferência de identidade. Session::settings e Settings::verify do Binder usam a mesma implementação que provision. A validação do volume continua com o chamador. A interpretação de áudio e mudanças permanece em Android. O caminho de volume conserva a verificação mais estrita de versão.
+
+Duplicações e custo. Eliminados o método intermediário Session::user_directory e os leitores repetidos. O protótipo guardava metadados junto ao descritor e exigia adaptar o teste histórico. lIaDHpDl acusou uma divergência adicional. O formato final preserva File e as consultas de metadados. Nenhum ganho de latência alegado. Sem mudança no QGK, eventos ou opções de Settings.
+
+Validação. NLhsLaKb vermelho, 1lr24pla com 45 aprovados e dois ignorados e 9KaKyfQC com nove pilotos. R248-USER1 cobre gravação posterior, volume diferente, excesso de tamanho de sistema e troca do diretório com conteúdo idêntico. O controle legado cobre links e limite da tabela segura. Ofhd38fD tem exatamente as 16 divergências anteriores de MyPZBNur. Mapa xhq3mrwz e consumidores 5q53YVNb passaram. eD0qCUJD aponta formatação do teste histórico em grants.rs, preservado. A revisão independente permanece pendente.
+
 ## Perfil embutido da Activity
 
 ### Revisão individual

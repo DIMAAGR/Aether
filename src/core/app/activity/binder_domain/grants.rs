@@ -1,11 +1,12 @@
 //! Session-specific service resources. No path, PID, package name or launch
 //! option is selected by a request on a service control socket.
-use crate::core::constants::units::KIB;
+use super::super::user_settings;
+use super::*;
 use crate::core::constants::android::storage as storage_paths;
+use crate::core::constants::environment as env_keys;
 use crate::core::constants::logs as log_files;
 use crate::core::constants::session as session_files;
-use crate::core::constants::environment as env_keys;
-use super::*;
+use crate::core::constants::units::KIB;
 use std::path::PathBuf;
 
 #[cfg_attr(test, derive(Default))]
@@ -291,27 +292,11 @@ pub(super) struct Settings {
 }
 
 impl Session {
-    fn user_directory(&self) -> io::Result<File> {
-        user_directory(&self.volume()?)
-    }
     pub(super) fn settings(&self, logs: &Path) -> io::Result<Settings> {
-        let directory = self.user_directory()?;
-        crate::android::user_settings::audio(
-            &private_files::read_object(
-                &directory,
-                storage_paths::SYSTEM_SETTINGS.as_bytes(),
-                storage_paths::MAX_SETTINGS_XML,
-            )?
-            .0,
-        )?;
-        let previous = crate::android::user_settings::Previous::capture(
-            private_files::read_object(
-                &directory,
-                storage_paths::SECURE_SETTINGS.as_bytes(),
-                storage_paths::MAX_SETTINGS_XML,
-            )?
-            .0,
-        )?;
+        let directory = user_settings::user_directory(&self.volume()?)?;
+        crate::android::user_settings::audio(&user_settings::system(&directory)?)?;
+        let previous =
+            crate::android::user_settings::Previous::capture(user_settings::secure(&directory)?)?;
         Ok(Settings {
             directory,
             logs: logs.to_owned(),
@@ -322,17 +307,7 @@ impl Session {
 
 impl Settings {
     pub(super) fn verify(self, session: &Session, control: &mut UnixStream) -> io::Result<()> {
-        let old = self.directory.metadata()?;
-        let current = session.user_directory()?.metadata()?;
-        if (old.dev(), old.ino()) != (current.dev(), current.ino()) {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
-        let bytes = private_files::read_object(
-            &self.directory,
-            storage_paths::SECURE_SETTINGS.as_bytes(),
-            storage_paths::MAX_SETTINGS_XML,
-        )?
-        .0;
+        let bytes = user_settings::secure_after_recheck(&self.directory, &session.volume()?)?;
         let trace = fs::read(self.logs.join(log_files::MANAGED_STDERR))?;
         let trace = String::from_utf8_lossy(&trace);
         if !trace.contains("InstallSystemProviders took to complete") {
