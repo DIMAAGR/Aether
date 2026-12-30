@@ -47,7 +47,7 @@ impl DispatchGate {
             pid,
             b"direct: signed component waiting for user",
         )?;
-        if shell.child.0.try_wait()?.is_some() {
+        if shell.child.try_wait()?.is_some() {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
         shell.signed = true;
@@ -77,7 +77,7 @@ impl DispatchGate {
         let mut file = output.take().ok_or(DENIED)?;
         let mut next = std::mem::replace(step, Step::Consumed);
         let byte = next.signal(b'U')?;
-        if child.0.try_wait()?.is_some() {
+        if child.try_wait()?.is_some() {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
         if *trace {
@@ -91,7 +91,7 @@ impl DispatchGate {
                 crate::android::admission::short_component(package, component)
             );
             readiness::resolved(&mut file, child.0.id(), marker.as_bytes())?;
-            if child.0.try_wait()?.is_some() {
+            if child.try_wait()?.is_some() {
                 return Err(io::ErrorKind::BrokenPipe.into());
             }
         }
@@ -114,7 +114,7 @@ impl DispatchGate {
             ..
         } = &mut *guard;
         let byte = step.signal(b'D')?;
-        if child.0.try_wait()?.is_some() {
+        if child.try_wait()?.is_some() {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
         verify()?;
@@ -352,7 +352,7 @@ impl Client {
                 ..
             } = &mut *guard;
             let status = match op[0] {
-                b'P' => child.0.try_wait()?,
+                b'P' => child.try_wait()?,
                 b'W' if matches!(*step, Step::Install | Step::Complete) => {
                     process::wait_for_exit(&mut child.0, Duration::from_secs(60), [], |_, _| {})?
                 }

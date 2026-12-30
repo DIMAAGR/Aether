@@ -4,6 +4,14 @@ import unittest
 from .selecao import ROOT, pilot
 
 
+def poll_impl(status="std::process::ExitStatus"):
+    """Exercise the same retry loop with each pilot's child and exit type."""
+    source = (ROOT / "src/core/services/supervision.rs").read_text()
+    start = source.index("fn try_wait(")
+    method = source[start:source.index("\n    }", start) + 6]
+    return "impl Running {\n" + method.replace("std::process::ExitStatus", status) + "\n}\n"
+
+
 def exercise(body):
     source = (ROOT / "src/core/services/supervision.rs").read_text()
     source = source.replace("use std::{io, process::Child};", "use std::io;")
@@ -23,13 +31,14 @@ fn child(events: &str, refuse: bool) -> (Running, Log) {
 }
 
 impl Child {
-    fn try_wait(&mut self) -> io::Result<Option<()>> {
+    fn try_wait(&mut self) -> io::Result<Option<std::process::ExitStatus>> {
+        use std::os::unix::process::ExitStatusExt;
         self.log.borrow_mut().push('?');
         match self.observations.pop_front().unwrap_or('x') {
             'i' => Err(io::ErrorKind::Interrupted.into()),
             'x' => Err(io::Error::from_raw_os_error(10)), // ECHILD on Darwin
             'l' => Ok(None),
-            'd' => Ok(Some(())),
+            'd' => Ok(Some(std::process::ExitStatus::from_raw(17 << 8))),
             _ => panic!("invalid injection"),
         }
     }
@@ -47,6 +56,19 @@ fn main() {
 
 
 class Cancel(unittest.TestCase):
+    def test_poll_preserves_exit_and_ownership_errors(self):
+        exercise(r"""
+    let (mut owner, log) = child("iilidd", false);
+    assert_eq!(owner.try_wait().unwrap(), None);
+    assert_eq!(owner.try_wait().unwrap().unwrap().code(), Some(17));
+    drop(owner);
+    assert_eq!(log.borrow().as_str(), "??????");
+    let (mut owner, log) = child("ixx", false);
+    assert_eq!(owner.try_wait().unwrap_err().raw_os_error(), Some(10));
+    drop(owner);
+    assert_eq!(log.borrow().as_str(), "???");
+""")
+
     def test_lost_ownership(self):
         exercise(r"""
     let (owner, log) = child("ix", false);

@@ -208,7 +208,7 @@ pub(super) fn request(
     action: u8,
 ) -> io::Result<bool> {
     let status = match action {
-        b'P' => child.0.try_wait()?,
+        b'P' => child.try_wait()?,
         b'W' => process::wait_for_exit(&mut child.0, Duration::from_secs(12), [], |_, _| {})?,
         b'T' if service => {
             child.stop_reporting("Binder child", |code| {

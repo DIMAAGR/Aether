@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from .selecao import ROOT
+from .cancel import poll_impl
 
 
 COMMON = r"""
@@ -60,6 +61,7 @@ impl Child {
     fn try_wait(&self) -> io::Result<Option<()>> { Ok(None) }
 }
 struct Running(Child);
+""" + poll_impl("()") + r"""
 impl Drop for Running {
     fn drop(&mut self) {
         if !std::thread::panicking() {
@@ -219,6 +221,8 @@ class ManagedDrain(unittest.TestCase):
             keys = ROOT / "src/core/constants/environment/session.rs"
             events += f'#[path="{keys}"] mod env_keys;\n'
             logs = ROOT / "src/core/constants/logs.rs"
+            units = ROOT / "src/core/constants/units/mod.rs"
+            events += f'#[path="{units}"] mod units;\n'
             events += f'#[path="{logs}"] mod log_files;\n'
             probe.write_text(COMMON + events + template.replace("/* BODY */", body))
             binary = root / "probe"

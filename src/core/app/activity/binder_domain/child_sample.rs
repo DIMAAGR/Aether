@@ -65,7 +65,7 @@ pub(super) fn record(logs: &Path, child: &mut Running, event: ChildEvent) -> io:
             }
         }
         Err(error) => {
-            if let Some(status) = child.0.try_wait()? {
+            if let Some(status) = child.try_wait()? {
                 let code = Running::reported_code(status);
                 write!(line, r#""unavailable":"exited","returncode":{code}"#).unwrap();
             } else {

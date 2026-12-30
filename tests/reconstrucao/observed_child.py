@@ -9,6 +9,7 @@ def services_source():
     guard = (services / "supervision.rs").read_text().replace(
         "use std::{io, process::Child};", "use std::io; use crate::Child;")
     observed = (services / "concurrency/observation.rs").read_text()
+    guard = guard.replace("std::process::ExitStatus", "crate::Status")
     observed = observed.replace("std::process::ExitStatus", "crate::Status")
     observed = observed.replace("std::process::Child", "crate::Child")
     return ("mod core {pub mod services {pub mod supervision {\n" + guard

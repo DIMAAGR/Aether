@@ -102,7 +102,7 @@ pub(super) struct Worker {
 
 impl Worker {
     pub(super) fn require_live(&mut self) -> io::Result<()> {
-        if let Some(status) = self.child.0.try_wait()? {
+        if let Some(status) = self.child.try_wait()? {
             return Err(io::Error::new(
                 io::ErrorKind::NotConnected,
                 format!("visual worker exited: {status}"),

@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+[Child supervision](../research/reconstrucao/core_onda2.md#core-418-a-426). Fifteen call sites now share the nonblocking poll. 37 native tests passed, three ignored. Two pilot groups passed 30 and 45 cases.
+
 - 30 Dec 2026 · [AET-246 installation receipts](../../tasks/246-bases-core.md#décima-primeira-rodada) · Cargo check, 126 Rust tests and 49 reconstruction checks passed. M00 stopped at formatting. On a formatted copy, fixture generation passed and Clippy stopped the run. The remaining diagnostics with source locations also occurred on the control revision.
 
 [Service stop and domain decisions](../research/reconstrucao/core_onda2.md#core-410-a-417). One typed event per traced service. Eighteen native tests and twelve pilots passed, including collection after log failure.

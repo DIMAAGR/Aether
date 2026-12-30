@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[418–426](../docs/research/reconstrucao/core_onda2.md#core-418-a-426). Observação não bloqueante unificada no serviço do Core.
+
 [Segunda onda 410–417](../docs/research/reconstrucao/core_onda2.md#core-410-a-417). O supervisor transporta o evento tipado até a coleta.
 
 [Revisão até 409](../docs/research/reconstrucao/core_onda2.md#core-401-a-409). Nova etapa core_defaults e coleta com escopo limitado. Sem promoção de release.

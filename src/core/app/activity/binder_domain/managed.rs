@@ -230,7 +230,7 @@ fn await_power(logs: &Path, child: &mut Running) -> io::Result<String> {
     let deadline = Instant::now() + SHUTDOWN_DEADLINE;
     let areas = PropertyReader::open(logs.join(session_files::PROPERTIES_DIR))?;
     loop {
-        if child.0.try_wait()?.is_some() {
+        if child.try_wait()?.is_some() {
             return Err(io::Error::other("SystemServer exited before sys.powerctl"));
         }
         if let Some(value) = areas.get(POWER_CONTROL).filter(|v| !v.is_empty()) {
@@ -450,7 +450,7 @@ impl Server {
                             }
                             Ok(())
                         })?;
-                        if child.0.try_wait()?.is_some() {
+                        if child.try_wait()?.is_some() {
                             return Err(io::ErrorKind::BrokenPipe.into());
                         }
                         dispatch.unlock()?;

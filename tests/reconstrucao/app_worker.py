@@ -3,6 +3,7 @@ import unittest
 from textwrap import dedent
 
 from .selecao import ROOT, pilot
+from .cancel import poll_impl
 
 SOURCE = ROOT / "src/core/app/activity/app_worker.rs"
 
@@ -36,6 +37,7 @@ impl Child {
     }
 }
 struct Running(Child);
+""" + poll_impl("i32") + r"""
 struct Worker {sequence:u64,child:Running}
 fn channel()->io::Result<(Worker,UnixStream)> {
     COPIES.store(0,Relaxed);

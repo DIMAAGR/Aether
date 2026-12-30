@@ -2,6 +2,7 @@
 import unittest
 
 from .selecao import ROOT, function, pilot
+from .cancel import poll_impl
 
 
 def examine(test):
@@ -95,6 +96,7 @@ mod platforms {use crate::process; pub mod iosurface_hub {
     pub fn fixture()->SpawnedProc { SpawnedProc { pid:44, status:None } }
 }}
 struct Running(Child);
+""" + poll_impl() + r"""
 impl Running {
     fn wait_success(self,_:&str,_:Duration)->io::Result<()>{unreachable!()}
 }

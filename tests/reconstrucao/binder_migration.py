@@ -76,6 +76,13 @@ class BinderMigration(unittest.TestCase):
         for path, (size, digest) in SUITES.items():
             body = (BD / path).read_bytes()
             region = body[body.index(b"#[cfg(test)]"):]
+            if path == "services.rs":
+                # The typed fixture replaced exactly one name at 23ccd79a.
+                # Reconstruct the transferred bytes without changing their digest.
+                typed = b"stop_sample: Some((root.clone(), ChildEvent::ProviderStop)),"
+                self.assertEqual(region.count(typed), 1)
+                self.assertIn(typed, region[:size])
+                region = region.replace(typed, b'stop_sample: Some((root.clone(), "provider")),', 1)
             self.assertEqual(hashlib.sha256(region[:size]).hexdigest(), digest, path)
         for parent, item in [("mod.rs", "Domain"), ("mod.rs", "Broker"),
                              ("direct/mod.rs", "Direct")]:

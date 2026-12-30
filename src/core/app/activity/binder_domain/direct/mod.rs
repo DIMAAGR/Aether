@@ -34,7 +34,7 @@ enum Spawned {
 impl Spawned {
     fn try_wait(&mut self) -> io::Result<Option<std::process::ExitStatus>> {
         match self {
-            Self::Std(r) => r.0.try_wait(),
+            Self::Std(r) => r.try_wait(),
             Self::Posix(p) => p.try_wait(),
         }
     }
@@ -205,7 +205,7 @@ pub(in super::super) fn start_allocator(logs: &Path, client: UnixStream) -> io::
     process::inherit_adapter_endpoint(&mut command, owner);
     let mut child = app_worker::start_service(command, logs, "graphics-allocator")?;
     timed_result("open.allocator_ready", 0, || registration(signal))?;
-    if child.0.try_wait()?.is_some() {
+    if child.try_wait()?.is_some() {
         return Err(io::ErrorKind::NotConnected.into());
     }
     Ok(child)
@@ -241,7 +241,7 @@ fn with_manager(
             RecvTimeoutError::Disconnected => io::Error::new(io::ErrorKind::NotConnected, "servicemanager.ready: canal encerrado antes da prontidão (consulte servicemanager.stderr com -l)"),
         }
     })?;
-    if let Some(status) = child.0.try_wait()? {
+    if let Some(status) = child.try_wait()? {
         return Err(io::Error::new(
             io::ErrorKind::NotConnected,
             format!("servicemanager: {status}"),

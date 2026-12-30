@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+[Core 418–426](reconstrucao/core_onda2.md#core-418-a-426). Próximo 427 em telemetry/aggregate. Preservada a fila original.
+
 [Core até 417](reconstrucao/core_onda2.md#core-410-a-417). Próximo item 418, services/configuration::preference.
 
 [Onda 2 até 409](reconstrucao/core_onda2.md#core-401-a-409). Seguir em diagnostic_event::before_stop (410). Controle gráfico serial pendente.

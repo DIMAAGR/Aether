@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+[Supervisão 418–426](../docs/research/reconstrucao/core_onda2.md#core-418-a-426). Quinze pontos em sete arquivos migraram para Running.
+
 [Eventos e decisões 410–417](../docs/research/reconstrucao/core_onda2.md#core-410-a-417). 18 testes nativos e 12 pilotos passaram.
 
 [401–409 e vínculo QuickCore](../docs/research/reconstrucao/core_onda2.md#core-401-a-409). Sobreposição observada. Controle serial inconclusivo para desempenho.

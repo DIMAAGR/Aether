@@ -1,5 +1,25 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Core 418 a 426
+
+| Nº | Revisão individual |
+|---|---|
+| 418 preference | read_preference e engine aplicam fallback só na ausência. Limite em bytes antes de UTF-8, uma chamada de parser. |
+| 419 Declaration::parse | Limita entrada antes do JSON. Consome campos por valor, rejeita tipos e nomes desconhecidos e exige schema. |
+| 420 automation | A abertura testa primeiro o ambiente literal ou a autorização descartável. Só procura o signatário se o lugar for aceito. |
+| 421 tool | Abertura condicionada ao par ambiente e chave. Busca linear com curto-circuito no documento de até 16 KiB. Sem índice adicional por leitura. |
+| 422 texts | Move strings do array e interrompe no primeiro item recusado. Não duplicar validação após coletar. |
+| 423 digests | Seleciona o validador hex compartilhado por ferramentas e signatários. |
+| 424 cancel_and_wait | No timeout ou erro, observar antes de sinalizar. Se kill falha, liberar os leitores antes da última tentativa do dono. |
+| 425 still_running → Running::try_wait | Preserva ExitStatus, inclusive o já coletado. Repete apenas Interrupted. Ok(None) comprova atividade. ECHILD segue erro. |
+| 426 Drop | Em saída normal, erro ou unwind, faz a última observação e aguarda após a tentativa de cancelamento apenas quando vivo. A espera final continua sem prazo. |
+
+Reconstrução do Core. O serviço de supervisão passou de um predicado privado a uma observação tipada disponível dentro do Core. Migração de consumidores. Quinze pontos em sete arquivos, processes (1), child_sample (1), services (1), artd (2), managed (2), installer (5) e direct (3). A contagem é de chamadas de produção, exclui as sondas diretas dos testes. O caminho especializado de processos POSIX e os veredictos de cada protocolo ficam nos respectivos proprietários. GitNexus identificou consumidores como advance, release_activity e start. Não resolveu o antigo predicado ou os métodos do instalador, conferidos no código pelo Context Mode.
+
+Duplicação. Removidos os acessos diretos a try_wait do Child nesses pontos. Uma implementação da decisão sobre interrupção e nenhuma espera ativa adicional no caso normal. Otimização computacional sem ganho de tempo atribuído. QGK sem mudança. Observabilidade usa o mesmo resultado da supervisão sem mudar a serialização.
+
+Validação em macOS Apple Silicon. XbnbChSG reproduziu a ausência de try_wait na guarda. Am5nI9SA passou 37 testes nativos com keystore,telemetry, três ignorados (confinamento do worker, confinamento de artd e arquivos da imagem). iFEqjgSz mostrou simuladores sem o método e sem unidades e uma divergência na prova histórica de transferência de serviços. Comparação com 086013a8 confirmou uma única mudança da fixture de parada para o evento tipado. O piloto exige exatamente essa substituição e confere o digest original da região reconstruída. Os simuladores exercitam o método real com o tipo de saída da respectiva fixture. 3moboANN passou 30 casos e Xmg0DolH mais 45, incluindo controles de interrupção, código de saída e perda de posse. Sem bateria integral ou M00.
+
 ## Core 410 a 417
 
 | Nº | Responsabilidade, frequência e decisão |

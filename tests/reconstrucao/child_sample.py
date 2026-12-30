@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from .allocations import FRESH_COUNTER
+from .cancel import poll_impl
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -39,6 +40,7 @@ mod libc {
     pub type pid_t=i32;
 }
 struct Running(Child);
+""" + poll_impl() + r"""
 impl Running {
     fn reported_code(status: ExitStatus) -> i32 {
         status.code().unwrap_or_else(|| -status.signal().unwrap_or(1))

@@ -77,7 +77,7 @@ impl Supervisor {
                 other => other?,
             };
             if let Some(child) = &mut self.current
-                && child.0.try_wait()?.is_some()
+                && child.try_wait()?.is_some()
             {
                 self.retire()?;
             }
@@ -161,7 +161,7 @@ impl Supervisor {
             return Ok(());
         };
         self.event(&mut child, ArtdPhase::BeforeCleanup)?;
-        let outcome = if child.0.try_wait()?.is_none() {
+        let outcome = if child.try_wait()?.is_none() {
             child.0.kill()?;
             process::wait_for_exit(&mut child.0, Duration::from_secs(3), [], |_, _| {})?
                 .ok_or(io::ErrorKind::TimedOut)?;

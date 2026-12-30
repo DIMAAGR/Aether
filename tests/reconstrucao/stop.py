@@ -1,5 +1,6 @@
 """AET-248. Interleave exit and subscription without racing the host scheduler."""
 from pathlib import Path
+from .cancel import poll_impl
 import subprocess
 import tempfile
 import unittest
@@ -64,6 +65,7 @@ mod process {
 """ + signal.replace("io::Error::last_os_error()", "io::Error::from_raw_os_error(libc::ESRCH)") + action + """
 }
 struct Running(Child);
+""" + poll_impl() + r"""
 impl Running {
 """ + stop.replace("pub(super)", "pub(crate)") + """
 }

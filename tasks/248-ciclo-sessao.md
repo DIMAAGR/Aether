@@ -1,5 +1,9 @@
 # AET-248 · Supervisão, eventos e IPC de sessão
 
+[Estado de filhos](../docs/research/reconstrucao/core_onda2.md#core-418-a-426). Repetição limitada a Interrupted, preservados status e erros de posse.
+
+Plano 418–426. Ampliar a observação não bloqueante de Running em services/supervision para devolver o estado de saída e repetir apenas Interrupted. Migrar observações de processos, amostras, serviços, artd, servidor, instalador e caminho direto. Manter sinais, prazos, verificação de status e coleta nos consumidores atuais. Piloto com interrupção seguida de saída, filho vivo e ECHILD. Não usar sinal para inferir posse. Verificar pilotos de supervisão e testes nativos. Reverter junto com os sete consumidores.
+
 [Evento de parada](../docs/research/reconstrucao/core_onda2.md#core-410-a-417). Eliminada a reconversão do nome no pedido de parada.
 
 Plano 410–411. Transportar ChildEvent do reconhecimento do serviço até a amostra de parada. Provar nos cinco serviços e no papel desconhecido que o contrato de texto permanece estável. Manter coleta do filho mesmo se o registro falhar. Reversão local em Service e no piloto de diagnóstico.
