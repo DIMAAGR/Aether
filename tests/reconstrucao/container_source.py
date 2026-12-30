@@ -2,6 +2,7 @@
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parents[2] / "src/core/app/activity/visual/container"
+FACADE = BASE / "mod.rs"
 
 
 def container_source(*modules):

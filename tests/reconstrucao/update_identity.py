@@ -1,10 +1,8 @@
 """Run the installation decision on invented receipts, with no APK, OS lock or disk I/O."""
 import unittest
 
-from .container_source import BASE, container_source
+from .container_source import FACADE, container_source
 from .selecao import pilot
-
-SOURCE = BASE / "mod.rs"
 
 
 def fragment(text, start, end):
@@ -13,7 +11,7 @@ def fragment(text, start, end):
 
 
 def decision():
-    source = container_source("publication") + "\n" + SOURCE.read_text()
+    source = container_source("publication") + "\n" + FACADE.read_text()
     # Retain both route choices and all admission/locking decisions under review.
     # Constructors stand in for parsing and the unrelated launcher side effects.
     approval = container_source("approval")

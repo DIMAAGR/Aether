@@ -2,15 +2,14 @@
 from hashlib import sha256
 import unittest
 
-from .selecao import ROOT, pilot
+from .container_source import BASE, FACADE
+from .selecao import pilot
 from .update_identity import decision
-
-BASE = ROOT / "src/core/app/activity/visual/container"
-
 
 class ContainerOwners(unittest.TestCase):
     def test_owners(self):
-        parent = BASE.with_suffix(".rs").read_text()
+        self.assertFalse(BASE.with_suffix(".rs").exists())
+        parent = FACADE.read_text()
         tail = parent[parent.index("#[cfg(test)]\nmod tests {"):]
         control = parent[parent.index("#[cfg(test)]\nfn publish("):parent.index("fn installed_signers(")]
         self.assertEqual(sha256(tail.encode()).hexdigest(),
@@ -42,14 +41,14 @@ fn main(){
 
     def test_readers(self):
         self.owns("inventory", "list_containers installed_now container_states verify_admitted read_admitted")
-        self.owns("location", "root locate share hold_current remember from_path")
+        self.owns("location", "root locate share hold_current remember from_path install_source launcher_name")
         self.owns("removal", "remove uninstall storage_of forget_storage")
 
     def owns(self, module, names):
         path = BASE / (module + ".rs")
         self.assertTrue(path.is_file(), module)
         text = path.read_text()
-        parent = BASE.with_suffix(".rs").read_text()
+        parent = FACADE.read_text()
         for name in names.split():
             self.assertEqual(text.count(f"fn {name}(") + text.count(f"fn {name}<"), 1, name)
             self.assertFalse(f"fn {name}(" in parent or f"fn {name}<" in parent, name)

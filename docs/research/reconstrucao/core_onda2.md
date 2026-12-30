@@ -1,5 +1,9 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Leitores da fachada
+
+Correção sobre bc4b0b52. Além dos três leitores localizados por caminho literal, container_owners calculava o caminho anterior duas vezes. Três erros em K8sKuSj0. Passaram em Am4ox7Rq, inclusive as três verificações por hash, sem modificar seus valores. O teste agora também rejeita a fachada antiga e exige os dois leitores de metadados em location. container_source.FACADE centraliza o caminho nas fixtures de leitura. EGU540Zg cobre os dez casos anteriores, os três de container_owners e dois de approval_cost. Não somar a repetição a métodos revisados ou migrações de produção. O grafo em bc4b0b52 confirmou prepare, installed, command e session_choices.
+
 ## Fachada e leituras do container
 
 30/12 · Fase 3 sobre 21df28b8. Conferência do [mapa](indices/core.tsv) contra a árvore após a mudança. Os números nas seções antigas são fotografias de cada revisão. A base 977a6640 tinha 76 arquivos, o plano prevê 134 destinos distintos e a árvore tem 155 arquivos. Os 134 existem. Dos 20 caminhos de origem desdobrados, sete permanecem e 13 saíram, como previsto. Há 21 caminhos adicionais. As seis divisões atuais têm 128 arquivos em app, dois em constants, seis em contracts, quatro em domain, três em foundation e 11 em services, mais a fachada raiz. Continuam abertas as decisões de propriedade descritas abaixo.

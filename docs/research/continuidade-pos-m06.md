@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12 · [Correção dos leitores](reconstrucao/core_onda2.md#leitores-da-fachada) sobre bc4b0b52. Core 243 e 244 em revisão junto da admissão. Preservar a assinatura na falha de prévia.
+
 30/12 · [Core 431 a 439](reconstrucao/core_onda2.md#fachada-e-leituras-do-container) sobre 21df28b8. Fase 3 em curso. Atualizar o grafo e conferir a fachada. Próximo recorte em publication e approval, com foco nas leituras sob lease e na posse da identidade. Não paralelizar mutações da mesma instalação.
 
 30/12 · [Reserva e processo de lançamento](reconstrucao/core_onda2.md#reserva-e-processo-de-lançamento) sobre 466d3e89. Fase 3. R248-LPR1 verde. Prosseguir nos consumidores da fachada visual/container e manter a fila de publicação.

@@ -1,5 +1,7 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+30/12 · Corrigidas duas leituras em container_owners. Mantidos os três hashes e verificados os dois novos donos em location. [Evidência](../docs/research/reconstrucao/core_onda2.md#leitores-da-fachada).
+
 30/12 · [R247-CM1 e CM2](../docs/research/reconstrucao/core_onda2.md#fachada-e-leituras-do-container). Fachada visual/container/mod.rs e leituras em location. Preservadas as quatro chamadas, a confirmação por digest e a distinção entre dica de nome e autoridade. Nome emprestado do inventário durante a instalação. Dez testes focais.
 
 30/12 · [R247-IPT8–11 e APX4](../docs/research/reconstrucao/tdd_installd_paths.md#migração-entre-ce-e-de). Origem, destino, pais e marcas conferidos após autorização. Continua aberta a exclusão entre processos e a recuperação após remoção.

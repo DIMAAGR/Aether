@@ -3,7 +3,7 @@
 import unittest
 
 from .allocations import FRESH_COUNTER
-from .container_source import BASE
+from .container_source import BASE, FACADE
 from .selecao import pilot
 
 
@@ -70,7 +70,7 @@ fn main() {
 ''')
 
     def test_borrow_package(self):
-        source = (BASE / "mod.rs").read_text()
+        source = FACADE.read_text()
         start = source.index("    let name =", source.index("fn install_received("))
         selection = source[start:source.index(";", start) + 1]
         pilot(FRESH_COUNTER + r'''

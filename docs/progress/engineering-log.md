@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+2026-12-30 · [AET-247 / fixture paths](../research/reconstrucao/core_onda2.md#leitores-da-fachada). Three tests failed after a fixture computed the former path. All 15 focused checks passed after switching to a shared fixture path. All three original hash assertions remain in force.
+
 2026-12-30 · [AET-247 / Core 431–439](../research/reconstrucao/core_onda2.md#fachada-e-leituras-do-container). Ten focused tests passed after moving descriptor metadata readers and switching the installation package name to a borrow. Both locked offline checks passed with 24 warnings for keystore with telemetry and 14 for keystore alone. The two touched Rust files still fail formatting with the same removed and added lines as the previous revision. No Android or host installation was performed.
 
 2026-12-30 · [AET-241 / R248-LPR1](../research/reconstrucao/core_onda2.md#reserva-e-processo-de-lançamento). Process selection with a stub provider counted 0/1/2/2 fresh allocations before and 0/0/0/0 after for absent, equal, changed and denied names fitting the buffer. Two focused tests and rustfmt passed. Locked offline checks with keystore plus telemetry and keystore alone passed with 24 and 14 warnings respectively. No end-to-end timing.

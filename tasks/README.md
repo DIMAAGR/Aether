@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+30/12 · [AET-247](247-admissao-identidade.md). Corrigida também a montagem indireta do caminho da fachada. Quinze testes focais verdes.
+
 30/12 · [AET-247](247-admissao-identidade.md) e [AET-241](241-reconstrucao-core.md). Duas leituras transferidas para location. Conferidos 134 destinos físicos. Revisão dos contratos e consumidores segue aberta.
 
 30/12 · [AET-241](241-reconstrucao-core.md) e [AET-248](248-ciclo-sessao.md). Processo de lançamento e troca de providers verificados no piloto local. Segunda onda aberta.
