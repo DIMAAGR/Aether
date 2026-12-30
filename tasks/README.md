@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241 · [Partição da Store](../docs/research/reconstrucao/core_onda2.md#partição-da-store). Fila do Core até 219. A mesma regra de partição atende chaves, fontes e perfil.
+
 AET-241 · [Startup e identidade decimal](../docs/research/reconstrucao/core_onda2.md#startup-e-identidade-decimal). Fila original do Core até 214. Dois consumidores migrados, validação focal.
 
 AET-241 · [Sessão e auxiliares locais](../docs/research/reconstrucao/core_onda2.md#adaptador-e-auxiliares-da-sessão). Fila até 195, com controles de ausência, reposição e troca de imagem.

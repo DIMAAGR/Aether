@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- [AET-241 · Store paths](../research/reconstrucao/core_onda2.md#partição-da-store) · 16 pilots and 16 native tests passed, eight ignored. The path test covers three shard prefixes and distinguishes host paths from Store keys.
+
 - [AET-241 · Startup receipts](../research/reconstrucao/core_onda2.md#startup-e-identidade-decimal) · 15 pilots and 7 native tests passed. Fresh allocations fell from two to zero for one valid receipt. No end-to-end timing claim.
 
 - [AET-241 · Session helpers](../research/reconstrucao/core_onda2.md#adaptador-e-auxiliares-da-sessão) · 13 native tests passed, one ignored and 11 pilots passed. Private fixtures covered removal, repair and replacement in both build layouts.

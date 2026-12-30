@@ -1,5 +1,19 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Partição da Store
+
+Fila original sobre 76445940. GitNexus liga share a map, config_path à validação do manifesto e found a scan. A fonte confirma a criação tardia em readiness, o uso de map no lançamento direto e a sondagem do JAR em libraries e compatibility.
+
+- 215 map. No lançamento direto obtém o caminho do pin da fonte com package_cache::stored_blob. Mantém tamanho, digest e diagnóstico no consumidor.
+- 216 share. Abre sem seguir o último link e sem esperar um escritor, verifica tipo e lê até tamanho mais um. Confere os mesmos bytes que copia para memória compartilhada, completa a palavra final e libera os recursos graváveis antes da entrega. Uma segunda leitura criaria risco de divergência entre conferência e cópia.
+- 217 config_path. Percorre segmentos de caminho e de alias por linha. Rejeita formas ambíguas e árvores de configuração não inventariadas. Essa política de produto difere da escolha de uma partição por digest.
+- 218 Marker.new. O scanner inicializa sob demanda 256 deslocamentos por marcador. Guarda a ocorrência mais à direita antes do último byte e reutiliza a tabela entre linhas.
+- 219 found. Marcador vazio não casa. Até três bytes usa janelas, acima disso salta segundo o byte final. A busca é local e mantém a ordem de leitura dos registros.
+
+Revisão até 219/454. Arquitetura — package_cache::blob_parts define a partição. Migração — blob mantém a chave com barra inicial, map e has_stored_blob compartilham o caminho local. Duplicação — três cortes do digest se tornaram um. Custo — extensão do mesmo PathBuf no lugar de dois joins intermediários, sem medição de tempo ou RAM. QGK — nenhuma mudança. Instrumentação — guarda R248-WCM4 ampliada para constantes maiúsculas e três prefixos reais de dois caracteres em raiz sintética com espaços. Sem evento no runtime.
+
+Validação — 2d204Ir7 detectou os três donos. lmt93nZz passou 16 pilotos. S8vHFv5x passou 16 testes nativos e ignorou oito, sem contabilizá-los. Formatação 3z546KqG, migração eFPPqjKK e consumidores HVAmhDgn passaram. TpTgjApr preserva as 16 diferenças históricas. Próximo 220, visual/administration::measure.
+
 ## Startup e identidade decimal
 
 Fila original 196–214 sobre df2bef16. O grafo mostra check e publish_checked em check_build, e measure em Record.finish. A fonte completa arestas ausentes do grafo entre CLI, janelas, supervisores e observador.

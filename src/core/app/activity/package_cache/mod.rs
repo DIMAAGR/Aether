@@ -60,9 +60,22 @@ pub(super) fn store() -> io::Result<File> {
     directory(&crate::platforms::runtime::root().join(profile_paths::SHA256_STORE))
 }
 
+// Callers supply a pinned or already validated SHA-256 hex digest.
+fn blob_parts(digest: &str) -> [&str; 2] {
+    [&digest[..2], digest]
+}
+
+/// Host lookup for a pinned object. Existence does not verify its contents.
+pub(super) fn stored_blob(digest: &str) -> std::path::PathBuf {
+    let mut path = crate::platforms::runtime::root().join(profile_paths::SHA256_STORE);
+    path.extend(blob_parts(digest));
+    path
+}
+
 /// Where an object is in the Store, as a path from its root.
 pub(super) fn blob(digest: &str) -> String {
-    format!("/{}/{digest}", &digest[..2])
+    let [shard, name] = blob_parts(digest);
+    format!("/{shard}/{name}")
 }
 
 // Retain the same directory and code through the handoff to installd.

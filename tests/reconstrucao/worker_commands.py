@@ -62,4 +62,29 @@ fn main(){
         profile = (ROOT / "src/core/constants/profile.rs").read_text()
         self.assertIn('const SHA256_STORE: &str = "target/store/sha256";', profile)
         self.assertEqual(owners(r'directory\([^;]*(?:"target/store/sha256"|profile_paths::SHA256_STORE)'), [("package_cache/mod.rs", 1)])
-        self.assertEqual(owners(r"&(?:digest|pin|hash)\[\.\.2\]\)"), [("package_cache/mod.rs", 1), ("system_profile/mod.rs", 1)])
+        self.assertEqual(owners(r"(?i)&(?:digest|pin|hash)\[\.\.2\]"), [("package_cache/mod.rs", 1)])
+        self.assertEqual(owners(r"package_cache::stored_blob\("),
+                         [("system_fonts.rs", 1), ("system_profile/mod.rs", 1)])
+        source = (ACTIVITY / "package_cache/mod.rs").read_text()
+        body = "\n".join(function(source, name) for name in ("blob_parts", "blob", "stored_blob"))
+        pilot(r"""
+mod platforms {
+    pub mod runtime {
+        pub fn root() -> std::path::PathBuf { "/private/root with spaces".into() }
+    }
+}
+mod profile_paths { pub const SHA256_STORE: &str = "target/store/sha256"; }
+mod cache {
+    use crate::profile_paths;
+""" + body + r"""
+}
+fn main() {
+    for prefix in ["00", "9d", "ff"] {
+        let digest = format!("{prefix}{}", "a".repeat(62));
+        let key = format!("/{prefix}/{digest}");
+        assert_eq!(cache::blob(&digest), key);
+        assert_eq!(cache::stored_blob(&digest),
+            std::path::PathBuf::from(format!("/private/root with spaces/target/store/sha256{key}")));
+    }
+}
+""")

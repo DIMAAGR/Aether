@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241 · [Core 215–219](reconstrucao/core_onda2.md#partição-da-store). Próximo 220, visual/administration::measure. Oito casos nativos ignorados fora da contagem. Sem fechamento de lote.
+
 AET-241 · [Core 196–214](reconstrucao/core_onda2.md#startup-e-identidade-decimal). Próximo 215, system_fonts::map. Reutilizar os controles de identidade de packages.list e startup. A build 232 permanece inalterada.
 
 AET-241 · [Core 183–195](reconstrucao/core_onda2.md#adaptador-e-auxiliares-da-sessão). Próximo 196, startup/memory.rs::new. A release 232 conserva os dois auxiliares restaurados. O diagnóstico novo requer outra build.

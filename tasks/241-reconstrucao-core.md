@@ -1,5 +1,9 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Resultado 215–219](../docs/research/reconstrucao/core_onda2.md#partição-da-store). R248-WCM4 ampliado e consumidores migrados. Permanecem separados presença, integridade e concessão de acesso.
+
+**Onda 2 · Core 215–219 · plano.** Confrontar o mapa de fontes e a sondagem do perfil com a chave da Store. Testar a mesma partição de dois caracteres, raiz local e barra inicial da chave. Preservar validação de conteúdo, metadados, permissões, manifestação de bibliotecas e busca de marcadores. Reversão conjunta nos três caminhos.
+
 [Resultado 196–214](../docs/research/reconstrucao/core_onda2.md#startup-e-identidade-decimal). Dois consumidores de matches_decimal. R241-CI2B confirma zero alocações no recibo válido. Governança anterior df2bef16 com dois requisitos comprovados e 32 sem prova. Campanha aberta.
 
 **Onda 2 · Core 196–214 · plano.** Verificar observador, marcos e recibo de startup. Testar PID e quadro canônicos, grafias alternativas e alocações no caminho válido. Compartilhar a comparação de inteiros com packages.list em foundation/identity mantendo cada protocolo no consumidor. Preservar identidade do processo, limite de quadro, ordem, retirada e amostragem isolada. Reversão conjunta dos dois consumidores e auxiliar.

@@ -78,11 +78,7 @@ const LEGACY_HTTP: (&str, &str) = (
 );
 
 fn has_stored_blob(digest: &str) -> bool {
-    crate::platforms::runtime::root()
-        .join(profile_paths::SHA256_STORE)
-        .join(&digest[..2])
-        .join(digest)
-        .is_file()
+    package_cache::stored_blob(digest).is_file()
 }
 
 // Only the immutable product inventory is shared. The current session
