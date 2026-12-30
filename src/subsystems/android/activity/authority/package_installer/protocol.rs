@@ -1,3 +1,4 @@
+use crate::core::constants::android::parcel::INTENT_CLASS;
 use super::*;
 
 /// Builds an Android `Bundle` carrying `PackageInstaller` status extras for
@@ -48,7 +49,7 @@ pub(in super::super) fn status_fill_intent(
 /// The same for a session that needs the user, whom `question` leads to.
 pub(super) fn question_fill_intent(session_id: i32, question: &Intent) -> Option<Intent> {
     let mut object = Writer::default();
-    object.string("android.content.Intent");
+    object.string(INTENT_CLASS);
     question.write(&mut object);
     let mut body = Writer::default();
     body.i32(3);

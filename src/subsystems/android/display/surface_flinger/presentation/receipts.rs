@@ -1,4 +1,5 @@
 //! Separate GPU reads from presentation and drain the old owner by serial.
+use crate::core::constants::android::interfaces::COMPOSER_LISTENER;
 use super::*;
 
 pub(super) fn read(message: i64) -> Option<u32> {
@@ -226,7 +227,7 @@ pub(in super::super) fn release(frame: &Frame) -> Parcel {
 
 pub(in super::super) fn release_id(buffer: u64, number: i64) -> Parcel {
     let mut w = Writer::default();
-    w.interface("android.gui.ITransactionComposerListener");
+    w.interface(COMPOSER_LISTENER);
     w.i32(1).i64(buffer as i64).i64(number);
     w.i32(4).i32(0).i32(0);
     w.i32(super::super::super::vsync::max_acquired_buffers(Refresh::DEFAULT));

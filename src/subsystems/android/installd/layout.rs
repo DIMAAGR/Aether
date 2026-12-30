@@ -13,7 +13,7 @@ const PROFILE_USER: &str = "u:object_r:user_profile_root_file:s0:c512,c768";
 use crate::core::constants::android::storage::PROFILE_DATA;
 const SANDBOX: &str = "u:object_r:sdk_sandbox_system_data_file:s0:c512,c768";
 
-const SYSTEM: u32 = 1000;
+use crate::core::constants::android::identity::SYSTEM_UID as SYSTEM;
 const MISC: u32 = 9998;
 
 type Row = (&'static str, u32, u32, u32, &'static str);

@@ -21,9 +21,9 @@ use crate::subsystems::android::{
 
 use std::{fs::File, io, sync::Arc};
 
-pub(crate) const DESCRIPTOR: &str = "android.app.IApplicationThread";
+pub(crate) use crate::core::constants::android::interfaces::APPLICATION_THREAD as DESCRIPTOR;
 pub(crate) const BIND_APPLICATION: u32 = 5;
-const VAL_IBINDER: i32 = 15;
+use crate::core::constants::android::parcel::VAL_IBINDER;
 
 // The fixed r1 allowlist in ArrayMap wire order, sorted stably by Java
 // hash from ActivityManagerService.getCommonServicesLocked insertion order.

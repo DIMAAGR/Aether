@@ -1,5 +1,6 @@
 //! r1 StorageStatsService: the room of the storage, which every app may ask
 //! about, and what an app occupies, which r1 tells to that app alone.
+use crate::core::constants::android::identity::PER_USER_RANGE;
 use super::*;
 use crate::platforms::private_files;
 
@@ -15,8 +16,7 @@ const QUERY_STATS_FOR_UID: u32 = 8;
 const QUERY_STATS_FOR_USER: u32 = 9;
 const QUERY_EXTERNAL_STATS_FOR_USER: u32 = 10;
 
-const EX_PARCELABLE: i32 = -9;
-const PER_USER_RANGE: i32 = 100_000;
+use crate::core::constants::android::parcel::EX_PARCELABLE;
 
 /// What `installd` measures of a package, in bytes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -88,7 +88,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 return self.occupied_by(package.unwrap_or_default(), reply);
             }
             QUERY_STATS_FOR_UID => {
-                check_user(number.div_euclid(PER_USER_RANGE))?;
+                check_user(number.div_euclid(PER_USER_RANGE as i32))?;
                 let own = self.start.uid as i32 == number;
                 let package = if own {
                     Some(self.start.bind.package_name.clone())

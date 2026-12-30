@@ -1,4 +1,5 @@
 //! Presentation timestamps, callbacks and the corresponding wire offers.
+use crate::core::constants::android::interfaces::COMPOSER_LISTENER;
 use super::*;
 
 pub(super) fn now() -> io::Result<i64> {
@@ -43,7 +44,7 @@ pub(in super::super) fn stats(
     ids.peek()?;
     let mut w = Writer::default();
     let mut offsets = Vec::new();
-    w.interface("android.gui.ITransactionComposerListener");
+    w.interface(COMPOSER_LISTENER);
     w.i32(1).i32(1).i32(1);
     w.counted(ids, |w, &(id, kind)| {
         w.i32(1).i64(id).i32(kind);

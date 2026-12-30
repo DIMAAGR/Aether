@@ -1,4 +1,6 @@
 //! Private Android 15 Keystore2 endpoint for the LockSettings protector.
+use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
+use crate::core::constants::android::binder::{INTERFACE, PING};
 mod import;
 mod operation;
 mod store;
@@ -59,14 +61,17 @@ impl Store {
             return Err(INVALID_ARGUMENT);
         }
         match call.code {
-            0x5f50_4e47 => return Ok(Parcel::new(Vec::new(), objects)),
-            0x5f4e_5446 => {
+            PING => return Ok(Parcel::new(Vec::new(), objects)),
+            INTERFACE => {
                 out.string(token);
                 return Ok(Parcel::new(out.bytes, objects));
             }
             _ => {}
         }
-        if call.pid == 0 || call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
+        if call.pid == 0
+            || call.uid != SYSTEM_UID
+            || call.security_context != SYSTEM_SERVER_CONTEXT
+        {
             return Err(PERMISSION_DENIED);
         }
         self.require_owner()?;

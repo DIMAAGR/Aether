@@ -1,4 +1,5 @@
 //! Decide which decoded operations may reach a host action or Android callback.
+use crate::core::constants::android::parcel::INTENT_CLASS;
 use super::{HostRequest, Intent, Reader, bundle};
 
 /// Types that a program of the Mac only shows. An SVG can carry a script.
@@ -151,7 +152,7 @@ impl Intent {
                     return None;
                 };
                 let mut nested = Reader::new(bytes);
-                if nested.string().ok()? != "android.content.Intent" {
+                if nested.string().ok()? != INTENT_CLASS {
                     return None;
                 }
                 let target = Self::read_activity(&mut nested).ok()?;

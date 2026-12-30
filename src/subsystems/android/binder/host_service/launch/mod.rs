@@ -1,5 +1,6 @@
 //! Shell client that opens an app through the exact Android 15 profile.
 //! No package installation, user selection, component parsing or file access.
+use crate::core::constants::android::identity::SHELL_PACKAGE;
 use super::*;
 use crate::android::binder::FixturePrincipal;
 use std::io::Write as _;
@@ -9,7 +10,7 @@ mod fault;
 mod info;
 use crate::core::constants::android::interfaces::ACTIVITY_MANAGER as AM;
 use crate::core::constants::android::interfaces::PACKAGE_MANAGER as PM;
-const DESCRIPTOR: u32 = 0x5f4e5446;
+use crate::core::constants::android::binder::INTERFACE as DESCRIPTOR;
 const DENIED: ErrorKind = ErrorKind::PermissionDenied;
 const BAD: ErrorKind = ErrorKind::InvalidData;
 
@@ -91,7 +92,7 @@ fn start_request(pkg: &str, class: &str) -> Writer {
     let mut w = request(332 + name_bytes(pkg) + name_bytes(class));
     w.interface(AM);
     w.null_binder();
-    w.string("com.android.shell").i32(-1).i32(1); // feature null, Intent present
+    w.string(SHELL_PACKAGE).i32(-1).i32(1); // feature null, Intent present
     string8(&mut w, "android.intent.action.MAIN");
     w.i32(0)
         .i32(-1)

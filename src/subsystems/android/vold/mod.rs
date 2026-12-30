@@ -43,7 +43,7 @@ const NEEDS_CHECKPOINT: u32 = 53;
 const COMMIT_CHANGES: u32 = 57;
 const SUPPORTS_CHECKPOINT: u32 = 62;
 const SUPPORTS_BLOCK_CHECKPOINT: u32 = 63;
-const ILLEGAL_STATE: i32 = -5;
+use crate::core::constants::android::parcel::EX_ILLEGAL_STATE as ILLEGAL_STATE;
 
 /// Inventory from the trusted supervisor, after the storage owner has
 /// prepared or reopened the private directory. There are no mount or key

@@ -3,6 +3,8 @@
 //! Based on system/netd/server/{NetdNativeService,EventReporter}.cpp.
 //! Copyright (C) The Android Open Source Project, Apache License 2.0.
 
+use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
+use crate::core::constants::android::binder::{INTERFACE, PING};
 use crate::core::constants::android::parcel::{
     EX_BAD_PARCELABLE, EX_ILLEGAL_STATE, EX_SECURITY, EX_SERVICE_SPECIFIC, EX_UNSUPPORTED_OPERATION,
 };
@@ -79,7 +81,7 @@ pub fn visible(channel: UnixStream, principal: FixturePrincipal) -> io::Result<b
     let generation = domain.network_control(control::Request::Open);
     let client = HostClient::new(domain);
     resolver::observe(&client)?;
-    let Some(reply) = client.call_by_name(NAME, DESCRIPTOR, 0x5f4e_5446)? else {
+    let Some(reply) = client.call_by_name(NAME, DESCRIPTOR, INTERFACE)? else {
         let expected = match principal {
             FixturePrincipal::Shell => io::ErrorKind::PermissionDenied,
             FixturePrincipal::SystemServer => io::ErrorKind::NotConnected,
@@ -113,7 +115,7 @@ struct Reporter<'a> {
 // The only admitted NETWORK_STACK caller here is the original SystemServer.
 // Never infer the permission from the numeric UID of another host service.
 fn authorize(call: &Call<'_>) -> Result<(), i32> {
-    if call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
+    if call.uid != SYSTEM_UID || call.security_context != SYSTEM_SERVER_CONTEXT {
         return Err(EX_SECURITY);
     }
     Ok(())
@@ -228,8 +230,8 @@ impl Service for Reporter<'_> {
         }
         let mut reply = Writer::default();
         match call.code {
-            0x5f50_4e47 => {}
-            0x5f4e_5446 => {
+            PING => {}
+            INTERFACE => {
                 reply.string(DESCRIPTOR);
             }
             TETHER_GET_STATS => match tether_stats(call) {

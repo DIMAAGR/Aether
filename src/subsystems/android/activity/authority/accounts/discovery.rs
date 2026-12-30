@@ -1,3 +1,4 @@
+use crate::core::constants::android::parcel::ACCOUNT_CLASS;
 use super::*;
 
 /// A Bundle with `KEY_ACCOUNTS`.
@@ -6,7 +7,7 @@ fn account_list(account_type: &str, names: &[(String, i32)]) -> PrivateExtras {
     let mut list = Writer::default();
     list.i32(names.len() as i32);
     for (name, _) in names {
-        list.string("android.accounts.Account");
+        list.string(ACCOUNT_CLASS);
         list.string(name).string(account_type).i32(-1);
     }
     let mut w = Writer::default();
@@ -239,7 +240,7 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// Tell the app that accounts changed, whoever changed them.
     pub(super) fn tell_account_news(&mut self) {
-        const REGISTERED_ONLY: i32 = 0x4000_0000;
+        use crate::core::constants::android::intent::REGISTERED_ONLY;
         // Before the boot is over only registered ones, and background too.
         const LOGIN_FLAGS: i32 = 0x0500_0000;
         let package = &self.start.bind.package_name;

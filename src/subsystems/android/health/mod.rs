@@ -46,8 +46,8 @@ const HEALTH_INFO_CHANGED: u32 = 1;
 const VERSION: i32 = 3;
 const HASH: &str = "3bab6273a5491102b29c9d7a1f0efa749533f46d";
 
-const INTERFACE_VERSION: u32 = 0x00ff_ffff;
-const INTERFACE_HASH: u32 = 0x00ff_fffe;
+use crate::core::constants::android::binder::INTERFACE_VERSION;
+use crate::core::constants::android::binder::INTERFACE_HASH;
 
 const STATUS_UNKNOWN: i32 = 2;
 

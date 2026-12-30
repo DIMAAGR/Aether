@@ -1,4 +1,7 @@
 //! Project the managed session and assemble the ordered installation image.
+use crate::core::constants::android::identity::{
+    FUSED_LOCATION_PACKAGE, SETTINGS_PACKAGE, SHELL_PACKAGE,
+};
 use super::*;
 use std::os::unix::fs::PermissionsExt;
 
@@ -157,10 +160,10 @@ pub(in super::super) fn installation_image() -> io::Result<Vec<crate::android::p
     use crate::android::package::settings::ImageApk;
     const PACKAGES: [&str; 13] = [
         "android",
-        "com.android.providers.settings",
-        "com.android.location.fused",
+        SETTINGS_PACKAGE,
+        FUSED_LOCATION_PACKAGE,
         "com.android.packageinstaller",
-        "com.android.shell",
+        SHELL_PACKAGE,
         "android.ext.shared",
         "com.android.modulemetadata",
         "com.android.adservices.api",

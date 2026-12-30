@@ -1,6 +1,7 @@
 //! A new account from the list where the user chooses one. The authenticator
 //! is asked as by `addAccount`, its screen opens over the Activity that waits,
 //! and the account goes to it as if it had been in the list.
+use crate::core::constants::android::parcel::INTENT_CLASS;
 use super::{
     choice::{Hears, Key, Offer},
     *,
@@ -51,7 +52,7 @@ pub(super) fn screen_in(result: &PrivateExtras) -> Option<io::Result<Intent>> {
     let objects = result.objects_in(value);
     let mut body = Reader::with_objects(value, &objects);
     Some(body.string().and_then(|class| match class.as_str() {
-        "android.content.Intent" => Intent::read_activity(&mut body),
+        INTENT_CLASS => Intent::read_activity(&mut body),
         _ => Err(io::ErrorKind::InvalidData.into()),
     }))
 }

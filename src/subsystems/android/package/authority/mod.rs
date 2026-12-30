@@ -16,6 +16,9 @@
     )
 )]
 
+use crate::core::constants::android::identity::{
+    FUSED_LOCATION_PACKAGE, SETTINGS_PACKAGE, SHELL_PACKAGE,
+};
 use crate::core::constants::android::binder::{INTERFACE, PING, UNKNOWN_TRANSACTION};
 use crate::core::constants::android::parcel::{
     EX_BAD_PARCELABLE, EX_ILLEGAL_ARGUMENT, EX_NULL_POINTER, EX_SECURITY, EX_UNSUPPORTED_OPERATION,
@@ -145,14 +148,14 @@ pub(crate) const SYSTEM_PACKAGE_NAMES: &[&str] = &[
     "android.ext.shared",
     "com.android.adservices.api",
     "com.android.connectivity.resources",
-    "com.android.location.fused",
+    FUSED_LOCATION_PACKAGE,
     "com.android.modulemetadata",
     "com.android.packageinstaller",
     "com.android.permissioncontroller",
-    "com.android.providers.settings",
+    SETTINGS_PACKAGE,
     "com.android.safetycenter.resources",
     "com.android.sdksandbox",
-    "com.android.shell",
+    SHELL_PACKAGE,
 ];
 
 /// Real installer provenance reported by `getInstallerPackageName` and

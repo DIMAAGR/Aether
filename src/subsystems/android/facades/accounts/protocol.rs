@@ -1,5 +1,6 @@
 //! Validate fields and caller claims before changing the account map.
 
+use crate::core::constants::android::parcel::ACCOUNT_CLASS;
 use crate::core::constants::android::parcel::VAL_PARCELABLE;
 
 use super::*;
@@ -428,7 +429,7 @@ pub(in super::super) fn answer(
             reply.counted(found, |reply, rec| {
                 reply.i32(VAL_PARCELABLE).sized(|value| {
                     value
-                        .string("android.accounts.Account")
+                        .string(ACCOUNT_CLASS)
                         .string(&rec.name)
                         .string(&rec.account_type)
                         .i32(-1);

@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+30 Dec · [Shared Android constants](../../tasks/246-bases-core.md#constantes-compartilhadas--30122026). Both offline library checks passed with warnings. Each focused run had 157 passes, one failure and one ignored case. Concurrent permission writes failed with ENOENT in three paired trials on both e4b0de10 and the changed tree. Graphics credit failed once in the wider selection and passed all six paired trials. No full regression.
+
 30 Dec · [Settings volume origin](../research/reconstrucao/core_onda2.md#origem-do-volume-de-settings). Six focused cases passed. The unchanged record skipped both prefix scans. Offline library check passed with 24 warnings, targeted rustfmt passed.
 
 30 Dec · [Canonical identity text](../research/reconstrucao/core_onda2.md#forma-textual-da-identidade). Three copies reduced to one. Sixteen targeted tests passed twice. Two offline library checks passed with warnings. Low disk space prevented refreshing both indexes for this change.

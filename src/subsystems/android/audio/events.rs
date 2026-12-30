@@ -1,4 +1,6 @@
 //! Death notifications and node releases have different scopes of ownership.
+use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
+use crate::core::constants::android::binder::{INTERFACE, PING};
 use super::*;
 
 // Clients are ordered by node before uid and pid. AudioManager is held
@@ -18,7 +20,7 @@ pub(super) fn remove_clients_by_handle(clients: &mut Clients, cookie: u64) -> bo
 }
 
 pub(super) fn notice(call: &Call<'_>) -> Result<Notice, i32> {
-    if call.pid != 0 || call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
+    if call.pid != 0 || call.uid != SYSTEM_UID || call.security_context != SYSTEM_SERVER_CONTEXT {
         return Err(EX_SECURITY);
     }
     if !call.objects.is_empty() {
@@ -176,8 +178,8 @@ impl Service for Policy<'_> {
             reply.i32(parameters::without_hal(call, &mut self.screen_state));
         } else {
             match call.code {
-                0x5f50_4e47 => {}
-                0x5f4e_5446 => {
+                PING => {}
+                INTERFACE => {
                     reply.string(descriptor);
                 }
                 _ => match self.transact(call) {

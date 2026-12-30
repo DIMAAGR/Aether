@@ -19,7 +19,7 @@ pub(super) const FINISH: u32 = 24;
 /// Broadcasts that wait for their receivers at once. r1 has no such limit.
 const MAX_CONFIRMED: usize = 1000;
 /// `Intent.FLAG_RECEIVER_FOREGROUND` and `FLAG_RECEIVER_NO_ABORT`.
-const FOREGROUND: i32 = 0x1000_0000;
+use crate::core::constants::android::intent::RECEIVER_FOREGROUND as FOREGROUND;
 const NO_ABORT: i32 = 0x0800_0000;
 /// `BROADCAST_FG_TIMEOUT` and `BROADCAST_BG_TIMEOUT` of r1. Here they include
 /// the start of a process, and a late receiver is passed over, not killed.

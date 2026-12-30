@@ -8,6 +8,7 @@
 //! descriptor. A Service Manager lookup answered without a binder is counted
 //! as an absent contract. The totals are written when the authority ends,
 //! followed by `binder-count-end`; a log without that line is incomplete.
+use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
 use super::{FixturePrincipal, wire::Reader};
 use std::{
     collections::BTreeMap,
@@ -86,7 +87,7 @@ impl TransactionCount {
     ) -> Option<(String, bool)> {
         if !matches!(target, FixturePrincipal::ServiceManager)
             || !matches!(code, 1 | 2)
-            || interface != "android.os.IServiceManager"
+            || interface != SERVICE_MANAGER_DESCRIPTOR
         {
             return None;
         }

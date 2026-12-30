@@ -1,6 +1,8 @@
 //! Android 15 r1 system/core/storaged, IStoraged.onUserStarted only.
 //! The directory is the supervisor-pinned misc_ce/0/storaged of this
 //! environment. An existing history needs a real proto reader. Never discard it.
+use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
+use crate::core::constants::android::binder::{INTERFACE, PING};
 use super::binder::{
     Domain, FixturePrincipal, Parcel,
     host_service::{Call, HostService, NODE, Service, Stability},
@@ -23,8 +25,8 @@ struct History {
 fn started(call: &Call<'_>) -> Result<(), i32> {
     if call.node != NODE
         || call.pid == 0
-        || call.uid != 1000
-        || call.security_context != b"u:r:system_server:s0\0"
+        || call.uid != SYSTEM_UID
+        || call.security_context != SYSTEM_SERVER_CONTEXT
     {
         return Err(-1);
     }
@@ -68,8 +70,8 @@ impl Service for History {
     fn answer(&mut self, call: &Call<'_>) -> Parcel {
         let mut reply = Writer::default();
         match call.code {
-            0x5f50_4e47 => {}
-            0x5f4e_5446 => {
+            PING => {}
+            INTERFACE => {
                 reply.string(DESCRIPTOR);
             }
             _ => match self.load(call) {

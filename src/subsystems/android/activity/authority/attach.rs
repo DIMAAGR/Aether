@@ -1,3 +1,4 @@
+use crate::core::constants::android::identity::SHELL_PACKAGE;
 use super::*;
 
 impl<A: App> ActivityAuthority<'_, A> {
@@ -164,7 +165,7 @@ pub(crate) fn initial_launch(
         config: bind.config.clone(),
         override_config,
         device_id: 0,
-        referrer: shell_visible.then(|| "com.android.shell".to_owned()),
+        referrer: shell_visible.then(|| SHELL_PACKAGE.to_owned()),
         proc_state: PROCESS_STATE_CACHED_EMPTY,
         forward: true,
         launched_from_bubble: false,

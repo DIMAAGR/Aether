@@ -1,4 +1,5 @@
 //! Bounded Zygote command framing and review of the complete launch tuple.
+use crate::core::constants::android::identity::{FUSED_LOCATION_PACKAGE, SETTINGS_PACKAGE};
 use std::io::{self, BufRead, Read};
 
 pub(super) const MAX_BYTES: usize = 32768; // ZygoteCommandBuffer
@@ -206,8 +207,8 @@ pub(super) fn system_ui(args: &[String]) -> Option<[u64; 4]> {
     let mut fields = data.strip_prefix("--pkg-data-info-map=")?.split(',');
     for (slot, name) in request[1..].iter_mut().zip([
         "android",
-        "com.android.providers.settings",
-        "com.android.location.fused",
+        SETTINGS_PACKAGE,
+        FUSED_LOCATION_PACKAGE,
     ]) {
         if fields.next()? != name || fields.next()? != "null" {
             return None;

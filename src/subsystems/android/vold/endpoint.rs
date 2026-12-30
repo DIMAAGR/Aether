@@ -1,4 +1,6 @@
 //! A single Binder receiver serializes listener changes, resets and volume events.
+use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
+use crate::core::constants::android::binder::{INTERFACE, PING};
 use super::*;
 
 struct Vold<'a> {
@@ -53,7 +55,7 @@ pub(crate) fn matches_storage_request(code: u32, parcel: &Parcel) -> bool {
 }
 
 pub(super) fn request(call: &Call<'_>) -> Result<(i32, Option<u32>), i32> {
-    if call.pid == 0 || call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
+    if call.pid == 0 || call.uid != SYSTEM_UID || call.security_context != SYSTEM_SERVER_CONTEXT {
         return Err(SECURITY);
     }
     let mut input = Reader::with_objects(call.parcel, call.objects);
@@ -293,8 +295,8 @@ impl Service for Vold<'_> {
     fn answer(&mut self, call: &Call<'_>) -> Parcel {
         let mut reply = Writer::default();
         match call.code {
-            0x5f50_4e47 => {}
-            0x5f4e_5446 => {
+            PING => {}
+            INTERFACE => {
                 reply.string(DESCRIPTOR);
             }
             _ => {

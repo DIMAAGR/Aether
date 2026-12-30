@@ -1,3 +1,4 @@
+use crate::core::constants::android::parcel::INTENT_CLASS;
 use super::*;
 
 impl Sessions {
@@ -433,7 +434,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 let mut body = Reader::new(bytes);
                 let named = body
                     .string()
-                    .is_ok_and(|class| class == "android.content.Intent");
+                    .is_ok_and(|class| class == INTENT_CLASS);
                 named
                     && Intent::read_activity(&mut body).is_ok_and(|intent| {
                         intent.flags & GRANTS == 0

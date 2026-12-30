@@ -1,3 +1,4 @@
+use crate::core::constants::android::identity::SYSTEM_UID;
 use super::*;
 
 use crate::android::binder::refusal::{report_io, report_refusal, write_refusal};
@@ -582,7 +583,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         }
         if call.node == self.handoff.node() && matches!(call.code, WINDOW_DRAWN | WINDOW_PRESENTED)
         {
-            if call.uid == 1000
+            if call.uid == SYSTEM_UID
                 && call.pid == 0
                 && call.security_context == b"u:r:surfaceflinger:s0\0"
                 && call.objects.is_empty()

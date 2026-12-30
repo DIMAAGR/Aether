@@ -1,4 +1,7 @@
 //! Check producer authority and keep submitted buffers attached until completion.
+use crate::core::constants::android::identity::{
+    SYSTEM_APP_CONTEXT, SYSTEM_SERVER_CONTEXT, SYSTEM_UID,
+};
 use super::*;
 
 impl SurfaceFlinger<'_> {
@@ -586,8 +589,8 @@ impl SurfaceFlinger<'_> {
                 -1
             });
         }
-        if call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
-            if call.security_context == b"u:r:system_app:s0\0" {
+        if call.uid != SYSTEM_UID || call.security_context != SYSTEM_SERVER_CONTEXT {
+            if call.security_context == SYSTEM_APP_CONTEXT {
                 eprintln!(
                     "surfaceflinger: denied app transaction pid={} bytes={} objects={}",
                     call.pid,

@@ -1,4 +1,5 @@
 //! Route control and session calls, then release grants on withdrawal or death.
+use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
 use super::*;
 
 impl<'a, A: App> WindowManager<'a, A> {
@@ -27,8 +28,8 @@ impl<'a, A: App> WindowManager<'a, A> {
             let denied = || Refusal::Exception(EX_SECURITY, "invalid activity transfer".into());
             if call.node != self.root
                 || Some(call.pid) != self.publisher_pid
-                || call.uid != 1000
-                || call.security_context != b"u:r:system_server:s0\0"
+                || call.uid != SYSTEM_UID
+                || call.security_context != SYSTEM_SERVER_CONTEXT
             {
                 return Err(denied());
             }

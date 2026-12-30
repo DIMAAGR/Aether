@@ -1,4 +1,5 @@
 //! Decode bounded requests and encode display replies without granting resources.
+use crate::core::constants::android::interfaces::COMPOSER_LISTENER;
 use super::*;
 
 pub(super) fn display_query(node: u64, code: u32, pid: u32) -> bool {
@@ -23,7 +24,7 @@ pub(super) fn unlatched_stats(group: &scene_wire::Completion, commit: bool) -> P
     let period = super::super::vsync::Refresh::DEFAULT.period();
     let mut w = Writer::default();
     let mut offsets = Vec::new();
-    w.interface("android.gui.ITransactionComposerListener");
+    w.interface(COMPOSER_LISTENER);
     w.i32(1) // SafeInterface ListenerStats present
         .i32(1)
         .i32(1) // one TransactionStats

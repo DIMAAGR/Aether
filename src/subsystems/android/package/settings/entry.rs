@@ -1,6 +1,7 @@
 //! Settings.writePackageLPr for a new, unshared shell installation.
 //! The document owner appends signing data before closing the package.
 
+use crate::core::constants::android::identity::SHELL_PACKAGE;
 use super::{PackageState, validate_code_path};
 use crate::android::{
     binary_xml::intern,
@@ -140,7 +141,7 @@ pub(super) fn write_header(
     if info.flags & app_info::FLAG_SYSTEM != 0 {
         doc.emit(0xcf, b"isOrphaned", &[])?;
     } else {
-        doc.emit(0x2f, b"installInitiator", b"com.android.shell")?;
+        doc.emit(0x2f, b"installInitiator", SHELL_PACKAGE.as_bytes())?;
     }
     doc.emit(0xaf, b"loadingProgress", &1f32.to_be_bytes())?;
     doc.emit(0x9f, b"loadingCompletedTime", &0i64.to_be_bytes())?;

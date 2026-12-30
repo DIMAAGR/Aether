@@ -1,5 +1,6 @@
 //! Optional session observations. Registration is an offer, lookup
 //! is interest, and dispatch is use. None grants a handle or authorizes IPC.
+use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
 use super::{FixturePrincipal, Parcel, offers::Offer, parcel::Object, wire::Reader};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -132,7 +133,7 @@ impl FirstUse {
             return None;
         }
         let mut reader = Reader::new(&parcel.bytes);
-        reader.interface("android.os.IServiceManager").ok()?;
+        reader.interface(SERVICE_MANAGER_DESCRIPTOR).ok()?;
         let name = reader.string().ok()?;
         if !reader.is_empty() {
             return None;

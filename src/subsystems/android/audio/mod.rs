@@ -1,6 +1,7 @@
 //! Android 15 r1 IAudioPolicyService control plane, scoped to one Binder domain.
 //! No hardware, stream or capture authority. See frameworks/av/services/audiopolicy.
 
+use crate::core::constants::android::binder::INTERFACE;
 use crate::core::constants::android::parcel::{
     EX_BAD_PARCELABLE, EX_ILLEGAL_ARGUMENT, EX_ILLEGAL_STATE, EX_SECURITY, EX_UNSUPPORTED_OPERATION,
 };
@@ -226,7 +227,7 @@ fn serve_policy(
 pub fn observe(channel: UnixStream, role: FixturePrincipal) -> io::Result<()> {
     let client = HostClient::new(Domain::remote(channel, role)?);
     if let Some(info) =
-        client.call_by_name(parameters::NAME, parameters::DESCRIPTOR, 0x5f4e_5446)?
+        client.call_by_name(parameters::NAME, parameters::DESCRIPTOR, INTERFACE)?
     {
         let mut descriptor = Reader::new(&info);
         if descriptor.string()? != parameters::DESCRIPTOR || !descriptor.is_empty() {

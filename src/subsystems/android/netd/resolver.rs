@@ -1,6 +1,8 @@
 //! Android 15 r1 packages/modules/DnsResolver/{DnsResolverService.cpp,
 //! binder/android/net/IDnsResolver.aidl}. Apache-2.0.
 //! Binder availability has no bearing on reachability or DNS configuration.
+use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
+use crate::core::constants::android::binder::PING;
 use super::{
     Call, EX_BAD_PARCELABLE, EX_SECURITY, EX_UNSUPPORTED_OPERATION, HostClient, HostService,
     Parcel, Reader, Stability, Writer, io, refusal,
@@ -10,7 +12,7 @@ const NAME: &str = "dnsresolver";
 const DESCRIPTOR: &str = "android.net.IDnsResolver";
 const NODE: u64 = 2;
 const IS_ALIVE: u32 = 1;
-const INTERFACE_TRANSACTION: u32 = 0x5f4e_5446;
+use crate::core::constants::android::binder::INTERFACE as INTERFACE_TRANSACTION;
 
 // Created exclusively after ServiceManager accepts the node. Its lifetime
 // ends with the owning endpoint, independent of the INetd listener set.
@@ -34,7 +36,7 @@ impl Resolver {
 
     fn dispatch(&self, call: &Call<'_>, reply: &mut Writer) -> Result<(), i32> {
         match call.code {
-            0x5f50_4e47 => return Ok(()),
+            PING => return Ok(()),
             INTERFACE_TRANSACTION => {
                 reply.string(DESCRIPTOR);
                 return Ok(());
@@ -43,7 +45,7 @@ impl Resolver {
         }
         // DnsResolverService::checkAnyPermission admits AID_SYSTEM. In
         // this profile only the authenticated system_server may use it.
-        if call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
+        if call.uid != SYSTEM_UID || call.security_context != SYSTEM_SERVER_CONTEXT {
             return Err(EX_SECURITY);
         }
         let mut data = Reader::with_objects(call.parcel, call.objects);

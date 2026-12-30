@@ -1,6 +1,8 @@
 //! Android 15 IAllocator v2, single-buffer shared CPU producer profile.
 //! The supervisor grants one private Binder channel after a graphical producer is admitted.
 
+use crate::core::constants::android::identity::{SYSTEM_APP_CONTEXT, SYSTEM_UID};
+use crate::core::constants::android::binder::{INTERFACE, INTERFACE_HASH, INTERFACE_VERSION, PING};
 use crate::core::constants::android::parcel::{
     EX_BAD_PARCELABLE as BAD_PARCEL, EX_SECURITY as SECURITY,
     EX_UNSUPPORTED_OPERATION as UNSUPPORTED,
@@ -16,7 +18,7 @@ use crate::platforms::{memory::file, process::entropy};
 use std::{io, os::unix::net::UnixStream, sync::Arc};
 
 pub(super) fn authorized_producer(uid: u32, context: &[u8]) -> bool {
-    (uid == 1000 && context == b"u:r:system_app:s0\0")
+    (uid == SYSTEM_UID && context == SYSTEM_APP_CONTEXT)
         || (uid == 10009 && context == b"u:r:untrusted_app:s0:c9,c256,c512,c768\0")
         || (uid == 10010 && context == b"u:r:untrusted_app:s0:c10,c256,c512,c768\0")
 }
@@ -24,7 +26,7 @@ pub(super) fn authorized_producer(uid: u32, context: &[u8]) -> bool {
 pub(crate) const DESCRIPTOR: &str = "android.hardware.graphics.allocator.IAllocator";
 const NAME: &str = "android.hardware.graphics.allocator.IAllocator/default";
 const HASH: &str = "9499fec09c544e9de5be3c87125721600f8ade66";
-const SERVICE_SPECIFIC: i32 = -8;
+use crate::core::constants::android::parcel::EX_SERVICE_SPECIFIC as SERVICE_SPECIFIC;
 const NO_RESOURCES: i32 = 1;
 /// r1 has no such limit. Windows take up to 124 MiB, and an app that keeps
 /// its images in hardware bitmaps has one buffer for each. Pages are only
@@ -209,10 +211,10 @@ impl Allocator {
         if !call.objects.is_empty() {
             return Err((BAD_PARCEL, 0));
         }
-        if call.code == 0x5f50_4e47 && call.parcel.is_empty() {
+        if call.code == PING && call.parcel.is_empty() {
             return Ok(Parcel::new(Vec::new(), Vec::new()));
         }
-        if call.code == 0x5f4e_5446 && call.parcel.is_empty() {
+        if call.code == INTERFACE && call.parcel.is_empty() {
             reply.string(DESCRIPTOR);
             return Ok(Parcel::new(reply.bytes, Vec::new()));
         }
@@ -234,10 +236,10 @@ impl Allocator {
         }
         reply.i32(0);
         match call.code {
-            0x00ff_ffff => {
+            INTERFACE_VERSION => {
                 reply.i32(2);
             }
-            0x00ff_fffe => {
+            INTERFACE_HASH => {
                 reply.string(HASH);
             }
             4 => {

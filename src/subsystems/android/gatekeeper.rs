@@ -1,5 +1,7 @@
 //! Read-only Android 15 r1 GateKeeperProxy for a session without enrollment.
 
+use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
+use crate::core::constants::android::binder::{INTERFACE, PING};
 use crate::core::constants::android::parcel::{
     EX_SECURITY as SECURITY, EX_UNSUPPORTED_OPERATION as UNSUPPORTED,
 };
@@ -15,11 +17,11 @@ use std::{fs::File, io, os::unix::net::UnixStream};
 
 const NAME: &str = "android.service.gatekeeper.IGateKeeperService";
 const GET_SECURE_USER_ID: u32 = 4;
-const MALFORMED: i32 = -2;
-const STATE: i32 = -5;
+use crate::core::constants::android::parcel::EX_BAD_PARCELABLE as MALFORMED;
+use crate::core::constants::android::parcel::EX_ILLEGAL_STATE as STATE;
 
 fn query(call: &Call<'_>, directory: &File) -> Result<i64, i32> {
-    if call.pid == 0 || call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
+    if call.pid == 0 || call.uid != SYSTEM_UID || call.security_context != SYSTEM_SERVER_CONTEXT {
         return Err(SECURITY);
     }
     if call.code != GET_SECURE_USER_ID {
@@ -53,8 +55,8 @@ pub fn serve(channel: UnixStream, directory: File) -> io::Result<()> {
     service.run(&mut |call: &Call<'_>| {
         let mut out = Writer::default();
         match call.code {
-            0x5f50_4e47 => {}
-            0x5f4e_5446 => {
+            PING => {}
+            INTERFACE => {
                 out.string(NAME);
             }
             _ => match query(call, &directory) {
@@ -78,7 +80,7 @@ pub fn serve(channel: UnixStream, directory: File) -> io::Result<()> {
 #[doc(hidden)]
 pub fn visible(channel: UnixStream, principal: FixturePrincipal) -> io::Result<bool> {
     let client = HostClient::new(Domain::remote(channel, principal)?);
-    let Some(bytes) = client.call_by_name(NAME, NAME, 0x5f4e_5446)? else {
+    let Some(bytes) = client.call_by_name(NAME, NAME, INTERFACE)? else {
         return Ok(false);
     };
     let mut reply = Reader::new(&bytes);

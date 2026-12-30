@@ -1,6 +1,7 @@
 //! `ChooseTypeAndAccountActivity` and `ChooseAccountActivity` of Android 15
 //! r1: the user says which of the accounts an app gets. The window of the app
 //! asks, and the list comes from the stored accounts, never from the app.
+use crate::core::constants::android::parcel::ACCOUNT_CLASS;
 use super::{consent::line, *};
 use crate::android::activity::transaction::ActivityResult;
 
@@ -44,7 +45,7 @@ struct Accepts {
 
 fn account(value: &[u8]) -> io::Result<Key> {
     let mut value = Reader::new(value);
-    if value.string()? != "android.accounts.Account" {
+    if value.string()? != ACCOUNT_CLASS {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let name = value.string()?;

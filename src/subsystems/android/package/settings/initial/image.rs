@@ -1,5 +1,10 @@
 //! Read and allocate the reviewed system image for a fresh scan. The
 //! caller owns publication and decides when to supply split permissions.
+use crate::core::constants::android::identity::{SHELL_UID, SYSTEM_UID};
+use crate::core::constants::android::identity::{
+    FUSED_LOCATION_PACKAGE, SETTINGS_PACKAGE, SHELL_PACKAGE,
+    SHELL_SHARED_USER, SYSTEM_SHARED_USER,
+};
 use super::*;
 
 impl ImageApk {
@@ -124,15 +129,15 @@ pub(super) fn allocate<'a>(
         }
         let id = match (m.package.as_str(), m.shared_user_id.as_deref()) {
             (
-                "android" | "com.android.providers.settings" | "com.android.location.fused",
-                Some("android.uid.system"),
-            ) => 1000,
-            ("com.android.shell", Some("android.uid.shell")) => 2000,
+                "android" | SETTINGS_PACKAGE | FUSED_LOCATION_PACKAGE,
+                Some(SYSTEM_SHARED_USER),
+            ) => SYSTEM_UID,
+            (SHELL_PACKAGE, Some(SHELL_SHARED_USER)) => SHELL_UID,
             (
                 "android"
-                | "com.android.providers.settings"
-                | "com.android.location.fused"
-                | "com.android.shell",
+                | SETTINGS_PACKAGE
+                | FUSED_LOCATION_PACKAGE
+                | SHELL_PACKAGE,
                 _,
             ) => return Err(bad.into()),
             (name, None) if manifest::is_package_name(name) => ordinary.next().ok_or(bad)?,

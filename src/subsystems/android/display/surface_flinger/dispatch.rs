@@ -1,4 +1,7 @@
 //! Route Binder objects and events to the corresponding session resource.
+use crate::core::constants::android::identity::{
+    SYSTEM_APP_CONTEXT, SYSTEM_SERVER_CONTEXT, SYSTEM_UID,
+};
 use super::*;
 
 impl SurfaceFlinger<'_> {
@@ -92,8 +95,8 @@ impl SurfaceFlinger<'_> {
             self.next_connection = next;
             return Ok(reply);
         }
-        let home = call.uid == 1000 && call.security_context == b"u:r:system_app:s0\0";
-        let server = call.uid == 1000 && call.security_context == b"u:r:system_server:s0\0";
+        let home = call.uid == SYSTEM_UID && call.security_context == SYSTEM_APP_CONTEXT;
+        let server = call.uid == SYSTEM_UID && call.security_context == SYSTEM_SERVER_CONTEXT;
         let probe = call.uid == 10010
             && call.security_context == b"u:r:untrusted_app:s0:c10,c256,c512,c768\0"
             || call.uid == 10009

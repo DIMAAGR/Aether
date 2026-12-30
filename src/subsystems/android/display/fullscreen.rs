@@ -73,8 +73,8 @@ pub(crate) fn task_configuration(
     seq: i32,
     half_density: bool,
 ) -> io::Result<Configuration> {
-    const SIZE: i32 = 0x0f;
-    const LONG: i32 = 0x30;
+    use crate::core::constants::android::resources::SCREEN_SIZE_MASK as SIZE;
+    use crate::core::constants::android::resources::SCREEN_LONG_MASK as LONG;
     const NOT_LONG: i32 = 0x10;
     let [width, height] = size.map(|side| u32::try_from(side).unwrap_or(0));
     let density = u32::try_from(global.density_dpi).unwrap_or(0) / if half_density { 2 } else { 1 };

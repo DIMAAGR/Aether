@@ -2,6 +2,7 @@
 //! gives it to an app in a floating task: the new sizes reach the Activity, or
 //! it relaunches when it does not declare them in configChanges and they cross
 //! a size its resources tell apart. The process follows its last Activity.
+use crate::core::constants::android::identity::SYSTEM_UID;
 use super::*;
 use crate::android::activity::configuration::Configuration;
 use crate::android::display::process_configuration;
@@ -67,8 +68,8 @@ impl Buckets {
 
     /// `filterDiff`.
     fn filter(&self, mut diff: i32, old: &Configuration, new: &Configuration) -> i32 {
-        const SIZE: i32 = 0x0f;
-        const LONG: i32 = 0x30;
+        use crate::core::constants::android::resources::SCREEN_SIZE_MASK as SIZE;
+        use crate::core::constants::android::resources::SCREEN_LONG_MASK as LONG;
         const OTHER: i32 = 0xc0 | 0x300 | 0x1000_0000; // direction, round, compat
         let crosses = |limits: &[i32], a: i32, b: i32| {
             a != b && limits.iter().any(|limit| (a < *limit) != (b < *limit))
@@ -170,7 +171,7 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// The compositor shows the window with another size.
     pub(super) fn window_sized(&mut self, call: &Call<'_>) -> bool {
-        if call.uid != 1000
+        if call.uid != SYSTEM_UID
             || call.pid != 0
             || call.security_context != b"u:r:surfaceflinger:s0\0"
             || !call.objects.is_empty()

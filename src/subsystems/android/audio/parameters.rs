@@ -13,7 +13,7 @@ pub(super) const SET_BALANCE: u32 = 11;
 pub(super) const SET_MIC_MUTE: u32 = 18;
 pub(super) const GET_MIC_MUTE: u32 = 19;
 pub(super) const SET_PARAMETERS: u32 = 21;
-const PERMISSION_DENIED: i32 = -1;
+use crate::core::constants::android::binder::PERMISSION_DENIED;
 const BAD_VALUE: i32 = -22;
 const NO_INIT: i32 = -19;
 

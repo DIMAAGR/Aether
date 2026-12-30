@@ -40,7 +40,7 @@ pub(crate) mod requests;
 
 pub(crate) const PERMISSION_GRANTED: i32 = 0;
 pub(crate) const PERMISSION_DENIED: i32 = -1;
-const ROOT_UID: u32 = 0;
+use crate::core::constants::android::identity::ROOT_UID;
 /// `Build.VERSION_CODES.M`, where runtime permissions start.
 const M: i32 = 23;
 // PackageInfo.REQUESTED_PERMISSION_*

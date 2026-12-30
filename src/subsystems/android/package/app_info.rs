@@ -15,6 +15,7 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
+use crate::core::constants::android::identity::SYSTEM_SHARED_USER;
 use super::{
     Manifest,
     axml::{Attribute, Value},
@@ -124,7 +125,7 @@ const P: i32 = 28;
 const Q: i32 = 29;
 const R: i32 = 30;
 
-pub(crate) const APPLICATION_UIDS: std::ops::RangeInclusive<u32> = 10_000..=19_999;
+pub(crate) use crate::core::constants::android::identity::APPLICATION_UIDS;
 // ApplicationInfo.flags
 pub(super) const FLAG_SYSTEM: i32 = 1;
 const FLAG_PERSISTENT: i32 = 1 << 3;
@@ -475,7 +476,7 @@ fn parse_base(manifest: &Manifest) -> io::Result<Base<'_>> {
         // The pinned framework has unconditional persistence. Never infer
         // persistence for an ordinary package or a feature-dependent entry.
         if manifest.package != "android"
-            || manifest.shared_user_id.as_deref() != Some("android.uid.system")
+            || manifest.shared_user_id.as_deref() != Some(SYSTEM_SHARED_USER)
             || app
                 .value(attr("persistentWhenFeatureAvailable", 0x0101_0563))
                 .is_some()

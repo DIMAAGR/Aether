@@ -1,5 +1,7 @@
 //! One session-local wakeup for the package consumer. A queued registration
 //! is only a scheduling hint. The consumer must acquire both actual proxies.
+use crate::core::constants::android::binder::TYPE_BINDER;
+use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
 use super::{FixturePrincipal, Parcel, parcel::Endpoint, wire::Reader};
 use std::{io::Write, os::unix::net::UnixStream, sync::Mutex};
 
@@ -35,7 +37,7 @@ impl Offer {
             return None;
         }
         let mut reader = Reader::with_objects(&parcel.bytes, &parcel.offsets);
-        reader.interface("android.os.IServiceManager").ok()?;
+        reader.interface(SERVICE_MANAGER_DESCRIPTOR).ok()?;
         let name = reader.string().ok()?;
         if name.is_empty()
             || name.len() > 127
@@ -62,7 +64,7 @@ impl Offer {
             ));
         }
         if parcel.offsets.first().copied() != Some(position)
-            || reader.i32().ok()? as u32 != 0x7362_2a85
+            || reader.i32().ok()? as u32 != TYPE_BINDER
         {
             return None;
         }

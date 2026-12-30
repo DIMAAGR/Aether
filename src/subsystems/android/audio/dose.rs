@@ -1,5 +1,6 @@
 //! Android 15 r1 SoundDoseManager control, without HALs or active processors.
 //! An unlisted child Binder belongs to the audioserver and its callback owner.
+use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
 use super::{
     Call, EX_BAD_PARCELABLE, EX_ILLEGAL_STATE, EX_SECURITY, EX_UNSUPPORTED_OPERATION, Reader,
     Writer, note, parameters, system_server,
@@ -62,8 +63,8 @@ impl Dose {
         // The broker suppresses PID on TF_ONE_WAY but preserves UID, SID and
         // the capability for this exact node in the current Binder domain.
         if call.node != self.node()
-            || call.uid != 1000
-            || call.security_context != b"u:r:system_server:s0\0"
+            || call.uid != SYSTEM_UID
+            || call.security_context != SYSTEM_SERVER_CONTEXT
             || call.pid != if call.code == SET_ENABLED { 0 } else { pid }
         {
             return Err(EX_SECURITY);

@@ -46,7 +46,7 @@ pub(crate) const MAX_OFFSETS: usize = 64;
 const ASYNC_SPACE: usize = super::RECEIVER_BYTES / 2;
 const MAX_ASYNC: usize = 256;
 const MAX_ASYNC_FILES: usize = 8;
-pub(crate) const TYPE_FD: u32 = 0x66642a85;
+pub(crate) use crate::core::constants::android::binder::TYPE_FD;
 pub(super) const FLAT_BINDER_FLAG_ACCEPTS_FDS: u32 = 0x100;
 /// Of one process. Android sets no limit here: its framework collects the ones
 /// nobody uses after each 1000 it creates, so a process may hold more than that.

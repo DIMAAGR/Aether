@@ -1,4 +1,5 @@
 //! Publish the service and acquire session authority from the admitted process.
+use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
 use super::*;
 
 /// Called once by the authorized activity endpoint before attachment.
@@ -64,8 +65,8 @@ impl<'a, A: App> WindowManager<'a, A> {
         if call.pid == 0
             || call.pid != plan.publisher_pid
             || !plan.process.layout.matches(display)
-            || call.uid != 1000
-            || call.security_context != b"u:r:system_server:s0\0"
+            || call.uid != SYSTEM_UID
+            || call.security_context != SYSTEM_SERVER_CONTEXT
             || call.objects.len() != 1
         {
             return Err(io::ErrorKind::PermissionDenied.into());

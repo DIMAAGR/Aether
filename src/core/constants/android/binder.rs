@@ -4,4 +4,12 @@ pub(crate) const UNKNOWN_TRANSACTION: i32 = -74;
 pub(crate) const INVALID_OPERATION: i32 = -38;
 pub(crate) const TYPE_HANDLE: u32 = 0x7368_2a85;
 pub(crate) const TYPE_BINDER: u32 = 0x7362_2a85;
+pub(crate) const TYPE_FD: u32 = 0x6664_2a85;
 pub(crate) const OBJECT_SIZE: usize = 24;
+
+/// Transações reservadas pelo AIDL estável.
+pub(crate) const INTERFACE_VERSION: u32 = 0x00ff_ffff;
+pub(crate) const INTERFACE_HASH: u32 = 0x00ff_fffe;
+
+/// Status nativo retornado pelos serviços Binder.
+pub(crate) const PERMISSION_DENIED: i32 = -1;

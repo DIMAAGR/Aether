@@ -1,8 +1,9 @@
 //! Check Binder identity and complete parcel shape before changing session policy.
+use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
 use super::*;
 
 pub(super) fn system_server(call: &Call<'_>) -> bool {
-    call.pid != 0 && call.uid == 1000 && call.security_context == b"u:r:system_server:s0\0"
+    call.pid != 0 && call.uid == SYSTEM_UID && call.security_context == SYSTEM_SERVER_CONTEXT
 }
 
 /// An ordinary app. r1 lets it register for notices and allocate session ids.

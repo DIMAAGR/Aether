@@ -75,7 +75,7 @@ const QUEUE_ITEM: &str = "android.media.session.MediaSession$QueueItem";
 const FLAG_EXCLUSIVE_GLOBAL_PRIORITY: i32 = 1 << 16;
 /// `PlaybackState`: fast-forwarding, playing and rewinding move the position.
 const PLAYING: [i32; 3] = [3, 4, 5];
-const FLAG_RECEIVER_FOREGROUND: i32 = 0x1000_0000;
+use crate::core::constants::android::intent::RECEIVER_FOREGROUND as FLAG_RECEIVER_FOREGROUND;
 
 /// `SESSION_CREATION_LIMIT_PER_UID`.
 const MAX_SESSIONS: usize = 100;

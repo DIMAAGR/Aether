@@ -5,7 +5,7 @@ use crate::core::constants::android::identity::FIRST_APPLICATION_UID as FIRST_AP
 
 use std::{cmp::Reverse, io};
 
-const USER_RANGE: u32 = 100_000;
+use crate::core::constants::android::identity::PER_USER_RANGE as USER_RANGE;
 const FIRST_SDK_SANDBOX: u32 = 20_000;
 const FIRST_ISOLATED: u32 = 90_000;
 const SEINFO_LIMIT: usize = 256;

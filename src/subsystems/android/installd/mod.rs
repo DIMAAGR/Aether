@@ -57,7 +57,7 @@ impl DataRequest {
     const STORAGE: i32 = app_data::STORAGE_CE | app_data::STORAGE_DE;
 
     fn valid_identity(uid: u32, target_sdk: i32) -> bool {
-        target_sdk > 0 && matches!(uid, 1000 | 2000 | 10000..=19999)
+        target_sdk > 0 && (matches!(uid, AID_SYSTEM | SHELL_UID) || APPLICATION_UIDS.contains(&uid))
     }
 
     pub(crate) fn new(package: &str, uid: u32, target_sdk: i32, seinfo: &str) -> io::Result<Self> {
@@ -174,8 +174,9 @@ const METHODS: [&str; 52] = [
     "enableFsverity",
 ];
 
-const AID_ROOT: u32 = 0;
-const AID_SYSTEM: u32 = 1000;
+#[cfg(feature = "keystore")]
+use crate::core::constants::android::identity::{APPLICATION_UIDS, SHELL_UID};
+use crate::core::constants::android::identity::{ROOT_UID as AID_ROOT, SYSTEM_UID as AID_SYSTEM};
 
 // Linux error numbers: PackageManager reads them.
 const EPERM: i32 = 1;
@@ -265,6 +266,19 @@ fn create(
 mod tests {
     use super::*;
     use storage::tests::Sandbox;
+
+    #[cfg(feature = "keystore")]
+    #[test]
+    fn data_request_checks_uid_boundaries_and_target_sdk() {
+        for uid in [1000, 2000, 10_000, 19_999] {
+            assert!(DataRequest::valid_identity(uid, 35), "uid {uid}");
+            assert!(!DataRequest::valid_identity(uid, 0));
+            assert!(!DataRequest::valid_identity(uid, -1));
+        }
+        for uid in [0, 999, 1001, 1999, 2001, 9999, 20_000, u32::MAX] {
+            assert!(!DataRequest::valid_identity(uid, 35), "uid {uid}");
+        }
+    }
 
     pub(super) fn app_data(sandbox: &Sandbox) -> AppData<'static> {
         AppData {

@@ -1,5 +1,7 @@
 //! r1 SettingsProvider in the pinned system image. The image supplies the
 //! scan state. No manifest attribute can grant a caller the system UID.
+use crate::core::constants::android::identity::SYSTEM_UID;
+use crate::core::constants::android::identity::SYSTEM_SHARED_USER;
 use super::super::{
     inspection, manifest,
     parcel_info::{ComponentInfo, ProviderInfo},
@@ -7,8 +9,7 @@ use super::super::{
 use super::*;
 
 pub(crate) const SETTINGS_APK: &str = "/system/priv-app/SettingsProvider/SettingsProvider.apk";
-const PACKAGE: &str = "com.android.providers.settings";
-const SYSTEM_UID: i32 = 1000;
+use crate::core::constants::android::identity::SETTINGS_PACKAGE as PACKAGE;
 const FLAG_SINGLE_USER: i32 = 1 << 30;
 const FLAG_VISIBLE_TO_INSTANT_APP: i32 = 1 << 20;
 
@@ -36,7 +37,7 @@ fn derive(
     timestamp: i64,
 ) -> io::Result<ProviderInfo> {
     if manifest.package != PACKAGE
-        || manifest.shared_user_id.as_deref() != Some("android.uid.system")
+        || manifest.shared_user_id.as_deref() != Some(SYSTEM_SHARED_USER)
     {
         return Err(invalid("unexpected settings package or shared user"));
     }
@@ -76,7 +77,7 @@ fn derive(
         return Err(unsupported("settings provider profile"));
     }
     let (code, _) = SETTINGS_APK.rsplit_once('/').unwrap();
-    install(&mut app, code, SETTINGS_APK, SYSTEM_UID, timestamp);
+    install(&mut app, code, SETTINGS_APK, SYSTEM_UID as i32, timestamp);
     app.flags |= FLAG_SYSTEM;
     app.private_flags |= PRIVATE_FLAG_PRIVILEGED | PRIVATE_FLAG_SIGNED_WITH_PLATFORM_KEY;
     app.se_info = Some(format!(

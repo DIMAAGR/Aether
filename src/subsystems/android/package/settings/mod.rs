@@ -1,5 +1,6 @@
 //! Read package identities from verified PackageManager ABX, without converting
 //! modified UTF-8 or treating an unrelated nested package as the platform.
+use crate::core::constants::android::identity::SHELL_PACKAGE;
 mod domains;
 mod entry;
 pub(crate) mod initial;
@@ -36,7 +37,7 @@ use super::super::binary_xml::{Attributes, Records, named_records, records_with_
 use super::app_info::{PackageState, default_se_info};
 use std::io;
 
-const SHELL: &[u8] = b"com.android.shell";
+const SHELL: &[u8] = SHELL_PACKAGE.as_bytes();
 
 /// The identity fields written by Settings.writePackageLPr for a regular
 /// user-0 app. They do not grant execution, permissions, or data access.

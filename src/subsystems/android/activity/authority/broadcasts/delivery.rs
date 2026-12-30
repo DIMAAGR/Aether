@@ -336,7 +336,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         required: &[String],
         excluded: &[String],
     ) -> Result<Vec<(i32, Target)>, Refusal> {
-        const REGISTERED_ONLY: i32 = 0x4000_0000;
+        use crate::core::constants::android::intent::REGISTERED_ONLY;
         let own = |package: &String| *package == self.start.bind.package_name;
         if !intent.package.as_ref().is_none_or(own)
             || !(intent.component.as_ref()).is_none_or(|(package, _)| own(package))

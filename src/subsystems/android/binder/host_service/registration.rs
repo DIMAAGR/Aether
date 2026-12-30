@@ -1,4 +1,5 @@
 //! Keep lookup, publication and reference rollback together for each domain.
+use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
 use super::*;
 
 impl HeldHandle<'_> {
@@ -104,7 +105,7 @@ impl HostService {
         flags: i32,
     ) -> io::Result<()> {
         let mut request = Writer::default();
-        request.interface("android.os.IServiceManager").string(name);
+        request.interface(SERVICE_MANAGER_DESCRIPTOR).string(name);
         let offset = request.bytes.len() as u64;
         request
             .i32(TYPE_BINDER as i32)
@@ -137,7 +138,7 @@ impl HostService {
     pub(super) fn remote_registration(name: &str, handle: u32) -> (Writer, Vec<u64>) {
         let mut request = Writer::default();
         let mut offsets = Vec::new();
-        request.interface("android.os.IServiceManager").string(name);
+        request.interface(SERVICE_MANAGER_DESCRIPTOR).string(name);
         request.handle(&mut offsets, handle);
         (request, offsets)
     }
@@ -169,7 +170,7 @@ impl HostService {
 
     pub(super) fn lookup_with(&self, name: &str, code: u32) -> io::Result<HeldHandle<'_>> {
         let mut request = Writer::default();
-        request.interface("android.os.IServiceManager").string(name);
+        request.interface(SERVICE_MANAGER_DESCRIPTOR).string(name);
         self.request_handle(
             SERVICE_MANAGER,
             code,

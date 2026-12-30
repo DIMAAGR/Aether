@@ -1,5 +1,7 @@
 //! Assemble package records only after admission. An update reuses prior
 //! domain and installation state rather than allocating a fresh identity.
+use crate::core::constants::android::identity::{SHELL_UID, SYSTEM_UID};
+use crate::core::constants::android::identity::{SHELL_SHARED_USER, SYSTEM_SHARED_USER};
 use super::*;
 
 impl Product<'_> {
@@ -249,7 +251,7 @@ impl Scan<'_> {
             }
             doc.emit(0x33, b"package", &[])?;
         }
-        for (uid, name) in [(1000u32, "android.uid.system"), (2000, "android.uid.shell")] {
+        for (uid, name) in [(SYSTEM_UID, SYSTEM_SHARED_USER), (SHELL_UID, SHELL_SHARED_USER)] {
             let i = self.ids.system.iter().position(|v| *v == uid).ok_or(bad)?;
             doc.emit(0x32, b"shared-user", &[])?;
             doc.emit(0x2f, b"name", name.as_bytes())?;

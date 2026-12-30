@@ -1,4 +1,5 @@
 //! Keep capability checks directional and tied to the admitted participant.
+use crate::core::constants::android::interfaces::APPLICATION_THREAD;
 use super::*;
 
 impl Authority {
@@ -214,7 +215,7 @@ pub(super) fn font_binding(
     activity_region_peers(recipient, sender)
         && code == crate::android::activity::bind::BIND_APPLICATION
         && flags & super::parcel::ONE_WAY != 0
-        && input.interface("android.app.IApplicationThread").is_ok()
+        && input.interface(APPLICATION_THREAD).is_ok()
         && input.string().is_ok_and(|process| match recipient {
             FixturePrincipal::VisualProbe(app) if app.has_declared_processes() => {
                 // ADR 110: trust only the exact process names declared in the

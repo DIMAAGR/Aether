@@ -4,6 +4,7 @@
 //! The app gets the Intent of that screen, as in Android, but the window of
 //! the app asks. What is allowed comes from the request that waits here and
 //! never from the Intent, which the app can change.
+use crate::core::constants::android::parcel::{ACCOUNT_CLASS, INTENT_CLASS};
 use super::*;
 use crate::android::{
     activity::transaction::ActivityResult,
@@ -82,7 +83,7 @@ fn screen(consent: &Consent, uid: u32) -> io::Result<PrivateExtras> {
         Writer::default(),
         Writer::default(),
     );
-    account.string("android.accounts.Account");
+    account.string(ACCOUNT_CLASS);
     account
         .string(&consent.key.1)
         .string(&consent.key.0)
@@ -105,7 +106,7 @@ fn screen(consent: &Consent, uid: u32) -> io::Result<PrivateExtras> {
         ..Default::default()
     };
     let (mut value, mut objects) = (Writer::default(), Vec::new());
-    value.string("android.content.Intent");
+    value.string(INTENT_CLASS);
     intent.write_with_objects(&mut value, &mut objects, |_| true);
     bundle_of(vec![(KEY_INTENT, VAL_PARCELABLE, value, objects)])
 }
