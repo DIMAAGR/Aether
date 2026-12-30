@@ -9,11 +9,10 @@ use std::{
     time::Duration,
 };
 
+use crate::core::constants::android::properties::{
+    ERROR_INVALID_CMD, ERROR_PERMISSION_DENIED, ERROR_SET_FAILED, SETPROP2,
+};
 pub(crate) use crate::core::constants::session::SERVICE_MANAGER_READY as NAME;
-const SETPROP2: u32 = 0x0002_0001;
-const ERROR_PERMISSION_DENIED: u32 = 0x0018;
-const ERROR_INVALID_CMD: u32 = 0x001b;
-const ERROR_SET_FAILED: u32 = 0x0024;
 
 pub(crate) enum SessionProduct {
     Framework,

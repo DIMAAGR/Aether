@@ -56,7 +56,7 @@ impl Decisions {
 }
 
 const DENIED: io::ErrorKind = io::ErrorKind::PermissionDenied;
-const INODE: &std::ffi::CStr = c"aether.android.inode";
+use crate::core::constants::android::storage::INODE_ATTRIBUTE as INODE;
 const DATA_LABEL: &[u8] = b"10009 10009 700 u:object_r:app_data_file:s0:c9,c256,c512,c768";
 
 #[derive(Debug, PartialEq)]
@@ -515,7 +515,9 @@ mod tests {
                     server.set_read_timeout(Some(Duration::from_secs(2)))?;
                     peer = Some(server);
                     match fault {
-                        "late_apk" => private_files::set_attribute(&pin.installed, INODE, b"changed")?,
+                        "late_apk" => {
+                            private_files::set_attribute(&pin.installed, INODE, b"changed")?
+                        }
                         "late_ce" => {
                             let path = root.join("data/data").join(app.package());
                             fs::rename(&path, root.join("old_ce"))?;

@@ -5,10 +5,8 @@ use std::io::{self, ErrorKind};
 impl Intent {
     // NEW_DOCUMENT reuses this bit. ActivityRecord.finishIfPossible
     // propagates just this flag to the Activity immediately above.
-    const CLEAR_WHEN_TASK_RESET: i32 = 0x0008_0000;
-
     pub(super) fn inherit_reset(&mut self, finishing: &Self) {
-        self.flags |= finishing.flags & Self::CLEAR_WHEN_TASK_RESET;
+        self.flags |= finishing.flags & crate::core::constants::android::activity::NEW_DOCUMENT;
     }
 
     /// Delivered intent for the visual shell's explicit NEW_TASK | NEW_DOCUMENT
@@ -17,9 +15,7 @@ impl Intent {
         info: &crate::android::package::parcel_info::ActivityInfo,
     ) -> io::Result<Self> {
         use crate::android::package::{ACTION_MAIN, CATEGORY_LAUNCHER};
-        use crate::core::constants::android::activity::NEW_TASK;
-        const MULTIPLE_TASK: i32 = 0x0800_0000;
-        const NEW_DOCUMENT: i32 = Intent::CLEAR_WHEN_TASK_RESET;
+        use crate::core::constants::android::activity::{MULTIPLE_TASK, NEW_DOCUMENT, NEW_TASK};
         let component = &info.component;
         if !component.enabled || !component.exported {
             return Err(io::Error::from(ErrorKind::Unsupported));

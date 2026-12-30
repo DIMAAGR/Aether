@@ -24,3 +24,6 @@ pub(crate) const SYSTEM_SETTINGS: &str = "settings_system.xml";
 pub(crate) const USER_DE: &str = "user_de/0";
 pub(crate) const DATA_DIR: &str = "/data";
 pub(crate) const ACCOUNTS_INDEX: &str = "index.tsv";
+
+/// Atributo estendido que guarda a identidade Android de um inode da sessão.
+pub(crate) const INODE_ATTRIBUTE: &std::ffi::CStr = c"aether.android.inode";

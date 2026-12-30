@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 import unittest
 
+from .constant_modules import CORE
+
 
 ROOT = Path(__file__).resolve().parents[2] / "src"
 ACTIVITY = ROOT / "core/app/activity"
@@ -29,7 +31,8 @@ class Observations(unittest.TestCase):
             (ACTIVITY / "visual/selection.rs", "fn read_bounded(", "let mut bytes =", "file", "limit"),
             (ROOT / "subsystems/android/package/signature/verifier.rs", "fn verifier(", "let mut jar = Vec::new()", "input", "limit"),
         ]
-        program = r"""
+        program = CORE + r"""
+use crate::core::constants::units::MIB;
 use std::{cell::Cell,io};
 const BAD:io::ErrorKind = io::ErrorKind::InvalidData;
 const SIZE:u64=8;

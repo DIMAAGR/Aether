@@ -1,10 +1,10 @@
 //! Session-owned property areas and the Android 15 init request profile.
 
-use crate::core::constants::android::properties as property_keys;
 use super::{
     Area, Publisher, VALUE_CAPACITY, find_property, info::PropertyInfo, persistent::Persistent,
 };
 use crate::android::binder::refusal::note;
+use crate::core::constants::android::properties as property_keys;
 use crate::platforms::unix_rights;
 #[cfg(test)]
 use std::net::Shutdown;
@@ -21,16 +21,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-const SET: u32 = 0x0002_0001;
-const READ_CMD: u32 = 0x0004;
-const READ_DATA: u32 = 0x0008;
-const READ_ONLY: u32 = 0x000b;
-const INVALID_NAME: u32 = 0x0010;
-const INVALID_VALUE: u32 = 0x0014;
-const DENIED: u32 = 0x0018;
-const INVALID_CMD: u32 = 0x001b;
-const CONTROL: u32 = 0x0020;
-const SET_FAILED: u32 = 0x0024;
+use crate::core::constants::android::properties::{
+    ERROR_CONTROL as CONTROL, ERROR_INVALID_CMD as INVALID_CMD, ERROR_INVALID_NAME as INVALID_NAME,
+    ERROR_INVALID_VALUE as INVALID_VALUE, ERROR_PERMISSION_DENIED as DENIED,
+    ERROR_READ_CMD as READ_CMD, ERROR_READ_DATA as READ_DATA, ERROR_READ_ONLY as READ_ONLY,
+    ERROR_SET_FAILED as SET_FAILED, SETPROP2 as SET,
+};
 const TIMEOUT: Duration = Duration::from_secs(2);
 
 pub(crate) struct SessionAreas {
@@ -231,7 +227,9 @@ impl SessionAreas {
                     && let Some(store) = &mut self.persistent
                     && let Err(error) = store.set(name, value)
                 {
-                    note(format_args!("property service: could not store {name}: {error}"));
+                    note(format_args!(
+                        "property service: could not store {name}: {error}"
+                    ));
                 }
                 status
             }
@@ -328,7 +326,7 @@ fn legal_name(name: &str) -> bool {
 }
 
 /// Name of init's power command, published only through `request_power`.
-pub(crate) const POWER_CONTROL: &str = "sys.powerctl";
+pub(crate) use crate::core::constants::android::properties::POWER_CONTROL;
 
 /// The values `PowerManagerService.lowLevelShutdown` and `lowLevelReboot`
 /// write: the command, then an optional reason after a comma.
@@ -478,7 +476,10 @@ fn text<'a>(
     Ok(Cow::Owned(value))
 }
 
-fn serve(socket: &mut UnixStream, mut set: impl FnMut(&[u8], &[u8], bool) -> u32) -> io::Result<()> {
+fn serve(
+    socket: &mut UnixStream,
+    mut set: impl FnMut(&[u8], &[u8], bool) -> u32,
+) -> io::Result<()> {
     let deadline = Instant::now() + TIMEOUT;
     socket.set_write_timeout(Some(TIMEOUT))?;
     let status = match number(socket, deadline) {

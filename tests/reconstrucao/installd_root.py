@@ -3,11 +3,13 @@ import sys
 import unittest
 
 from .installd import BASE, IDENTITY, STORAGE, part
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
 
 
 LAYOUT = (BASE / "layout.rs").read_text()
-PREPARE = (part(LAYOUT, "const USER_DATA:", "pub(super) fn prepared_ce(")
+PREPARE = ("use crate::core::constants::android::storage as storage_paths;\n"
+           + part(LAYOUT, "const USER_DATA:", "pub(super) fn prepared_ce(")
            + part(LAYOUT, "fn identity(", "/// A reopened volume")
            + function(LAYOUT, "prepare"))
 STORAGE_ROOT = part(STORAGE, "pub(super) struct Directory", "    pub(super) fn open(")
@@ -53,7 +55,7 @@ mod private_files {
         }).collect()
     }
 """ + function(files, "set_attribute") + function(files, "write_attribute") + "\n}\n"
-              + part(inode, "const ATTRIBUTE:", "const DELETED:") + IDENTITY
+              + "use crate::core::constants::android::storage::INODE_ATTRIBUTE as ATTRIBUTE;\n" + IDENTITY
               + part(inode, "impl Identity {", "    pub(crate) fn decode(")
               + part(inode, "    pub(crate) fn record(", "    pub(crate) fn record_entry(") + r"""
 }

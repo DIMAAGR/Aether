@@ -1,7 +1,7 @@
 //! Resolve aliases, bound source reads and classify stopped installations.
-use crate::core::constants::units::MIB;
-use crate::core::constants::session as session_files;
 use super::*;
+use crate::core::constants::session as session_files;
+use crate::core::constants::units::MIB;
 
 pub(super) fn named(target: &str) -> Option<AdmittedApp> {
     AdmittedApp::all()
@@ -50,7 +50,7 @@ pub(super) fn selection(target: &str) -> io::Result<Option<AdmittedApp>> {
     selection_with_data(target).map(|opt| opt.map(|(app, _)| app))
 }
 
-pub(in crate::core::app) const SOURCE_LIMIT: u64 = crate::android::package::MAX_APK_SIZE;
+pub(in crate::core::app) use crate::core::constants::android::apk::MAX_APK_SIZE as SOURCE_LIMIT;
 
 pub(in crate::core::app) fn read_source(path: &Path) -> io::Result<Vec<u8>> {
     read_bounded(path, SOURCE_LIMIT)

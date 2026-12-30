@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from .selecao import ROOT, function
+from .constant_modules import CORE
 
 
 def through_function(source, first, after):
@@ -22,6 +23,8 @@ def program():
     inode = (base.parent.parent / "inode.rs").read_text()
     return r"""
 #![allow(dead_code,unused_imports)]
+""" + CORE + r"""
+use crate::core::constants::android::identity::FIRST_APPLICATION_UID as FIRST_APP;
 use std::{cell::RefCell,ffi::CStr,io};
 const ENOSYS: i32 = 38;
 const ENOENT: i32 = 2;

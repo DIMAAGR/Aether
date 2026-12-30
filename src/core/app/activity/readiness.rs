@@ -158,9 +158,12 @@ fn request(reply: &mut UnixStream, mut file: File) -> io::Result<Vec<u8>> {
             if !(meta.is_dir() || meta.is_file()) {
                 return Err(io::ErrorKind::InvalidInput.into());
             }
-            let bytes = private_files::attribute(&file, c"aether.android.inode")?
-                .filter(|v| !v.is_empty())
-                .ok_or(io::ErrorKind::InvalidData)?;
+            let bytes = private_files::attribute(
+                &file,
+                crate::core::constants::android::storage::INODE_ATTRIBUTE,
+            )?
+            .filter(|v| !v.is_empty())
+            .ok_or(io::ErrorKind::InvalidData)?;
             Ok(bytes)
         }
         b'W' => {

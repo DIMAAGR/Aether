@@ -139,20 +139,20 @@ enum Reuse {
     Replace(u64),
 }
 
-pub(super) use crate::core::constants::android::activity::NEW_TASK;
-const NEW_DOCUMENT: i32 = 0x0008_0000;
-const NO_ANIMATION: i32 = 0x0001_0000;
-/// The launcher adds it, so an app that starts its own intent again passes it
-/// on. It only rearranges an older task.
-const RESET_TASK_IF_NEEDED: i32 = 0x0020_0000;
 /// Without `NEW_TASK` r1 ignores it.
 use crate::core::constants::android::activity::CLEAR_TASK;
 /// There is no list of recent tasks.
-const EXCLUDE_FROM_RECENTS: i32 = 0x0080_0000;
-const REORDER_TO_FRONT: i32 = 0x0002_0000;
+use crate::core::constants::android::activity::EXCLUDE_FROM_RECENTS;
+use crate::core::constants::android::activity::NEW_DOCUMENT;
+pub(super) use crate::core::constants::android::activity::NEW_TASK;
+use crate::core::constants::android::activity::NO_ANIMATION;
 /// Started by the app on its own: the paused Activity gets no
 /// `onUserLeaveHint`.
 use crate::core::constants::android::activity::NO_USER_ACTION;
+use crate::core::constants::android::activity::REORDER_TO_FRONT;
+/// The launcher adds it, so an app that starts its own intent again passes it
+/// on. It only rearranges an older task.
+use crate::core::constants::android::activity::RESET_TASK_IF_NEEDED;
 const START_DELIVERED_TO_TOP: i32 = 3;
 
 impl Handoff {

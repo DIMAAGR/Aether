@@ -24,6 +24,16 @@ Um cache geral confundiria versões. Desligar o novo leitor, recompor adaptadore
 
 ### Constantes compartilhadas · 30/12/2026
 
+#### Sétima rodada
+
+O Core reúne 541 constantes. O serviço de propriedades e o cliente de inicialização compartilham o comando SETPROP2 e as respostas de erro. Os consumidores de Activity usam os mesmos bits de lançamento, incluindo o bit compartilhado por NEW_DOCUMENT e CLEAR_WHEN_TASK_RESET. A seleção e a verificação de APK importam o teto de inspeção. O nome do atributo estendido de inode tem uma definição em `android/storage.rs`. O Linux o acessa pela fachada Android de inode, preservando a direção das dependências.
+
+Recibos locais de 30/12/2026 em `run-20261230-*` do evidence-run
+
+- Compilação offline dos testes com counter-audit em `114711.4qBbtnc3` e rustfmt das constantes em `115013.wqF6zjAR`.
+- As 40 provas de reconstrução em `114940.6fVFlKxm` passaram com os imports de produção nos trechos isolados. A fixture de limite reduzido de APK usa o ajuste paralelo de `cae88e5f`.
+- Os 84 testes Rust de `114951.K7XK2vPQ` passaram sem casos ignorados. O seletor de inspeção, a regressão integral e a M00 permanecem fora desta seleção.
+
 #### Sexta rodada
 
 O Core reúne 523 constantes, incluindo seis geradas pelos três pares de domínio e contexto Binder em `android/selinux.rs`. Os 19 domínios extraídos e os UIDs de `FixturePrincipal` reproduzem a tabela anterior após substituição dos nomes pelos valores. A faixa de apps pares continua de 10.011 a 19.999. Áudio reutiliza a faixa de aplicativos e a identidade do Shell. Contas, permissões, arquivos e janelas reutilizam a identidade da plataforma. O provedor de conteúdo usa o MIME de APK compartilhado.

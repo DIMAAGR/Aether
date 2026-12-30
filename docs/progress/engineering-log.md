@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 30 Dec 2026 · [AET-246 property protocol and inode metadata](../../tasks/246-bases-core.md#sétima-rodada) · Offline counter-audit compilation and formatting passed. All 84 focused Rust tests and 40 reconstruction cases passed.
+
 - 2026-12-30 · [Core 356–366](../research/reconstrucao/core_onda2.md#transferência-única-por-geração). `qKQv6BKX` passed 15 native checks including two generations of four competing participants. `VsMqgIsO` passed 12 pilots. A second package binding during preparation was reproduced before the fix and rejected afterwards.
 
 - 2026-12-30 · [Local release candidate 0.23.73, build 231](../research/reconstrucao/core_onda2.md#candidata-local-231). CLI `boKv7iC4` and dashboard `WBo9uePm` built and passed strict signature checks. Seven release plan tests passed. With private homes under target, Fossify Math displayed six and seven frames on QuickCore. Both runs logged a ZIP exception. Separate temporary homes under /tmp failed.

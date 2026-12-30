@@ -6,7 +6,7 @@
 use crate::platforms::private_files::{self, Entry};
 use std::{fs::File, io};
 
-const ATTRIBUTE: &std::ffi::CStr = c"aether.android.inode";
+pub(crate) use crate::core::constants::android::storage::INODE_ATTRIBUTE as ATTRIBUTE;
 const DELETED: &str = "==deleted==";
 /// The names deleted_name makes, as a regex of one component. The sandbox
 /// matcher has no interval operator, so the 32 digits are spelled out.

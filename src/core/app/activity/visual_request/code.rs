@@ -122,7 +122,7 @@ pub(in super::super) fn verify_apk(
     volume: &File,
     digest: &str,
 ) -> io::Result<fs::Metadata> {
-    const MAX: u64 = crate::android::package::MAX_APK_SIZE;
+    use crate::core::constants::android::apk::MAX_APK_SIZE as MAX;
     let meta = file.metadata()?;
     let owner = volume.metadata()?;
     if !meta.is_file()

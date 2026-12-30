@@ -450,7 +450,7 @@ impl Volume {
             || meta.nlink() != 1
             || meta.mode() & 0o077 != 0
             || meta.uid() != root.metadata().map_err(host)?.uid()
-            || private_files::attribute(&file, c"aether.android.inode")
+            || private_files::attribute(&file, crate::android::inode::ATTRIBUTE)
                 .map_err(host)?
                 .is_some()
         {
