@@ -1,5 +1,9 @@
 # AET-248 · Supervisão, eventos e IPC de sessão
 
+[Medição QuickCore](../docs/research/reconstrucao/core_onda2.md#core-394-a-400). Abertura completa e pressão de memória pendentes.
+
+Experimento QuickCore da onda 2. Em processos novos, comparar `permission_source` e `core_defaults` em série ou com um auxiliar de escopo limitado. Usar imagem local verificada, medir intervalo, CPU e pico RSS do processo separadamente com ordem alternada. Reprovar falha de qualquer entrada. Sem antecipar grants, tabelas, timestamp do provedor ou inicialização de Binder. Não extrapolar o recorte para o boot.
+
 [Captura limitada](../docs/research/reconstrucao/core_onda2.md#core-387-a-393). Preservadas a drenagem e a supervisão do filho.
 
 Plano 387–393 da AET-241. Verificar o transporte de spans e a coleta final dos dois pipes. Para `supervisor::finish`, `retention::tail` e `app_launcher::codesign`, compartilhar em `shared/codecs` a conversão de bytes próprios compatível com Rust 1.85. Provar reutilização pelo endereço no limite de captura e comparar bytes incompletos com a conversão padrão. Preservar drenagem, erros, timeout e assinatura. Reversão conjunta dos três pontos e do codec.

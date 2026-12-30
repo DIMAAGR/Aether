@@ -95,7 +95,11 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+[QuickCore overlap](../research/reconstrucao/paralelismo_quickcore.md). Across 12 release samples per mode the median for two image reads fell from 64.96 to 35.31 ms. Median peak process RSS rose from 10.80 to 10.91 MiB. Five worker artifact tests passed (kQeZEpGi).
+
 - 30 Dec 2026 · [AET-246 binary units and read limits](../../tasks/246-bases-core.md#oitava-rodada) · All 81 admin tests, 46 focused runtime tests, 37 reconstruction cases and two standalone ELF header tests passed. Admin formatting still reports the same five files as the baseline.
+
+[Aether Traces](../../tasks/245-perfil-controles.md) now uses the suite icon compiler (20cc5844). The light ICNS matched the installed bundle and strict signature verification passed (rJq1uGSZ). The installed reader passed N8rIxAUT. Dark and glass variants remain untested.
 
 [Core 387–393](../research/reconstrucao/core_onda2.md#core-387-a-393). A full valid 1 MiB capture kept its allocation. All 24 focused tests passed serially and in parallel after an initial transient profiling failure.
 

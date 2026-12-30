@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[394–400](../docs/research/reconstrucao/core_onda2.md#core-394-a-400). Sem alteração das regras de admissão ou da fila.
+
 [Onda 2 até 393](../docs/research/reconstrucao/core_onda2.md#core-387-a-393). Três consumidores de texto. Sem nova migração de domínio.
 
 30/12/2026 · [Core 367–386](../docs/research/reconstrucao/core_onda2.md#volumes-e-entrada-única-do-apk). Vinte métodos revistos. A governança sobre 56 arquivos identifica 240 métodos em escopo e 143 realocações, sem atribuí-los à cobertura de revisão.

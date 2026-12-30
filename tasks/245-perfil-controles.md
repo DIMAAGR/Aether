@@ -1,5 +1,7 @@
 # AET-245 · Controle do perfil e diagnóstico estruturado
 
+30/12/2026 · O Traces usa `AetherTraces.icon` e `interfaces/compile-icon.sh` como os demais apps (20cc5844). Instalação local, comparação de ICNS e assinatura estrita rJq1uGSZ, leitor N8rIxAUT. Variante clara validada. Escuro e vidro dependem de Xcode 26.
+
 30/12/2026 · [Visualizador local do Aether Traces](../docs/research/reconstrucao/core_onda2.md#aether-traces-local) instalado e validado. A equivalência dos controles de produção, a medição de custo e a validação integrada permanecem abertas.
 
 Em andamento desde 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Core e interfaces. Dependências — AET-244.

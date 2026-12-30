@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+[AET-241 até 400](../docs/research/reconstrucao/core_onda2.md#core-394-a-400). Primeira comparação de tempo e RSS com um auxiliar.
+
 [Supervisão e texto 387–393](../docs/research/reconstrucao/core_onda2.md#core-387-a-393). Dois lotes focais verdes. AET-241 aberta.
 
 30/12/2026 · [Aether Traces](../docs/research/reconstrucao/core_onda2.md#aether-traces-local) instalado. AET-244/245 continuam em andamento.

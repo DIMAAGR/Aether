@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+[Onda 2 até 400](reconstrucao/core_onda2.md#core-394-a-400). Próximo 401, `worker/entry.rs::enter`. Experimento QuickCore isolado.
+
 [Core 387–393](reconstrucao/core_onda2.md#core-387-a-393). Seguir em `worker/admission.rs::probe_impl` (394).
 
 30/12/2026 · [Core 367–386](reconstrucao/core_onda2.md#volumes-e-entrada-única-do-apk) em `d8426918` e `8f241db4`. Próximo 387 em `core/app/profile.rs::module`. GitNexus atualizado em 8f241db4. Governança incremental com 32 requisitos sem prova.

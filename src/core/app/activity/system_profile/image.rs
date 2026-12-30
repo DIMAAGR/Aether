@@ -121,3 +121,51 @@ pub(in super::super) fn settings_provider(
     }
     Ok(info)
 }
+
+/// Run one sample per process so the profile cache starts cold.
+#[cfg(test)]
+mod image_overlap {
+    use super::*;
+    use std::time::Instant;
+
+    fn measure(parallel: bool) -> io::Result<()> {
+        let start = Instant::now();
+        let defaults = || {
+            let at = Instant::now();
+            core_defaults()?;
+            Ok::<_, io::Error>(at.elapsed())
+        };
+        let manifest = || {
+            let at = Instant::now();
+            permission_source()?;
+            Ok::<_, io::Error>(at.elapsed())
+        };
+        let (platform, settings) = if parallel {
+            std::thread::scope(|scope| {
+                let helper = scope.spawn(defaults);
+                Ok::<_, io::Error>((manifest()?, helper.join().unwrap()?))
+            })?
+        } else {
+            (manifest()?, defaults()?)
+        };
+        println!(
+            "elapsed_us={} manifest_us={} defaults_us={}",
+            start.elapsed().as_micros(),
+            platform.as_micros(),
+            settings.as_micros()
+        );
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires installed pinned QuickCore image, run alone"]
+    fn serial() -> io::Result<()> {
+        measure(false)
+    }
+
+    #[test]
+    #[ignore = "requires installed pinned QuickCore image, run alone"]
+    fn parallel() -> io::Result<()> {
+        measure(true)
+    }
+}

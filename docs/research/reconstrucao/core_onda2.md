@@ -1,5 +1,21 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Core 394 a 400
+
+[Mapa da abertura e experimento](paralelismo_quickcore.md). A frequência abaixo é estrutural.
+
+| Nº | Revisão individual |
+|---|---|
+| 394 probe_impl | Chamado pela entrada de prova e pelo lançamento do worker. Calcula identidade para LinuxWorker uma vez e reaproveita o resultado na admissão. Mantida a decisão antes da entrada. |
+| 395 open | Um digest por arquivo. Encaminha sem lista dinâmica ao verificador de intervalo. |
+| 396 open_all | Usado pela suíte diferencial. Distribui índices com contador relaxado, inclui o chamador no limite de quatro e ordena os resultados após coleta. Uma falha de criação reduz o paralelismo. O custo de ordenar permanece local ao lote de testes. |
+| 397 open_unread | Abertura sem seguir link e sem bloquear antes de conferir a versão. Não equivale a validar digest. |
+| 398 open_with | Mesmo descritor para tamanho, digest, EOF e entrega. Coleta de uso condicional, não somar CPU de processo de intervalos sobrepostos. |
+| 399 finish | Reconfere versão no descritor e no nome antes de restaurar modo e posição. Preserva as duas verificações. |
+| 400 read | Conta pedidos e maior buffer, inclusive a tentativa de EOF. A métrica é tamanho solicitado, não bytes lidos. |
+
+Otimização computacional em experimento isolado. Duplicação, reconstrução estrutural do Core, QGK e migração de consumidores sem alteração neste recorte. Instrumentação de teste com relógio monotônico e RSS externo. Validação de cinco casos de artefatos em release (kQeZEpGi), 24 amostras válidas de sobreposição e dois aquecimentos. Rustfmt 7O0bv1oW aponta quatro diferenças anteriores em image.rs, fora do módulo experimental. Integração e M00 pendentes.
+
 ## Core 387 a 393
 
 Na base 41aceefd, a fila permanece intacta. Revisão individual de sete métodos.
