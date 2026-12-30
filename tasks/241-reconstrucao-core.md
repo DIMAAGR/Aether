@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+30/12 · [Core 307–313](../docs/research/reconstrucao/core_onda2.md#origem-do-volume-de-settings). Reabertura e atualização compartilham a leitura da origem. Registro idêntico evita duas separações de prefixo. Seis casos focais aprovados.
+
 30/12 · [Core 300–306](../docs/research/reconstrucao/core_onda2.md#forma-textual-da-identidade). Admissão, instalação e configuração usam uma regra de identidade textual em foundation. R247-IDT1 constatou três cópias antes da migração. Dezesseis testes focais passaram duas vezes.
 
 30/12 · [Core 293–299](../docs/research/reconstrucao/core_onda2.md#leitura-de-apk-por-descritor). Leitura posicional e conferência de versão de APK consolidadas para worker e idiomas em 301d7255. Três testes Rust e nove Python aprovados.

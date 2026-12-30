@@ -140,11 +140,13 @@ impl NativeFreshSettingsProof {
     /// The volume moved to another version of the app. What the record says
     /// of the volume stays, so a record of another volume is refused.
     pub(super) fn rebind(dir: &File, volume: &File, entry: catalog::Entry) -> io::Result<()> {
-        let old = match private_files::read_object(dir, Self::ORIGIN, 160) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-            result => result?.0,
+        let Some(old) = Self::read_origin(dir)? else {
+            return Ok(());
         };
         let (_, record) = Self::launcher_record(entry, volume)?;
+        if old == record.as_bytes() {
+            return Ok(());
+        }
         // Updating the APK can change only the final digest field.
         fn volume_prefix(record: &[u8]) -> Option<&[u8]> {
             record.rsplitn(2, |b| *b == b' ').nth(1)
@@ -152,10 +154,16 @@ impl NativeFreshSettingsProof {
         if volume_prefix(&old) != volume_prefix(record.as_bytes()) {
             return Err(DENIED.into());
         }
-        if old != record.as_bytes() {
-            private_files::publish(dir, Self::ORIGIN, record.as_bytes(), true)?;
-        }
+        private_files::publish(dir, Self::ORIGIN, record.as_bytes(), true)?;
         Ok(())
+    }
+
+    fn read_origin(dir: &File) -> io::Result<Option<Vec<u8>>> {
+        match private_files::read_object(dir, Self::ORIGIN, 160) {
+            Ok((record, _)) => Ok(Some(record)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     pub(super) fn reopen(
@@ -163,9 +171,8 @@ impl NativeFreshSettingsProof {
         volume: &File,
         entry: catalog::Entry,
     ) -> io::Result<Option<Self>> {
-        let record = match private_files::read_object(dir, Self::ORIGIN, 160) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-            result => result?.0,
+        let Some(record) = Self::read_origin(dir)? else {
+            return Ok(None);
         };
         let (proof, expected) = Self::launcher_record(entry, volume)?;
         if record != expected.as_bytes() {

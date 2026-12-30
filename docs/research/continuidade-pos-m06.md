@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12 · [Core 307–313](reconstrucao/core_onda2.md#origem-do-volume-de-settings). Reabertura e atualização compartilham a leitura da origem. Registro idêntico evita duas separações de prefixo. Seis casos focais aprovados. Próxima posição Core 314. Rever consumidores no grafo atualizado.
+
 30/12 · [Core 300–306](reconstrucao/core_onda2.md#forma-textual-da-identidade). Admissão, instalação e configuração usam uma regra de identidade textual em foundation. R247-IDT1 constatou três cópias antes da migração. Dezesseis testes focais passaram duas vezes. Próxima posição Core 307. Renovar índices após recuperar espaço. Não fechar a revisão sem o grafo atualizado.
 
 30/12 · [Core 293–299](reconstrucao/core_onda2.md#leitura-de-apk-por-descritor). Leitura posicional e conferência de versão de APK consolidadas para worker e idiomas em 301d7255. Três testes Rust e nove Python aprovados. Próxima posição Core 300. Preservar revisões abertas no relatório tFPIYxJR.

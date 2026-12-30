@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+30 Dec · [Settings volume origin](../research/reconstrucao/core_onda2.md#origem-do-volume-de-settings). Six focused cases passed. The unchanged record skipped both prefix scans. Offline library check passed with 24 warnings, targeted rustfmt passed.
+
 30 Dec · [Canonical identity text](../research/reconstrucao/core_onda2.md#forma-textual-da-identidade). Three copies reduced to one. Sixteen targeted tests passed twice. Two offline library checks passed with warnings. Low disk space prevented refreshing both indexes for this change.
 
 30 Dec · [Shared constants](../../tasks/246-bases-core.md#constantes-compartilhadas--30122026). Both offline checks passed with warnings. All 39 focused tests passed with incremental compilation disabled after a missing object file. No full regression or performance measurement.

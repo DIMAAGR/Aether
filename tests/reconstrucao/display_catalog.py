@@ -146,14 +146,21 @@ REBIND = r"""
 use std::{io::{self,ErrorKind},sync::atomic::{AtomicUsize,Ordering::Relaxed},cell::RefCell};
 static COPIES:AtomicUsize=AtomicUsize::new(0);
 static WRITES:AtomicUsize=AtomicUsize::new(0);
+static PREFIXES:AtomicUsize=AtomicUsize::new(0);
+static READS:AtomicUsize=AtomicUsize::new(0);
 const DENIED:ErrorKind=ErrorKind::PermissionDenied;
 thread_local!{static OLD:RefCell<Option<Vec<u8>>>=RefCell::new(None);}
-struct File;
+struct Descriptor(bool);
+type File = Descriptor;
+const FILE:File=Descriptor(false);
 mod catalog{pub struct Entry(pub bool);}
 mod private_files {
     use super::*;
-    pub fn read_object(_:&File,_:&[u8],limit:usize)->io::Result<(Vec<u8>,u64)>{
+    pub fn read_object(dir:&File,name:&[u8],limit:usize)->io::Result<(Vec<u8>,u64)>{
+        READS.fetch_add(1,Relaxed);
+        assert_eq!(name,b"native-settings-v1");
         assert_eq!(limit,160);
+        if dir.0{return Err(ErrorKind::InvalidData.into())}
         OLD.with(|v|v.take().map(|row|(row,42)).ok_or_else(||ErrorKind::NotFound.into()))
     }
     pub fn publish(_:&File,_:&[u8],value:&[u8],replace:bool)->io::Result<()>{
@@ -174,17 +181,32 @@ impl Proof {
 fn main(){
     let run=|row:&str,allowed|{
         OLD.with(|v|v.replace(Some(row.as_bytes().to_vec())));
-        Proof::rebind(&File,&File,catalog::Entry(allowed)).map_err(|e|e.kind())
+        Proof::rebind(&FILE,&FILE,catalog::Entry(allowed)).map_err(|e|e.kind())
     };
-    Proof::rebind(&File,&File,catalog::Entry(false)).unwrap();
+    Proof::rebind(&FILE,&FILE,catalog::Entry(false)).unwrap();
+    assert!(Proof::reopen(&FILE,&FILE,catalog::Entry(false)).unwrap().is_none());
+    let bad=Descriptor(true);
+    assert_eq!(Proof::reopen(&bad,&FILE,catalog::Entry(true)).err().unwrap().kind(),ErrorKind::InvalidData);
+    assert_eq!(Proof::rebind(&bad,&FILE,catalog::Entry(true)).unwrap_err().kind(),ErrorKind::InvalidData);
+    assert_eq!(READS.load(Relaxed),4);
+    for (record,valid) in [("AETN1 owner 88 new\n",true),("AETN1 owner 88 old\n",false),
+                           ("AETN1 other 88 new\n",false),("AETN1 owner 88 new",false)] {
+        OLD.with(|v|v.replace(Some(record.as_bytes().to_vec())));
+        let result=Proof::reopen(&FILE,&FILE,catalog::Entry(true));
+        if valid {assert!(result.unwrap().is_some())}
+        else {assert_eq!(result.err().unwrap().kind(),DENIED)}
+    }
     assert_eq!(run("AETN1 owner 88 old\n",false),Err(DENIED));
     for bad in ["","garbage","AETN1 owner 89 old\n","AETN1 other 88 old\n",
         "AETN1  owner 88 old\n","AETN1 owner 88  old\n","AETN1 ownér 88 old\n"]{
         assert_eq!(run(bad,true),Err(DENIED));
     }
+    PREFIXES.store(0,Relaxed);
     assert_eq!(run("AETN1 owner 88 new\n",true),Ok(()));
+    assert_eq!(PREFIXES.load(Relaxed),0,"unchanged record split again");
     assert_eq!(WRITES.load(Relaxed),0);
     assert_eq!(run("AETN1 owner 88 old\n",true),Ok(()));
+    assert_eq!(PREFIXES.load(Relaxed),2);
     assert_eq!(WRITES.load(Relaxed),1);
     assert_eq!(COPIES.load(Relaxed),0,"copied the owner prefix");
 }
@@ -223,7 +245,8 @@ class DisplayCatalog(unittest.TestCase):
     def test_rebind_prefix(self):
         source = (APP / "activity/visual/installation_identity.rs").read_text()
         start = source.index("    pub(super) fn rebind(")
-        method = source[start:source.index("    pub(super) fn reopen(", start)]
+        method = source[start:source.index("    pub(in crate::core::app::activity) fn check_volume", start)]
+        method = method.replace("record.rsplitn(", "PREFIXES.fetch_add(1,Relaxed);record.rsplitn(")
         method = method.replace("pub(super) ", "").replace("<[u8]>::to_vec", "copy_prefix")
         pilot(REBIND.replace("BODY", method))
 

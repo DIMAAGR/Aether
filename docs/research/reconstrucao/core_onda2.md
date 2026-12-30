@@ -1,5 +1,21 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Origem do volume de Settings
+
+Sobre f4b92f86. GitNexus ainda em b6c45dad na investigação inicial. A fonte completou chamadas não resolvidas na recuperação e reserva.
+
+| Core | Fluxo e decisão |
+| --- | --- |
+| 307 | launcher_record materializa a prova e o registro para publicação, reabertura e atualização. Preservar a conferência do volume após consultar seu proprietário. |
+| 308 | publish em recovery.rs publica sem substituir. A geração depende de prova válida. |
+| 309 | keep na recuperação transfere a origem sem substituição. Só NotFound admite ausência. |
+| 310 | rebind em restore_runtime precisa verificar o volume antes de comparar bytes. Quando os registros coincidem, retorna sem separar prefixos nem publicar. |
+| 311 | volume_prefix compara proprietário e inode no caso alterado, por empréstimo. Não permitir que uma troca de digest altere o vínculo. |
+| 312 | reopen em reservation.rs continua exigindo igualdade integral. Compartilha com rebind uma leitura limitada a 160 bytes em read_origin. Ausência e erro permanecem distintos. |
+| 313 | check_volume também é usado por native_fresh_settings. Conferir proprietário e inode sob a concessão de uso. Não paralelizar publicação e revalidação. |
+
+Uma regra de leitura consolidada, dois consumidores. Nenhuma mudança de semântica Android, QGK, instrumentação do runtime ou política de Settings. R247-DC3 usa os corpos de produção e simula I/O. Verifica ausência, erro, conteúdo, substituição e contagem de leituras. LcMuvucf detectou duas separações de prefixo no caso idêntico. NvJi5zy8 confirmou zero nesse caso e duas na atualização. 8m2Oxet1 aprovou seis testes, DWsOzqLK verificou a biblioteca com keystore e telemetry e H7zKGYYY verificou rustfmt. Sem medição de tempo global. O relatório incremental de governança ainda precisa ser renovado após a limpeza dos artefatos dev.
+
 ## Forma textual da identidade
 
 Base b6c45dad. A fila permanece intacta. Consultas de chamadas do GitNexus em 301d7255 complementadas pela fonte local. As frequências representam o fluxo estático.
