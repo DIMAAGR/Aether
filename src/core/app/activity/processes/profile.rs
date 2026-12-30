@@ -1,4 +1,6 @@
 //! Confinement and command projection precede transfer to a worker owner.
+use crate::core::constants::android::apk::BASE_APK;
+use crate::core::constants::environment as env_keys;
 use super::*;
 
 /// What every hosted worker of a session may read (ADR 079): verified
@@ -115,7 +117,7 @@ impl WorkerSpec<'_> {
             .map_err(|_| io::ErrorKind::PermissionDenied)?;
         let guest = Path::new("/").join(relative);
         if !guest.starts_with("/data/app")
-            || !guest.ends_with("base.apk")
+            || !guest.ends_with(BASE_APK)
             || installed.metadata()?.nlink() != 1
         {
             return Err(io::ErrorKind::PermissionDenied.into());
@@ -139,16 +141,16 @@ impl WorkerSpec<'_> {
             .arg("framework")
             .arg(option("--framework-assets ")?)
             .arg("activity-thread")
-            .env("AETHER_TEST_ANDROID_SNAPSHOT", logs.join("app-session"))
-            .env("AETHER_TEST_MANAGED_BINDER_CONTEXT_FD", fd.to_string())
+            .env(env_keys::TEST_ANDROID_SNAPSHOT, logs.join("app-session"))
+            .env(env_keys::TEST_MANAGED_BINDER_CONTEXT_FD, fd.to_string())
             .env("AETHER_TEST_EGL_FD", gpu.to_string())
             .env("AETHER_TEST_BOOT_ID", logs.join("boot-id"))
             .env(
-                "AETHER_TEST_WINDOW_MANAGER_PROFILE",
+                env_keys::TEST_WINDOW_MANAGER_PROFILE,
                 option("--window-manager-profile ")?,
             )
-            .env("AETHER_TEST_ROLE_APEX", logs.join("role-apex.tsv"))
-            .env("AETHER_TEST_TETHERING_APEX", "1")
+            .env(env_keys::TEST_ROLE_APEX, logs.join("role-apex.tsv"))
+            .env(env_keys::TEST_TETHERING_APEX, "1")
             .env(
                 "AETHER_TEST_PROBE_DEVICE_DATA",
                 store.join("data/user_de/0").join(package),
@@ -187,10 +189,10 @@ impl WorkerSpec<'_> {
         }
         if app.external() {
             let code = process::inherit_private_fd(&mut command, installed.try_clone()?.into());
-            command.env("AETHER_HOST_INSTALLED_CODE_FD", code.to_string());
+            command.env(env_keys::HOST_INSTALLED_CODE_FD, code.to_string());
         }
         if app.is(VisualFixture::Counter) && counter_text {
-            command.env("AETHER_TEST_COUNTER_TEXT", "1");
+            command.env(env_keys::TEST_COUNTER_TEXT, "1");
         }
         if let Some(storage) = storage {
             command.env("AETHER_APP_STORAGE", &storage.root);
@@ -203,7 +205,7 @@ impl WorkerSpec<'_> {
         }
         if trace {
             command.env(stages::VARIABLE, "1");
-            command.env("AETHER_TEST_ARTIFACT_IO", "1");
+            command.env(env_keys::TEST_ARTIFACT_IO, "1");
             command.env("AETHER_TEST_WAL_TRACE", "1");
         }
         Ok((

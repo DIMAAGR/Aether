@@ -1,5 +1,6 @@
 //! Creation, removal and inspection share the descriptor-based authority.
 //! Installed probes must never call the creation or repair paths.
+use crate::core::constants::android::apk::BASE_APK;
 use super::*;
 
 impl AppData<'_> {
@@ -45,7 +46,7 @@ impl AppData<'_> {
         self.require(&owner.label, LIST | RMDIR)?;
         let apk = match stage.entries()?.as_slice() {
             [] => None,
-            [(file, false)] if file == "base.apk" && owner.label == TEMP => {
+            [(file, false)] if file == BASE_APK && owner.label == TEMP => {
                 self.require(TEMP, REMOVE_NAME)?;
                 let (identity, inode) = stage.single_file(file)?;
                 if !system(&identity) || identity.label != TEMP {

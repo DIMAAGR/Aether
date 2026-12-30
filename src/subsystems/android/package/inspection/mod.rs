@@ -23,7 +23,7 @@ pub use native::{NativeCodeImage, extract_native_library, native_code_images};
 #[cfg(feature = "keystore")]
 pub(crate) use native::{built_for_4k, loadable_library};
 
-const MANIFEST: &str = "AndroidManifest.xml";
+use crate::core::constants::android::apk::MANIFEST_ENTRY as MANIFEST;
 
 /// Orçamento total de extração da inspeção.
 struct Budget(u64);

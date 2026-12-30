@@ -1,5 +1,6 @@
 //! Product entry point for the fixed hosted topology. The fixture harness has
 //! a broader role vocabulary and cannot authorize observation of this session.
+use crate::core::constants::environment as env_keys;
 use super::gate_trace::append;
 use super::{
     layout::{Layout, Mode, PROPERTIES},
@@ -13,7 +14,7 @@ mod trace;
 pub(super) fn grant_trace(command: &mut Command, enabled: bool, logs: &Path) {
     if enabled
         && command.get_envs().any(|(key, value)| {
-            key == "AETHER_TEST_ACTIVATION_TRACE" && value == Some("1".as_ref())
+            key == env_keys::TEST_ACTIVATION_TRACE && value == Some("1".as_ref())
         })
     {
         match gate_trace::destination(logs) {

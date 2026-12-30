@@ -1,5 +1,6 @@
 //! Optional session observations. Registration is an offer, lookup
 //! is interest, and dispatch is use. None grants a handle or authorizes IPC.
+use crate::core::constants::environment as env_keys;
 use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
 use super::{FixturePrincipal, Parcel, offers::Offer, parcel::Object, wire::Reader};
 use std::{
@@ -35,7 +36,7 @@ struct Observed {
 
 impl FirstUse {
     pub(super) fn enabled() -> Option<Box<Self>> {
-        (std::env::var_os("AETHER_TEST_FIRST_USE").as_deref() == Some("1".as_ref()))
+        (std::env::var_os(env_keys::TEST_FIRST_USE).as_deref() == Some("1".as_ref()))
             .then(|| Self::new(None))
     }
 

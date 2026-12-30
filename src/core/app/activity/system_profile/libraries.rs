@@ -1,6 +1,7 @@
 //! Resolve requested Java libraries against the reviewed image and staged jars.
 //! The installer brings its own image. A neighbor query can reuse the pinned
 //! names and rules, but still has to check which jars are present on this call.
+use crate::core::constants::android::apk::FRAMEWORK_RES_APK;
 use super::*;
 use crate::core::constants::units::MIB;
 
@@ -100,7 +101,7 @@ pub(in super::super) fn resolve_optional_libraries_cached(
     let (provided, rules) = CACHE.get(|| {
         let mut names = Vec::new();
         visit_reviewed_manifests(|path, file| {
-            let is_platform = path == "/system/framework/framework-res.apk";
+            let is_platform = path == FRAMEWORK_RES_APK;
             names.extend(crate::android::package::provided_libraries_from_file(
                 file,
                 is_platform,

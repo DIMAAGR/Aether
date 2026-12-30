@@ -1,6 +1,7 @@
 //! The other APKs of an app that comes in several (ADR 119). Each one passes
 //! the same checks as the base, on installation and on every opening, and must
 //! say that it is part of that app.
+use crate::core::constants::android::apk::ARM64_ABI;
 use super::*;
 use crate::android::admission::{Split, split_name};
 use crate::android::package::{self, NativeLibrary};
@@ -53,7 +54,7 @@ pub(super) fn authenticate<T: std::ops::Deref<Target = [u8]>>(
     }
     found.sort_by(|a, b| a.split.name.cmp(&b.split.name));
     let mut abis = found.iter().flat_map(|part| &part.abis).peekable();
-    if abis.peek().is_some() && !abis.any(|abi| abi == "arm64-v8a") {
+    if abis.peek().is_some() && !abis.any(|abi| abi == ARM64_ABI) {
         return Err(refused("os APKs do app não trazem código arm64-v8a"));
     }
     Ok(found)

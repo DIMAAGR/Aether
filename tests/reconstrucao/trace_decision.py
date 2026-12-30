@@ -20,7 +20,8 @@ def scope_case(case):
     prepare = services[services.index("    pub(super) fn prepare("):services.index("    pub(super) fn manager_grants(")]
     advance = services[services.index("    pub(super) fn advance("):services.index("pub(super) fn request(")]
     contract = ROOT / "src/core/contracts/diagnostic_event.rs"
-    body = f'#[path="{contract}"] mod diagnostic_event;\nuse diagnostic_event::ChildEvent;\n' + r'''
+    keys = ROOT / "src/core/constants/environment/mod.rs"
+    body = f'#[path="{keys}"] mod env_keys;\n#[path="{contract}"] mod diagnostic_event;\nuse diagnostic_event::ChildEvent;\n' + r'''
 use std::{fs::File, io::{self,Read,Write},os::unix::net::UnixStream,
     path::Path,process::{Child,Command},time::Duration,sync::atomic::{AtomicUsize,Ordering::Relaxed}};
 

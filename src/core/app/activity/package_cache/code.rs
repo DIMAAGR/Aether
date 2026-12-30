@@ -1,4 +1,5 @@
 //! Stage the APKs and clear code derived from the previous version.
+use crate::core::constants::android::apk::BASE_APK;
 use super::*;
 
 /// On a new lease only. No path supplied by the CLI contributes a component
@@ -135,8 +136,8 @@ fn write_code(
             )?)?;
         }
     }
-    let inode = private_files::publish(&package, b"base.apk", apk, false)?;
-    let base = private_files::open(&package, b"base.apk", true, false, false)?;
+    let inode = private_files::publish(&package, BASE_APK.as_bytes(), apk, false)?;
+    let base = private_files::open(&package, BASE_APK.as_bytes(), true, false, false)?;
     let meta = base.metadata()?;
     if meta.ino() != inode || meta.nlink() != 1 || !meta.is_file() {
         return Err(INVALID.into());

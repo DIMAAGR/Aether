@@ -1,4 +1,5 @@
 //! Select and configure the window and only its permitted channels.
+use crate::core::constants::environment as env_keys;
 use super::*;
 
 fn title(app: AdmittedApp) -> String {
@@ -45,13 +46,13 @@ pub(super) fn command(
                 app,
                 hold,
                 true,
-                std::env::var_os("AETHER_COUNTER_CLICKS").as_deref() == Some("1".as_ref()),
+                std::env::var_os(env_keys::COUNTER_CLICKS).as_deref() == Some("1".as_ref()),
             )
     });
     #[cfg(feature = "counter-audit")]
     let script = evidence
         .filter(|_| counter.is_none() && hold.record().is_none())
-        .and_then(|logs| std::env::var_os("AETHER_APP_SCRIPT").map(|path| (path, logs)))
+        .and_then(|logs| std::env::var_os(env_keys::APP_SCRIPT).map(|path| (path, logs)))
         .filter(|(path, logs)| Path::new(path).is_absolute() && logs.is_absolute());
     let rust = in_rust()?;
     #[cfg(feature = "counter-audit")]
@@ -81,7 +82,7 @@ pub(super) fn command(
     {
         cmd.env("AETHER_PRESENTER_NAME", name);
     }
-    if std::env::var("AETHER_LAUNCHER_PACKAGE").as_deref() != Ok(app.package()) {
+    if std::env::var(env_keys::LAUNCHER_PACKAGE).as_deref() != Ok(app.package()) {
         cmd.env("AETHER_PRESENTER_DOCK", "1");
         if let Some(icon) = crate::platforms::app_launcher::installed_icon(app.package(), launcher)
         {

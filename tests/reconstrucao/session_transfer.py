@@ -23,7 +23,9 @@ def run(case, *, scenarios=None):
             (cwd / "session" / (unit + ".rs")).write_text(text)
         (cwd / "session/assets.rs").write_text(ASSETS)
         (cwd / "profile").write_bytes(BASE.with_suffix(".args").read_bytes())
-        services = services_source().replace("pub(in crate::core)", "pub(crate)") + "}\n"
+        keys = ROOT / "src/core/constants/environment/mod.rs"
+        services = services_source().replace("pub(in crate::core)", "pub(crate)")
+        services += f'pub mod constants {{ #[path="{keys}"] pub mod environment; }} }}\n'
         (cwd / "main.rs").write_text(PEERS + services + case)
         subprocess.run(["rustc", "--edition=2024", "--cfg", 'feature="telemetry"',
                         "--cfg", 'feature="counter-audit"', "main.rs"], cwd=cwd, check=True)

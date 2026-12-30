@@ -1,4 +1,5 @@
 //! Prepare APK generations and receipts. Only transaction owns the atomic rename and its recovery.
+use crate::core::constants::android::apk::BASE_APK;
 use super::*;
 
 /// What an installation stores.
@@ -50,7 +51,7 @@ impl Apks<'_> {
     }
 
     fn publish(&self, folder: &File, replace: bool) -> io::Result<()> {
-        files::publish(folder, b"base.apk", self.bytes, replace)?;
+        files::publish(folder, BASE_APK.as_bytes(), self.bytes, replace)?;
         for part in self.splits {
             files::publish(folder, part.split.file().as_bytes(), &part.bytes, replace)?;
         }

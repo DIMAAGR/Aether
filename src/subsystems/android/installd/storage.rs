@@ -2,6 +2,7 @@
 //!
 //! Every host directory stays 0700 for the person running Aether. Its inode
 //! carries the identity Android sees.
+use crate::core::constants::android::apk::BASE_APK;
 use crate::{
     platforms::private_files,
     subsystems::android::inode::{Identity, deleted_name},
@@ -156,10 +157,10 @@ impl Directory {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         if let Some(expected) = apk {
-            if stage.single_file("base.apk")?.1 != expected {
+            if stage.single_file(BASE_APK)?.1 != expected {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
-            private_files::remove(&stage.0, b"base.apk")?;
+            private_files::remove(&stage.0, BASE_APK.as_bytes())?;
         }
         if self.open(name)?.inode()? != inode {
             return Err(io::ErrorKind::PermissionDenied.into());

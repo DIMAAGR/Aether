@@ -1,5 +1,6 @@
 //! The private shell worker receives only its Binder client, package inputs
 //! and an independent read-only property projection. No volume FD crosses.
+use crate::core::constants::environment as env_keys;
 use super::*;
 use crate::core::contracts::diagnostic_event::ChildEvent;
 use std::{
@@ -211,8 +212,8 @@ impl Plan {
                 .arg(fd.to_string())
                 .arg(self.app.digest());
             #[cfg(feature = "counter-audit")]
-            if let Some(fault) = std::env::var_os("AETHER_TEST_CLIENT_FAULT") {
-                command.env("AETHER_TEST_CLIENT_FAULT", fault);
+            if let Some(fault) = std::env::var_os(env_keys::TEST_CLIENT_FAULT) {
+                command.env(env_keys::TEST_CLIENT_FAULT, fault);
             }
         } else {
             command
@@ -230,10 +231,10 @@ impl Plan {
                     "install-activity"
                 })
                 .env(
-                    "AETHER_TEST_ANDROID_SNAPSHOT",
+                    env_keys::TEST_ANDROID_SNAPSHOT,
                     logs.join("installer-session"),
                 )
-                .env("AETHER_TEST_MANAGED_BINDER_CONTEXT_FD", fd.to_string())
+                .env(env_keys::TEST_MANAGED_BINDER_CONTEXT_FD, fd.to_string())
                 .env(
                     "AETHER_TEST_LAUNCH_MODE",
                     if direct { "direct" } else { "hosted" },
@@ -244,7 +245,7 @@ impl Plan {
                     if direct { signer } else { self.app.digest() },
                 );
             if self.trace {
-                command.env("AETHER_TEST_ARTIFACT_IO", "1");
+                command.env(env_keys::TEST_ARTIFACT_IO, "1");
             }
             if direct {
                 command.env("AETHER_TEST_VISUAL_DIGEST", self.app.digest());

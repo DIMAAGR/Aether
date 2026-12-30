@@ -1,5 +1,6 @@
 //! One session-local wakeup for the package consumer. A queued registration
 //! is only a scheduling hint. The consumer must acquire both actual proxies.
+use crate::core::constants::environment as env_keys;
 use crate::core::constants::android::binder::TYPE_BINDER;
 use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
 use super::{FixturePrincipal, Parcel, parcel::Endpoint, wire::Reader};
@@ -105,7 +106,7 @@ impl PackageOffers {
             sender: Some(sender),
             package: None,
             activity: None,
-            trace: std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").as_deref()
+            trace: std::env::var_os(env_keys::TEST_ACTIVATION_TRACE).as_deref()
                 == Some("1".as_ref()),
         })
     }

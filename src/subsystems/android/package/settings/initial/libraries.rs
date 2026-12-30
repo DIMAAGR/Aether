@@ -1,5 +1,6 @@
 //! ABI selection and library copies inspect the base and admitted splits
 //! together, without treating each split as a separate installation.
+use crate::core::constants::android::apk::ARM64_ABI;
 use super::*;
 
 // An admitted app can bundle libraries for several ABIs. The guest
@@ -9,8 +10,8 @@ pub(super) fn guest_abi<'a>(abis: impl Iterator<Item = &'a str>) -> io::Result<O
     if abis.peek().is_none() {
         return Ok(None);
     }
-    if abis.any(|abi| abi == "arm64-v8a") {
-        Ok(Some("arm64-v8a"))
+    if abis.any(|abi| abi == ARM64_ABI) {
+        Ok(Some(ARM64_ABI))
     } else {
         Err(io::ErrorKind::Unsupported.into())
     }

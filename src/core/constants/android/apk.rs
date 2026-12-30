@@ -1,6 +1,12 @@
-//! Limites compartilhados pela inspeção de APKs.
+//! Nomes e limites compartilhados pela inspeção e instalação de APKs.
 
 use crate::core::constants::units::{KIB, MIB};
+
+pub(crate) const ARM64_ABI: &str = "arm64-v8a";
+pub(crate) const BASE_APK: &str = "base.apk";
+pub(crate) const FRAMEWORK_RES_APK: &str = "/system/framework/framework-res.apk";
+pub(crate) const MANIFEST_ENTRY: &str = "AndroidManifest.xml";
+pub(crate) const RESOURCES_ENTRY: &str = "resources.arsc";
 
 /// Maior APK lido.
 pub const MAX_APK_SIZE: u64 = 256 * MIB;

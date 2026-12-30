@@ -1,5 +1,7 @@
 //! Build a worker from the admitted package and its checked installation.
 //! Only the subsequent release may commit the pending first use.
+#[cfg(feature = "counter-audit")]
+use crate::core::constants::environment as env_keys;
 use super::super::{
     Window, app_components, app_documents, app_languages, app_worker, catalog, visual,
 };
@@ -299,7 +301,7 @@ fn window_opening(
 ) -> [u32; 2] {
     // The scripts of the laboratory name the points of this window.
     #[cfg(feature = "counter-audit")]
-    if ["AETHER_APP_SCRIPT", "AETHER_COUNTER_CLICKS"]
+    if [env_keys::APP_SCRIPT, env_keys::COUNTER_CLICKS]
         .iter()
         .any(|v| std::env::var_os(v).is_some())
         && std::env::var_os("AETHER_AUDIT_OPENING").is_none()

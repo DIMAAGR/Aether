@@ -1,5 +1,7 @@
 //! Transporte privado da posse do contexto Binder entre workers supervisionados.
 
+#[cfg(feature = "keystore")]
+use crate::core::constants::environment as env_keys;
 use super::{
     ContextError, ContextNode, FixturePrincipal, STRONG, WEAK,
     domain::{AdmittedProcess, Authority, Lease},
@@ -443,7 +445,7 @@ pub(crate) fn supervise_observed(
     match control {
         Some(SessionControl::Adapter(channel, offers)) => {
             #[cfg(feature = "keystore")]
-            if std::env::var_os("AETHER_STARTUP_MARKS").as_deref() == Some("1".as_ref()) {
+            if std::env::var_os(env_keys::STARTUP_MARKS).as_deref() == Some("1".as_ref()) {
                 authority.startup = Some(super::startup::Startup::new(None));
             }
             authority.activity_launch = Some(channel);

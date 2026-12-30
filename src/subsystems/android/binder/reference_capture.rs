@@ -6,6 +6,7 @@
 //! Each line is `binder-capture id=N dir=request|reply ... objects=O hex=H`.
 //! Object offsets are listed so a comparison can mask handles and pointers,
 //! which differ between runs. Only platform descriptors can be selected.
+use crate::core::constants::environment as env_keys;
 use super::{FixturePrincipal, wire::Reader};
 use std::{
     collections::BTreeMap,
@@ -25,7 +26,7 @@ pub(super) struct ReferenceCapture {
 
 impl ReferenceCapture {
     pub(super) fn enabled() -> Option<Box<Self>> {
-        let spec = std::env::var("AETHER_TEST_BINDER_CAPTURE").ok()?;
+        let spec = std::env::var(env_keys::TEST_BINDER_CAPTURE).ok()?;
         let mut capture = Self::parse(&spec)?;
         capture.activity_only = std::env::var_os("AETHER_TEST_BINDER_CAPTURE_ACTIVITY_ONLY")
             .is_some_and(|value| value == "1");

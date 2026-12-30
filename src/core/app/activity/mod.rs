@@ -1,6 +1,7 @@
 //! Development checkout only. The public command owns the profile and the
 //! one-shot environment admission. Existing Android workers still run in
 //! the differential backend until their transports move into the runtime.
+use crate::core::constants::environment as env_keys;
 #[doc(hidden)]
 pub use crate::platforms::runtime::root as runtime_root;
 use crate::platforms::{private_files, process};
@@ -99,7 +100,7 @@ pub use bootstrap::{confine_worker, preview, run, window};
 #[doc(hidden)]
 pub fn prepare_art_descriptors() -> io::Result<()> {
     let (inherited, effective) = process::ensure_descriptor_capacity(2048)?;
-    if std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").as_deref() == Some("1".as_ref()) {
+    if std::env::var_os(env_keys::TEST_ACTIVATION_TRACE).as_deref() == Some("1".as_ref()) {
         eprintln!("art-descriptors inherited={inherited} effective={effective}");
     }
     Ok(())

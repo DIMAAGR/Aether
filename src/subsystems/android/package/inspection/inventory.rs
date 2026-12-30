@@ -1,5 +1,6 @@
 //! A full ZIP parse precedes both the outline and streamed inspection.
 //! An outline alone is insufficient to admit DEX or native code.
+use crate::core::constants::android::apk::{ARM64_ABI, RESOURCES_ENTRY};
 #[cfg(feature = "keystore")]
 use super::super::Outline;
 use super::super::inventory::{KNOWN_ABIS, dex_order, native_abi};
@@ -29,7 +30,7 @@ fn whole_manifest(archive: &ZipArchive<'_>, budget: &mut Budget) -> Result<Manif
     let mut manifest =
         manifest::parse(&bytes).map_err(|e| ApkError::new(ErrorKind::Manifest, e))?;
     if manifest.declared.needs_resources()
-        && let Some(entry) = archive.find("resources.arsc")
+        && let Some(entry) = archive.find(RESOURCES_ENTRY)
     {
         let table = budget.read(archive, entry, MAX_ENTRY_SIZE)?;
         manifest.declared.resolve_components(&table);
@@ -143,7 +144,7 @@ fn inspect_internal<'a>(
                 header,
             });
         } else if let Some(abi) = native_abi(&entry.name) {
-            if abi != "arm64-v8a" {
+            if abi != ARM64_ABI {
                 if entry.size > budget.0 {
                     return Err(ApkError::new(
                         ErrorKind::Archive,

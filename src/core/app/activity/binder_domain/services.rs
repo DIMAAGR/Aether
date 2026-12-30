@@ -1,5 +1,6 @@
 //! Each worker receives one private Binder client and only its named grants.
 //! No process identifiers or executable paths are accepted from the adapter.
+use crate::core::constants::environment as env_keys;
 use super::*;
 use crate::core::contracts::diagnostic_event::ChildEvent;
 
@@ -69,23 +70,23 @@ impl Service {
         if matches!(spec.name, "manager" | "provider") {
             command
                 .args(["linux-launch", spec.program, "--no-trace"])
-                .env_remove("AETHER_VERIFIED_FRAMEWORK_CACHE")
-                .env("AETHER_TEST_SESSION_PROPERTIES", logs.join("session"));
+                .env_remove(env_keys::VERIFIED_FRAMEWORK_CACHE)
+                .env(env_keys::TEST_SESSION_PROPERTIES, logs.join("session"));
             if spec.name == "manager" {
                 command.arg("remote");
             } else {
                 let archive = profile_path("--apex-archive ")?;
                 command
                     .env(
-                        "AETHER_TEST_PROJECTED_APEX",
+                        env_keys::TEST_PROJECTED_APEX,
                         crate::platforms::runtime::root().join(archive),
                     )
-                    .env("AETHER_TEST_ROLE_APEX", logs.join("role-apex.tsv"))
+                    .env(env_keys::TEST_ROLE_APEX, logs.join("role-apex.tsv"))
                     .env(
                         "AETHER_TEST_APEX_INVENTORY",
                         logs.join("projected-apex.tsv"),
                     )
-                    .env("AETHER_TEST_TETHERING_APEX", "1");
+                    .env(env_keys::TEST_TETHERING_APEX, "1");
             }
         } else {
             command.arg(spec.program);

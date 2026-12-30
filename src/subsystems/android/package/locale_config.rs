@@ -1,5 +1,6 @@
 //! On-demand base APK LocaleConfig, Android 15 r1. This reader accepts one
 //! XML file, and variants of it by SDK version only. It never guesses among configuration variants.
+use crate::core::constants::android::apk::RESOURCES_ENTRY;
 use super::{
     DEVICE_SDK, MAX_ENTRY_SIZE,
     axml::{self, Event, Value},
@@ -18,7 +19,7 @@ pub(crate) fn languages(apk: &[u8], resource: i32) -> io::Result<Vec<String>> {
     }
     let archive = ZipArchive::parse(apk).map_err(|_| InvalidData)?;
     let path = {
-        let table = archive.find("resources.arsc").ok_or(InvalidData)?;
+        let table = archive.find(RESOURCES_ENTRY).ok_or(InvalidData)?;
         let bytes = archive
             .read(table, MAX_ENTRY_SIZE)
             .map_err(|_| InvalidData)?;

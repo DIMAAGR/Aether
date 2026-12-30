@@ -1,5 +1,6 @@
 //! One SystemServer per hosted session. The operation and descriptor set are
 //! frozen before the adapter can request startup.
+use crate::core::constants::environment as env_keys;
 use super::*;
 use crate::core::contracts::diagnostic_event::ChildEvent;
 use std::{
@@ -94,8 +95,8 @@ impl Plan {
             ])
             .arg(option("--framework-assets ")?)
             .arg("server-bootstrap")
-            .env_remove("AETHER_VERIFIED_FRAMEWORK_CACHE")
-            .env("AETHER_TEST_PROJECTED_APEX", option("--apex-archive ")?)
+            .env_remove(env_keys::VERIFIED_FRAMEWORK_CACHE)
+            .env(env_keys::TEST_PROJECTED_APEX, option("--apex-archive ")?)
             .env(
                 "AETHER_TEST_AOSP_PROFILE",
                 root.join("target/m05-aosp-profile")
@@ -103,7 +104,7 @@ impl Plan {
             )
             .env("AETHER_TEST_NATIVE_SYSTEM_SERVER_JNI", "audio-policy")
             .env(
-                "AETHER_TEST_WINDOW_MANAGER_PROFILE",
+                env_keys::TEST_WINDOW_MANAGER_PROFILE,
                 option("--window-manager-profile ")?,
             )
             .stdin(Stdio::piped());
@@ -164,7 +165,7 @@ impl Plan {
         let fd = process::inherit_private_fd(command, client.into());
         let prop = process::inherit_private_fd(command, properties.into());
         command
-            .env("AETHER_TEST_MANAGED_BINDER_CONTEXT_FD", fd.to_string())
+            .env(env_keys::TEST_MANAGED_BINDER_CONTEXT_FD, fd.to_string())
             .env("AETHER_TEST_SESSION_PROPERTY_CLIENT_FD", prop.to_string())
             .env("AETHER_TEST_USER_STORE", store)
             .env("AETHER_TEST_DATA_VOLUME", store.join("data"));
@@ -362,7 +363,7 @@ impl Server {
         if let Some(cache) = cache
             && *cache.get().ok_or(io::ErrorKind::PermissionDenied)?
         {
-            command.env("AETHER_VERIFIED_FRAMEWORK_CACHE", "1");
+            command.env(env_keys::VERIFIED_FRAMEWORK_CACHE, "1");
         }
         prepare(&logs)?;
         let output = log(&logs, "managed.stdout")?;

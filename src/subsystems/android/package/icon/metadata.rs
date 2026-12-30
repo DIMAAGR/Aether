@@ -1,5 +1,6 @@
 //! A label request can stop before loading a drawable. Keep drawing errors
 //! in the nested result so the caller can still use the application label.
+use crate::core::constants::android::apk::{MANIFEST_ENTRY, RESOURCES_ENTRY};
 use super::super::{
     MAX_ENTRY_SIZE, MAX_MANIFEST_SIZE, Manifest,
     axml::{self, Event, Value},
@@ -16,7 +17,7 @@ const ICON: AndroidAttr = AndroidAttr {
 
 pub(crate) fn launcher_metadata(apk: &[u8]) -> io::Result<(Option<String>, io::Result<Vec<u8>>)> {
     let archive = ZipArchive::parse(apk).map_err(|_| InvalidData)?;
-    let entry = archive.find("AndroidManifest.xml").ok_or(InvalidData)?;
+    let entry = archive.find(MANIFEST_ENTRY).ok_or(InvalidData)?;
     let bytes = archive
         .read(entry, MAX_MANIFEST_SIZE)
         .map_err(|_| InvalidData)?;
@@ -60,7 +61,7 @@ pub(in super::super) fn launcher_fields(
     if !icons && !matches!(value, Some(Value::Reference(_))) {
         return Ok((literal, None));
     }
-    let table = read("resources.arsc", MAX_ENTRY_SIZE);
+    let table = read(RESOURCES_ENTRY, MAX_ENTRY_SIZE);
     let label = match value {
         Some(Value::Reference(id)) => {
             table

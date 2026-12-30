@@ -1,6 +1,7 @@
 //! Per-installation MAIN/LAUNCHER projection. This is a resolver for the
 //! admitted SDK fixtures, never a substitute for Android runtime permission.
 
+use crate::core::constants::android::apk::ARM64_ABI;
 use crate::core::constants::units::MIB;
 
 use super::*;
@@ -83,7 +84,7 @@ fn check_visual<'a>(
     // Because `sharedUserId` is refused above, global processes remain strictly
     // isolated to this app's UID and session.
     crate::android::package::app_info::declared_processes(manifest)?;
-    if apk.has_native(None) && !apk.has_native(Some("arm64-v8a")) {
+    if apk.has_native(None) && !apk.has_native(Some(ARM64_ABI)) {
         return Err("código nativo sem arm64-v8a");
     }
     Ok(&launcher.name)

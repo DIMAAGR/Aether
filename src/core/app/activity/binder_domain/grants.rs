@@ -1,5 +1,6 @@
 //! Session-specific service resources. No path, PID, package name or launch
 //! option is selected by a request on a service control socket.
+use crate::core::constants::environment as env_keys;
 use super::*;
 use std::path::PathBuf;
 
@@ -119,7 +120,7 @@ impl Session {
                 // Short-circuit before even inspecting an unobserved worker.
                 if self.trace
                     && command.get_envs().any(|(key, value)| {
-                        key == "AETHER_TEST_ACTIVATION_TRACE" && value == Some("1".as_ref())
+                        key == env_keys::TEST_ACTIVATION_TRACE && value == Some("1".as_ref())
                     })
                 {
                     match gate_trace::destination(logs) {

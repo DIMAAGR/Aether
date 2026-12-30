@@ -3,6 +3,7 @@
 //! them: a service that answers the action, and the XML that its metadata of
 //! the same name points to.
 
+use crate::core::constants::android::apk::RESOURCES_ENTRY;
 use crate::core::constants::units::KIB;
 
 use super::{
@@ -62,7 +63,7 @@ pub(crate) fn declared(
     if services.is_empty() {
         return Ok(Vec::new());
     }
-    let table = read("resources.arsc", super::MAX_ENTRY_SIZE)?.ok_or(InvalidData)?;
+    let table = read(RESOURCES_ENTRY, super::MAX_ENTRY_SIZE)?.ok_or(InvalidData)?;
     let mut found = Vec::new();
     for (class, resource) in services {
         let path = locale_config::xml_path(&table, resource)?;

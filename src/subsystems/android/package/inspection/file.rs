@@ -1,5 +1,7 @@
 //! Bounded reads for package selection and inspection. Preview peeks at
 //! one entry on a descriptor. Full admission still needs ZipArchive::parse.
+#[cfg(feature = "keystore")]
+use crate::core::constants::android::apk::RESOURCES_ENTRY;
 use super::super::{ApkError, ErrorKind, Inventory, MAX_APK_SIZE, MAX_TOTAL_EXTRACTED};
 #[cfg(feature = "keystore")]
 use super::super::{MAX_ENTRY_SIZE, MAX_MANIFEST_SIZE, Manifest, manifest};
@@ -115,7 +117,7 @@ fn with_peeked_entry(
 pub(crate) fn unverified_manifest_for_providers(file: &std::fs::File) -> std::io::Result<Manifest> {
     let mut manifest = unverified_manifest_light(file)?;
     if manifest.declared.has_provider_references() {
-        with_peeked_entry(file, "resources.arsc", MAX_ENTRY_SIZE, |table| {
+        with_peeked_entry(file, RESOURCES_ENTRY, MAX_ENTRY_SIZE, |table| {
             manifest.declared.resolve_components(table);
         })?;
     }
@@ -129,7 +131,7 @@ fn resolve_manifest_components(
     manifest: &mut Manifest,
 ) -> std::io::Result<()> {
     if manifest.declared.needs_resources() {
-        with_peeked_entry(file, "resources.arsc", MAX_ENTRY_SIZE, |table| {
+        with_peeked_entry(file, RESOURCES_ENTRY, MAX_ENTRY_SIZE, |table| {
             manifest.declared.resolve_components(table);
         })?;
     }

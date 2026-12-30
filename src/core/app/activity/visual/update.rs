@@ -4,6 +4,7 @@
 //! record starts to name it in one step, and only then the old code goes away.
 //! A stop between two steps leaves both directories and one record, which
 //! says which of them is the app.
+use crate::core::constants::android::apk::BASE_APK;
 use super::*;
 use crate::android::package::settings;
 use crate::core::app::admission_check;
@@ -47,7 +48,7 @@ fn leave_only(apps: &File, current: &str, package: &str) -> io::Result<()> {
     // Before deleting any alternative, pin both levels and confirm the same
     // regular base through the volume. Admission still verifies its content.
     let live = private_files::open_directory(&inside, leaf)?;
-    let base = private_files::entry(&live, b"base.apk")?.metadata;
+    let base = private_files::entry(&live, BASE_APK.as_bytes())?.metadata;
     if !base.is_file() {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
@@ -58,7 +59,10 @@ fn leave_only(apps: &File, current: &str, package: &str) -> io::Result<()> {
     {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    private_files::same_version(&base, &private_files::entry(&current, b"base.apk")?.metadata)?;
+    private_files::same_version(
+        &base,
+        &private_files::entry(&current, BASE_APK.as_bytes())?.metadata,
+    )?;
     for (bucket, inside) in old {
         private_files::remove_tree(apps, &bucket, &inside)?;
     }

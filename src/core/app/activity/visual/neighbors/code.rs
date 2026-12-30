@@ -1,4 +1,5 @@
 //! The worker uses this endpoint only for code visible to its session.
+use crate::core::constants::android::apk::BASE_APK;
 use super::*;
 
 impl CodeServer {
@@ -67,7 +68,7 @@ enum Node {
 fn open_neighbor_node(shared: &Arc<Shared>, path: &str) -> io::Result<Option<Node>> {
     let Some((directory, inside)) = (path.match_indices('/').nth(4))
         .map(|(at, _)| (&path[..at], &path[at + 1..]))
-        .filter(|(_, inside)| *inside != "base.apk")
+        .filter(|(_, inside)| *inside != BASE_APK)
     else {
         let Some(other) = visible_neighbor(shared, path)? else {
             return Ok(None);
@@ -138,7 +139,7 @@ pub(super) fn parse_neighbor_code_path(path: &str) -> Option<&str> {
         return None;
     }
     let (inner, tail) = rest.split_once('/')?;
-    if tail != "base.apk" || inner.contains("..") {
+    if tail != BASE_APK || inner.contains("..") {
         return None;
     }
     let (pkg, slot) = inner.split_once('-')?;

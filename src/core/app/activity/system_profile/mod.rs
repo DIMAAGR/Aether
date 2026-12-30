@@ -5,6 +5,7 @@
 //! manifests alone. Keep their pin traversal and file checks together without
 //! sharing an open session directory or mutable permission state.
 
+use crate::core::constants::android::apk::FRAMEWORK_RES_APK;
 use crate::core::constants::units::MIB;
 
 use super::*;
@@ -36,7 +37,7 @@ use {
 const BAD: io::ErrorKind = io::ErrorKind::InvalidData;
 const GRANTS: [(&str, &str); 2] = [
     (
-        "/system/framework/framework-res.apk",
+        FRAMEWORK_RES_APK,
         "3e20b77d0299136c6a02f6877f32ff57c4483bc7954abcccf2c1dea006c19a5d",
     ),
     (

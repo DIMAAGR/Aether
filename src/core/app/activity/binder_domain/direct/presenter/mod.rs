@@ -1,5 +1,6 @@
 //! AppKit is the consumer of the frame grant. Lifecycle messages only
 //! come from the compositor after it has verified the drawable receipt.
+use crate::core::constants::environment as env_keys;
 mod command;
 mod orders;
 mod window;
@@ -110,13 +111,13 @@ pub(in super::super::super) fn show(
     #[cfg(feature = "counter-audit")]
     let evidence = session.trace.then_some(logs);
     let (mut actions, window_actions) = crate::platforms::window_actions::WindowActions::pair()?;
-    let launcher = std::env::var("AETHER_LAUNCHER_PACKAGE").as_deref() == Ok(app.package());
+    let launcher = std::env::var(env_keys::LAUNCHER_PACKAGE).as_deref() == Ok(app.package());
     let notices = launcher.then(|| actions.launched()).transpose()?;
     launch.actions = Some(actions);
     let (pages, window_pages) = pages(in_rust()?)?.unzip();
     launch.pages = pages;
     // Only the launcher of this app hands over its private pipe.
-    let pipe = (launcher && std::env::var("AETHER_LAUNCHER_CONTROL").as_deref() == Ok("1"))
+    let pipe = (launcher && std::env::var(env_keys::LAUNCHER_CONTROL).as_deref() == Ok("1"))
         .then(|| io::stdin().as_fd().try_clone_to_owned().map(File::from))
         .transpose()?;
     let (mut orders, window_orders) = Orders::new(control, pipe, notices, launcher)?;

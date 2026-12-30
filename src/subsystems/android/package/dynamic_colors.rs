@@ -8,7 +8,7 @@
 pub(crate) const OVERLAY: &str = "/data/resource-cache/com.android.systemui-dynamic-AETH.frro";
 pub(crate) const IDMAP: &str =
     "/data/resource-cache/data@resource-cache@com.android.systemui-dynamic-AETH.frro@idmap";
-const TARGET: &str = "/system/framework/framework-res.apk";
+use crate::core::constants::android::apk::FRAMEWORK_RES_APK as TARGET;
 /// Resource and color, in hexadecimal and in the order of the resources.
 const COLORS: &str = include_str!("dynamic_colors.tsv");
 

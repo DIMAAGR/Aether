@@ -1,6 +1,7 @@
 //! Own archive recognition and bounded traversal. Readers share the open
 //! descriptor and check its stamp after use, even when the path has changed.
 
+use crate::core::constants::android::apk::MANIFEST_ENTRY;
 use crate::core::constants::units::{GIB, KIB, MIB};
 
 use super::{Component, Distribution, ErrorKind, GappsError, Properties, Stamp, open_gapps};
@@ -54,7 +55,7 @@ impl Distribution {
                 ),
             ));
         }
-        if zip.find("AndroidManifest.xml").is_some() {
+        if zip.find(MANIFEST_ENTRY).is_some() {
             return Err(GappsError::new(
                 ErrorKind::Apk,
                 "é um APK, e não uma distribuição GApps",

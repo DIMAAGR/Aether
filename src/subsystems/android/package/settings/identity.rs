@@ -1,5 +1,6 @@
 //! Bind the installation to one immutable ABX document. Both projections
 //! must use the same checked rows and the exact requested package.
+use crate::core::constants::android::apk::{ARM64_ABI, FRAMEWORK_RES_APK};
 use super::*;
 
 pub(crate) fn framework_time(bytes: &[u8]) -> io::Result<Option<u64>> {
@@ -8,7 +9,7 @@ pub(crate) fn framework_time(bytes: &[u8]) -> io::Result<Option<u64>> {
         .get(b"android".as_slice())
         .ok_or(io::ErrorKind::InvalidData)?;
     if fields.get(b"codePath".as_slice())
-        != Some(&(2, b"/system/framework/framework-res.apk".as_slice()))
+        != Some(&(2, FRAMEWORK_RES_APK.as_bytes()))
     {
         return Err(io::ErrorKind::InvalidData.into());
     }
@@ -141,7 +142,7 @@ pub(super) fn from_records<'a>(
     }
     let abi = match fields.get(b"primaryCpuAbi".as_slice()) {
         None => None,
-        Some(&(2, b"arm64-v8a")) => Some("arm64-v8a"),
+        Some(&(2, abi)) if abi == ARM64_ABI.as_bytes() => Some(ARM64_ABI),
         _ => return Err(io::ErrorKind::Unsupported.into()),
     };
     Ok(Installation {

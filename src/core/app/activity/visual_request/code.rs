@@ -1,6 +1,8 @@
 //! Installed APK proofs shared by direct and managed launches.
 //! Keep the pinned descriptors alive across waits and recheck their names
 //! before handoff. A prior verification cannot authorize a later projection.
+use crate::core::constants::android::apk::BASE_APK;
+use crate::core::constants::environment as env_keys;
 use super::*;
 
 /// The caller supplies an already bounded APK descriptor and its version.
@@ -78,7 +80,7 @@ fn installed_directory(volume: &File, package: &str) -> io::Result<File> {
 
 pub(in super::super) fn installed_file(volume: &File, package: &str) -> io::Result<File> {
     let directory = installed_directory(volume, package)?;
-    private_files::open(&directory, b"base.apk", true, false, false)
+    private_files::open(&directory, BASE_APK.as_bytes(), true, false, false)
 }
 
 /// Copies made by the installer. The worker compares each one with the entry
@@ -310,7 +312,7 @@ impl InstalledCode {
     pub(in super::super) fn inherit_external_code(&self, command: &mut Command) -> io::Result<()> {
         if self.app.external() {
             let fd = process::inherit_private_fd(command, self.installed.try_clone()?.into());
-            command.env("AETHER_HOST_INSTALLED_CODE_FD", fd.to_string());
+            command.env(env_keys::HOST_INSTALLED_CODE_FD, fd.to_string());
         }
         Ok(())
     }

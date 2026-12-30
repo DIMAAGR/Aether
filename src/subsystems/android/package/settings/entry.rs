@@ -1,6 +1,7 @@
 //! Settings.writePackageLPr for a new, unshared shell installation.
 //! The document owner appends signing data before closing the package.
 
+use crate::core::constants::android::apk::ARM64_ABI;
 use crate::core::constants::android::identity::SHELL_PACKAGE;
 use super::{PackageState, validate_code_path};
 use crate::android::{
@@ -55,7 +56,7 @@ pub(super) fn start_package(
         return Err(invalid.into());
     }
     validate_code_path(code, name)?;
-    if !matches!(state.primary_cpu_abi.as_deref(), None | Some("arm64-v8a")) {
+    if !matches!(state.primary_cpu_abi.as_deref(), None | Some(ARM64_ABI)) {
         return Err(io::ErrorKind::Unsupported.into());
     }
     let lib = format!("{code}/lib");

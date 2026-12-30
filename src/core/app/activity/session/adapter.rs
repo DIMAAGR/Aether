@@ -1,5 +1,6 @@
 //! Translate a validated phase to the adapter command and its private channels.
 //! The adapter receives a request. Authority stays with the Core.
+use crate::core::constants::environment as env_keys;
 use super::*;
 use std::path::PathBuf;
 
@@ -102,7 +103,7 @@ pub(super) fn prepare(
         Phase::Preview(Some(hold), Some(Launch { marks: Some(_), .. }))
             if AdmittedApp::from_digest(digest).is_some_and(|app| counter_request(
                 app, *hold, logging == LaunchLogs::Full,
-                std::env::var_os("AETHER_COUNTER_CLICKS").as_deref() == Some("1".as_ref())))
+                std::env::var_os(env_keys::COUNTER_CLICKS).as_deref() == Some("1".as_ref())))
     );
     #[cfg(not(feature = "counter-audit"))]
     let audit = false;
@@ -110,7 +111,7 @@ pub(super) fn prepare(
     // instrumented build carries it; the script is an absolute path read by
     // the presenter, never by the guest.
     #[cfg(feature = "counter-audit")]
-    let script = std::env::var_os("AETHER_APP_SCRIPT").filter(|path| {
+    let script = std::env::var_os(env_keys::APP_SCRIPT).filter(|path| {
         !audit
             && hosted
             && logging == LaunchLogs::Full
@@ -185,12 +186,12 @@ pub(super) fn prepare(
         command.env(format!("AETHER_TEST_{key}"), "1");
     }
     if logging == LaunchLogs::Full {
-        command.env("AETHER_TEST_ACTIVATION_TRACE", "1");
+        command.env(env_keys::TEST_ACTIVATION_TRACE, "1");
         if hosted && matches!(phase, Phase::Preview(..)) {
-            command.env("AETHER_TEST_FIRST_USE", "1");
+            command.env(env_keys::TEST_FIRST_USE, "1");
             // AET-169 A8/G1: the on-demand Binder count, in any regime.
-            if std::env::var("AETHER_BINDER_COUNT").as_deref() == Ok("1") {
-                command.env("AETHER_TEST_BINDER_COUNT", "1");
+            if std::env::var(env_keys::BINDER_COUNT).as_deref() == Ok("1") {
+                command.env(env_keys::TEST_BINDER_COUNT, "1");
             }
             // AET-169 G5: reference parcels for the chosen platform calls.
             // The authority validates the selection again before using it.
@@ -200,7 +201,7 @@ pub(super) fn prepare(
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b".:,;_$".contains(&b))
             {
-                command.env("AETHER_TEST_BINDER_CAPTURE", spec);
+                command.env(env_keys::TEST_BINDER_CAPTURE, spec);
             }
             if let Some(path) = &script {
                 command.env("AETHER_TEST_APP_SCRIPT", path);
@@ -208,7 +209,7 @@ pub(super) fn prepare(
             if audit {
                 command.env("AETHER_TEST_COUNTER_CLICKS", "1");
                 if std::env::var("AETHER_COUNTER_TEXT").as_deref() == Ok("1") {
-                    command.env("AETHER_TEST_COUNTER_TEXT", "1");
+                    command.env(env_keys::TEST_COUNTER_TEXT, "1");
                 }
                 #[cfg(feature = "counter-audit")]
                 counter_load(&mut command)?;

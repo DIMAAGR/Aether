@@ -1,4 +1,5 @@
 //! Live detection and redacted summaries of failures in the guest.
+use crate::core::constants::environment as env_keys;
 use super::*;
 
 pub(super) fn fatal_kind(line: &str) -> Option<&'static str> {
@@ -270,8 +271,8 @@ pub(in super::super) fn benchmark_failure(logs: &Path, failure: io::Error) -> io
 }
 
 pub(in super::super) fn report_stack(logs: &Path, package: &str) -> io::Result<()> {
-    if std::env::var("AETHER_LAUNCHER_CONTROL").as_deref() != Ok("1")
-        || std::env::var("AETHER_LAUNCHER_PACKAGE").as_deref() != Ok(package)
+    if std::env::var(env_keys::LAUNCHER_CONTROL).as_deref() != Ok("1")
+        || std::env::var(env_keys::LAUNCHER_PACKAGE).as_deref() != Ok(package)
     {
         return Ok(());
     }

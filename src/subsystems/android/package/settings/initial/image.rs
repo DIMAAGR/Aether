@@ -1,5 +1,6 @@
 //! Read and allocate the reviewed system image for a fresh scan. The
 //! caller owns publication and decides when to supply split permissions.
+use crate::core::constants::android::apk::{ARM64_ABI, FRAMEWORK_RES_APK};
 use crate::core::constants::android::identity::{SHELL_UID, SYSTEM_UID};
 use crate::core::constants::android::identity::{
     FUSED_LOCATION_PACKAGE, SETTINGS_PACKAGE, SHELL_PACKAGE,
@@ -9,7 +10,7 @@ use super::*;
 
 impl ImageApk {
     pub(crate) fn parse(path: &str, bytes: Vec<u8>, modified_ms: i64) -> io::Result<Self> {
-        let manifest = if path == "/system/framework/framework-res.apk" {
+        let manifest = if path == FRAMEWORK_RES_APK {
             inspection::platform_manifest(&bytes).map_err(io::Error::other)?
         } else {
             let xml = inspection::manifest_xml(&bytes).map_err(io::Error::other)?;
@@ -64,7 +65,7 @@ fn image_entry<'a>(apk: &'a ImageApk, platform: Option<&[u8]>) -> io::Result<Sca
         return Err(bad.into());
     }
     let (code, lib, privileged) = if m.package == "android" {
-        if path != "/system/framework/framework-res.apk" {
+        if path != FRAMEWORK_RES_APK {
             return Err(bad.into());
         }
         (path, "/system/lib64/framework-res".to_owned(), true)
@@ -94,10 +95,10 @@ fn image_entry<'a>(apk: &'a ImageApk, platform: Option<&[u8]>) -> io::Result<Sca
     use crate::android::package::inventory::native_abi;
     let mut abi = None;
     for name in zip.entries().iter().filter_map(|e| native_abi(&e.name)) {
-        if name != "arm64-v8a" {
+        if name != ARM64_ABI {
             return Err(io::ErrorKind::Unsupported.into());
         }
-        abi = Some("arm64-v8a");
+        abi = Some(ARM64_ABI);
     }
     Ok(Scanned {
         code,

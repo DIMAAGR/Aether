@@ -1,5 +1,6 @@
 //! Peer rendezvous. Sending a name does not authorize a peer. The receiver
 //! resolves it through the same discovery path as an outgoing connection.
+use crate::core::constants::environment as env_keys;
 use super::*;
 
 impl Shared {
@@ -156,8 +157,8 @@ fn open_without_window(package: &str, trace: bool) -> io::Result<std::process::C
     command
         .args(["__hosted", "background-session", package])
         .args(trace.then_some("--trace"))
-        .env_remove("AETHER_LAUNCHER_PACKAGE")
-        .env_remove("AETHER_LAUNCHER_CONTROL")
+        .env_remove(env_keys::LAUNCHER_PACKAGE)
+        .env_remove(env_keys::LAUNCHER_CONTROL)
         .process_group(0)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

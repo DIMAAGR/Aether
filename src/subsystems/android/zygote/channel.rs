@@ -1,4 +1,5 @@
 //! One connection owns the worker and retires a partially exchanged control frame.
+use crate::core::constants::android::apk::ARM64_ABI;
 use crate::platforms::unix_stream::retire;
 use super::{
     Connection,
@@ -10,7 +11,7 @@ use std::{
     thread,
 };
 
-const ABI: &[u8] = b"arm64-v8a"; // The only ABI admitted by the ARM64 worker.
+const ABI: &[u8] = ARM64_ABI.as_bytes(); // The only ABI admitted by the ARM64 worker.
 
 fn exchange(control: &mut UnixStream, request: [u64; 4]) -> io::Result<i32> {
     let mut result = [0; 4];

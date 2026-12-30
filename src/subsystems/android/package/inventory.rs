@@ -1,8 +1,9 @@
+use crate::core::constants::android::apk::ARM64_ABI;
 use super::{DexHeader, LIBRARY_ALIGNMENT, Manifest};
 
 /// ABIs do NDK. Outras pastas em `lib/` são relatadas como desconhecidas.
 pub(super) const KNOWN_ABIS: &[&str] = &[
-    "arm64-v8a",
+    ARM64_ABI,
     "armeabi-v7a",
     "x86",
     "x86_64",

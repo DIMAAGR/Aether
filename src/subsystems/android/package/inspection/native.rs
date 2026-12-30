@@ -1,4 +1,5 @@
 //! Keep extraction and executable ranges separate from eligibility decisions.
+use crate::core::constants::android::apk::ARM64_ABI;
 use super::super::inventory::native_abi;
 use super::super::{ApkError, ErrorKind, LIBRARY_ALIGNMENT, MAX_ENTRY_SIZE, MAX_TOTAL_EXTRACTED};
 use super::Budget;
@@ -115,7 +116,7 @@ fn collect_images(apk: &[u8], checked: Option<String>) -> Result<Vec<NativeCodeI
     let mut whole = Vec::new();
     let mut images = Vec::new();
     for entry in archive.entries() {
-        if native_abi(&entry.name) != Some("arm64-v8a") {
+        if native_abi(&entry.name) != Some(ARM64_ABI) {
             continue;
         }
         let library = budget.read(&archive, entry, MAX_ENTRY_SIZE)?;

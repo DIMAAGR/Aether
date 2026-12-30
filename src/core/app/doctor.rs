@@ -1,5 +1,6 @@
 //! Diagnóstico estático, composto sobre a leitura do APK e os contratos ELF.
 
+use crate::core::constants::android::apk::ARM64_ABI;
 use std::path::Path;
 
 use crate::platforms::memory;
@@ -86,7 +87,7 @@ pub(crate) fn check_bytes_with_digest(
         bytes,
         precomputed_sha256,
         |library, compat| {
-            if library.abi != "arm64-v8a" {
+            if library.abi != ARM64_ABI {
                 return;
             }
             let path = &library.path;

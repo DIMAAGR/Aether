@@ -1,5 +1,6 @@
 //! Build the authority command and transfer one endpoint per layout slot.
 //! The adapter must receive every client before it sees the broker PID.
+use crate::core::constants::environment as env_keys;
 use super::*;
 
 impl Domain {
@@ -26,9 +27,9 @@ impl Domain {
             .args(["__hosted", "session-broker", mode.tag(), app.map_or("-", |a| a.stem())]);
         copy_env(&mut command, adapter.get_envs());
         if matches!(phase, Phase::Preview(Some(Window::Measure(_)), _)) {
-            command.env("AETHER_STARTUP_MARKS", "1");
+            command.env(env_keys::STARTUP_MARKS, "1");
         } else {
-            command.env_remove("AETHER_STARTUP_MARKS");
+            command.env_remove(env_keys::STARTUP_MARKS);
         }
         // activity derives this from LaunchLogs once. Copying an environment
         // into a child is transport, never permission to start observation.

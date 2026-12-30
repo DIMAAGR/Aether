@@ -1,5 +1,6 @@
 //! AET-135: what the client would ask if the world had changed while it waited.
 //! The real PackageManager and ActivityManager must then refuse it.
+use crate::core::constants::environment as env_keys;
 use super::*;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -21,7 +22,7 @@ pub(super) struct Fault {
 
 impl Fault {
     pub(super) fn from_env() -> io::Result<Self> {
-        let kind = match std::env::var("AETHER_TEST_CLIENT_FAULT").as_deref() {
+        let kind = match std::env::var(env_keys::TEST_CLIENT_FAULT).as_deref() {
             Err(std::env::VarError::NotPresent) => None,
             Ok(name) => Some(Self::named(name)?),
             Err(_) => return Err(BAD.into()),

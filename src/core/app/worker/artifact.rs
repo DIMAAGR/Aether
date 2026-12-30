@@ -1,5 +1,7 @@
 //! Verified input for the Bionic worker. Opening returns no guest grant.
 //! The caller still selects the guest path, owner, mode, mount and RELRO.
+#[cfg(feature = "keystore")]
+use crate::core::constants::environment as env_keys;
 use crate::{
     platforms::private_files::same_version, shared::algorithms::digest::sha256_matches_any,
 };
@@ -95,7 +97,7 @@ impl Artifact {
         let sample = if matches!(
             self,
             Self::Apex | Self::Classpath | Self::Library | Self::Apk
-        ) && ["AETHER_TEST_ACTIVATION_TRACE", "AETHER_TEST_ARTIFACT_IO"]
+        ) && [env_keys::TEST_ACTIVATION_TRACE, env_keys::TEST_ARTIFACT_IO]
             .iter()
             .any(|key| std::env::var_os(key).as_deref() == Some("1".as_ref()))
         {
