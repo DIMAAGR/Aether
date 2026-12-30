@@ -1,11 +1,11 @@
 //! One application and user per leased volume. The private preference
 //! lives outside Android's data tree, with no path supplied by the app.
-use super::{AdmittedApp, package_cache, private_files, visual_request, volume};
+use super::{AdmittedApp, private_files, visual_request, volume};
 use crate::android::{
     activity::{authority::AppLanguages, configuration::Configuration},
     package::locale_config,
 };
-use std::{fs::File, io, os::unix::fs::FileExt, path::Path};
+use std::{fs::File, io, path::Path};
 
 const PREFERENCE: &[u8] = b"quickcore-locale";
 
@@ -32,10 +32,9 @@ pub(super) fn prepare(
             // No retained APK buffer or extra descriptor between requests.
             // verified_code binds the admitted digest and bounds the size.
             let (file, version) = visual_request::verified_code(&directory()?, app)?;
-            let mut bytes = vec![0; version.len() as usize];
-            file.read_exact_at(&mut bytes, 0)?;
-            package_cache::same_version(&version, &file.metadata()?)?;
+            let bytes = visual_request::read_apk_snapshot(&file, &version, None)?;
             let mut choices = locale_config::languages(&bytes, resource)?;
+            drop(bytes);
             choices.retain(|tag| supported(tag));
             Ok(choices)
         }),

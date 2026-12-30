@@ -146,7 +146,10 @@ mod app_languages{
  }
 }
 mod configuration{pub fn locale_overlay(a:&str,b:&str)->String{format!("{a}:{b}")}}
-fn timed<T>(_:&str,f:impl FnOnce()->T)->T{f()}
+fn timed_result<T,E>(stage:&'static str,bytes:u64,f:impl FnOnce()->Result<T,E>)->Result<T,E>{
+ assert_eq!((stage,bytes),("quickcore.languages",0));
+ f()
+}
 fn run(present:bool,owner:bool,app:bool,valid:bool)->io::Result<Option<String>> {
  let lease=&Lease{root:()};
  let info=Info{locale_config_res:99};

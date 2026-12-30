@@ -1680,3 +1680,4 @@ R242-REQ11	python	tools.architecture.test_requirements.Requirements.test_relocat
 R242-REQ12	python	tools.architecture.test_requirements.Requirements.test_impacted	-
 R242-REQ13	python	tools.architecture.test_requirements.Requirements.test_local_criteria	-
 R242-REQ14	tool:architecture	layers::tests::core_policy_keeps_services_and_domain_within_rules	-
+R247-SNAP1	lib	core::app::activity::visual_request::code::apk_snapshot_preserves_offset_and_checks_version	keystore,telemetry

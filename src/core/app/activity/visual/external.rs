@@ -87,16 +87,11 @@ pub(super) fn check_regime(app: AdmittedApp, regime: Regime) -> io::Result<()> {
 /// Component use, device access and Binder membership remain supervisor-owned.
 #[doc(hidden)]
 pub fn bind_installed_worker(file: File, expected: &str) -> io::Result<()> {
-    use std::os::unix::fs::FileExt;
     let before = file.metadata()?;
     if !before.is_file() || before.nlink() != 1 || before.len() > SOURCE_LIMIT {
         return Err(ErrorKind::InvalidData.into());
     }
-    let bytes = timed_result("bind.read", before.len(), || {
-        let mut bytes = vec![0; before.len() as usize];
-        file.read_exact_at(&mut bytes, 0).map(|()| bytes)
-    })?;
-    private_files::same_version(&before, &file.metadata()?)?;
+    let bytes = visual_request::read_apk_snapshot(&file, &before, Some("bind.read"))?;
     if timed_bytes("bind.hash", before.len(), || sha256_hex(&bytes)) != expected {
         return Err(ErrorKind::PermissionDenied.into());
     }
@@ -107,6 +102,7 @@ pub fn bind_installed_worker(file: File, expected: &str) -> io::Result<()> {
     let (_, signer) = timed_result("bind.certificate", 0, || {
         package::settings::initial::certificate_metadata(&bytes)
     })?;
+    drop(bytes);
     // The supervisor alone answers for the other APKs. The worker gets their
     // files and admits each one by the digest that comes with it.
     timed_result("bind.identity", 0, || bind(&outline, signer, Vec::new()))?;

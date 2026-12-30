@@ -11,8 +11,8 @@ use std::sync::{Arc, OnceLock};
 #[cfg(test)]
 use code::revalidate_code;
 pub(super) use code::{
-    installed_file, installed_libraries, revalidate_setup, verified_code, verified_package,
-    verify_apk,
+    installed_file, installed_libraries, read_apk_snapshot, revalidate_setup, verified_code,
+    verified_package, verify_apk,
 };
 
 #[derive(Clone, Default)]

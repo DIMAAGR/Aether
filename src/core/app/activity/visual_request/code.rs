@@ -3,6 +3,53 @@
 //! before handoff. A prior verification cannot authorize a later projection.
 use super::*;
 
+/// The caller supplies an already bounded APK descriptor and its version.
+/// Keep the post-read version check outside the worker's I/O measurement.
+pub(in super::super) fn read_apk_snapshot(
+    file: &File,
+    version: &fs::Metadata,
+    stage: Option<&'static str>,
+) -> io::Result<Vec<u8>> {
+    use std::os::unix::fs::FileExt;
+    let read = || {
+        let mut bytes = vec![0; version.len() as usize];
+        file.read_exact_at(&mut bytes, 0).map(|()| bytes)
+    };
+    let bytes = match stage {
+        Some(name) => crate::platforms::stages::timed_result(name, version.len(), read),
+        None => read(),
+    }?;
+    private_files::same_version(version, &file.metadata()?)?;
+    Ok(bytes)
+}
+
+#[test]
+fn apk_snapshot_preserves_offset_and_checks_version() -> io::Result<()> {
+    use std::io::{Seek, Write};
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let path = std::env::temp_dir().join(format!("aether-apk-snapshot-{}", std::process::id()));
+    let mut file = fs::OpenOptions::new()
+        .create_new(true)
+        .read(true)
+        .write(true)
+        .mode(0o600)
+        .open(&path)?;
+    fs::remove_file(path)?;
+    file.write_all(b"content")?;
+    let version = file.metadata()?;
+    for stage in [None, Some("bind.read")] {
+        assert_eq!(read_apk_snapshot(&file, &version, stage)?, b"content");
+        assert_eq!(file.stream_position()?, 7);
+    }
+    file.write_all(b"!")?;
+    assert!(read_apk_snapshot(&file, &version, None).is_err());
+    file.set_len(3)?;
+    let error = read_apk_snapshot(&file, &version, Some("bind.read")).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+    Ok(())
+}
+
 fn installed_directory(volume: &File, package: &str) -> io::Result<File> {
     let data = private_files::open_directory(volume, b"data")?;
     let apps = private_files::open_directory(&data, b"app")?;
