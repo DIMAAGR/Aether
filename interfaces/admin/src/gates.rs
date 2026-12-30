@@ -45,6 +45,17 @@ pub enum State {
     /// Evidence is incomplete, regardless of the last reported state.
     Unknown,
 }
+impl From<crate::gate_snapshot::Snapshot> for State {
+    fn from(snapshot: crate::gate_snapshot::Snapshot) -> Self {
+        use crate::gate_snapshot::Snapshot;
+        match snapshot {
+            Snapshot::Dormant => Self::Dormant,
+            Snapshot::Callbacks | Snapshot::Blockers => Self::Acquired,
+            Snapshot::Released | Snapshot::Closed => Self::Released,
+        }
+    }
+}
+
 impl State {
     pub fn name(self) -> &'static str {
         match self {

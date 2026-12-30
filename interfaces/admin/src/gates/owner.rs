@@ -44,13 +44,10 @@ impl Snapshot {
         let generation = v["generation"].as_u64()?;
         let consumers = v["consumers"].as_u64()?;
         let resources = v["resources"].as_u64()?;
-        let (state, reason) = match (v["state"].as_str()?, generation, consumers, resources) {
-            ("dormant", 0, 0, 0) => (State::Dormant, "never_requested"),
-            ("active", 1.., 1.., 1) => (State::Acquired, "live_callbacks"),
-            ("released", 1.., 0, 0) => (State::Released, "last_consumer_left"),
-            _ => return None,
-        };
-        (v["reason"] == reason).then_some(Self {
+        let snapshot = crate::gate_snapshot::Snapshot::health(generation, consumers, resources)?;
+        let (label, reason) = snapshot.wire();
+        let state = State::from(snapshot);
+        (v["state"] == label && v["reason"] == reason).then_some(Self {
             pid,
             monotonic_ns,
             generation,

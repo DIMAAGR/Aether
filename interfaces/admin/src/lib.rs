@@ -22,6 +22,8 @@ pub mod faults;
 pub mod format;
 #[path = "../../../src/core/constants/gates.rs"]
 mod gate_keys;
+#[path = "../../../src/core/contracts/gate_snapshot.rs"]
+mod gate_snapshot;
 pub mod gates;
 pub mod history;
 pub mod host;

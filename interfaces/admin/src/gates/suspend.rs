@@ -52,15 +52,12 @@ impl SuspendEndpoint {
         let generation = v["generation"].as_u64()?;
         let consumers = v["consumers"].as_u64()?;
         let resources = v["resources"].as_u64()?;
-        let (state, reason, closed) = match (v["state"].as_str()?, generation, consumers, resources)
-        {
-            ("dormant", 0, 0, 0) => (State::Dormant, "never_requested", false),
-            ("active", 1.., 1..=64, 1) => (State::Acquired, "live_blockers", false),
-            ("released", 1.., 0, 0) => (State::Released, "last_consumer_left", false),
-            ("closed", _, 0, 0) => (State::Released, "endpoint_closed", true),
-            _ => return None,
-        };
-        (v["reason"] == reason).then_some(Self {
+        let closed = v["state"] == "closed";
+        let snapshot =
+            crate::gate_snapshot::Snapshot::suspend(generation, consumers, resources, closed)?;
+        let (label, reason) = snapshot.wire();
+        let state = State::from(snapshot);
+        (v["state"] == label && v["reason"] == reason).then_some(Self {
             launch,
             endpoint,
             pid,

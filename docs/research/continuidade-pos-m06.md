@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241/248 · [Contrato QGK e rodada por pasta](reconstrucao/core_onda2.md#contrato-de-snapshots-do-qgk-e-revisão-paralela) sobre `0838045c`. Próxima posição 69 no Core, 488 em execution, 65 em shared, 633 em Linux e 67 em pacotes. Plataformas encerrou apenas arquivos 2–50. Conservar os blocos e conferir sobreposição histórica antes de somar cobertura.
+
 AET-241 · [Linux 621–632](reconstrucao/rodada_linux.md), [ABI 616–620](reconstrucao/rodada_guest_abi.md) e [environment 606–625](reconstrucao/rodada_environment.md) conferidos na rodada. Retomar Linux 633 e Core 69, mantendo a consolidação QGK pendente. Relatório incremental `TKa3vWNj` em 3ace8547 incompleto.
 
 AET-241/248 · [Core 65–68](reconstrucao/core_onda2.md#core-65-a-68--observação-de-saúde) conferido. Próxima posição 69. Rever classificação de snapshots do QGK nos dois produtores e leitores administrativos.

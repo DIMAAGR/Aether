@@ -50,7 +50,10 @@ pub(crate) fn open_for_append(dir: &File, name: &[u8], read: bool) -> io::Result
 }
 
 fn open_with(dir: &File, name: &[u8], flags: libc::c_int) -> io::Result<File> {
-    let name = component(name)?;
+    open_component(dir, &component(name)?, flags)
+}
+
+fn open_component(dir: &File, name: &CStr, flags: libc::c_int) -> io::Result<File> {
     let flags = flags | libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK;
     // SAFETY: the directory and NUL-terminated component live through openat.
     // The variadic mode is promoted to int. Existing entries are never truncated here.
@@ -63,13 +66,24 @@ fn open_with(dir: &File, name: &[u8], flags: libc::c_int) -> io::Result<File> {
 }
 
 pub(crate) fn remove(dir: &File, name: &[u8]) -> io::Result<()> {
-    let name = component(name)?;
+    remove_component(dir, &component(name)?)
+}
+
+fn remove_component(dir: &File, name: &CStr) -> io::Result<()> {
     // SAFETY: unlinkat receives one validated component and a live directory descriptor.
     if unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) } < 0 {
         Err(io::Error::last_os_error())
     } else {
         Ok(())
     }
+}
+
+pub(super) fn unlinked_reader(dir: &File, name: &CStr) -> io::Result<File> {
+    validate_component(name.to_bytes())?;
+    let reader = open_component(dir, name, libc::O_RDONLY);
+    // Always unlink, even after a failed open. Report a cleanup failure first.
+    remove_component(dir, name)?;
+    reader
 }
 
 pub(crate) fn rename(

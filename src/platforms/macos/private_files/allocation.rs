@@ -167,11 +167,9 @@ pub(crate) fn readonly_snapshot(dir: &File, bytes: &[u8]) -> io::Result<File> {
     }
     let mut nonce = [0; 16];
     super::super::process::entropy(&mut nonce)?;
-    let name = format!("aether-{:032x}", u128::from_ne_bytes(nonce));
+    let name = CString::new(format!("aether-{:032x}", u128::from_ne_bytes(nonce)))?;
     let mut writer = open(dir, name.as_bytes(), false, true, true)?;
-    let reader = open(dir, name.as_bytes(), true, false, false);
-    remove(dir, name.as_bytes())?;
-    let reader = reader?;
+    let reader = directory::unlinked_reader(dir, &name)?;
     let read_meta = reader.metadata()?;
     let write_meta = writer.metadata()?;
     if read_meta.nlink() != 0
@@ -243,9 +241,7 @@ pub(crate) fn readonly_clone(dir: &File, source: &File, name: &str) -> io::Resul
     if unsafe { libc::fclonefileat(source.as_raw_fd(), dir.as_raw_fd(), name.as_ptr(), 0) } != 0 {
         return Err(io::Error::last_os_error());
     }
-    let reader = open(dir, name.as_bytes(), true, false, false);
-    remove(dir, name.as_bytes())?;
-    let reader = reader?;
+    let reader = directory::unlinked_reader(dir, &name)?;
     let cloned = reader.metadata()?;
     if !cloned.is_file() || cloned.nlink() != 0 || cloned.len() != source.metadata()?.len() {
         return Err(io::ErrorKind::InvalidData.into());

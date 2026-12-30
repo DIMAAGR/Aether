@@ -1,5 +1,9 @@
 # AET-248 · Supervisão, eventos e IPC de sessão
 
+[Contrato de snapshots](../docs/research/reconstrucao/core_onda2.md#contrato-de-snapshots-do-qgk-e-revisão-paralela) · geração e recursos em core/contracts, políticas de aquisição e ordenação mantidas nos serviços. Cobertura de schemas 1 e 2 com produtores e leitores.
+
+Plano integrado Core 44–46 e 65–68. Extrair para contracts a relação entre geração, consumidores, recursos, fechamento e estado dos dois snapshots QGK. Emissores e leitores usarão o mesmo contrato sem depender das implementações dos serviços. Controles de contagem acima de 64, fechamento com recurso vivo, estado divergente, razão errada, falha de escrita e ida e volta. Preservar relógio, formato, limites e ordem do leitor. Reverter consumidores e módulo juntos se houver divergência.
+
 [Linux 621–632](../docs/research/reconstrucao/rodada_linux.md) · forma canônica de UUID em foundation, política de emissor preservada. R241-LR6 e seleção em `3EkiWXxb`, sete testes nativos de ashmem em `fco77YXP`.
 
 [Observação IHealth](../docs/research/reconstrucao/core_onda2.md#core-65-a-68--observação-de-saúde) · manter perda explícita de linha parcial e serviço independente da entrega da telemetria.

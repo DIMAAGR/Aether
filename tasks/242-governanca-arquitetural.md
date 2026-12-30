@@ -1,5 +1,7 @@
 # AET-242 · Governança do código e inventário das provas
 
+AET-241/248 · `133mkRxy` conferiu 3.830 linhas presentes e 1.268 exclusões pelas regras vigentes, nenhuma linha parcial, ausente ou sem vínculo após incluir o contrato QGK e a rodada por pastas. `CUUhz5tw` aprovou a conferência de consumidores. Controle independente de legado ainda aponta 16 caminhos.
+
 [Partição por frente](../docs/research/reconstrucao/frentes_onda2.md) · verificados hashes das oito filas, unicidade de arquivo por bloco e cobertura integral dos pares fila e linha.
 
 [Correção do catálogo focal](../docs/research/reconstrucao/core_onda2.md#seletor-da-segunda-onda-após-1f1dd986) · 84 nomes de biblioteca localizados, 17 casos movidos. Regras e inventário congelado preservados.

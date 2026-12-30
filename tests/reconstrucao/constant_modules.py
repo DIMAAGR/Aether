@@ -3,7 +3,14 @@ from .selecao import ROOT, pilot as compile_pilot
 
 
 CONSTANTS = ROOT / "src/core/constants/mod.rs"
-CORE = f'mod core {{ #[path="{CONSTANTS}"] pub mod constants; }}\n'
+CORE = f"""
+mod core {{
+    #[path="{CONSTANTS}"] pub mod constants;
+    pub mod contracts {{
+        #[path="{ROOT}/src/core/contracts/gate_snapshot.rs"] pub mod gate_snapshot;
+    }}
+}}
+"""
 
 
 # Keep the real byte units and guest paths in standalone descriptor probes.

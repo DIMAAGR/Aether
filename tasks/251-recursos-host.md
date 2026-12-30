@@ -1,5 +1,7 @@
 # AET-251 · Recursos do hospedeiro, sinais e concorrência
 
+[Plataformas 2–50](../docs/research/reconstrucao/rodada_platforms.md) · validação compartilhada de componente para reabrir e desvincular o leitor. R251-PO3 verificou o clone de sete bytes, de três alocações Rust para uma. Quatro testes nativos de private_files em `D0zcvXp3` e três pilotos em `YtK8oBUR`.
+
 Em andamento desde 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — macOS e adaptadores Linux. Dependências — AET-243, AET-248.
 
 ## Fronteira e execução

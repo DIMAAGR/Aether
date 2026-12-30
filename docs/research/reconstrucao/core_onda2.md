@@ -1,5 +1,18 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Contrato de snapshots do QGK e revisão paralela
+
+Base `0838045c`. As linhas 44–46 e 65–68 motivaram a revisão conjunta dos leitores e emissores de saúde e suspensão.
+
+- Revisão individual adicional documentada em [platforms 2–50](rodada_platforms.md), [shared 51–64](rodada_shared.md), [execution 481–487](rodada_execution.md) e [Zephyr 656–676](rodada_zephyr.md). Sem somar revisitas à cobertura global.
+- Otimização medida no piloto de clone privado de sete bytes, três alocações Rust para uma. Sem medida de latência do QGK.
+- Duplicação removida nas quatro classificações de estado e razão. Em private_files, o leitor reaberto e a limpeza compartilham a validação do componente, mantendo prioridade do erro de remoção. Em Zephyr o cálculo das capacidades permanece local.
+- Reconstrução do Core em `src/core/contracts/gate_snapshot.rs`, sem estado global, dependência de host ou nova divisão. Reutilização do arquivo pelo admin, como nos identificadores dos gates.
+- QGK preserva callbacks sem limite de 64, blockers com teto de 64 e fechamento exclusivo de endpoint sem recurso ou consumidor. Dormência exige geração zero. Razões de atividade permanecem específicas.
+- Consumidores migrados em gate_trace::emit, broker_trace::emit, Snapshot::parse de owner e SuspendEndpoint::parse. Leitores conferem estado e razão, além dos controles próprios de identidade, ordem e tempo.
+- Observabilidade sem novos campos nem escrita adicional. O registro parcial continua a invalidar a entrega. Não medir o emissor pelo próprio canal. Sem opção configurável nova.
+- Validação macOS. Vermelho isolado `grUeq9ui`, verde `hr379bzX`. R248-QGK1 e R248-QGK2 cobrem os limites e combinações inválidas. `JyyU3Tfx` 39 testes nativos, incluindo dois ABI de execução, seis algoritmos compartilhados e sete de manifesto. `hUiBpGY3` seis testes administrativos, `xdEOGURK` oito de integração administrativa. `Dh791LK9` 13 pilotos de observação. `HofvAgl4` 11 de seleção, private_files e Zephyr. As suites têm sobreposição e não formam total único. A M00 e a integração completa seguem pendentes.
+
 ## Core 65 a 68 · Observação de saúde
 
 Base `372f016a`. Frequências estruturais. Comparação de gate_trace, broker_trace e dos leitores gates/owner e gates/suspend no admin.

@@ -30,12 +30,13 @@ fn emit(out: &mut impl Write, observation: Observation, at: u64, pid: i32) -> io
         generation,
         resources,
     } = observation;
-    let (state, reason) = match (generation, consumers, resources) {
-        (0, 0, 0) => ("dormant", "never_requested"),
-        (1.., 1.., 1) => ("active", "live_callbacks"),
-        (1.., 0, 0) => ("released", "last_consumer_left"),
-        _ => return Err(io::ErrorKind::InvalidData.into()),
-    };
+    let (state, reason) = crate::core::contracts::gate_snapshot::Snapshot::health(
+        generation,
+        consumers as u64,
+        resources as u64,
+    )
+    .ok_or(io::ErrorKind::InvalidData)?
+    .wire();
     // Fixed keys, a closed reason vocabulary and four bounded counters.
     // Even maximum-width fields fit. If the schema grows beyond this
     // buffer, formatting fails before a single byte reaches the journal.

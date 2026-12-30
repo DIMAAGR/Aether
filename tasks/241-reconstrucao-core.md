@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[QGK e frentes paralelas](../docs/research/reconstrucao/core_onda2.md#contrato-de-snapshots-do-qgk-e-revisão-paralela) · um contrato novo, quatro consumidores. Não contar revisitas de Core 44–46 e 65–68.
+
 Rodada por pasta · [Linux 621–632](../docs/research/reconstrucao/rodada_linux.md), [guest_abi 616–620](../docs/research/reconstrucao/rodada_guest_abi.md) e [environment 606–625](../docs/research/reconstrucao/rodada_environment.md). `wvYfoIwj` 30 pilotos aprovados após corrigir as guardas de histórico e preservar hex_text. `fco77YXP` 21 testes nativos incluindo sete ashmem, sete manifest, três de rede/ABI, três de trace e um de installd. `8QHmtAac` mais dois controles. Formatação `gcMzSOtY`. `TKa3vWNj` incompleto em 3ace8547 com 34 requisitos identificados, dois declarados implementados, 17 parciais e 15 pendentes. Declarações não comprovam execução.
 
 [Core 65–68](../docs/research/reconstrucao/core_onda2.md#core-65-a-68--observação-de-saúde) · quatro posições, sobreposição de regras do QGK registrada para prova com os leitores.

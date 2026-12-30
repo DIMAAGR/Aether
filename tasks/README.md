@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241/248 · [QGK](../docs/research/reconstrucao/core_onda2.md#contrato-de-snapshots-do-qgk-e-revisão-paralela) com dois produtores e dois leitores no mesmo contrato. Rodada de plataformas, execução, shared e Zephyr registrada.
+
 AET-241 · [Linux](../docs/research/reconstrucao/rodada_linux.md), [ABI](../docs/research/reconstrucao/rodada_guest_abi.md) e [environment](../docs/research/reconstrucao/rodada_environment.md). A bateria focal voltou a passar, 30 pilotos e 21 testes nativos, mais dois controles de rede e memória.
 
 AET-248 · [Eventos de saúde](../docs/research/reconstrucao/core_onda2.md#core-65-a-68--observação-de-saúde) com três testes Rust e 13 pilotos. Sem mudança do protocolo.

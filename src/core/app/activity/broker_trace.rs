@@ -65,13 +65,14 @@ pub(super) fn emit(
     if launch == 0 || pid <= 0 || endpoint == 0 || sequence == 0 {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let (state, reason) = match (closed, generation, consumers, resources) {
-        (true, _, 0, 0) => ("closed", "endpoint_closed"),
-        (false, 0, 0, 0) => ("dormant", "never_requested"),
-        (false, 1.., 1..=64, 1) => ("active", "live_blockers"),
-        (false, 1.., 0, 0) => ("released", "last_consumer_left"),
-        _ => return Err(io::ErrorKind::InvalidData.into()),
-    };
+    let (state, reason) = crate::core::contracts::gate_snapshot::Snapshot::suspend(
+        generation,
+        consumers as u64,
+        resources as u64,
+        closed,
+    )
+    .ok_or(io::ErrorKind::InvalidData)?
+    .wire();
     let mut storage = [0u8; 512];
     use crate::core::constants::gates::{POLICY, SUSPEND_ID, SUSPEND_RESOURCE};
     let mut line = io::Cursor::new(&mut storage[..]);

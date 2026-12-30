@@ -82,6 +82,7 @@ src/core/constants/session.rs	AET-246	Arquivos da sessão, snapshot e volume
 src/core/constants/telemetry/mod.rs	AET-246	Orçamentos de captura de eventos
 src/core/constants/telemetry/wire.rs	AET-246	Limite de tamanho do arquivo de telemetria
 src/core/contracts/bytes.rs	AET-246	Conversões de limites de transferência em bytes
+src/core/contracts/gate_snapshot.rs	AET-248	Estados e razões dos snapshots QGK de saúde e suspensão no runtime e no leitor administrativo
 src/core/contracts/guest_files.rs	AET-246	Identidade e caminhos do contrato de arquivos convidados
 src/core/contracts/launch.rs	AET-247	Enquadramento das mensagens privadas de identidade, instalação e catálogo de lançamento
 src/core/contracts/profile_storage.rs	AET-245	Nomes privados de artefatos de perfil por geração

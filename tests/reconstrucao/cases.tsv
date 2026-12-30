@@ -1695,3 +1695,8 @@ R247-PEND1	lib	core::app::activity::visual::pending::tests::reconstrucao::pendin
 R241-SESSION1	lib	core::app::activity::snapshot::tests::reconstrucao::system_session_pins_the_directory_and_refuses_links	keystore,telemetry
 R247-IST1	python	tests.reconstrucao.installd.Installd.test_stage_arguments	-
 R241-LR6	python	tests.reconstrucao.boot_identity.BootIdentity.test_region_identifiers	-
+R248-QGK1	lib	core::contracts::gate_snapshot::reconstrucao::counts_distinguish_dormancy_activity_and_release	keystore,telemetry
+R248-QGK2	lib	core::contracts::gate_snapshot::reconstrucao::only_blockers_have_a_count_limit_and_can_close	keystore,telemetry
+R247-ENV3	lib	subsystems::environment::manifest::tests::reconstrucao::split_fields_move_in_either_order_and_reject_extra_keys	keystore,telemetry
+R251-PO3	python	tests.reconstrucao.private_objects.PrivateObjects.test_clone_allocations	-
+R250-ZEP1	lib	subsystems::zephyr::runtime::tests::reconstrucao::capabilities_obey_both_the_session_and_the_backend	keystore,telemetry

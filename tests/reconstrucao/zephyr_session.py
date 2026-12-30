@@ -20,6 +20,10 @@ def run(body, *, intercept=False):
     graphics = (SRC / "core/app/graphics.rs").read_text()
     pilot(COMMON + f"""
 mod core {{
+    pub mod constants {{
+        #[path="{SRC}/core/constants/units/mod.rs"] pub mod units;
+        pub mod android {{ #[path="{SRC}/core/constants/android/memory.rs"] pub mod memory; }}
+    }}
     pub mod contracts {{ #[path="{SRC}/core/contracts/graphics.rs"] pub mod graphics; }}
     pub mod app {{pub mod graphics {{
         use super::super::contracts::graphics::*;
@@ -221,7 +225,7 @@ use crate::subsystems::zephyr::compositor::Path;
 use std::thread::JoinHandle;
 static MODE:AtomicUsize=AtomicUsize::new(0);
 fn current_pressure()->MemoryPressure{MemoryPressure::Normal}
-const BUDGET:u64=512<<20;
+use crate::core::constants::android::memory::MIXER_TEXTURE_BYTES;
 struct IosurfaceHub;
 struct Slot;
 struct Item<'a>(&'a str);

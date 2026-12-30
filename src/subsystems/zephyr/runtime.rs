@@ -78,29 +78,23 @@ pub const fn effective_budget(base: ResourceBudget, pressure: MemoryPressure) ->
     }
 }
 
-/// Verified Z00 capabilities for the current ANGLE Metal pbuffer + Swift presenter path.
-#[must_use]
-pub const fn angle_metal_capabilities(shader_cache_bytes_limit: u64) -> GraphicsCapabilities {
+/// Both paths share the presentation and buffer limits. Only ANGLE has a shader cache.
+const fn capabilities(backend: GraphicsBackend, budget: ResourceBudget) -> GraphicsCapabilities {
     GraphicsCapabilities {
         zero_copy_host_presentation: true,
         zero_copy_gpu_readback: false,
         async_fences: false,
         vulkan: false,
-        shader_cache_bytes_limit,
-        max_buffer_bytes: DEFAULT_BUDGET.max_buffer_bytes,
-    }
-}
-
-/// Verified capabilities when no ANGLE/GPU context is requested by the producer.
-#[must_use]
-pub const fn software_capabilities() -> GraphicsCapabilities {
-    GraphicsCapabilities {
-        zero_copy_host_presentation: true,
-        zero_copy_gpu_readback: false,
-        async_fences: false,
-        vulkan: false,
-        shader_cache_bytes_limit: 0,
-        max_buffer_bytes: DEFAULT_BUDGET.max_buffer_bytes,
+        shader_cache_bytes_limit: match backend {
+            GraphicsBackend::AngleMetal => budget.shader_cache_bytes,
+            GraphicsBackend::Software => 0,
+        },
+        // A larger session budget cannot increase the verified backend ceiling.
+        max_buffer_bytes: if budget.max_buffer_bytes < DEFAULT_BUDGET.max_buffer_bytes {
+            budget.max_buffer_bytes
+        } else {
+            DEFAULT_BUDGET.max_buffer_bytes
+        },
     }
 }
 
@@ -122,20 +116,11 @@ impl GraphicsSession {
         presenter: PresenterBackend,
         budget: ResourceBudget,
     ) -> Self {
-        let mut capabilities = match backend {
-            GraphicsBackend::AngleMetal => angle_metal_capabilities(budget.shader_cache_bytes),
-            GraphicsBackend::Software => software_capabilities(),
-        };
-        // A smaller session ceiling constrains the backend. A larger
-        // budget does not prove support for a larger individual buffer.
-        if budget.max_buffer_bytes < capabilities.max_buffer_bytes {
-            capabilities.max_buffer_bytes = budget.max_buffer_bytes;
-        }
         Self {
             descriptor: GraphicsSessionDescriptor {
                 backend,
                 presenter,
-                capabilities,
+                capabilities: capabilities(backend, budget),
                 budget,
             },
             base: budget,
@@ -200,10 +185,8 @@ impl GraphicsSession {
 
     pub fn apply_pressure(&mut self, pressure: MemoryPressure) -> PressureAction {
         self.descriptor.budget = effective_budget(self.base, pressure);
-        self.descriptor.capabilities.shader_cache_bytes_limit = match self.descriptor.backend {
-            GraphicsBackend::AngleMetal => self.descriptor.budget.shader_cache_bytes,
-            GraphicsBackend::Software => 0,
-        };
+        self.descriptor.capabilities =
+            capabilities(self.descriptor.backend, self.descriptor.budget);
         self.components.apply_pressure(pressure)
     }
 }
@@ -211,6 +194,49 @@ impl GraphicsSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod reconstrucao {
+        use super::*;
+
+        #[test]
+        fn capabilities_obey_both_the_session_and_the_backend() {
+            for limit in [0, 1, 64 << 20, u64::MAX] {
+                let budget = ResourceBudget {
+                    max_buffer_bytes: limit,
+                    shader_cache_bytes: 17,
+                    ..DEFAULT_BUDGET
+                };
+                for (backend, cache) in [
+                    (GraphicsBackend::Software, 0),
+                    (GraphicsBackend::AngleMetal, 17),
+                ] {
+                    let mut session =
+                        GraphicsSession::new(backend, PresenterBackend::SwiftAppKit, budget);
+                    for (level, expected) in [
+                        (MemoryPressure::Warning, cache / 2),
+                        (MemoryPressure::Critical, 0),
+                        (MemoryPressure::Normal, cache),
+                    ] {
+                        session.apply_pressure(level);
+                        let descriptor = session.descriptor();
+                        assert_eq!(
+                            descriptor.capabilities,
+                            capabilities(backend, descriptor.budget)
+                        );
+                        assert_eq!(descriptor.capabilities.shader_cache_bytes_limit, expected);
+                        assert_eq!(
+                            descriptor.capabilities.max_buffer_bytes,
+                            limit.min(64 << 20)
+                        );
+                        assert!(descriptor.capabilities.zero_copy_host_presentation);
+                        assert!(!descriptor.capabilities.zero_copy_gpu_readback);
+                        assert!(!descriptor.capabilities.async_fences);
+                        assert!(!descriptor.capabilities.vulkan);
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn angle_and_software_descriptors_report_truthful_z00_capabilities() {

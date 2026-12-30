@@ -1,5 +1,7 @@
 # AET-250 · Ciclo gráfico, entrada e recursos compartilhados
 
+[Zephyr 656–676](../docs/research/reconstrucao/rodada_zephyr.md) · capacidades compartilhadas entre os dois backends preservando tetos distintos. R250-ZEP1 em módulo focal. Sete pilotos em `k6UxXPsi`, repetidos em `HofvAgl4`. Sem transferência de política gráfica para o Core.
+
 Em andamento desde 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Zephyr, Android e macOS. Dependências — AET-248, AET-249.
 
 ## Fronteira e execução
