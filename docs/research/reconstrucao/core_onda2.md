@@ -1,5 +1,27 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Abertura da sessão do sistema
+
+30/12/2026 · `f9064a17` · Revisão por método em `core/app/activity/visual/provision.rs`. O GitNexus indicou impacto baixo para as duas entradas CLI. A fonte complementou arestas ausentes entre módulos. Frequências abaixo são por operação, sem amostragem de produção.
+
+| Core | Consumidores, custo e decisão |
+| --- | --- |
+| 333 install_visual | CLI visual, uma delegação por instalação. Preservar opções padrão de container e a fachada pública. |
+| 334 prepare_stopped | CLI visual de laboratório, uma leitura por pedido. Manter validação de origem antes de pending::install e a separação do launcher. |
+| 335 provision_quickcore | recovery, por volume novo ou descartável. Manter debuggable do manifesto e stage_code sob lease. A identidade pendente usa política diferente. |
+| 336 with_code | provision_quickcore e update::replace_code. Inventário, bibliotecas opcionais e splits por conjunto. A projeção linear empresta bytes sem copiar APKs. Mesma imagem para resolução e escrita. |
+| 337 provision_native | provision_quickcore e pending. Dados iniciais sob reserva, diagnóstico e publicação ordenados. Atualização tem registro prévio e assinatura própria. |
+| 338 with_product | provision_native e replace_code. Busca linear de colisão sem distinguir caixa antes de criar snapshot. Preservar verificação de bibliotecas sob demanda, propriedades, relógio e limpeza conforme logs. |
+
+- Revisão individual de seis métodos. Próximo 339, `visual/recovery.rs::create`.
+- Otimização computacional sem ganho reivindicado. Permanecem as mesmas aberturas por execução. Sem paralelismo novo entre operações dependentes.
+- Duplicação eliminada em cinco sequências de abertura do pai e do filho.
+- Reconstrução do Core por ampliação restrita da visibilidade de `package_cache::session` para a atividade. O proprietário já atendia o produto. O host continua responsável por abrir o diretório. Caminhos com pai já aberto, app-session, scratch e abertura direta por caminho mantidos separados.
+- QGK sem mudança de política ou ciclo de vida.
+- Migração de `boot_files::{install_properties, direct, stage}`, `snapshot::visual_readiness` e `system_profile::staging::stage`. Impacto médio na análise de alterações. Preservar ordenação e o diretório fixado por descritor, sem cache global.
+- Observabilidade sem mudança. Preservados os tempos de sessão e o tratamento de instalação.
+- Validação R241-SESSION1, fixture privada local. Corrigido import privado em `QbjGSMye`, vermelho apenas por visibilidade em `17w6VOYm`. Em `jIhcxoct` passaram 15 testes, inclusive ausência de session com app-session presente, links no pai e filho e identidade após renomeação. Ignorado archived_counter_recovery_is_authentic_and_admitted. Dezesseis avisos. Rustfmt `yQb5q1pX` saiu com 1. Comparação das linhas adicionadas e removidas pelo formatador contra `cdfba851` mostrou as mesmas diferenças em boot_files, snapshot e staging, nenhuma no cache. Sem alteração cosmética. Candidata local 230 anterior a esta consolidação. M00 reservada ao encerramento.
+
 ## Catálogo e identidade
 
 30/12/2026 · AET-247 · O controle do catálogo agora inclui os corpos físicos de `hex` e `hex_text` em `core/foundation/identity.rs` e exige a reexportação em `admission/digest.rs`. Preservados os 38 corpos e o resumo original. Controle anterior vermelho em `St8rmzRs`, extensão inicial em `jJXQyRMV`, catálogo e identidade 2/2 em `UA15eLYA`. Quatro mutações em memória rejeitadas em `aN2SKR8Y` (corpo alterado, cópia local, função ausente e fachada incompleta). Resultado `rv69JHkA` de 14/18. Cache, daemon, dados e visual seguem divergentes. Apenas validação, sem avanço na fila de métodos ou novas migrações.

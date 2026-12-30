@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12/2026 · [Core 333–338](reconstrucao/core_onda2.md#abertura-da-sessão-do-sistema) em `f9064a17`. Retomar 339, `visual/recovery.rs::create`. Preservar as quatro divergências de admissão para análise.
+
 30/12/2026 · [Core 329–332 e candidata 230](reconstrucao/core_onda2.md#candidata-230-e-instalação-pendente) em `24a9303c` e `c30cf9c8`. Retomar Core 333 em `install_visual`. Cinco controles históricos de admissão seguem abertos.
 
 30/12 · [Core 319–328](reconstrucao/core_onda2.md#abertura-visual-e-presença-de-registros). Digest emprestado e consulta compartilhada de presença em 2b67a380. QuickCore exibiu o primeiro quadro de org.fossify.math na release local recompilada na árvore principal. Próximo item Core 329. Rever divergências de package_admission na revisão integrada.

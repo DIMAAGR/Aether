@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 2026-12-30 · [Core 333–338](../research/reconstrucao/core_onda2.md#abertura-da-sessão-do-sistema) at `f9064a17`. System snapshot opening is shared across five more callers. `jIhcxoct` passed 15 tests with one archived recovery check ignored. No new rustfmt differences. The local build 230 predates this refactor.
+
 - 2026-12-30 · [AET-247 catalog ownership](../research/reconstrucao/core_onda2.md#catálogo-e-identidade). The original 38-body digest passed across two owners. Four simulated regressions were rejected. Broader checks passed 14/18.
 
 - 2026-12-30 · [Core 329–332 and local candidate 230](../research/reconstrucao/core_onda2.md#candidata-230-e-instalação-pendente). CLI `kldZYHAt` and dashboard `1vpNTyk2` built. Both report 0.23.72 (build 230). Strict signature verification passed. QuickCore displayed the first Fossify Math frame in `Ai499BPL` with a boot classpath ZIP warning. Focused tests passed 7/7, broader admission checks passed 13/18.

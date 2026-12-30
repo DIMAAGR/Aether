@@ -1,5 +1,7 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+30/12/2026 · [Provisionamento Core 333–338](../docs/research/reconstrucao/core_onda2.md#abertura-da-sessão-do-sistema). Mantidos controles de atualização, assinatura e instalação. Catálogo validado em `cdfba851`, quatro divergências em aberto.
+
 30/12/2026 · [R247-PEND1 e candidata 230](../docs/research/reconstrucao/core_onda2.md#candidata-230-e-instalação-pendente). Sete testes focais passaram. Cinco controles históricos pendentes.
 
 30/12 · [Core 319–328](../docs/research/reconstrucao/core_onda2.md#abertura-visual-e-presença-de-registros). Digest emprestado e consulta compartilhada de presença em 2b67a380. QuickCore exibiu o primeiro quadro de org.fossify.math na release local recompilada na árvore principal.
