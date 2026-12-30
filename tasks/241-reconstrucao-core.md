@@ -1,5 +1,11 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Core 125–132](../docs/research/reconstrucao/core_onda2.md#canais-privados-e-produtores) · grant_channel consolidado. Recepção, entrega e fechamento preservados.
+
+Plano 125–132 · Verificar em DirectLaunch os acessores de apresentação, admissão e reserva. Em arrivals, testar as quatro combinações de produtores e contar clones do emissor. Mover o emissor único para o destino quando só houver um. Preservar detecção dos processos declarados, ausência de canal sem produtores, fechamento e entrega em ambos os destinos. Reversão no método.
+
+Plano 123–124 · Centralizar em companions a sequência par privado, aceitação, herança e publicação. Validar em R248-CAR2 que falha fecha a ponta sem entregar FD, que dois canais preservam os bytes e chaves separados e que o serviço precede a herança. Reversão local pelas duas funções originais.
+
 [Core 122–124](../docs/research/reconstrucao/core_onda2.md#espera-por-sinal-único) · Recepção única em foundation. A política de prazo e de erro continua com cada consumidor.
 
 Plano 122–124 sobre fbf40be9 · Confirmar recebimento de uso único com prazo em companions, autorização visual, coleta de telemetria e confirmação de compositor. Consolidar no proprietário de sincronização do Core, com erro de desconexão explícito e sem novo executor. Testar valor na fila antes do fechamento, cancelamento por queda do emissor, expiração e recusa de envio tardio. Manter políticas, prazos, afinidade, instrumentação, supervisão e ordem de liberação nos consumidores.

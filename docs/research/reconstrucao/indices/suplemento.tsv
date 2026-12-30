@@ -30,6 +30,7 @@ interfaces/admin/src/bin/aether-traces-reader.rs	AET-245	Entrada do leitor admin
 interfaces/admin/src/gates/owner.rs	AET-165	Projeções de titular e retenção de Gates e seus controles
 interfaces/admin/src/gates/suspend.rs	AET-165	Projeções de titular e retenção de Gates e seus controles
 interfaces/admin/src/traces.rs	AET-245	Leitura limitada das capturas de etapas e telemetria
+interfaces/admin/tests/reconstrucao_bench.rs	AET-241	Controles de agrupamento e custo dos resultados administrativos
 interfaces/admin/tests/reconstrucao_gates.rs	AET-165	Projeções de titular e retenção de Gates e seus controles
 interfaces/admin/tests/traces.rs	AET-245	Provas de leitura de capturas
 interfaces/traces/README.md	AET-245	Uso e construção do visualizador de traces

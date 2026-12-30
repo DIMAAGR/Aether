@@ -33,22 +33,24 @@ impl Studio {
                 _ => true,
             })
             .filter(|a| {
-                format!("{} {}", a.name, a.package)
-                    .to_lowercase()
-                    .contains(&needle)
+                needle.is_empty()
+                    || format!("{} {}", a.name, a.package)
+                        .to_lowercase()
+                        .contains(&needle)
             })
             .cloned()
             .collect();
         match self.view.app_sort {
-            0 => list.sort_by_key(|a| {
-                let last = a
-                    .last(&d.sessions)
-                    .filter(|_| !a.package.is_empty())
-                    .map_or(0, |s| s.started);
+            0 => list.sort_by_cached_key(|a| {
+                let last = if a.package.is_empty() {
+                    0
+                } else {
+                    a.last(&d.sessions).map_or(0, |s| s.started)
+                };
                 std::cmp::Reverse((last, a.installation.is_some()))
             }),
-            1 => list.sort_by_key(|a| a.name.to_lowercase()),
-            _ => list.sort_by_key(|a| {
+            1 => list.sort_by_cached_key(|a| a.name.to_lowercase()),
+            _ => list.sort_by_cached_key(|a| {
                 (
                     a.verdict == aether_admin::catalog::Verdict::NotTested,
                     !a.own,

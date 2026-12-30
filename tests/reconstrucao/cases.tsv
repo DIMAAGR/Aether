@@ -1734,3 +1734,9 @@ R241-WORD1	python	tests.reconstrucao.interface_words.InterfaceWords.test_rejecte
 R241-WORD2	python	tests.reconstrucao.interface_words.InterfaceWords.test_operands_and_consent	-
 R241-JOURNAL1	lib:admin	journal::reconstrucao::updates_keep_order_and_move_owned_fields_even_at_capacity	-
 R249-ACC7	python	tests.reconstrucao.account_choice.AccountChoice.test_bounded_choices	-
+R248-CAR2	python	tests.reconstrucao.companion_arrival.CompanionArrival.test_channels	-
+R248-CAR3	python	tests.reconstrucao.companion_arrival.CompanionArrival.test_producers	-
+R249-DGR-INLINE	python	tests.reconstrucao.document_grants.DocumentGrants.test_inline_permissions	-
+R241-SORT1	python	tests.reconstrucao.interface_sort.InterfaceSort.test_settings	-
+R241-SORT2	python	tests.reconstrucao.interface_sort.InterfaceSort.test_columns	-
+R241-SORT3	python	tests.reconstrucao.interface_sort.InterfaceSort.test_applications	-

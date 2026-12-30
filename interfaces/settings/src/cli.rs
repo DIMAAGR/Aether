@@ -67,7 +67,7 @@ impl Cli {
                 }),
             }
         }
-        apps.sort_by_key(|app| (app.name().to_lowercase(), app.package.clone()));
+        apps.sort_by_cached_key(|app| (app.name().to_lowercase(), app.package.clone()));
         let environments = parse_with(&self.run(["env", "list", "--json"])?, environment)?;
         let microg_enabled = self
             .run(["microg", "status"])

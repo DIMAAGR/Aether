@@ -271,17 +271,14 @@ impl Studio {
                     .filter(|t| t.stage == stage || stage == Stage::Next && t.stage == Stage::Later)
                     .collect();
                 if stage == Stage::Done {
-                    of.sort_by_key(|t| std::cmp::Reverse(t.id.clone()));
-                } else if stage == Stage::Next {
-                    of.sort_by_key(|t| {
+                    of.sort_by(|a, b| b.id.cmp(&a.id));
+                } else if stage == Stage::Next && of.len() > 1 {
+                    let current = self.data.board.current();
+                    of.sort_by_cached_key(|&t| {
                         (
                             t.stage,
-                            !self
-                                .data
-                                .board
-                                .current()
-                                .is_some_and(|m| m.tasks.contains(&t.id)),
-                            t.id.clone(),
+                            !current.is_some_and(|m| m.tasks.contains(&t.id)),
+                            &t.id,
                         )
                     });
                 }

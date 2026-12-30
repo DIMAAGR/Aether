@@ -207,17 +207,17 @@ impl Documents {
                 if name.as_deref() != Some(package) {
                     return Err(denied_grant());
                 }
-                let granted: Vec<_> = (self.entries.iter())
-                    .filter(|entry| incoming && (entry.persisted != 0 || !persisted))
-                    .collect();
-                reply.i32(1).i32(granted.len() as i32);
-                if !granted.is_empty() {
-                    reply.string("android.content.UriPermission");
-                }
-                for entry in granted {
+                let granted = (self.entries.iter())
+                    .filter(|entry| incoming && (entry.persisted != 0 || !persisted));
+                let mut uri = String::new();
+                reply.inline_list("android.content.UriPermission", granted, |reply, entry| {
                     // writeParcelable names the concrete class of the Uri.
-                    reply.i32(1).string("android.net.Uri$StringUri").i32(1);
-                    reply.string8(Some(&format!("{PREFIX}{}", entry.id)));
+                    reply.string("android.net.Uri$StringUri").i32(1);
+                    uri.clear();
+                    uri.reserve(PREFIX.len() + entry.id.len());
+                    uri.push_str(PREFIX);
+                    uri.push_str(&entry.id);
+                    reply.string8(Some(&uri));
                     let modes = if persisted {
                         entry.persisted
                     } else {
@@ -230,7 +230,7 @@ impl Documents {
                     } else {
                         i64::MIN
                     });
-                }
+                });
             }
             code => return Err(unanswered(format!("uri grants code {code}"))),
         }

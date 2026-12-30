@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+[AET-241 private channels](../research/reconstrucao/core_onda2.md#canais-privados-e-produtores) · 221 native tests passed, one ignored, 40 pilots passed. Settings and Studio passed offline cargo check.
+
 [AET-241 single receive](../research/reconstrucao/core_onda2.md#espera-por-sinal-único) · 221 native tests passed, one ignored, 36 pilots passed and one separate admin selector passed. No integrated run.
 
 2026-12-30 · [AET-241](../research/reconstrucao/core_onda2.md#agrupamento-no-admin-e-declarações-android). Admin grouped 128 rejected samples with four copies of the tracked fields. Two exact selectors each ran one test. Twelve native permission and visibility tests passed.

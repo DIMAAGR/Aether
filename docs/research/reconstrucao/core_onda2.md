@@ -1,5 +1,26 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Canais privados e produtores
+
+### Revisão individual de DirectLaunch
+
+- 125, `new`. Por abertura, `start` valida o worker e compara a identidade do diretório com o titular antes de guardar a referência à lease. Não reutilizar uma identidade antiga nem antecipar a reserva.
+- 126, `facades`. `run` consulta o perfil por valor. Não cria o serviço.
+- 127, `window_opening`. `attend` e `show` solicitam ao display as duas dimensões opcionais.
+- 128, `desktop_extent`. Os mesmos consumidores pedem a extensão de três componentes. Manter a projeção própria evita confundir os dois formatos.
+- 129, `app`. Os consumidores de apresentação usam a aplicação admitida de InstalledCode. A decisão de admissão continua no dono.
+- 130, `arrivals`. Por domínio, `run` pesquisa os manifests até o primeiro com processo adicional. Sem produtor não cria canal. Um único produtor recebe o emissor por movimento. Só há clone para dois produtores.
+- 131, `log_plan`. O grafo omitiu a chamada confirmada em `quickcore/mod.rs`. Mantida a delegação para o plano inicial sem duplicar o evento.
+- 132, `reserve`. Consome a abertura, obtém o display privado e reserva janelas para a aplicação antes de entregar o par ao supervisor. Manter a ordem e a propriedade exclusiva.
+
+### Indicadores
+
+- Reconstrução e duplicação. Em 123–124 a função privada `grant_channel` substitui as duas sequências de criação, aceitação, herança e publicação em companions. O protocolo pertence à composição do lançamento. A primitiva de herança permanece no host.
+- Migração. `grant_network` e `grant_neighbor_code` usam a mesma preparação, preservando chaves e servidores distintos. O grafo de d17e3660 confirmou também os quatro consumidores anteriores de `receive_once`.
+- Otimização. R248-CAR3 em `HMLTrhPn` registrou um clone em vez de zero com apenas o outro produtor. `WK94oc7h` verifica entrega e desconexão nas quatro combinações. Sem estimativa de latência. Ver custos de [ordenação](rodada_interfaces.md) e [concessões de documentos](rodada_android.md).
+- QGK e instrumentação. Nenhuma migração QGK ou evento adicional. Nenhuma nova opção de configuração.
+- Validação. R248-CAR2 em `hZvrfrpT` falhou com E0425 e passou em `hdjYJJaL` usando UnixStream real e herança simulada. Verifica EOF após erro, ausência de publicação parcial e ordem entre aceitação e herança. Inventário `P8BuLZSG` com as mesmas 16 divergências de `BM9ThFIZ`. Consumidores `4E0kcQpz` passaram. Mapa `DbkgX0g8` acusou reconstrucao_bench.rs sem classificação. Suplemento corrigido, `YKFiEZiw` passou. Seleção nativa `8Qzdvsyb` com 221 aprovados e um ignorado, pilotos `ogJV8jQ9` com 40 aprovados. Settings `tAma1JF8` e Studio `Ig6LUgQf` passaram em cargo check offline. Rustfmt `cYwPUtVe` passou. Seletor `2ljBgFDT` passou após retirar a colisão do ID R249-DGR7. Sem M00 ou validação integrada.
+
 ## Espera por sinal único
 
 ### Revisão individual da fila Core

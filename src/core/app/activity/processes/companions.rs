@@ -77,20 +77,30 @@ impl Companions {
 
 /// Each process of the app has its own channel, which ends with it.
 pub(super) fn grant_network(command: &mut Command) -> io::Result<()> {
-    let (app, own) = UnixStream::pair()?;
-    crate::android::netd::serve_app(own)?;
-    let fd = process::inherit_private_fd(command, app.into());
-    command.env("AETHER_APP_NETWORK_FD", fd.to_string());
-    Ok(())
+    grant_channel(
+        command,
+        "AETHER_APP_NETWORK_FD",
+        crate::android::netd::serve_app,
+    )
 }
 
 pub(super) fn grant_neighbor_code(
     command: &mut Command,
     server: &visual::neighbors::CodeServer,
 ) -> io::Result<()> {
+    grant_channel(command, "AETHER_APP_PACKAGES_FD", |stream| {
+        server.serve(stream)
+    })
+}
+
+fn grant_channel(
+    command: &mut Command,
+    key: &'static str,
+    serve: impl FnOnce(UnixStream) -> io::Result<()>,
+) -> io::Result<()> {
     let (app, own) = UnixStream::pair()?;
-    server.serve(own)?;
+    serve(own)?;
     let fd = process::inherit_private_fd(command, app.into());
-    command.env("AETHER_APP_PACKAGES_FD", fd.to_string());
+    command.env(key, fd.to_string());
     Ok(())
 }

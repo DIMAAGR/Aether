@@ -6,6 +6,118 @@ from .visual_request import LAUNCH_SLOT
 
 
 class CompanionArrival(unittest.TestCase):
+    def test_producers(self):
+        source = (ROOT / "src/core/app/activity/processes/direct.rs").read_text()
+        start = source.index("        if !declares", source.index(" fn arrivals("))
+        body = source[start:source.index("\n    }", start)]
+        pilot(r"""
+use std::sync::mpsc::{self, Receiver};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+static CLONES: AtomicUsize = AtomicUsize::new(0);
+struct Sender(mpsc::Sender<u8>);
+impl Clone for Sender {
+    fn clone(&self) -> Self {
+        CLONES.fetch_add(1, Relaxed);
+        Self(self.0.clone())
+    }
+}
+fn channel() -> (Sender, Receiver<u8>) {
+    let (tx, rx) = mpsc::channel();
+    (Sender(tx), rx)
+}
+#[derive(Default)]
+struct Others(Option<Sender>);
+impl Others {
+    fn attach(&mut self, tx: Sender) { self.0 = Some(tx); }
+}
+struct Launch { others: Option<Others>, companion: Option<Sender> }
+impl Launch {
+    fn arrivals(&mut self, declares: bool) -> Option<Receiver<u8>> {
+        BODY
+    }
+}
+fn main() {
+    for (declares, others) in [(false,false), (true,false), (false,true), (true,true)] {
+        CLONES.store(0, Relaxed);
+        let mut launch = Launch { others: others.then(Others::default), companion: None };
+        let rx = launch.arrivals(declares);
+        assert_eq!(rx.is_some(), declares || others);
+        assert_eq!(launch.companion.is_some(), declares);
+        let Some(rx) = rx else { continue };
+        if let Some(tx) = launch.companion { tx.0.send(1).unwrap(); }
+        if let Some(o) = launch.others { o.0.unwrap().0.send(2).unwrap(); }
+        if declares { assert_eq!(rx.try_recv(), Ok(1)); }
+        if others { assert_eq!(rx.try_recv(), Ok(2)); }
+        assert_eq!(rx.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+        assert_eq!(CLONES.load(Relaxed), usize::from(declares && others));
+    }
+}
+""".replace("BODY", body.replace("std::sync::mpsc::channel()", "channel()")))
+
+    def test_channels(self):
+        source = (ROOT / "src/core/app/activity/processes/companions.rs").read_text()
+        grants = source[source.index("pub(super) fn grant_network("):]
+        pilot(grants.replace("pub(super) fn", "fn") + r"""
+use std::{io::{self, Read, Write}, os::unix::net::UnixStream, os::fd::OwnedFd};
+#[derive(Default)]
+struct Command {
+    sockets: Vec<UnixStream>,
+    published: Vec<(&'static str, String)>,
+}
+impl Command {
+    fn env(&mut self, key: &'static str, fd: String) {
+        self.published.push((key, fd));
+    }
+}
+mod process {
+    use super::*;
+    pub fn inherit_private_fd(cmd: &mut Command, fd: OwnedFd) -> usize {
+        let mut stream = UnixStream::from(fd);
+        stream.set_nonblocking(true).unwrap();
+        let mut byte = [0];
+        stream.read_exact(&mut byte).unwrap();
+        cmd.sockets.push(stream);
+        byte[0] as usize
+    }
+}
+mod android { pub mod netd {
+    use super::super::*;
+    pub fn serve_app(mut s: UnixStream) -> io::Result<()> { s.write_all(&[7]) }
+}}
+mod visual { pub mod neighbors {
+    use super::super::*;
+    pub struct CodeServer(pub bool);
+    impl CodeServer {
+        pub fn serve(&self, mut s: UnixStream) -> io::Result<()> {
+            if !self.0 { return Err(io::ErrorKind::ConnectionRefused.into()); }
+            s.write_all(&[9])
+        }
+    }
+}}
+fn main() {
+    use visual::neighbors::CodeServer;
+    let mut cmd = Command::default();
+    let mut peer = None;
+    let error = grant_channel(&mut cmd, "test", |s| {
+        peer = Some(s);
+        Err(io::ErrorKind::Interrupted.into())
+    }).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::Interrupted);
+    let mut peer = peer.unwrap();
+    peer.set_nonblocking(true).unwrap();
+    assert_eq!(peer.read(&mut [0]).unwrap(), 0);
+    assert!(cmd.sockets.is_empty() && cmd.published.is_empty());
+    grant_network(&mut cmd).unwrap();
+    assert_eq!(grant_neighbor_code(&mut cmd, &CodeServer(false)).unwrap_err().kind(),
+               io::ErrorKind::ConnectionRefused);
+    assert_eq!(cmd.sockets.len(), 1);
+    grant_neighbor_code(&mut cmd, &CodeServer(true)).unwrap();
+    assert_eq!(cmd.sockets.len(), 2);
+    assert_eq!(cmd.published, [("AETHER_APP_NETWORK_FD", "7".into()),
+                               ("AETHER_APP_PACKAGES_FD", "9".into())]);
+}
+""")
+
     def test_handoff(self):
         source = (ROOT / "src/core/app/activity/processes/companions.rs").read_text()
         transport = (ROOT / "src/subsystems/android/binder/context_transport/mod.rs").read_text()

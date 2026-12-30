@@ -4,7 +4,8 @@ from .activity_owners import leaf, method, unit
 
 from .account_choice import part
 from .common_adapters import refusal_module
-from .selecao import ROOT, function, pilot as rust_pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot as rust_pilot
 from .wire_text import HARNESS
 
 
@@ -83,6 +84,42 @@ fn list(d:&mut Documents)->Vec<u8>{
 
 
 class DocumentGrants(unittest.TestCase):
+    def test_inline_permissions(self):
+        documents(r"""
+fn main(){
+    let mut costs=Vec::new();
+    for count in [0usize,1,128] {
+        let mut d=Documents::new(&data(count),Box::new(|_|Ok(())));
+        for (i,e) in d.entries.iter_mut().enumerate(){
+            e.modes=3;
+            if i%2==1 { e.persisted=0; }
+        }
+        for incoming in [false,true] {
+            for persisted in [false,true] {
+                let mut w=Writer::default();
+                w.interface(GRANTS).string("demo").i32(incoming as i32).i32(persisted as i32);
+                let (reply,cost)=measured(||ask(&mut d,GET_PERMISSIONS,&w));
+                let mut expected=Writer::default();
+                let size=if !incoming {0} else if persisted {count.div_ceil(2)} else {count};
+                expected.i32(0).i32(1).i32(size as i32);
+                if size>0 { expected.string("android.content.UriPermission"); }
+                for i in 0..count {
+                    if !incoming || (persisted && i%2==1) { continue; }
+                    expected.i32(1).string("android.net.Uri$StringUri").i32(1);
+                    expected.string8(Some(&format!("{PREFIX}{i:032x}")));
+                    expected.i32(if persisted {1} else {3});
+                    expected.i64(if i%2==0 {7} else {i64::MIN});
+                }
+                assert_eq!(reply.bytes,expected.bytes);
+                if incoming && !persisted && count>0 { costs.push(cost); }
+            }
+        }
+    }
+    println!("grants 1 and 128 {costs:?}");
+    assert_eq!(costs[0].0,costs[1].0);
+}
+""")
+
     def test_persist(self):
         documents(r"""
 fn main(){

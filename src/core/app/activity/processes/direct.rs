@@ -92,10 +92,17 @@ impl<'a> DirectLaunch<'a> {
             return None;
         }
         let (sender, receiver) = std::sync::mpsc::channel();
-        if let Some(others) = &mut self.others {
-            others.attach(sender.clone());
-        }
-        self.companion = declares.then_some(sender);
+        self.companion = match &mut self.others {
+            Some(others) if !declares => {
+                others.attach(sender);
+                None
+            }
+            Some(others) => {
+                others.attach(sender.clone());
+                Some(sender)
+            }
+            None => Some(sender),
+        };
         Some(receiver)
     }
 

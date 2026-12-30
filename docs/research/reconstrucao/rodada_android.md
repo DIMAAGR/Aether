@@ -1277,3 +1277,108 @@ homônimos e consumidores indiretos.
   `tell_asker`, `release_asker`, segundo `tell`, `account_response`
   e `account_asker_died` separam encaminhamento, liberação e morte.
   Manter callbacks tardios distinguíveis de respostas em curso.
+
+Plano 148, `documents/permissions.rs::grants`, chamado por
+`answer_grants`. Para GET_PERMISSIONS, substituir o vetor de referências
+e o enquadramento manual pelo `Writer::inline_list` já usado no Binder,
+com uma única área de texto local para os identificadores de tamanho
+fixo. Conferir bytes contra o formato atual com 0, 1 e 128 registros,
+entrada e saída, persistidos e temporários. Medir alocações separando
+realocações da resposta. Manter recusa antes da listagem e gravação
+transacional fora da alteração. Reversão restrita ao braço de leitura.
+
+### Activity 84–198 · anexação, entregas e escolhas
+
+Na atualização GitNexus `d17e3660`, `class_match` de pacotes
+(`app_info/attributes.rs`) tem impacto direto em `is_class`. A fonte
+também confirma `app_service.rs`. O grafo continua omitindo o consumidor
+de 18. Em 148 confirma `answer_grants` e em `inline_list` confirma o
+uso prévio em sessões e pacotes. Reabrir o novo elo depois da integração.
+
+- 84–90. `attach` valida estado, sequência e thread antes de bind.
+  `launch_items` agrupa duas operações. `launch` separa extras antes
+  de clonar e enviar. `window_drawn` correlaciona o PID. `launch_info`,
+  `scope_affinity` e `initial_launch` fixam identidade, afinidade e
+  configuração por abertura. Clones mantêm o modelo para outra entrega.
+- 91–99. `read`, `references` e `write` delimitam resultado e objetos,
+  `host_of` resolve processo. `send_broadcast` reserva confirmações
+  limitadas. `receiver_finished` procura processo atrasado antes de
+  consumir espera ativa e avisa sobre perda de objetos. `receivers_ended`
+  limpa todas as esperas do processo. `attend_broadcasts` e
+  `advance_broadcasts` reavaliam prazos e destinatários por passagem.
+  Evitar fundir eventos concorrentes por nome de processo.
+- 100–109. `battery` monta extras de consulta, com vetor UTF-16 curto
+  para tecnologia. `strings` limita contagem, `optional` distingue
+  ausência, `read` forma filtro. `accepts` compara ações, esquema e
+  categorias por listas. `listens` procura interesse sem dados. `died`
+  retira por receptor, `broadcast_call` registra ou libera por vínculo.
+  `answers` e `invalid` delimitam serviço e recusa. Sem frequência
+  medida que justifique indexar filtros ou reter Intent entre entregas.
+- 110–123. `of`, `contains`, `name`, `of_thread` e `processes`
+  percorrem a lista limitada por PID ou thread. `close` drena vínculos.
+  `thread_of` e `is_main` distinguem processo principal. `ensure_process`
+  procura vivo antes de criar, `secondary` separa o bind. `send_in`
+  entrega ou enfileira com limite. `companion_call` valida a anexação,
+  `companion_died` retira o processo e `unavailable` propaga recusa.
+  Preservar ordem da fila e diagnóstico de falha de envio.
+- 124–130. `sibling_holder` e `local_holder` representam relações
+  diferentes. `notify_waiting` drena e retém terceiros. `sibling_provider`
+  e `provider_for_other` varrem declarações e publicações com esperas
+  limitadas. `forget_waiting` cancela por vínculo, `others_wait` observa
+  dependentes. Não compartilhar respostas com objetos de outro processo.
+- 131–138. `room` soma campos, `measure` delimita linhas, `push_window`
+  copia textos e offsets. `describe` só retém linhas quando a janela
+  parcial exige continuação. `owns` e `known` delimitam nós e códigos,
+  `answer` atende avanço ou fechamento e `refuse_cursor` reporta erro.
+  O segundo percurso permite reservar exatamente a janela.
+- 139–150. `millis` marca persistência, `new` lê registros validados e
+  limitados. `persist` emite só persistidos. `grant` reutiliza caminho
+  ou descarta temporário, `index_of` e `find` buscam identificador.
+  `granted`, `shared` e `open` distinguem direito, compartilhamento e
+  abertura. `grants` conserva mutações com reversão, `answer_grants` e
+  `denied_grant` separam diagnóstico e recusa sem caminho privado.
+  Em leitura, `inline_list` conta durante a escrita. O texto de URI é
+  local a uma resposta e só aloca no primeiro item.
+
+`tests.reconstrucao.document_grants.DocumentGrants.test_inline_permissions`
+exigiu atualizar o piloto para as constantes reais do Core (`qvDjjyuw`).
+Em `jsKEfkMD`, 1 e 128 itens exigiam respectivamente 4 e 131 alocações,
+6 e 145 realocações. `evidence-run python3 -B -m unittest tests.reconstrucao.document_grants`
+passou 7/7 em `pREf04EB`, incluindo as 12 comparações de bytes. Foram
+3 alocações por resposta medida, 5 e 12 realocações. Rustfmt `Y8mkoU9n`.
+
+- 151–159. `ask_host` agenda escolha. `share_files`, `view_file` e
+  `install_apk` mantêm ações distintas. `document_chosen` consome uma
+  espera, `accepts_host_result` considera drenagem. `hand_over` entrega
+  a concessão, `deliver` monta o retorno e `deliver_result` agenda pela
+  vida do destino. Manter tratamento de falha e cancelamento por evento.
+- 160–171. `row` projeta só as colunas pedidas. `serve` decodifica a
+  operação, `answer` compõe resposta e `name` e `kind` consultam a
+  entrada. Na prova, `new`, `file` e `drop` isolam a fixture,
+  `documents` prepara estado, `call`, `provider` e `ask` exercitam
+  modos, descritores, offsets e janela com nome Unicode. Custo de teste.
+- 172–181. `failed` relata recusa. `choice_answered` toma a espera,
+  `take_offer` mantém o conjunto para voltar de adição. A clonagem da
+  oferta escolhida evita remover a opção no retorno. `conclude_choice`
+  conclui por destinatário e `drop_choices` descarta inativos.
+  `request_result` projeta estados, `conclude` entrega,
+  `advance_requests` filtra por vida, topo e prazo. `permission_answered`
+  trata a decisão e `record` persiste segundo o responsável.
+- 182–190. `refresh_choices`, `open_all_files`, `refresh_all_files`,
+  `app_op_choices` e `settings_left` reconciliam retorno de Settings.
+  `exact_alarms_allowed`, `install_packages_allowed`, `installs_offered`
+  e `battery_optimization_allowed` dependem da operação. Não manter
+  cópia de autorizações entre mudanças administrativas.
+- 191–198. `known` filtra operação. `request_permissions`,
+  `request_consent` e `request_choice` limitam a fila com respostas
+  distintas. `choose_again` restaura a oferta. `permission_manager`
+  valida interface, `permission_info` projeta uma definição e
+  `own_permission` resolve o pacote. Sem nova política ou roteador.
+
+Plano 301 e 303. `write_jobs` e `job_request` copiam referências para
+um vetor por consulta, reaproveitado entre grupos, para escrever o
+comprimento antes do conteúdo. GitNexus liga o primeiro ao segundo e a
+`job_call`. Usar o mesmo `inline_list` de 148 com iterador emprestado,
+mantendo a primeira ocorrência de cada namespace, ordens internas, lista
+vazia e exclusão de cancelados. Medir com o piloto `test_pending`.
+Reverter apenas a projeção de listas se o Parcel divergir.

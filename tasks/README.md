@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241 · [Canais privados e produtores](../docs/research/reconstrucao/core_onda2.md#canais-privados-e-produtores). Duas concessões migradas e 40 pilotos aprovados.
+
 AET-241 · [Espera por sinal único](../docs/research/reconstrucao/core_onda2.md#espera-por-sinal-único) em quatro consumidores. Revisão e validação integrada seguem abertas.
 
 AET-241 · [Admin e declarações Android](../docs/research/reconstrucao/core_onda2.md#agrupamento-no-admin-e-declarações-android) · agrupamento de condições e seleção de permissões com provas focais.
