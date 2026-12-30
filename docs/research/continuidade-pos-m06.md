@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12 · [Core 319–328](reconstrucao/core_onda2.md#abertura-visual-e-presença-de-registros). Digest emprestado e consulta compartilhada de presença em 2b67a380. QuickCore exibiu o primeiro quadro de org.fossify.math na release local recompilada na árvore principal. Próximo item Core 329. Rever divergências de package_admission na revisão integrada.
+
 30/12 · [Core 314–318](reconstrucao/core_onda2.md#recibos-de-instalação-e-alocações). Recibos AETP1 e AETP2 com campos limitados e escrita direta. Piloto R247-CODEC1 e controles nativos em 8446c5cf. Próxima posição Core 319. Release de teste isolada em cf1171a4, anterior à otimização.
 
 30/12 · [Core 307–313](reconstrucao/core_onda2.md#origem-do-volume-de-settings). Reabertura e atualização compartilham a leitura da origem. Registro idêntico evita duas separações de prefixo. Seis casos focais aprovados. Próxima posição Core 314. Rever consumidores no grafo atualizado.

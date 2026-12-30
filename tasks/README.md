@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+30/12 · [Core 319–328](../docs/research/reconstrucao/core_onda2.md#abertura-visual-e-presença-de-registros). Digest emprestado e consulta compartilhada de presença em 2b67a380. QuickCore exibiu o primeiro quadro de org.fossify.math na release local recompilada na árvore principal.
+
 30/12 · [Core 314–318](../docs/research/reconstrucao/core_onda2.md#recibos-de-instalação-e-alocações). Recibos AETP1 e AETP2 com campos limitados e escrita direta. Piloto R247-CODEC1 e controles nativos em 8446c5cf.
 
 30/12 · [Core 307–313](../docs/research/reconstrucao/core_onda2.md#origem-do-volume-de-settings). Reabertura e atualização compartilham a leitura da origem. Registro idêntico evita duas separações de prefixo. Seis casos focais aprovados.

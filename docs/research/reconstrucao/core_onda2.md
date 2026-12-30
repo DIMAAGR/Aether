@@ -1,5 +1,32 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Abertura visual e presença de registros
+
+Base a4c758de, implementação 2b67a380. O GitNexus identificou impacto alto em reject_launcher. As garantias do diretório e de entrada foram mantidas. O grafo atualizado confirma quatro usuários de entry_exists.
+
+| Core | Caminho e decisão |
+| --- | --- |
+| 319 | launch_visual aplica regime padrão e logs desligados uma vez por solicitação. |
+| 320 | launch_visual_with_logs resolve o ambiente implícito antes da entrada comum. Manter os erros dessa resolução. |
+| 321 | launch_in seleciona modo e janela interativa. A CLI também pode informar ambiente e automação. |
+| 322 | launch encaminha ao caminho comum sem seleção prévia nem ticket. Conservar a fronteira de telemetria. |
+| 323 | launch_request valida a janela, aplica política e distingue abertura instalada, temporária e nomeada. Em subject, a seleção já admitida empresta o digest estático. Arquivo externo continua dono do digest calculado para seus bytes. Não reutilizar a autorização depois de espera. |
+| 324 | ApkBytes::deref fornece uma fatia nas duas variantes. O caminho que entrega Vec mantém a cópia do mapeamento. Não ampliar a vida do descritor sem provar o contrato de uso. |
+| 325 | list_apps percorre o registro em ordem, sem boot nem lock. A seleção de pasta e a consulta do estado final podem observar gerações diferentes. Reavaliar leituras com prova de estabilidade. |
+| 326 | read_source_copy confere o conteúdo obtido por descritor. Manter releituras que verificam atualidade sob lease. |
+| 327 | reject_pending continua recusando o recibo pendente com mensagem específica. |
+| 328 | reject_launcher recusa inclusive link pendente. Também usado por install e verify_receipt. |
+
+A API do host em private_files mantém entry e só traduz NotFound em ausência. Três consumidores em pending e um em volume migraram sem mover decisões Android para a plataforma. Não atribuir nova autoridade ao QGK. Sem paralelismo novo, alteração de Settings ou ganho de tempo inferido. CwnV5VOv detectou cópia do digest, yNk77g43 registrou a API ausente. O controle de presença cobre diretório privado, link sem destino, componente inválido, NUL, arquivo regular e caixa conforme o volume. i7uelpos e zcIAkpLV passaram oito testes nativos cada. h3K0SSH5 passou oito pilotos de abertura e aprovação após importar a ABI do proprietário. 1SZJrCQp verificou a biblioteca sem telemetry com 14 avisos. oBJQUBml manteve apenas a diferença anterior de rustfmt em launch.rs. Governança CYqav33T na árvore isolada com relações dos quatro arquivos Rust, dois critérios comprovados e 32 em aberto.
+
+Na bateria de 18 casos, sbRDF1Eh e a base limpa 20Z08SKA tiveram as mesmas seis falhas. Em fJRgODdn restaram cinco, sendo quatro controles históricos de cache, catálogo, daemon e dados, além do piloto de recibo com referência à antiga USER_RANGE. A árvore paralela xRWdx1BP já passou o recibo e divergiu também no resumo visual, aprovado em isolamento. Não substituir hashes sem conferir as revisões originais. Pendentes de validação integrada.
+
+### Diagnóstico local da release
+
+A CLI sem bundled-runtime resolve recursos por CARGO_MANIFEST_DIR. A remoção da árvore temporária deixou a cópia cf1171a4 e o executável de release com raiz inexistente. fHwdiXhf reproduziu os error 2. Não usar o ZIP anterior como distribuição autônoma. XX9FcdiN recompilou target/release/aether na árvore principal com alterações paralelas, versão 0.23.71 build 229 e keystore. nOrVBmNd e E6BrpXJ5 verificaram versão e assinatura local.
+
+Cópia do pacote e manifesto em HOME privado. 2mBNkMdh e FEWt88qX falharam com SIGABRT em RenderThread ao perder o SDK padrão no HOME de teste. UBuC0zl0 com ANDROID_HOME apontado para o SDK instalado, run org.fossify.math on quickcore --hold 5 -l, saiu 0 com primeiro quadro visível, cinco programas ANGLE e sem falha fatal observada em activity-73cf7b728e7fe94f40f69fe5fef66bc6. Há ZipException não fatal ao abrir m05-framework.dex como ZIP. Só comprova a abertura no ambiente testado. Nenhum dado de uso do aplicativo foi migrado.
+
 ## Recibos de instalação e alocações
 
 GitNexus voltou a resolver os métodos após reconstrução QkhMZ5Xp. A fonte em pending.rs complementa o grafo de check_installed. As frequências são estruturais, sem estimativa de tempo de inicialização.

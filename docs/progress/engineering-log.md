@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+30 Dec · [Visual launch and entry checks](../research/reconstrucao/core_onda2.md#abertura-visual-e-presença-de-registros). Eight native tests and eight opening and approval pilots passed in isolation. Five pre-existing package admission checks remained open. The rebuilt local arm64 release displayed org.fossify.math in QuickCore for a bounded smoke test. The older detached build depends on a removed runtime root.
+
 30 Dec · [Installation receipt allocations and test build](../research/reconstrucao/core_onda2.md#recibos-de-instalação-e-alocações). Isolated arm64 release cf1171a4 with keystore, version 0.23.71 build 229. CLI smoke checks and ZIP integrity passed. Separate 8446c5cf codec change passed seven isolated pilot tests, with three native tests on the working tree.
 
 30 Dec · [APK and environment constants](../../tasks/246-bases-core.md#terceira-rodada). All three offline checks passed with warnings. 87 Rust tests and 19 isolated Python cases passed. Ten Rust cases were ignored. Previous permission and graphics findings remain open.
