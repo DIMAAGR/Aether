@@ -7,6 +7,7 @@
 //! Object offsets are listed so a comparison can mask handles and pointers,
 //! which differ between runs. Only platform descriptors can be selected.
 use crate::core::constants::environment as env_keys;
+use crate::shared::algorithms::digest::digest_hex;
 use super::{FixturePrincipal, wire::Reader};
 use std::{
     collections::BTreeMap,
@@ -102,7 +103,7 @@ impl ReferenceCapture {
             sender.name(),
             target.name(),
             list(objects),
-            hex(bytes)
+            digest_hex(bytes)
         )
         .ok()?;
         Some(id)
@@ -115,7 +116,7 @@ impl ReferenceCapture {
             "binder-capture id={id} dir=reply status={} objects={} hex={}",
             u8::from(status),
             list(objects),
-            hex(bytes)
+            digest_hex(bytes)
         );
     }
 }
@@ -136,19 +137,10 @@ fn list(objects: &[u64]) -> String {
     out
 }
 
-fn hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for &byte in bytes {
-        out.push(DIGITS[usize::from(byte >> 4)] as char);
-        out.push(DIGITS[usize::from(byte & 15)] as char);
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::digest_hex as hex;
     use crate::subsystems::android::binder::wire::Writer;
 
     #[test]

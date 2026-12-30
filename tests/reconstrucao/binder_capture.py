@@ -1,8 +1,16 @@
 """AET-249. Synthetic parcels only. Captured data stays in the probe."""
 import unittest
 
-from .selecao import ROOT, pilot
+from .selecao import ROOT, function, pilot
 from .wire_text import HARNESS
+from .constant_modules import CORE
+
+
+def capture_dependencies():
+    digest = (ROOT / "src/shared/algorithms/digest.rs").read_text()
+    return (CORE + "mod shared { pub mod algorithms { pub mod digest {\n"
+            + function(digest, "digest_hex") + "\n" + function(digest, "append_hex")
+            + "\n} } }\n")
 
 
 def exercise(case):
@@ -12,7 +20,7 @@ def exercise(case):
     entry = "fn descriptor(&mut self) -> io::Result<String> {"
     assert wire.count(entry) == 1
     wire = wire.replace(entry, entry + " super::DECODE.fetch_add(1,super::Relaxed);")
-    pilot(HARNESS.split("const VALUES:")[0] + "\nmod wire {\n" + wire + r"""
+    pilot(capture_dependencies() + HARNESS.split("const VALUES:")[0] + "\nmod wire {\n" + wire + r"""
 }
 static DECODE:AtomicUsize=AtomicUsize::new(0);
 #[derive(Copy,Clone)]
@@ -68,8 +76,8 @@ assert_eq!(cap.next.load(Relaxed),MAX_CAPTURES+1);
         exercise(r"""
 let bytes=(0..=255).collect::<Vec<u8>>();
 let expected=bytes.iter().map(|b|format!("{b:02x}")).collect::<String>();
-assert_eq!(hex(&bytes),expected);
-assert_eq!(hex(&[]),"");
+assert_eq!(digest_hex(&bytes),expected);
+assert_eq!(digest_hex(&[]),"");
 assert_eq!(list(&[]),"-");
 assert_eq!(list(&[0,u64::MAX,0]),"0,18446744073709551615,0");
 let offsets=(0..512).map(|i|i*24).collect::<Vec<u64>>();
@@ -99,7 +107,7 @@ assert_eq!(id,512);
 assert_eq!(cap.request(ActivityProbe,Other,&bytes,&[],2),None);
 cap.reply(id,true,&[0,255],&[]);
 assert_eq!(*LOG.lock().unwrap(),[
-    format!("binder-capture id=512 dir=request sender=app target=host interface=android.ITest code=2 objects=8,32 hex={}",hex(&bytes)),
+    format!("binder-capture id=512 dir=request sender=app target=host interface=android.ITest code=2 objects=8,32 hex={}",digest_hex(&bytes)),
     "binder-capture id=512 dir=reply status=1 objects=- hex=00ff".to_owned()
 ]);
 """)

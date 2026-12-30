@@ -2,6 +2,7 @@
 import unittest
 
 from .selecao import ROOT, pilot
+from .binder_capture import capture_dependencies
 
 
 def exercise(case, partial=False):
@@ -12,7 +13,7 @@ def exercise(case, partial=False):
         # Change only the destination in this copy. The real pipe cases run
         # unmodified production code, including the standard error writer.
         source = source.replace("std::io::stderr()", "crate::Partial")
-    pilot(r"""
+    pilot(capture_dependencies() + r"""
 const TYPE_FD:u32=0x6664_2a85;
 #[derive(Clone,Copy)]enum FixturePrincipal {ActivityProbe,Other}
 impl FixturePrincipal {

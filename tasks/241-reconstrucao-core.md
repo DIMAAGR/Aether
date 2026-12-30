@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Conversão no Binder](../docs/research/reconstrucao/fases.md#conversão-no-binder). Dois consumidores usam o codificador compartilhado. R241-DIST1 cobre ambos os padrões da CLI e substituição explícita.
+
 [R241-GB01](../docs/research/reconstrucao/fases.md#marcador-de-graphicbuffer). Marcador consolidado no alocador Android com dois consumidores. Sem alteração de política.
 
 [Inventário por responsável](../docs/research/reconstrucao/fases.md#inventário-arquitetural). G02–G06 adicionados aos requisitos anteriores e saída phases.json vinculada ao relatório incremental. Revisão semântica e suplementares em aberto.

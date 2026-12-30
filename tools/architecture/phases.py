@@ -144,20 +144,29 @@ def report(root, current=None, *, expected_ids=ORIGINAL_IDS):
         data["ready"] = False
         return data
     data["current_methods"] = len(current)
-    locations = {tuple(key.split("#")[::2]) for key in current}
-    mapped = set()
-    for row in rows:
-        if row["decision"] == "remove":
-            if tuple(row["id"].split("#")[::2]) in locations:
-                data["issues"].setdefault("still_present", []).append(row["id"])
-            continue
-        if row["decision"] == "pending":
-            continue
-        if row["current"] not in current:
-            data["issues"].setdefault("recheck_location", []).append(row["id"])
-        else:
-            mapped.add(row["current"])
-    if current - mapped:
-        data["issues"]["unmapped_current"] = sorted(current - mapped)
+    reconcile(rows, current, data["issues"])
     data["ready"] &= not data["issues"]
     return data
+
+
+def reconcile(rows, current, issues):
+    """An outstanding decision can still have an exact observed location."""
+    mapped = set()
+    removed = []
+    for row in rows:
+        if row["decision"] == "remove":
+            removed.append(row["id"])
+            continue
+        if row["decision"] == "pending" and row["current"] == "-":
+            continue
+        if row["current"] not in current:
+            issues.setdefault("recheck_location", []).append(row["id"])
+        else:
+            mapped.add(row["current"])
+    remaining = current - mapped
+    names = {tuple(key.split("#")[::2]) for key in remaining}
+    for key in removed:
+        if key in current or tuple(key.split("#")[::2]) in names:
+            issues.setdefault("still_present", []).append(key)
+    if remaining:
+        issues["unmapped_current"] = sorted(remaining)

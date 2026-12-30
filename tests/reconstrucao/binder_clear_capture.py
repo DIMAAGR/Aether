@@ -3,6 +3,7 @@ import unittest
 
 from .selecao import ROOT, function, pilot
 from .wire_text import HARNESS
+from .binder_capture import capture_dependencies
 
 
 def instrument(source, marker, slot):
@@ -19,7 +20,6 @@ def exercise(case):
         (0, "    ) -> Option<u64> {"),
         (1, "pub(super) fn reply(&self, id: u64, status: bool, bytes: &[u8], objects: &[u64]) {"),
         (3, "fn list(objects: &[u64]) -> String {"),
-        (4, "fn hex(bytes: &[u8]) -> String {"),
     ]:
         observer = instrument(observer, marker, slot)
     # Run the production decisions from capture through transfer and post.
@@ -40,7 +40,8 @@ def exercise(case):
 
     call = meter(call, "let sender =")
     reply = meter(reply, "let mut policy =")
-    pilot(HARNESS.split("const VALUES:")[0] + function(domain, "once") + r"""
+    dependencies = instrument(capture_dependencies(), "fn digest_hex(digest: &[u8]) -> String {", 4)
+    pilot(dependencies + HARNESS.split("const VALUES:")[0] + function(domain, "once") + r"""
 use std::sync::{Arc,Weak,Mutex};
 use std::io;
 static COST:AtomicUsize=AtomicUsize::new(0);

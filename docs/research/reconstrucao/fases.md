@@ -46,6 +46,12 @@ R241-ZIP6. d4AWNjYq acusou ausência da nova API. 1E5mPWN9 falhou por falta do d
 
 ## Decisões em aberto e permanências
 
+### Conversão no Binder
+
+Subsystems e Shared conferiram com os pares a grafia hexadecimal minúscula da captura de referência. request e reply passam a digest_hex de Shared e a função local hex saiu. O formato não é uma política do Core. A seleção de mensagens, o limite de captura e o tratamento das escritas permanecem no Binder. Reverter importação e consumidores juntos se o formato divergir. O caso legado conserva a chamada original por alias exclusivo do teste.
+
+2PlnTZsj revelou a ausência da fachada do Core nos pilotos. 8S9LbKlM falhou antes da importação. NrMK9QLE passou nove pilotos. KTAYPzLo passou 11 incluindo R241-DIST1 e catálogo. Gfa89QdQ usou argumento inválido de Cargo, corrigido em OjEiwgEW. 6JDt4j04 detectou a asserção alterada. Após restauração Lt0nMO7u passou três testes nativos e wyXCx8pK conservou as 16 divergências anteriores. uRVsEbLM e hvxc00J3 passaram migração e consumidores. O relatório uJdoFyRv recusou mudança de árvore durante a coleta. A repetição Pia8me9d, com alterações locais, registrou 537 decisões e quatro novos métodos de Shared separados. A correção da distinção entre pendência, ausência e homônimo tem vermelho 7J6Q7U52 e 36 testes verdes em TGN2nCHL.
+
 ### Marcador de GraphicBuffer
 
 GB01 é parte do protocolo gráfico Android. Subsystems, Interfaces, Shared e coordenação concordaram em colocar GRAPHIC_BUFFER_MAGIC em android/graphics_allocator. A exportação em linux/ashmem::drawing já depende do alocador e a leitura em android/display/scene_wire/drawing::buffer_data usa o mesmo contrato. Saíram os dois literais produtivos. Permanece o literal independente na fixture. O Core não define o formato, Shared não conhece GraphicBuffer e a interpretação não depende da API do host. Continuam independentes as verificações de layout, identidade e permissão de exportação. Reversão conjunta nos dois consumidores e no proprietário.

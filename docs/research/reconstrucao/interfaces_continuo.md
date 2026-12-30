@@ -4,7 +4,7 @@ Base de leitura `2312598f`. GitNexus `678366da`, sem diferença rastreada em
 `src/interfaces` e `src/platforms` até a base. O inventário e os pareceres
 são separados. Cada linha em [interfaces](indices/fase_interfaces.tsv) ou
 [platforms](indices/fase_platforms.tsv) identifica uma decisão de propriedade.
-Os testes citados são referências anteriores. Nenhuma bateria, prova de
+Exceto R241-DIST1, os testes citados são referências anteriores. Nenhuma bateria, prova de
 desempenho ou aprovação independente nesta rodada. A revisão incremental
 dos [requisitos](requisitos.md) e o recibo de consumidores continuam abertos.
 
@@ -16,7 +16,7 @@ método com [revisoes.tsv](indices/revisoes.tsv), sem somar revisitas.
 
 | Caminho | Originais | Mesma posição | Outras revisões registradas | Pareceres desta fase |
 |---|---:|---:|---:|---:|
-| src/interfaces | 139 | 103 | 26 | 45 |
+| src/interfaces | 139 | 103 | 26 | 138 |
 | src/platforms | 722 | 686 | 159 | 5 |
 
 Os 861 originais têm referência histórica. Dos 72 deslocados, 64 têm nome
@@ -28,12 +28,12 @@ entradas fora de `src/interfaces`, sob coordenação geral.
 
 | Subpasta de origem | Posições | Pareceres |
 |---|---:|---:|
-| interfaces/cli | 66 | 0 |
+| interfaces/cli | 66 | 66 |
 | cli/completion | 16 | 16 |
 | cli/gapps | 3 | 3 |
 | cli/inspect | 4 | 4 |
 | cli/natural | 22 | 21 |
-| cli/natural/parser | 27 | 0 |
+| cli/natural/parser | 27 | 27 |
 | cli/profile | 1 | 1 |
 | platforms/macos | 275 | 5 |
 | macos/app_launcher | 1 | 0 |
@@ -64,6 +64,41 @@ do Settings e os pontos de entrada de empacotamento. Nenhum crédito de CLI
 para essas quatro filas.
 
 ## Fronteiras examinadas
+
+* `apps.rs:96,104` remove sobreposição entre pendentes e containers só
+  nos vetores devolvidos a `json` e `table`. A existência e a ordem dos
+  registros vêm de `visual/mod.rs:154`, `pending.rs:92` e
+  `container/inventory.rs:156`. Não há gravação ou decisão sobre admissão.
+  `visual/administration.rs:206` busca instalações e tolera desaparecimento.
+  `neighbors/discovery.rs:128,192` examina autenticadores e provedores.
+  Core, Subsystems e Shared concordam em preservar a projeção de tela.
+* `bench.rs:564` e `interfaces/admin/src/series.rs:52` coincidem no
+  percentil de posto mais próximo. A CLI ordena inteiros, aplica escala
+  e calcula mínimo, média, mediana, p95 e máximo. Admin filtra valores
+  não finitos, preserva a última observação e calcula o desvio absoluto
+  mediano. Core, Subsystems e Shared concordam em manter cada contrato.
+  Os métodos de Report são distintos dos cinco invólucros locais de teste.
+  GitNexus foi consultado por UID e a fonte confirmou o uso em `repeat`.
+* `launch.rs:337,345,356` seleciona o padrão apenas para as duas entradas
+  da distribuição. Core, Subsystems e Shared concordam com a localização.
+  A seleção não concede acesso. A admissão continua sob responsabilidade
+  do Core. Os pilotos anteriores usavam substitutos para o padrão.
+
+### R241-DIST1
+
+Em macOS 27.0, rustc 1.100.1, o piloto
+[`CliDistribution.test_launch_regime`](../../../tests/reconstrucao/cli_distribution.py)
+compilou a função real da CLI com `Regime` do Core em diretório privado.
+Sem `bundled-runtime` esperava SystemServer e com a opção esperava QuickCore.
+Cada compilação aceitou os três regimes explícitos antes e depois do alvo,
+recusou regime inválido, sem valor e repetido. Um teste passou com dois
+subcasos, 3,303 s, saída 0, sem fatal no recibo `run-20261230-200830.XtEF7OBQ`.
+O coletor restaurou a umask do chamador no subprocesso. A prova cobre parsing,
+sem iniciar convidado ou comprovar disponibilidade dos regimes.
+
+```sh
+python3 -m unittest tests.reconstrucao.cli_distribution.CliDistribution.test_launch_regime
+```
 
 * `cli/natural/validation.rs:8,52` valida `PACKAGE_SOURCES` para
   `parse_install` e compartilha a faixa com `cli/launch.rs:389`.

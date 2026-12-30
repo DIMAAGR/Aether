@@ -19,7 +19,7 @@ As quatro fachadas sem declaração de função preservam a visibilidade local. 
 
 ## Reconciliação com a governança
 
-O total da tabela refere-se exclusivamente a Arquivos. O [registro original de revisões](indices/revisoes.tsv) cobre outros 11 IDs de Shared. Cinco estão em Host e seis são os validadores em extraction.rs. Os 11 permanecem em Shared. A governança recebe assim **120 originais**, com 117 mantidos, um movido e dois pendentes. Há ainda **uma criação suplementar** em directory.rs 206, distinta da identidade original na mesma linha. O leitor do deslocamento é a extração do trecho genérico de leitura de cauda. A única sucessora da interpretação de APK é a função em signing/file.rs 5. O teste transferido não é uma nova operação produtiva.
+O total da tabela refere-se exclusivamente a Arquivos. O [registro original de revisões](indices/revisoes.tsv) cobre outros 11 IDs de Shared. Cinco estão em Host e seis são os validadores em extraction.rs. Os 11 permanecem em Shared. A governança recebe assim **120 originais**, com 117 mantidos, um movido e dois pendentes. Há ainda **quatro criações suplementares**, três históricas e uma extração em directory.rs 206, distinta da identidade original na mesma linha. O leitor do deslocamento é a extração do trecho genérico de leitura de cauda. A única sucessora da interpretação de APK é a função em signing/file.rs 5. O teste transferido não é uma nova operação produtiva.
 
 Os dois caminhos de extração em memória partilham a admissão e as verificações de limite, progresso, tamanho e soma em extraction.rs 85–116 e 123–164. A função de diagnóstico comum só é chamada nas falhas. O caminho de arquivo em file.rs 108 delega ao leitor incremental em 190. O formato do erro de E/S e o estado persistente por leitura justificam conservar a adaptação local. A emissão hexadecimal em digest.rs 44 recebe o buffer de 38 e da fachada pública.
 
@@ -71,9 +71,19 @@ Shared, Android e Platforms propuseram manter a preparação do filho em Platfor
 
 ## Hexadecimal
 
-A linha 61 e a função de mesmo nome em `src/hosted.rs` montavam um vetor, chamavam `append_hex` e convertiam para String. O dono do mecanismo é Shared. A coordenação assumiu a ponte de biblioteca e a comparação com o diferencial. Os pares concordaram em preservar a API pública existente. O formato de endereço `0x` de largura variável no perfil de alocação de macOS tem outro contrato. O adaptador Android em reference_capture foi encaminhado ao dono. A localização do método 61 permanece, mesmo durante a reconciliação dos consumidores.
+As linhas 58 e 61 têm composição equivalente em [hosted.rs](../../../src/hosted.rs) 12–18. Os dois caminhos usam o mesmo `sha2::Sha256`, reservam dois bytes por byte do resumo e passam o resultado pelo emissor de Shared. A [fachada](../../../src/lib.rs) 49–54 expõe apenas `append_hex` sob keystore e mantém a API de hashing privada. O módulo hospedado pertence a outro crate. Carrega [m03.rs](../../../tests/differential/m03.rs) por atributo de caminho e fornece a função importada na linha 2, inclusive para verificação de arquivos em 2806 e 2916.
+
+**Decisão conjunta.** Manter a montagem local de String no adaptador para preservar a fachada. Exportar os dois auxiliares ampliaria uma API deliberadamente restrita. A expressão repetida não duplica o codificador. A representação `0x` de largura variável no perfil de alocação do macOS tem outro contrato. O caso Android em reference_capture foi encaminhado ao dono desse módulo.
+
+**Prova documental.** O [piloto R247-HEX](../../../tests/reconstrucao/hex_cost.py) 39–47 compara comprimentos 0, 12, 32 e 256 com a regra de dois dígitos minúsculos usada em [differential/main.rs](../../../tests/differential/main.rs) 369. Percorre todos os valores possíveis de byte. O [recibo histórico](tdd_metadados.md) registra igualdade no verde `172027.9NOqDnoD` e na refatoração `172129.BPDQn4BC`. O piloto exercitou os dois auxiliares de Shared. A equivalência da ponte se apoia na leitura da delegação, sem atribuir ao piloto execução do processo hospedado.
+
+## Representações e erros
+
+Na comparação local de corpos com mais de 22 caracteres após remoção de espaços e comentários, os demais candidatos foram os construtores tipados de ZipError, ElfError, ApkError e GappsError, a apresentação de ZipError e GappsError e as duas buscas de entrada ZIP. A comparação textual só identifica candidatos. Os donos consultados e o coordenador decidiram conservar `new` e `fmt` junto aos respectivos tipos. Cada conjunto de categorias de erro pertence ao contrato de formato. A expressão `entries.iter().find` em directory.rs 238 e file.rs 69 retorna uma referência com o tempo de vida da representação em memória ou em arquivo. Um novo auxiliar não eliminaria as duas interfaces de empréstimo.
 
 ## Suplemento fora da fila
+
+O recibo `241-migration.IH2ZUnMu/requirements-702515b0/calls-core.stdout` processado por `review.inventory` contém 123 posições atuais sob Shared. São 119 originais ainda na pasta e quatro adições. A conferência da primeira declaração em Git localizou `parse_digest_hex` em `38a23f56`, `write_quoted` em `23f17ced` e `decode_lossy` em `97c5556e`. As respectivas provas de referência são `exact_hex_digest_round_trip`, `P252-01` e `decoding_matches_the_standard_replacement_policy`. A quarta operação é o deslocamento de diretório já descrito. As outras 56 declarações fora do recibo estão no inventário de auxiliares e testes abaixo.
 
 As identidades abaixo são posições da árvore após a transferência. Host acrescenta cinco operações à fila de Arquivos. A coluna de decisão distingue mecanismos, fixtures e controles. Os testes unitários ficam no módulo do contrato que exercitam. Helpers de fixture são descartados com cada teste. O arquivo ZIP de entrada é emprestado e os buffers temporários pertencem ao leitor ou ao teste.
 
@@ -82,7 +92,7 @@ As identidades abaixo são posições da árvore após a transferência. Host ac
 | `shared/algorithms/checksum.rs#92:15#adler32` | Manter conveniência Adler32 por fatia restrita aos testes de soma. |
 | `shared/algorithms/checksum.rs#103:8#crc32_matches_check_value` | Manter teste de valor CRC32 de referência. |
 | `shared/algorithms/checksum.rs#113:8#adler32_matches_reference_values` | Manter teste de valores de referência Adler32. |
-| `shared/algorithms/digest.rs#23:15#parse_digest_hex` | Manter conversão de 64 dígitos em 32 bytes com recusa de entrada inválida. |
+| `shared/algorithms/digest.rs#23:15#parse_digest_hex` | Converter exatamente 64 dígitos em 32 bytes para bootstrap.rs 61 e neighbors/discovery.rs 48. A escolha da identidade fica com Core. |
 | `shared/algorithms/digest.rs#44:15#append_hex` | Host 201. Manter emissão de dois dígitos por byte no vetor recebido de digest_hex e da fachada. |
 | `shared/algorithms/digest.rs#106:8#checks_length_and_last_byte` | Manter teste de limite e último byte do resumo. |
 | `shared/algorithms/digest.rs#124:8#short_reads_and_errors` | Manter teste de leituras parciais e propagação de erro. |
@@ -91,36 +101,36 @@ As identidades abaixo são posições da árvore após a transferência. Host ac
 | `shared/algorithms/digest.rs#176:8#raw_stream_and_text_keep_distinct_limit_and_io_errors` | Manter teste de distinção entre limite excedido e erro da origem. |
 | `shared/algorithms/digest.rs#199:16#read` | Manter fonte simulada para testar propagação de falha na origem. |
 | `shared/codecs/entry_path.rs#30:8#only_plain_relative_paths_pass` | Manter teste de recusa de componentes inseguros de caminho. |
-| `shared/codecs/json.rs#257:15#write_quoted` | Manter emissão de texto escapado no buffer de quoted e dos consumidores de JSON. |
+| `shared/codecs/json.rs#257:15#write_quoted` | Emitir escapes no buffer do chamador, inclusive como callback de write_array em activity/regime.rs 102. O consumidor escolhe os campos. |
 | `shared/codecs/json.rs#278:8#values_escapes_and_nesting_are_read_exactly` | Manter teste de escapes e profundidade aceita no JSON. |
 | `shared/codecs/json.rs#307:8#malformed_ambiguous_and_deep_documents_are_refused` | Manter teste de recusa de ambiguidade e profundidade excessiva no JSON. |
-| `shared/codecs/lzip.rs#662:12#shift` | Manter na fixture de codificação LZIP, separada do decodificador de produção. |
-| `shared/codecs/lzip.rs#677:12#bit` | Manter na fixture de codificação LZIP, separada do decodificador de produção. |
-| `shared/codecs/lzip.rs#694:12#tree` | Manter na fixture de codificação LZIP, separada do decodificador de produção. |
-| `shared/codecs/lzip.rs#703:12#length` | Manter na fixture de codificação LZIP, separada do decodificador de produção. |
-| `shared/codecs/lzip.rs#724:19#compress_run` | Manter na fixture de codificação LZIP, separada do decodificador de produção. |
-| `shared/codecs/lzip.rs#795:19#compress` | Manter na fixture de codificação LZIP, separada do decodificador de produção. |
-| `shared/codecs/lzip.rs#803:8#member` | Manter na fixture de codificação LZIP, separada do decodificador de produção. |
-| `shared/codecs/lzip.rs#813:8#open` | Manter na fixture de codificação LZIP, separada do decodificador de produção. |
-| `shared/codecs/lzip.rs#826:8#reference` | Manter na fixture de codificação LZIP, separada do decodificador de produção. |
+| `shared/codecs/lzip.rs#662:12#shift` | Propagar o transporte do acumulador para os bytes da fixture LZIP antes da próxima normalização. |
+| `shared/codecs/lzip.rs#677:12#bit` | Codificar um bit e atualizar a probabilidade selecionada para a fixture. O leitor de produção faz a operação inversa. |
+| `shared/codecs/lzip.rs#694:12#tree` | Codificar uma sequência de bits na árvore de probabilidades escolhida pelo teste. |
+| `shared/codecs/lzip.rs#703:12#length` | Representar o comprimento de uma repetição em relação a MIN_MATCH para o modelo do codificador de teste. |
+| `shared/codecs/lzip.rs#724:19#compress_run` | Construir literais e repetições controladas, inclusive o caso de expansão de gapps/tests.rs 255. |
+| `shared/codecs/lzip.rs#795:19#compress` | Identificar a repetição final e delegar a compress_run, inclusive na entrada vazia. Usado para o TAR de gapps/tests.rs 40. |
+| `shared/codecs/lzip.rs#803:8#member` | Montar o membro de teste com dicionário, carga, soma e comprimento fornecidos para testar validade e corrupção. |
+| `shared/codecs/lzip.rs#813:8#open` | Consumir LzipReader com limites e tamanho de trecho definidos pela fixture. Propagar falhas ao caso. |
+| `shared/codecs/lzip.rs#826:8#reference` | Gerar bytes determinísticos esperados para comparar a saída do decodificador com a amostra de outro codificador. |
 | `shared/codecs/lzip.rs#848:8#a_stream_of_another_encoder_is_read_whole_in_any_piece` | Manter teste de interoperabilidade do leitor com codificador independente. |
 | `shared/codecs/lzip.rs#861:8#a_small_dictionary_wraps` | Manter teste de retorno ao início do dicionário circular. |
 | `shared/codecs/lzip.rs#871:8#every_cut_and_every_changed_byte_fails` | Manter teste de recusa de cortes e alterações em cada posição. |
 | `shared/codecs/lzip.rs#895:8#noise_never_panics` | Manter teste de ausência de pânico em entradas de ruído. |
 | `shared/codecs/lzip.rs#908:8#what_a_file_may_cost_is_bounded` | Manter teste de limites de recursos por fluxo LZIP. |
-| `shared/codecs/tar.rs#363:8#header` | Manter no construtor e avaliador de cabeçalhos TAR dos testes. |
-| `shared/codecs/tar.rs#374:8#seal` | Manter no construtor e avaliador de cabeçalhos TAR dos testes. |
-| `shared/codecs/tar.rs#380:8#record` | Manter no construtor e avaliador de cabeçalhos TAR dos testes. |
-| `shared/codecs/tar.rs#388:19#build` | Manter no construtor e avaliador de cabeçalhos TAR dos testes. |
-| `shared/codecs/tar.rs#397:8#list` | Manter no construtor e avaliador de cabeçalhos TAR dos testes. |
-| `shared/codecs/tar.rs#409:8#kind` | Manter no construtor e avaliador de cabeçalhos TAR dos testes. |
+| `shared/codecs/tar.rs#363:8#header` | Preencher nome, tipo e tamanho de um cabeçalho TAR controlado pelo teste. |
+| `shared/codecs/tar.rs#374:8#seal` | Recalcular a soma octal da fixture após modificar o cabeçalho TAR. |
+| `shared/codecs/tar.rs#380:8#record` | Combinar cabeçalho, conteúdo e alinhamento de bloco em uma entrada TAR de teste. |
+| `shared/codecs/tar.rs#388:19#build` | Concatenar registros e dois blocos finais. O teste de distribuição em gapps/tests.rs 40 e 188 usa o gerador sem reutilizar o leitor para criar dados. |
+| `shared/codecs/tar.rs#397:8#list` | Percorrer entradas e comparar o tamanho declarado com o conteúdo lido pela fixture de listagem. |
+| `shared/codecs/tar.rs#409:8#kind` | Extrair a classe de erro da listagem TAR para os controles negativos. |
 | `shared/codecs/tar.rs#414:8#files_directories_and_unread_content` | Manter teste de diretórios e descarte do conteúdo TAR pendente. |
 | `shared/codecs/tar.rs#438:8#long_names_come_from_the_prefix_gnu_and_pax` | Manter teste de nomes longos por prefixo, GNU e PAX. |
 | `shared/codecs/tar.rs#457:8#links_devices_and_sparse_files_are_refused` | Manter teste de recusa de links, dispositivos e arquivos esparsos. |
 | `shared/codecs/tar.rs#476:8#paths_that_leave_the_folder_are_refused_in_every_form` | Manter teste de recusa de caminhos que escapam do diretório. |
 | `shared/codecs/tar.rs#493:8#cuts_changes_and_ambiguity_are_refused` | Manter teste de recusa de cortes, alterações e ambiguidades TAR. |
 | `shared/codecs/tar.rs#525:8#sizes_are_bounded_and_read_in_both_forms` | Manter teste de limites em tamanhos octais e binários. |
-| `shared/codecs/utf8.rs#2:15#decode_lossy` | Manter substituição de UTF-8 inválido em consumidores que aceitam perda. TAR rejeita os mesmos erros. |
+| `shared/codecs/utf8.rs#2:15#decode_lossy` | Converter texto inválido com substituição em macos/app_launcher.rs 25 e app/supervisor.rs 81. A validação de caminho TAR exige rejeição. |
 | `shared/codecs/utf8.rs#12:8#decoding_matches_the_standard_replacement_policy` | Manter teste de conformidade com a substituição UTF-8 da biblioteca padrão. |
 | `shared/codecs/zip/directory.rs#206:19#directory_offset_from_file` | Criado em fefb1b58 para leitura genérica da posição do diretório. Chamado por Android signing. |
 | `shared/codecs/zip/extraction.rs#9:4#corrupt` | Manter diagnóstico associado à entrada em memória. |
@@ -133,13 +143,13 @@ As identidades abaixo são posições da árvore após a transferência. Host ac
 | `shared/codecs/zip/extraction.rs#122:19#read` | Host 50. Manter Cow com empréstimo Stored e materialização Deflate. |
 | `shared/codecs/zip/file.rs#93:19#read` | Host 890. Manter delegação ao leitor de arquivo com limite de saída. |
 | `shared/codecs/zip/file.rs#190:8#read` | Host 893. Manter Read de entrada com controle incremental de saldo e CRC. |
-| `shared/codecs/zip/file.rs#225:8#on_disk` | Manter na preparação e leitura das fixtures ZIP. |
+| `shared/codecs/zip/file.rs#225:8#on_disk` | Preparar arquivo temporário para testar o leitor em disco e comparar alterações da fonte. |
 | `shared/codecs/zip/file.rs#237:8#entries_are_read_in_pieces_with_their_sums` | Manter teste de somas durante leitura ZIP fracionada. |
 | `shared/codecs/zip/file.rs#253:8#a_changed_byte_and_a_cut_file_fail` | Manter teste de recusa de alteração e truncamento do ZIP em disco. |
 | `shared/codecs/zip/mod.rs#108:8#one_entry_is_read_from_a_file_alone` | Manter teste de leitura de uma entrada em arquivo sem materializar as demais. |
 | `shared/codecs/zip/mod.rs#125:8#read_stream_matches_read_and_rejects_bad_crc_and_limits` | Manter teste de equivalência da leitura em fluxo, recusa de soma inválida e limites. |
-| `shared/codecs/zip/mod.rs#147:19#build` | Manter na preparação e leitura das fixtures ZIP. |
-| `shared/codecs/zip/mod.rs#197:8#kind` | Manter na preparação e leitura das fixtures ZIP. |
+| `shared/codecs/zip/mod.rs#147:19#build` | Gerar entradas Stored e Deflate e seus cabeçalhos em fixtures ZIP de package/mod.rs e GApps. Manter separado do leitor testado. |
+| `shared/codecs/zip/mod.rs#197:8#kind` | Extrair a categoria ZipErrorKind para conferir a recusa precisa dos arquivos de teste. |
 | `shared/codecs/zip/mod.rs#202:8#reads_stored_and_deflated_entries` | Manter teste de entradas Stored e Deflate. |
 | `shared/codecs/zip/mod.rs#218:8#rejects_truncation_anywhere` | Manter teste de recusa de truncamento em qualquer posição. |
 | `shared/codecs/zip/mod.rs#226:8#rejects_duplicate_names` | Manter teste de recusa de nomes repetidos. |
@@ -150,6 +160,22 @@ As identidades abaixo são posições da árvore após a transferência. Host ac
 | `shared/codecs/zip/mod.rs#302:8#rejects_unsupported_features` | Manter teste de recusa de recursos ZIP sem suporte. |
 | `shared/codecs/zip/mod.rs#315:8#peek_streams_central_directory_across_64k_window` | Manter teste de leitura do diretório atravessando janela de 64 KiB. |
 | `shared/codecs/zip/mod.rs#344:8#peek_stored_span_and_peek_match_for_stored_entry` | Manter teste de equivalência entre intervalo Stored e leitura pontual. |
+
+## Fechamento do inventário suplementar
+
+A revisão de `fefb1b58` cruza 196 nós Function com 179 declarações Rust. Todas as 179 posições reaparecem no grafo. Os 17 nós restantes são closures nomeadas, vinculadas ao método que captura o estado. Nenhuma é contada como nova função independente.
+
+| Fonte e linhas | Uso e decisão |
+|---|---|
+| digest.rs 29, json.rs 332 | Conversão de um dígito na leitura de hexadecimal e geração de profundidade no teste JSON. Manter locais ao campo e ao teste. |
+| lzip.rs 487, 525, 909, 911 | Leitura do trailer, referência à janela e controles de classe de erro e limite de saída. As duas primeiras dependem dos bytes do membro e as últimas são fixtures. |
+| tar.rs 287, 317, 534 | Diagnóstico do número octal ou binário, diagnóstico PAX e tamanho binário de teste. Conservar mensagens por formato. |
+| zip/directory.rs 62, 63, 106, 107, 268, 509 | Projeção de erro, leitura posicional, campos de 32 e 16 bits, projeção do erro da prévia e diagnóstico de caminho. Preservar o arquivo emprestado e as posições relativas da entrada. |
+| zip/mod.rs 113, 158 | Leitura pontual da fixture e emissão de cabeçalho do ZIP sintético. Manter no teste. |
+
+O mapeamento de ZipError para InvalidData e sua mensagem se repete em directory.rs 62, 213 e 268. O ponto 213 é uma closure anônima. A conversão From em file.rs distingue classes de erro. Core e Linux projetam tipos próprios e Android consome o resultado da leitura. Os três responsáveis concordaram com a propriedade local. O coordenador preferiu deixar a pequena expressão repetida até haver motivo para extração. Se houver mudança futura, confirmar a classe e o texto nos três pontos, sem modificar From.
+
+As referências históricas de extração são [TDD ZIP](tdd_zip.md), [verificações comuns](tdd_zip_checks.md) e [revisão do leitor em disco](revisao_zip.md). O [piloto de hexadecimal](tdd_metadados.md) registra R247-HEX. O leitor LZIP usa R241-LZ1 e R241-LZ2. Essas evidências pertencem às rodadas anteriores e não foram reexecutadas aqui.
 
 ## Auditoria e continuidade
 

@@ -2,6 +2,8 @@
 
 ## Reset e vínculo visual
 
+XBM9WqCI passou cinco testes nativos, incluindo dois de vínculo. O responsável por Shared conferiu as 16 posições iniciais de fase_core.tsv, responsabilidades e evidências em vAsphF0z, S8vHFv5x, XJOrRgnI e XBM9WqCI. A fonte complementa o grafo em idle, launch e Marker::new. Os testes por grupo não demonstram execução individual de todos os métodos.
+
 Fila 231–239. GitNexus em 678366da e fonte de 71174b51. binding_check permaneceu idêntico e o commit intermediário alterou somente o cálculo de uso e a descrição no arquivo de administração.
 
 - 231 reset_app. A CLI encerra a execução em segundo plano após validar o nome. Só esquece armazenamento após reset bem-sucedido.

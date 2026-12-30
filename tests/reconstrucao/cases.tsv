@@ -650,6 +650,7 @@ R241-CI2	python	tests.reconstrucao.core_inputs.CoreInputs.test_memory	-
 R241-CI2B	python	tests.reconstrucao.core_inputs.CoreInputs.test_startup_decimal	-
 R241-ZIP6	python	tests.reconstrucao.android_signing_file.AndroidSigningFile.test_directory_and_signing_contracts	-
 R241-GB01	python	tests.reconstrucao.graphic_buffer_magic.GraphicBufferMagic.test_wire	-
+R241-DIST1	python	tests.reconstrucao.cli_distribution.CliDistribution.test_launch_regime	-
 R241-CI3	python	tests.reconstrucao.core_inputs.CoreInputs.test_idle_errors	-
 R241-CI4	python	tests.reconstrucao.core_inputs.CoreInputs.test_asset	-
 R241-CI4B	python	tests.reconstrucao.core_inputs.CoreInputs.test_installed_asset	-

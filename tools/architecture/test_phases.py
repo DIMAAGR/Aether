@@ -99,3 +99,15 @@ class Phases(unittest.TestCase):
             self.assertIn("unreported_move", report({self.b}, current=self.b)["issues"])
             self.assertIn("no_receipt", report(None)["issues"])
             self.assertFalse(report({self.a}, pending="review")["ready"])
+            pending = report({self.a}, decision="pending")
+            self.assertIn("pending", pending["issues"])
+            self.assertNotIn("unmapped_current", pending["issues"])
+
+    def test_removed_homonym_is_distinct_from_another_implementation(self):
+        other = self.a.replace("11:", "26:")
+        rows = [self.record(decision="remove", current="-"), self.record(id=other, current=other)]
+        issues = {}
+        phases.reconcile(rows, {other}, issues)
+        self.assertEqual(issues, {})
+        phases.reconcile(rows, {self.a, other}, issues)
+        self.assertIn("still_present", issues)
