@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+30/12 · f6258dee. Onda 2 consolidada, 165 arquivos e 42 seletores recuperados. Xxtbtt4s e VcqSjbzS passaram com 24 avisos. UWQP0n5v detectou dois imports ausentes em fixtures (refusal e OwnedFd) e duas resoluções no bind imediato. links.rs entrega a resolução autorizada para bind_resolved e service_record. A fila adiada continua resolvendo ao atender. gGSdH2pa aprovou os três afetados e cinco controles de serviços. O grafo estimou impacto crítico para o conjunto acumulado. Não é aceite integrado. Replay yoMClijZ em cópia do roteador local, 7 recusas e 16 exceções. Entrega no cliente não comprovada. Sem ativação. O runner Node tentou npx e foi interrompido. Usar o gitnexus local, como em 1Z6VsYwy.
+
 30/12 · Fase 3 sobre 9be7b0c4. [Migração CE/DE](reconstrucao/tdd_installd_paths.md#migração-entre-ce-e-de). R247-IPT8–11 e APX4 aprovados. Manter abertas a posse do volume entre processos, a recuperação depois de descartar o destino e a medição T0→T8. A árvore inicial tinha alterações da onda 2 fora de installd. Consolidá-las por frente, sem executar legado, bateria integrada ou M00.
 
 30/12 · Fase 3 sobre e58fb2fc. [R247-IPT2 e 4–7](reconstrucao/tdd_installd_paths.md#identidade-e-remoção) passaram na projeção com 11 testes nativos, 22 controles em cada árvore e check com 22 avisos. Rustfmt dos quatro arquivos passou. O custo local aumentou. Próximo passo em app_data/migration.rs é verificar origem, destino e autorizações antes da remoção. Manter aberta a auditoria T0→T8, sem antecipar baterias.

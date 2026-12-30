@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+30 Dec 2026 · [AET-241 wave 2](../research/continuidade-pos-m06.md). Of 42 previously uncatalogued focused cases, 39 passed on the first run. The three failures and five service controls passed after the fixes. Cargo check passed with 24 warnings. Hook replay in a disposable copy verified seven denials and 16 exceptions.
+
 30 Dec 2026 · [AET-247 storage migration](../research/reconstrucao/tdd_installd_paths.md#migração-entre-ce-e-de). Nine native tests and 13 focused controls passed, the latter in both trees. Cargo check passed with 22 warnings. An already selected CE home now needs one mark read instead of two. Transfer requires extra identity checks. Rustfmt still flags the unchanged fixup_app_data signature.
 
 30 Dec 2026 · [AET-247 directory identity](../research/reconstrucao/tdd_installd_paths.md#identidade-e-remoção). Eleven native tests and 22 focused controls passed, the latter in both trees. Formatting passed and Cargo check emitted 22 warnings. Median CE/DE preparation rose from 405.65 to 426.27 µs and empty directory deletion from 214.87 to 227.53 µs in a local test build. Startup impact remains unmeasured.

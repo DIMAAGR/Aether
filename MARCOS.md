@@ -4,9 +4,9 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas ou encerradas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: M07.5 · Ecossistema Google** — 0% (0 de 6 tarefas)
+**Marco atual: M07.5 · Ecossistema Google** — 0% (0 de 19 tarefas)
 
-Desenvolvimento do marco atual: 15 de 46 subtarefas marcadas (33%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
+Desenvolvimento do marco atual: 86 de 197 subtarefas marcadas (44%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -18,12 +18,12 @@ Desenvolvimento do marco atual: 15 de 46 subtarefas marcadas (33%). Uma tarefa s
 | M05 · Android Application Lifecycle | `████████████████████` 100% | 12 de 12 |
 | M06 · Graphical Application | `████████████████████` 100% | 5 de 5 |
 | M07 · Instalação e navegação local | `████████████████████` 100% | 34 de 34 |
-| **M07.5 · Ecossistema Google** ← atual | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 6 |
+| **M07.5 · Ecossistema Google** ← atual | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 19 |
 | M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
 | M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
 | M10 · Edição e produtividade | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
 | M11 · Conectividade e catálogos | `███░░░░░░░░░░░░░░░░░` 17% | 1 de 6 |
-| M12 · Gráficos, vídeo e Flutter | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 7 |
+| M12 · Gráficos, vídeo e Flutter | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 6 |
 | M13 · Captura e sensores | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 7 |
 | M14 · Mapas e localização | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 5 |
 | M15 · Comunicação e segundo plano | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 6 |
@@ -103,7 +103,7 @@ Desenvolvimento do marco atual: 15 de 46 subtarefas marcadas (33%). Uma tarefa s
 
 ## M07 · Instalação e navegação local · 100%
 
-Subtarefas marcadas: 283 de 286 (99%).
+Subtarefas marcadas: 284 de 286 (99%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
@@ -134,7 +134,7 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 | [AET-148](tasks/148-sessao-rust.md) · Migrar a sessão para Rust | Concluída. Em 23/12/2026. Restante na AET-203 · 36/36 subtarefas | — |
 | [AET-149](tasks/149-confinamento-hospedado.md) · Confinar o worker hospedado | Concluída. Em 23/12/2026 · 71/71 subtarefas | — |
 | [AET-171](tasks/171-volume-apos-reinicio.md) · Instalações que sobrevivem à renumeração do volume do host | Concluída. Em 23/12/2026 · 5/5 subtarefas | — |
-| [AET-182](tasks/182-configuracoes-android.md) · Aplicativo de configurações dos apps Android no macOS | Concluída. Em 23/12/2026 · 13/16 subtarefas | — |
+| [AET-182](tasks/182-configuracoes-android.md) · Aplicativo de configurações dos apps Android no macOS | Concluída. Em 23/12/2026 · 14/16 subtarefas | — |
 | [AET-183](tasks/183-apps-flutter.md) · Apps Flutter em release no QuickCore | Concluída. Em 23/12/2026 · 6/6 subtarefas | — |
 | [AET-185](tasks/185-notificacoes-macos.md) · Notificações dos apps Android no macOS | Concluída. Em 23/12/2026, por decisão do mantenedor. A recusa do macOS no Settings com o launcher atualizado não foi conferida · 6/6 subtarefas | — |
 | [AET-186](tasks/186-pasta-essentials.md) · Separar os insumos essenciais dos resultados de teste | Concluída. Em 23/12/2026 · 6/6 subtarefas | — |
@@ -150,12 +150,25 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-187](tasks/187-ecossistema-google.md) · Compatibilidade com o ecossistema Google | Em andamento | — |
-| [AET-200](tasks/200-servicos-entre-apps.md) · Serviços e provedores entre apps instalados | Em andamento | [AET-187](tasks/187-ecossistema-google.md) |
-| [AET-204](tasks/204-rede-dos-apps.md) · Conexão de rede dos apps | Em andamento | — |
-| [AET-201](tasks/201-contas-locais.md) · Contas do Android com autenticador instalado | Planejada | [AET-200](tasks/200-servicos-entre-apps.md) |
+| [AET-187](tasks/187-ecossistema-google.md) · Compatibilidade com o ecossistema Google | Em andamento · [ADR 104 Companion, QGK, Self-Check visual e bench, 154](tasks/187-ecossistema-google.md#emenda-ao-adr-104-binder-entre-apps-qgk-self-check-visual-e-auditoria-416-kib-02215154) · [Contratos e Companion, 153](187-ecossistema-google.md#contratos-android-15-otimização-de-bateria-e-companion-02214153) · [Navegação em :ui, 152](187-ecossistema-google.md#navegação-no-processo-da-interface) · [microG Settings abriu, build 151](187-ecossistema-google.md#exclusão-por-inode-do-wal) · [WAL, diagnóstico 150](187-ecossistema-google.md#sqlite-wal-entre-processos-do-mesmo-aplicativo) · [Provedor do próprio APK, build 149](187-ecossistema-google.md#provedor-do-mesmo-apk-em-outro-processo) · [Parcel](187-ecossistema-google.md#transporte-de-parcel-no-microg) · [VLC](187-ecossistema-google.md#diagnóstico-de-syscall-no-vlc) | — |
+| [AET-200](tasks/200-servicos-entre-apps.md) · Serviços e provedores entre apps instalados | Em andamento · `0.23.51+209`: tela de outro app provada, 31 de 31 respostas iguais ao Android 15 | [AET-187](tasks/187-ecossistema-google.md) |
+| [AET-204](tasks/204-rede-dos-apps.md) · Conexão de rede dos apps | Em andamento · `0.23.42+200`: 116 de 117 respostas iguais ao Android 15 | — |
+| [AET-201](tasks/201-contas-locais.md) · Contas do Android com autenticador instalado | Em andamento · `0.23.51+209`: contas 105 de 105 e escolha 91 de 91, iguais ao Android 15 | [AET-200](tasks/200-servicos-entre-apps.md) |
 | [AET-202](tasks/202-bateria-rapida.md) · Bateria rápida com apps próprios | Planejada | [AET-154](tasks/154-catalogo-de-compatibilidade.md) |
-| [AET-199](tasks/199-menu-em-tela-cheia.md) · Menu do Fossify Notes derruba o app em tela cheia | Planejada | [AET-187](tasks/187-ecossistema-google.md) |
+| [AET-199](tasks/199-menu-em-tela-cheia.md) · Menu do Fossify Notes derruba o app em tela cheia | Em andamento · 0.16.1+130 | [AET-187](tasks/187-ecossistema-google.md) |
+| [AET-205](tasks/205-instalacao-por-terceiros.md) · Instalação estrutural de aplicativos por terceiros | Em andamento · 0.20.0+135 | [AET-200](tasks/200-servicos-entre-apps.md), [AET-204](tasks/204-rede-dos-apps.md) |
+| [AET-061](tasks/061-compatibilidade-4k.md) · Investigar um caso real de ELF exclusivo de 4 KiB | Condicional | — |
+| [AET-225](tasks/225-zephyr-0-1.md) · Zephyr 0.1: primeira versão usada junto com o M07.5 | Em andamento · falta conferir os apps em Legacy e Zephyr | [AET-210](tasks/210-zephyr-qgk-ciclo-vida.md), [AET-212](tasks/212-zephyr-memoria-zero-copy.md), [AET-213](tasks/213-zephyr-compositor.md), [AET-214](tasks/214-zephyr-frame-scheduler.md) |
+| [AET-227](tasks/227-gapps-leitura.md) · GApps: ler e inventariar distribuições | Em andamento · M07.5 | [AET-187](tasks/187-ecossistema-google.md) |
+| [AET-228](tasks/228-gapps-originais.md) · GApps: achar o original de um APK remontado | Planejada · M07.5 | [AET-227](tasks/227-gapps-leitura.md) |
+| [AET-229](tasks/229-gapps-transacao.md) · GApps: instalar, atualizar e reverter em grupo | Planejada · M07.5 | [AET-227](tasks/227-gapps-leitura.md) |
+| [AET-230](tasks/230-gapps-contratos-de-sistema.md) · GApps: componentes de sistema sem privilégio | Planejada · M07.5 | [AET-227](tasks/227-gapps-leitura.md), [AET-200](tasks/200-servicos-entre-apps.md) |
+| [AET-231](tasks/231-play-services-originais.md) · Play Services original como provedor sem privilégio | Planejada · M07.5 | [AET-228](tasks/228-gapps-originais.md), [AET-229](tasks/229-gapps-transacao.md), [AET-230](tasks/230-gapps-contratos-de-sistema.md), [AET-201](tasks/201-contas-locais.md), [AET-234](tasks/234-provedor-sob-demanda.md), [AET-235](tasks/235-identidade-compartilhada.md) |
+| [AET-232](tasks/232-gapps-interface.md) · GApps na CLI e no Aether Settings | Planejada · M07.5 | [AET-227](tasks/227-gapps-leitura.md), [AET-229](tasks/229-gapps-transacao.md) |
+| [AET-233](tasks/233-gapps-outras-distribuicoes.md) · GApps: MindTheGapps, NikGapps e BiTGApps | Planejada · M07.5 | [AET-227](tasks/227-gapps-leitura.md), [AET-229](tasks/229-gapps-transacao.md) |
+| [AET-234](tasks/234-provedor-sob-demanda.md) · Provedor sob demanda: o processo certo, uma verificação | Em andamento · M07.5 | [AET-200](tasks/200-servicos-entre-apps.md), [AET-201](tasks/201-contas-locais.md) |
+| [AET-235](tasks/235-identidade-compartilhada.md) · `sharedUserId` e rotação de assinatura genéricos | Em andamento · M07.5 | [AET-187](tasks/187-ecossistema-google.md) |
+| [AET-236](tasks/236-bibliotecas-4k-sem-extracao.md) · Bibliotecas de 4 KiB em app que não as extrai | Em andamento · M07.5 | [AET-061](tasks/061-compatibilidade-4k.md) |
 
 ## M08 · Áudio e reprodução · 0%
 
@@ -231,14 +244,13 @@ Subtarefas marcadas: 16 de 29 (55%).
 
 ## M12 · Gráficos, vídeo e Flutter · 0%
 
-Subtarefas marcadas: 27 de 69 (39%).
+Subtarefas marcadas: 27 de 60 (45%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
 | [AET-177](tasks/177-graficos-video.md) · Gráficos e apresentação de vídeo | Planejada · M12 · 0/5 subtarefas | [AET-169](tasks/169-quickcore-autoridade.md) |
-| [AET-197](tasks/197-janela-que-cresce.md) · Janela maior dá mais espaço ao app | Planejada · 0/9 subtarefas | — |
 | [AET-145](tasks/145-transporte.md) · Comparar transporte e apresentação de buffers | Em investigação. [Counter Q S4](tasks/evidencias/145/counter-q-transporte.md) 559 quadros, 558 ack e 1 host-only revogado, 3 handles, 5 controles e replay 1/1. Cópias e variantes pendentes. · 3/7 subtarefas | [AET-143](tasks/143-quadros.md) |
 | [AET-146](tasks/146-escala.md) · Medir escala, responsividade e pressão de memória | Em investigação. [Energia Darwin V6](tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--contador-de-energia-por-processo-darwin) C ABI/observação, Rust/Python/painel, R5 9/42 pares, legado ausente.  [Identidade do benchmark](tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--identidade-na-amostragem) 6/6 e Clippy, vínculo PID/start do Child e amostras; [FDs Darwin](tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--semântica-de-descritores-darwin) cinco estados, capacidade ≠ abertos; coleta --bench em C, 3/4/5 testes e 7/6 Python com cobertura e ausência; matriz G pendente. [Memória Darwin](tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--revisões-e-unidades-de-memória-darwin) 3/4/6 Rust e 8/6 Python, dois endpoints host; `--repeat` 7/8 testes e cobertura pareada; reserva G ainda indisponível. [Debug próprio](tasks/evidencias/146/memoria-build90.md#observação-do-contrato-debug-por-pid-próprio-2112) false sem smaps detalhado, PSS indisponível. [Cobertura de retirada](tasks/evidencias/146/memoria-build90.md#recorte-c-de-2112--cobertura-no-término-explícito-de-cinco-workers-planejamento) own 9→14 pares de 42, cinco before_stop e custo individual. · 1/7 subtarefas | [AET-144](tasks/144-compartilhamento.md), [AET-145](tasks/145-transporte.md) |
 | [AET-166](tasks/166-contrato-benchmarks.md) · Executar uma série de benchmark pela CLI | Em andamento · 3/4 subtarefas | [AET-146](tasks/146-escala.md) |

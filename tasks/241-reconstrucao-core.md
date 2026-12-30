@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+30/12 · [Onda 2](../docs/research/continuidade-pos-m06.md). 42 seletores recuperados. Fase 3, supervisão concreta do adaptador em AET-248 antes da integração.
+
 30/12 · [AET-247, migração CE/DE](../docs/research/reconstrucao/tdd_installd_paths.md#migração-entre-ce-e-de). Quatro controles novos. Menos leituras no retorno imediato CE e mais verificações na transferência. Fase 3 em curso.
 
 30/12 · [Pacotes e concorrência](../docs/research/reconstrucao/tdd_installd_paths.md#identidade-e-remoção). Intercalações de autorização reproduzidas e corrigidas em installd. Custo local adicional medido. A relação com T0→T8 permanece aberta.
