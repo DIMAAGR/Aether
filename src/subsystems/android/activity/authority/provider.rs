@@ -1,7 +1,8 @@
 //! `IContentProvider` as the providers of this authority speak it.
-use crate::core::constants::android::content as content_types;
-use crate::core::constants::android::interfaces as descriptors;
 use super::*;
+use crate::core::constants::android::content as content_types;
+use crate::core::constants::android::intent::APK_MIME;
+use crate::core::constants::android::interfaces as descriptors;
 pub(super) use crate::core::constants::android::provider::{
     CALL, CANONICALIZE, CHECK_URI_PERMISSION, CREATE_CANCELLATION_SIGNAL, DB_FILE_NOT_FOUND,
     DB_ILLEGAL_ARGUMENT, DB_SQLITE, DB_UNSUPPORTED_OPERATION as DB_UNSUPPORTED, DELETE,
@@ -62,7 +63,7 @@ pub(super) fn mime(path: &Path) -> &'static str {
         "3gp" => "video/3gpp",
         "mov" => "video/quicktime",
         "avi" => "video/avi",
-        "apk" => "application/vnd.android.package-archive",
+        "apk" => APK_MIME,
         _ => "application/octet-stream",
     }
 }

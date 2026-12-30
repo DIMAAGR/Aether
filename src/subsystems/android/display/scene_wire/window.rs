@@ -1,6 +1,7 @@
 //! Window endpoints, input authority and the matching listener projection.
-use crate::core::constants::android::probe as probe_ids;
 use super::*;
+use crate::core::constants::android::identity::SYSTEM_UID;
+use crate::core::constants::android::probe as probe_ids;
 
 pub(super) fn input_sink(
     r: &mut Reader<'_>,
@@ -242,7 +243,7 @@ pub(super) fn input_sink(
         || !scale.is_finite()
         || scale < 0.0
         || occlusion != 0
-        || uid != 1000
+        || uid != SYSTEM_UID as i32
         || pid == 0
         || package != "<null>"
         || display != 0

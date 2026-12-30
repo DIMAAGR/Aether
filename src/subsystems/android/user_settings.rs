@@ -1,6 +1,7 @@
 //! SettingsProvider invariants for an existing private Android user.
 //! A launch cannot replace any byte. Setup permits only pinned system defaults.
 use super::binary_xml::{Attributes, Records, named_records};
+use crate::core::constants::android::identity::PLATFORM_PACKAGE;
 use std::io;
 const INVALID: io::ErrorKind = io::ErrorKind::InvalidData;
 const SCHEDULE: &[u8] = b"snoozed_schedule_condition_provider";
@@ -78,7 +79,7 @@ pub(crate) fn audio(bytes: &[u8]) -> io::Result<()> {
             | b"volume_music_ble_headset" => b"2",
             _ => return Err(INVALID.into()),
         };
-        if field(row, b"package") != Some((2, b"android"))
+        if field(row, b"package") != Some((2, PLATFORM_PACKAGE.as_bytes()))
             || field(row, b"value") != Some((2, expected))
         {
             return Err(INVALID.into());
@@ -99,7 +100,7 @@ fn secure(bytes: &[u8]) -> io::Result<Records<'_>> {
 }
 
 fn validate_default(row: &Attributes<'_>, value: Option<&[u8]>) -> io::Result<()> {
-    if field(row, b"package") != Some((2, b"android"))
+    if field(row, b"package") != Some((2, PLATFORM_PACKAGE.as_bytes()))
         || !field(row, b"id")
             .is_some_and(|(_, id)| !id.is_empty() && id.iter().all(u8::is_ascii_digit))
         || field(row, b"value") != value.map(|v| (2, v))

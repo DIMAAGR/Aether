@@ -15,6 +15,7 @@ pub(crate) mod probe;
 pub(crate) mod properties;
 pub(crate) mod provider;
 pub(crate) mod resources;
+pub(crate) mod selinux;
 pub(crate) mod service_log;
 pub(crate) mod settings_action;
 pub(crate) mod status;

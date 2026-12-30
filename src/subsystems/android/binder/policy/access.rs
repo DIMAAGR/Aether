@@ -1,5 +1,6 @@
 //! Keep access decisions and channel failure semantics on the same connection.
 use super::FixturePrincipal;
+use crate::core::constants::android::identity::SYSTEM_UID;
 use std::{
     io::{ErrorKind, Read, Write},
     os::unix::net::UnixStream,
@@ -24,16 +25,22 @@ impl Policy {
         })
     }
 
-    pub(in super::super) fn context_manager(&mut self, principal: FixturePrincipal) -> std::io::Result<bool> {
+    pub(in super::super) fn context_manager(
+        &mut self,
+        principal: FixturePrincipal,
+    ) -> std::io::Result<bool> {
         let context = principal.context();
         self.query(format_args!("{context} {context} binder set_context_mgr"))
     }
 
-    pub(in super::super) fn manage_display(&mut self, principal: FixturePrincipal) -> std::io::Result<bool> {
+    pub(in super::super) fn manage_display(
+        &mut self,
+        principal: FixturePrincipal,
+    ) -> std::io::Result<bool> {
         if !matches!(
             principal,
             FixturePrincipal::SystemServer | FixturePrincipal::HostedActivity(_)
-        ) || principal.uid() != 1000
+        ) || principal.uid() != SYSTEM_UID
         {
             return Ok(false);
         }
@@ -57,8 +64,11 @@ impl Policy {
         self.query(format_args!("enable-verity {}", principal.context()))
     }
 
-    pub(in super::super) fn suspend_blocker(&mut self, principal: FixturePrincipal) -> std::io::Result<bool> {
-        if !matches!(principal, FixturePrincipal::SystemServer) || principal.uid() != 1000 {
+    pub(in super::super) fn suspend_blocker(
+        &mut self,
+        principal: FixturePrincipal,
+    ) -> std::io::Result<bool> {
+        if !matches!(principal, FixturePrincipal::SystemServer) || principal.uid() != SYSTEM_UID {
             return Ok(false);
         }
         self.query_all(
@@ -146,7 +156,10 @@ impl Policy {
     }
 
     /// Whether the caller may connect to the lmkd socket.
-    pub(in super::super) fn reach_lmkd(&mut self, caller: FixturePrincipal) -> std::io::Result<bool> {
+    pub(in super::super) fn reach_lmkd(
+        &mut self,
+        caller: FixturePrincipal,
+    ) -> std::io::Result<bool> {
         self.query_all(
             caller,
             &[
@@ -157,7 +170,10 @@ impl Policy {
     }
 
     /// Whether lmkd may set the priority of a process and end it.
-    pub(in super::super) fn end_process(&mut self, target: FixturePrincipal) -> std::io::Result<bool> {
+    pub(in super::super) fn end_process(
+        &mut self,
+        target: FixturePrincipal,
+    ) -> std::io::Result<bool> {
         let lmkd = FixturePrincipal::Lmkd.context();
         let target = target.context();
         Ok(self.query(format_args!("{lmkd} {target} file write"))?
@@ -182,7 +198,10 @@ impl Policy {
         ))
     }
 
-    pub(in super::super) fn access_vector(&mut self, query: &str) -> std::io::Result<Option<[u32; 6]>> {
+    pub(in super::super) fn access_vector(
+        &mut self,
+        query: &str,
+    ) -> std::io::Result<Option<[u32; 6]>> {
         self.exchange(format_args!("{query}"), |channel, code| match code {
             2 => Ok(None),
             3 => {

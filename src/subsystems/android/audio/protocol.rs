@@ -1,6 +1,9 @@
 //! Check Binder identity and complete parcel shape before changing session policy.
-use crate::core::constants::android::identity::{SYSTEM_SERVER_CONTEXT, SYSTEM_UID};
 use super::*;
+use crate::core::constants::android::{
+    identity::{APPLICATION_UIDS, SHELL_UID, SYSTEM_SERVER_CONTEXT, SYSTEM_UID},
+    selinux::SHELL_CONTEXT,
+};
 
 pub(super) fn system_server(call: &Call<'_>) -> bool {
     call.pid != 0 && call.uid == SYSTEM_UID && call.security_context == SYSTEM_SERVER_CONTEXT
@@ -9,13 +12,13 @@ pub(super) fn system_server(call: &Call<'_>) -> bool {
 /// An ordinary app. r1 lets it register for notices and allocate session ids.
 pub(super) fn app(call: &Call<'_>) -> bool {
     call.pid != 0
-        && (10_000..20_000).contains(&call.uid)
+        && APPLICATION_UIDS.contains(&call.uid)
         && FixturePrincipal::matches_visual_context(call.security_context)
 }
 
 pub(super) fn request(call: &Call<'_>) -> Result<Request, i32> {
     let system = system_server(call);
-    let shell = call.uid == 2000 && call.security_context == b"u:r:shell:s0\0";
+    let shell = call.uid == SHELL_UID && call.security_context == SHELL_CONTEXT;
     // The same registration has another number on each service. What the
     // policy has as ports, and the notices about them, are for any app.
     let own = if call.node == parameters::NODE {

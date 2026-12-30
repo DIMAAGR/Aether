@@ -1,5 +1,6 @@
-use crate::core::constants::android::content as content_types;
 use super::*;
+use crate::core::constants::android::content as content_types;
+use crate::core::constants::android::identity::PLATFORM_PACKAGE;
 
 /// The last segment of the URI. An encoded slash belongs to a path inside the
 /// provider.
@@ -47,7 +48,11 @@ fn open_request(uid: u32, uri: &str) -> Parcel {
     let mut source = Writer::default();
     // AttributionSourceState: pid, uid, device, package, tag, token,
     // renounced permissions and next.
-    source.i32(-1).i32(uid as i32).i32(0).string("android");
+    source
+        .i32(-1)
+        .i32(uid as i32)
+        .i32(0)
+        .string(PLATFORM_PACKAGE);
     source.i32(-1);
     source.null_binder();
     source.i32(-1).i32(0);

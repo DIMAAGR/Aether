@@ -16,6 +16,7 @@ use super::{
     manifest::{AndroidAttr, find, unknown_feature_flag},
     system_config::{SplitPermission, SystemFeatures},
 };
+use crate::core::constants::android::identity::PLATFORM_PACKAGE;
 use crate::core::constants::android::permission as permission_names;
 use std::io::{self, ErrorKind};
 
@@ -236,7 +237,7 @@ pub(crate) fn definitions(manifest: &Manifest) -> io::Result<Vec<Definition>> {
             name,
             package: manifest.package.clone(),
             protection_level: level,
-            described: Described::read(attributes, manifest.package == "android", base)?,
+            described: Described::read(attributes, manifest.package == PLATFORM_PACKAGE, base)?,
         });
     }
     Ok(out)

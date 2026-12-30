@@ -14,12 +14,14 @@ pub(crate) const SYSTEM_SHARED_USER: &str = "android.uid.system";
 #[cfg(feature = "keystore")]
 pub(crate) const SHELL_SHARED_USER: &str = "android.uid.shell";
 
-#[cfg(feature = "keystore")]
 pub(crate) const SHELL_UID: u32 = 2000;
+pub(crate) const ARTD_UID: u32 = 1082;
+pub(crate) const LMKD_UID: u32 = 1069;
+pub(crate) const AUDIO_SERVER_UID: u32 = 1041;
+pub(crate) const MEDIA_SERVER_UID: u32 = 1013;
+pub(crate) const KEYSTORE_UID: u32 = 1017;
 
-/// Contextos SELinux com o terminador NUL incluído no protocolo Binder.
-pub(crate) const SYSTEM_SERVER_CONTEXT: &[u8] = b"u:r:system_server:s0\0";
-pub(crate) const SYSTEM_APP_CONTEXT: &[u8] = b"u:r:system_app:s0\0";
+pub(crate) use super::selinux::{SYSTEM_APP_CONTEXT, SYSTEM_SERVER_CONTEXT};
 
 #[cfg(feature = "keystore")]
 pub(crate) const AD_SERVICES: &str = "com.android.adservices.api";

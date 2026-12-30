@@ -110,6 +110,7 @@ fn main(){
 use std::io::{self,ErrorKind};
 const DEVICE_SDK:i32=35;
 use crate::core::constants::android::manifest::AndroidAttr;
+use crate::core::constants::android::identity::PLATFORM_PACKAGE;
 enum Value{Str(String),Reference(u32),Int(i64)}
 struct Attribute{name:String,value:Value,namespace:Option<String>}
 fn attr(name:&str,value:Value)->Attribute{Attribute{name:name.into(),value,namespace:None}}

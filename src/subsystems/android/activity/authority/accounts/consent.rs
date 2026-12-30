@@ -4,16 +4,17 @@
 //! The app gets the Intent of that screen, as in Android, but the window of
 //! the app asks. What is allowed comes from the request that waits here and
 //! never from the Intent, which the app can change.
-use crate::core::constants::android::parcel::{ACCOUNT_CLASS, INTENT_CLASS};
 use super::*;
 use crate::android::{
     activity::transaction::ActivityResult,
     binder::bundle::{VAL_PARCELABLE, java_hash},
 };
+use crate::core::constants::android::identity::PLATFORM_PACKAGE;
+use crate::core::constants::android::parcel::{ACCOUNT_CLASS, INTENT_CLASS};
 
 /// Where the screen of the system is.
 const SCREEN: (&str, &str) = (
-    "android",
+    PLATFORM_PACKAGE,
     "android.accounts.GrantCredentialsPermissionActivity",
 );
 /// `AccountManager.ERROR_CODE_CANCELED`.

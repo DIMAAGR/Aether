@@ -1,12 +1,16 @@
 //! `ChooseTypeAndAccountActivity` and `ChooseAccountActivity` of Android 15
 //! r1: the user says which of the accounts an app gets. The window of the app
 //! asks, and the list comes from the stored accounts, never from the app.
-use crate::core::constants::android::parcel::ACCOUNT_CLASS;
 use super::{consent::line, *};
 use crate::android::activity::transaction::ActivityResult;
+use crate::core::constants::android::identity::PLATFORM_PACKAGE;
+use crate::core::constants::android::parcel::ACCOUNT_CLASS;
 
 /// The screen that `AccountManager.newChooseAccountIntent` names.
-const SCREEN: (&str, &str) = ("android", "android.accounts.ChooseTypeAndAccountActivity");
+const SCREEN: (&str, &str) = (
+    PLATFORM_PACKAGE,
+    "android.accounts.ChooseTypeAndAccountActivity",
+);
 /// A longer list would not fit in one request to the window.
 const MAX_CHOICES: usize = 64;
 

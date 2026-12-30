@@ -1,6 +1,7 @@
 //! Coordinates, compatibility scales and the supported window profiles.
-use crate::core::constants::android::probe as probe_ids;
 use super::*;
+use crate::core::constants::android::identity::{PLATFORM_PACKAGE, SYSTEM_UID};
+use crate::core::constants::android::probe as probe_ids;
 
 /// The r1 factor whose inverse a WindowInfo carries: 1 without scaling.
 /// Dividing by it is exact where multiplying by the inverse is not.
@@ -72,7 +73,8 @@ impl Channel {
 pub(in super::super) fn home_window(uid: u32, package: &str, flags: i32) -> bool {
     matches!(
         (uid, package, flags as u32),
-        (1000, "android", 0x1810120) | (probe_ids::HOME_UID, probe_ids::HOME, 0x80810120)
+        (SYSTEM_UID, PLATFORM_PACKAGE, 0x1810120)
+            | (probe_ids::HOME_UID, probe_ids::HOME, 0x80810120)
     )
 }
 

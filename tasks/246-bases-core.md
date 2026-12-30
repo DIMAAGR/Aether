@@ -24,6 +24,17 @@ Um cache geral confundiria versões. Desligar o novo leitor, recompor adaptadore
 
 ### Constantes compartilhadas · 30/12/2026
 
+#### Sexta rodada
+
+O Core reúne 523 constantes, incluindo seis geradas pelos três pares de domínio e contexto Binder em `android/selinux.rs`. Os 19 domínios extraídos e os UIDs de `FixturePrincipal` reproduzem a tabela anterior após substituição dos nomes pelos valores. A faixa de apps pares continua de 10.011 a 19.999. Áudio reutiliza a faixa de aplicativos e a identidade do Shell. Contas, permissões, arquivos e janelas reutilizam a identidade da plataforma. O provedor de conteúdo usa o MIME de APK compartilhado.
+
+O novo teste `binder_contexts_match_process_domains_with_one_final_nul` verifica UIDs, textos e o terminador NUL de Shell, System Server e System UI contra referências independentes. A prova de visibilidade importa o nome da plataforma no trecho isolado.
+
+Recibos locais de 30/12/2026 em `run-20261230-*` do evidence-run
+
+- Compilação offline da biblioteca em `113413.rJi3DEuB` e dos testes com counter-audit em `113427.pI4Gl0bL`. Rustfmt das constantes em `113554.wBO380kk`.
+- 187 testes Rust aprovados em `113513.Q70Vx4Zs` e 79 provas de reconstrução aprovadas em `113533.R8RbsQuQ`. A seleção não inclui o seletor de inspeção bloqueado na rodada anterior. Regressão integral e M00 seguem pendentes.
+
 #### Quinta rodada
 
 O Core passou de 314 para 498 constantes. O catálogo `android/manifest.rs` reúne 175 atributos com nomes e IDs distintos. A comparação com `a2786056` confirmou os 173 pares reais anteriores e os IDs de prioridade e ordem usados nos filtros. Os dois atributos desconhecidos de teste continuam nas fixtures. Os leitores conservam as regras de interpretação, validação e projeção. Os módulos de Binder, atividade, intenções, janelas e status compartilham os códigos de um mesmo contrato. Limites de formatos privados e orçamentos independentes ficam com seus donos.
