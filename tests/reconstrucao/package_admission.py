@@ -90,6 +90,20 @@ class PackageAdmission(unittest.TestCase):
                 'private_files::publish(\n            &self.snapshot,\n            b"manifest.txt",\n'
                 '            &manifest,\n            true,\n        )',
                 'private_files::publish(&self.snapshot, b"manifest.txt", &manifest, true)')
+        if unit == ("visual", "recovery"):
+            # The runtime pilot executes the shared commit and failure paths.
+            # Compare the rest of restoration with its original fingerprint.
+            shared = """        Ok(true)
+    })();
+    finish_runtime(parent, &name, &held.0, result).map(|_| ())"""
+            self.assertEqual(source.count(shared), 1)
+            source = source.replace(shared, """        private_files::rename(parent, name.as_bytes(), parent, b"runtime", false)
+    })();
+    if result.is_err() {
+        private_files::remove_tree(parent, name.as_bytes(), &held.0)?;
+    }
+    result?;
+    parent.sync_all()""")
         return source
 
     def daemon_history(self, content, tests):
@@ -343,6 +357,19 @@ fn main(){
         self.assertEqual(sha256("\0".join(bodies).encode()).hexdigest(),
                          "8d20494351ba1754df4a34ad3ba4fb93c2eb9b7ea956e1b25bfb1e878b0281b9")
         runtime = self.method(CORE / "visual/recovery.rs", "prepare_runtime")
+        shared = """        Ok(true)
+    })();
+    finish_runtime(parent, &name, pinned, result)"""
+        self.assertEqual(runtime.count(shared), 1)
+        runtime = runtime.replace(shared, """        private_files::rename(parent, name.as_bytes(), parent, b"runtime", false)?;
+        Ok(true)
+    })();
+    if !matches!(result, Ok(true)) {
+        private_files::remove_tree(parent, name.as_bytes(), pinned)?;
+    } else {
+        parent.sync_all()?;
+    }
+    result""")
         self.assertEqual(sha256(runtime.encode()).hexdigest(),
                          "2f3a38bb7fa72c628186d5b55dc45364672d67e2a72292dd8fe29f510443da58")
         front = self.split(CORE / "visual", {
@@ -360,7 +387,7 @@ fn main(){
                 "end_background", "hold", "launch", "launch_installed", "launch_request",
                 "open", "open_or_show", "reserve", "reserved", "resolve_visual",
                 "selection_with_data", "stop", "subject", "wait_closed",
-                "prepare_runtime", *names))
+                "prepare_runtime", "finish_runtime", *names))
         self.assertIn("mod container;",front)
 
     def test_show(self):

@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+30/12/2026 · Plano Core 339–345 em visual/recovery.rs. Unificar publicação de runtime novo e restaurado em finish_runtime, dono do rename sem substituição, limpeza pelo descritor e sync do pai. Manter a preparação do volume, a reserva, settle e revalidação em seus respectivos caminhos. Testar recusa, erro de preparação, rename, limpeza e sync após publicação. Preservar resumos anteriores por comparação dos segmentos históricos e testar a nova sequência diretamente. Reversão conjunta dos dois consumidores.
+
 30/12/2026 · [R241-SESSION1](../docs/research/reconstrucao/core_onda2.md#abertura-da-sessão-do-sistema) passou. Concluída a revisão de 333–338. Abertura compartilhada pelo cache, boot, snapshot e perfil do sistema.
 
 30/12/2026 · Plano Core 333–338. Na preparação do produto, consolidar cinco aberturas idênticas em `package_cache::session` (boot_files, snapshot e system_profile/staging). Manter o descritor pai e a abertura relativa sem seguir links. R241-SESSION1 exige seleção de session em vez de app-session, rejeição de links no pai e no filho e estabilidade do descritor após troca do nome. Preservar caminhos com pai já aberto, scratch e contratos distintos de provisionamento. Reverter as chamadas e a visibilidade juntas se houver divergência.

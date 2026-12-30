@@ -31,7 +31,11 @@ fn mode(name:&str)->bool { MODE.with_borrow(|m| *m == name) }
 fn event(name:&'static str) { EVENTS.with_borrow_mut(|v|v.push(name)); }
 impl File {
     fn metadata(&self) -> io::Result<&str> {Ok(self.0)}
-    fn sync_all(&self) -> io::Result<()> {event(self.0); Ok(())}
+    fn sync_all(&self) -> io::Result<()> {
+        event(self.0);
+        if mode("sync") && self.0=="parent" {return Err(io::ErrorKind::Other.into())}
+        Ok(())
+    }
 }
 fn stage(_:&File)->io::Result<String> {Ok("stage".into())}
 fn reserve(_:&Path)->io::Result<Reservation> {Ok(Reservation(File("stage")))}
@@ -58,21 +62,31 @@ mod private_files {
         Ok(File("data"))
     }
     pub fn same_directory(a:&&str,b:&&str)->bool {a==b}
-    pub fn rename(_:&File,_:&[u8],_:&File,to:&[u8],replace:bool)->io::Result<()> {
+    pub fn rename(src:&File,from:&[u8],dest:&File,to:&[u8],replace:bool)->io::Result<()> {
         assert!(!replace);
+        if to==b"runtime" {
+            assert_eq!((src.0,dest.0),("parent","parent")); assert_eq!(from,b"stage");
+            if mode("collision") {event("collision");return Err(io::ErrorKind::AlreadyExists.into())}
+        }
         match to {b"volume"=>event("volume"),b"runtime"=>event("runtime"),_=>panic!()}
         Ok(())
     }
     pub fn remove_tree(_:&File,n:&[u8],pinned:&File)->io::Result<()> {
-        assert_eq!(n,b"stage");assert_eq!(pinned.0,"stage");event("cleanup");Ok(())
+        assert_eq!(n,b"stage");assert_eq!(pinned.0,"stage");event("cleanup");
+        if mode("cleanup_error") {return Err(io::ErrorKind::PermissionDenied.into())}
+        Ok(())
     }
-''' + creation_helpers() + "\n}\n" + function(recovery, "prepare_runtime") + r'''
+''' + creation_helpers() + "\n}\n" + function(recovery, "finish_runtime") + "\n" + function(recovery, "prepare_runtime") + r'''
 fn main(){
-    for name in ["refused","changed","denied","invalid","exists","new"] {
+    for name in ["refused","changed","denied","invalid","exists","new","collision","sync"] {
         MODE.set(name);
         let result=prepare_runtime((),vec![],(),(),&File("parent"),Path::new("p"));
         let events=EVENTS.take();
         match name {
+            "collision"=>{assert_eq!(result.unwrap_err().kind(),io::ErrorKind::AlreadyExists);
+                assert_eq!(events,["make","open","proof","volume","data","stage","collision","cleanup"])}
+            "sync"=>{assert_eq!(result.unwrap_err().kind(),io::ErrorKind::Other);
+                assert_eq!(events,["make","open","proof","volume","data","stage","runtime","parent"])}
             "refused"=>{assert!(!result.unwrap());assert_eq!(events,["cleanup"])}
             "changed"=>{assert_eq!(result.unwrap_err().kind(),io::ErrorKind::PermissionDenied);
                         assert_eq!(events,["cleanup"])}
@@ -84,6 +98,10 @@ fn main(){
                 assert_eq!(events,["make","open","proof","volume","data","stage","runtime","parent"])}
         }
     }
+    MODE.set("cleanup_error");
+    let error=finish_runtime(&File("parent"),"stage",&File("stage"),Err(io::ErrorKind::InvalidData.into()));
+    assert_eq!(error.unwrap_err().kind(),io::ErrorKind::PermissionDenied);
+    assert_eq!(EVENTS.take(),["cleanup"]);
 }
 ''')
 

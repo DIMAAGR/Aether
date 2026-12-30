@@ -1,6 +1,6 @@
 //! Stage or restore the runtime without replacing the user's durable volume.
-use crate::core::constants::session as session_files;
 use super::*;
+use crate::core::constants::session as session_files;
 
 pub(super) fn create(app: AdmittedApp, bytes: Vec<u8>, opening: Opening<'_>) -> io::Result<bool> {
     let root = workspace()?;
@@ -50,6 +50,28 @@ fn stage(parent: &File) -> io::Result<String> {
     Ok(name)
 }
 
+/// Only a successful rename transfers the staged directory to runtime.
+/// Once published, a parent sync failure must never trigger stage removal.
+fn finish_runtime(
+    parent: &File,
+    name: &str,
+    pinned: &File,
+    prepared: io::Result<bool>,
+) -> io::Result<bool> {
+    let result = prepared.and_then(|ready| {
+        if ready {
+            private_files::rename(parent, name.as_bytes(), parent, b"runtime", false)?;
+        }
+        Ok(ready)
+    });
+    if matches!(result, Ok(true)) {
+        parent.sync_all()?;
+    } else {
+        private_files::remove_tree(parent, name.as_bytes(), pinned)?;
+    }
+    result
+}
+
 /// Every file of `runtime` derives from the APK and from the volume that
 /// `data` keeps. The volume decides which APK it belongs to.
 /// It moves to the next version of the app when `app` is one.
@@ -95,13 +117,9 @@ fn restore_runtime(
                 private_files::remove_tree(parent, b"runtime", &old.0)?;
             }
         }
-        private_files::rename(parent, name.as_bytes(), parent, b"runtime", false)
+        Ok(true)
     })();
-    if result.is_err() {
-        private_files::remove_tree(parent, name.as_bytes(), &held.0)?;
-    }
-    result?;
-    parent.sync_all()
+    finish_runtime(parent, &name, &held.0, result).map(|_| ())
 }
 
 // New durable volumes only become visible once all receipts are sealed.
@@ -141,15 +159,9 @@ fn prepare_runtime(
         private_files::rename(pinned, b"volume", &data, b"volume", false)?;
         data.sync_all()?;
         pinned.sync_all()?;
-        private_files::rename(parent, name.as_bytes(), parent, b"runtime", false)?;
         Ok(true)
     })();
-    if !matches!(result, Ok(true)) {
-        private_files::remove_tree(parent, name.as_bytes(), pinned)?;
-    } else {
-        parent.sync_all()?;
-    }
-    result
+    finish_runtime(parent, &name, pinned, result)
 }
 
 fn create_admitted(
