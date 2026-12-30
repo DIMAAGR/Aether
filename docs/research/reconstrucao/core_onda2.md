@@ -1,5 +1,32 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Core 85 a 97 e réplicas de pacotes
+
+Base 31ba87f8, fila core, src/core/app/activity/package_cache/mod.rs. GitNexus fb786bdd e conferência de product, records e recovery na fonte para chamadas ausentes no grafo. Frequência estimada pelo fluxo.
+
+| Posição | Método | Decisão por consumidor |
+|---|---|---|
+|85|check_version|Setup::decide e check_manifest. Formatar diferenças somente em falha, preservar a classe do erro.|
+|86|same_identity|Decisão do setup e manifesto. Sem ctime, exige revalidação do conteúdo quando a versão difere. Não usar isoladamente para admitir.|
+|87|read_limited|Pending::new e nova leitura do manifesto. Voltar ao início, limitar a 1 MiB mais sentinela e exigir quebra final. Não compartilhar cursor em paralelo.|
+|88|check_manifest|Pending::check verifica nome e descritor. Versão estável evita leitura. Em divergência de estado, comparar bytes e versão após releitura.|
+|89|cache_dir|Abrir cada nível relativamente ao anterior. Manter dono e modo por diretório. O teste de arquivo histórico não foi executado.|
+|90|matches|framework_status e preparação do produto. Filtrar tipo, vínculo, dono, modo, tamanho e frescor antes do digest.|
+|91|unchanged|Após digest e em Pending, reabrir pelo nome para detectar troca. O descritor inicial sozinho não confirma o vínculo.|
+|92|apk|Produto e framework percorrem componentes relativos ao descritor. Preservar diretório pai para validação posterior.|
+|93|session|Pending abre a sessão em criação e conferência. Preservar reabertura sem seguir links.|
+|94|optional|Recuperação e preparação de cache. Só ausência produz default. Demais erros propagados.|
+|95|open_store|Abrir anchor e objects com identidade explícita. A abertura sozinha não certifica réplicas.|
+|96|verified_store|Leitura, atualização e reabertura. Conferir os dois conjuntos antes de devolver a autoridade ao chamador.|
+|97|From::from|Projetar AdmittedApp em PackageIdentity para instalação parada, mantendo UID da fixture e debuggable falso. Sem delegação ao worker.|
+
+- Revisão paralela em [platforms](rodada_platforms.md) e [shared](rodada_shared.md). Planos para recursos CoreFoundation e processos, leitores little-endian mantidos separados. Sem alegar execução dos pilotos propostos.
+- Otimização computacional sem ganho medido. A conferência de réplicas continua ordenada. Nenhuma hipótese de pool justificada neste trecho.
+- Duplicação e Core. Seis nomes canônicos em constants/android/storage. PACKAGE_REPLICAS e RECORDS usam os mesmos nomes. Preservar seleção, modos, ordem local e autoridade nos dois consumidores. As fixtures independentes mantêm os nomes literais.
+- Consumidores de APK. O pacote reexporta MAX_APK_SIZE como os demais limites de constants/android/apk. A importação privada de ícones continua condicionada a keystore. Sem alteração no valor, política Android, Settings ou QGK.
+- Observabilidade pelo piloto de correspondência. Sem novos eventos ou temporizadores no caminho de verificação.
+- Validação macOS. WEly04UJ falhou pela ausência de constantes, vFMMzTQ0 passou. oxzpRZW3 revelou E0433 no limite público. wd7sBXtz passou sem features. Qc4LTAt4 passou 15 testes com keystore e telemetry, um caso de arquivo ignorado. OzigSncs encontrou quatro incompatibilidades nos pilotos. uS17auCP passou 32 após usar limites reais e restringir as exceções aos imports exatos de constantes. s0XLezNb indicou três diferenças de formatação em testes preexistentes de protected.rs, fora dos trechos alterados. Mapa e consumidores e55YQQQ3 e H3YPP6c8 passaram. GENYhec3 mantém os mesmos 16 caminhos de BM9ThFIZ. M00 e integração pendentes.
+
 ## Core 69 a 84 e digest de APK
 
 Base fb786bdd, fila core original. Revisão em src/core/app/activity/mod.rs e consumidores com GitNexus e Context Mode. Frequências abaixo inferidas do fluxo.

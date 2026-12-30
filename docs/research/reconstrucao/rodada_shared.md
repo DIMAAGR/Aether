@@ -1,4 +1,22 @@
-# AET-241 · Arquivos 51–64
+# AET-241 · Arquivos 51–67
+
+## 65–67 · Leitores little-endian
+
+Base `31ba87f8`. A fila `wave2/arquivos.queue.tsv` (SHA-256 conferido, prefixo `07df94128cbf`) coincide com [little_endian.rs](../../../src/shared/codecs/binary/little_endian.rs) nas três linhas. O item 68 já pertence a outro arquivo. O grafo `fb786bdd` está dois commits atrás. Nenhum dos cinco arquivos Rust alterados cita esses leitores ou o módulo e o diff Rust não contém os identificadores. Reconfirmar as relações no recibo atualizado antes do fechamento.
+
+Cada ocorrência textual em `src` conta uma expressão de chamada explícita, exceto as definições. Inclui testes e não mede frequência dinâmica. O impacto apresenta os nós por profundidade ascendente no GitNexus com testes, iniciando nos chamadores diretos. Um chamador pode ler vários campos.
+
+| ID | Método e linha | Expressões / arquivos | Impacto 1 / 2 / 3 | Frequência, custo e decisão |
+|---|---|---|---|---|
+| 65 | u16_at 4 | 46 / 8 | 20 / 21 / 25 | Uma leitura de 2 bytes por campo, O(1). Em ZIP, directory.rs:107 lê comprimentos por deslocamento. Manter a largura e deixar a conversão para usize no consumidor. |
+| 66 | u32_at 8 | 67 / 10 | 34 / 26 / 24 | Uma leitura de 4 bytes por campo, O(1). Em directory.rs:72 os dois acessos recuperam tamanho e início em posições diferentes. Preservar ambos e reutilizar o leitor em AXML (axml.rs:143). |
+| 67 | u64_at 12 | 31 / 5 | 10 / 11 / 12 | Uma leitura de 8 bytes por campo, O(1). Em aligned.rs:38 e 43 há um deslocamento da tabela ELF e uma leitura de alinhamento por segmento elegível visitado. Manter a política de iteração no leitor ELF. |
+
+Os três métodos trabalham em fatias previamente verificadas pelo chamador. Cada um converte uma largura fixa sem alocação de heap. A estrutura repetida seleciona tipos de retorno diferentes. Manter as funções em shared, sem despacho, estado compartilhado, serviço no Core ou configuração no Settings. Não há trabalho independente suficiente dentro de uma leitura para introduzir paralelismo. Nenhuma delas emite logs ou mede tempo. Caso surja uma hipótese de custo, medir o parser por documento e contar campos fora da leitura individual.
+
+Não foi identificada mudança funcional para TDD nesta etapa. Qualquer consolidação futura deve primeiro provar a leitura em deslocamento não nulo, bytes assimétricos e campo encerrado no último byte, além de preservar nos consumidores a recusa de entradas truncadas antes da leitura. Não há resultado de execução ou revisão independente atribuído a esta seção.
+
+## 51–64 · Acumuladores e representação de resumos
 
 Revisão funcional em `0838045c`. A fila local `wave2/arquivos.queue.tsv` foi lida após conferir o conteúdo descompactado com o hash do catálogo. Os IDs seguem a ordem original. Em [checksum.rs](../../../src/shared/algorithms/checksum.rs) as linhas coincidem. Em [digest.rs](../../../src/shared/algorithms/digest.rs), os itens 60–64 passaram de 20, 27, 46, 54 e 67 para 17, 36, 55, 63 e 76. O vínculo usa arquivo, tipo e nome.
 

@@ -1,5 +1,11 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+[Réplicas de pacotes](../docs/research/reconstrucao/core_onda2.md#core-85-a-97-e-réplicas-de-pacotes) · Core e descritores Linux usam os mesmos seis caminhos. MAX_APK_SIZE reexportado com e sem keystore.
+
+Correção de build · oxzpRZW3 revelou E0433 no limite público de APK sem keystore. Reexportar o mesmo valor de constants/android/apk junto dos outros limites, mantendo o alias privado dos ícones sob a feature. Conferir biblioteca sem features, seleção com keystore e limites de package_split.
+
+Plano sobre 31ba87f8 · Core 85–97. Testar em Rust isolado a correspondência dos dois trios de caminhos entre PACKAGE_REPLICAS e RECORDS do Linux, por papel e modo, com e sem keystore. Centralizar nomes em constants/android/storage, conservar seleção, controle de acesso, leitura e recuperação nos proprietários atuais. Recusar troca entre backup e reserva e divergência dos valores originais. Reverter a migração dos dois consumidores em conjunto.
+
 [Digest no descritor](../docs/research/reconstrucao/core_onda2.md#core-69-a-84-e-digest-de-apk) · Diagnóstico, reserva e leitura do contêiner compartilham a operação limitada e a conferência final de versão.
 
 Plano da revisita 69–84 · Tratar em conjunto a seleção da sessão, o digest do APK na reserva e a leitura de base. Compartilhar em core/app/apk_input a leitura limitada e a conferência da versão após o hash. Preservar admissão pelo proprietário, erros, limites, nome exato e ordem de autorização. TDD com limite inclusivo, arquivo trocado, link, alterações de metadados e alocações de nome. Reverter a extração e os três consumidores juntos em caso de divergência.

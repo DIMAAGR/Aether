@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241 · [Réplicas de pacotes](../docs/research/reconstrucao/core_onda2.md#core-85-a-97-e-réplicas-de-pacotes) consolidadas no Core. Fila original preservada, próxima posição 98.
+
 AET-241 · [Core 69–84](../docs/research/reconstrucao/core_onda2.md#core-69-a-84-e-digest-de-apk). Digest compartilhado em três caminhos de admissão. Segunda onda em andamento.
 
 AET-241/248 · [QGK](../docs/research/reconstrucao/core_onda2.md#contrato-de-snapshots-do-qgk-e-revisão-paralela) com dois produtores e dois leitores no mesmo contrato. Rodada de plataformas, execução, shared e Zephyr registrada.

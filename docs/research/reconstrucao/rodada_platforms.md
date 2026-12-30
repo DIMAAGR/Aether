@@ -136,3 +136,79 @@ complementados por GitNexus e `daily`. Leituras diretas limitadas à
 skill, ao diagnóstico de disponibilidade e a dois trechos exatos para
 editar após a compactação do retorno. O diagnóstico `evidence-run --help`
 tentou executar a opção como comando e saiu 127, fora dos pilotos.
+
+## Display 16–29 · IOSurface e processos auxiliares
+
+Base `31ba87f8`, GitNexus `fb786bdd`. O primeiro arquivo do
+[segundo intervalo de platforms](indices/frentes_onda2.tsv) é
+`src/platforms/macos/iosurface_hub/mod.rs`. O arquivo não diverge do
+grafo. O objeto `wave2/display.queue.tsv` conferiu com SHA-256
+`6a951bbab6a46c00d7dc4da3aaa0687138ef2e30c6c99ce0e587d25cbe6fabc0`.
+As linhas 16–209 abrangem 194 métodos em 18 arquivos. A leitura atual
+termina em 29, antes do arquivo seguinte. Frequências inferidas por
+operação, sem medição de tempo ou execução de testes nesta etapa.
+
+| Fila · linha | Método | Chamador, frequência, custo e decisão |
+| --- | --- | --- |
+| 16 · 214 | create | `publication.rs:262` e fixture painted. Por superfície, cria cinco CFNumber, um dicionário e uma IOSurface. Libera temporários no caminho normal. Planejar controle das falhas parciais antes de reutilizar valores ou paralelizar. |
+| 17 · 245 | key | `relay.rs:156,217,235` monta a tupla token, slot e geração na retirada, admissão e inserção. Duas construções no registro aceito, sem heap. Conservar a geração e evitar cache compartilhado. |
+| 18 · 259 | HubState::expired | `relay_loop:122–129` só consulta quando há retirada pendente, após mensagem ou espera de até 1 s. Sob mutex remove da frente enquanto exceder 16 ou atingir 5 s. Custo proporcional aos removidos com consulta média constante por chave. Preservar descarte dos Arcs após soltar a trava. |
+| 19 · 273 | HubState::drop | Na destruição do estado, uma desalocação Mach por direito ainda pendente de encaminhamento. A transferência em `relay.rs:189,200` muda a responsabilidade. Não repetir liberação nem delegar a outra thread. |
+| 20 · 318 | SpawnedProc::id | Uma conversão de PID por consulta de 26. Custo constante, sem nova consulta ao kernel. |
+| 21 · 322 | SpawnedProc::try_wait | Supervisão do Core, 25 e 27 consultam sem bloqueio via WNOHANG. Usar o mesmo estado de 23 e não criar outro laço de sondagem. |
+| 22 · 326 | SpawnedProc::wait | 25 e 28 aguardam a coleta com opções zero. Ausência de resultado nessa via é InvalidData. Não bloquear o relay com essa espera. |
+| 23 · 332 | SpawnedProc::collect | Uma consulta por espera sem resultado memorizado e novas tentativas por EINTR. Zero indica filho ativo. Saída positiva memoriza o status. Manter acesso mutável exclusivo e um só coletor. |
+| 24 · 355 | SpawnedProc::wait_success | `direct/mod.rs:45,163` e `presenter/window.rs:241` encerram ANGLE e a janela. Usa o resultado anterior ou o prazo de wait_for_exit. Formata nome e status só no erro. Preservar distinção entre prazo e falha do filho. |
+| 25 · 369 | SpawnedProc::drop | Na destruição, consulta 21. Só envia SIGKILL e aguarda se receber Ok(None). Um erro na consulta não autoriza sinal. Preservar esse limite e a coleta final. |
+| 26 · 381 | WaitChild::id | `process/watch.rs:109,296` usa o PID no registro e na conferência do evento. Delegação constante a 20. |
+| 27 · 384 | WaitChild::try_wait | `process/watch.rs:122,189,226–242` consulta nas corridas de registro, eventos e prazo. Delegação a 21 sem duplicar a espera. |
+| 28 · 387 | WaitChild::wait | `process/watch.rs:301` usa 22 após o evento correspondente. Manter a checagem de identidade do evento antes da coleta. |
+| 29 · 401 | spawn_sealed_with_port | `direct/angle.rs:139` e `direct/presenter/window.rs:188` iniciam auxiliares confiáveis. Trabalho linear em bytes de argumentos e ambiente e em descritores explícitos. A cópia de prog em 408 é candidata a remoção. Não paralelizar a troca dos portos de inicialização da tarefa. |
+
+### Consumidores e arquitetura
+
+Os caminhos `direct/` acima ficam em `src/core/app/activity/binder_domain/`.
+O impacto ascendente em três níveis, incluindo testes, retornou 8 símbolos
+para create, 5 para spawn, 1 para wait_success e nenhum para expired.
+O único chamador resolvido de wait_success foi o teste. O despacho
+`Spawned::Posix` e a chamada em `relay.rs:125` corrigem as duas lacunas
+na leitura. Não somar esses números como frequência dinâmica.
+
+O Core seleciona os auxiliares e os prazos. Mach, CoreFoundation, PID,
+espera POSIX e os adaptadores de WaitChild permanecem no macOS. A
+duplicação aparente em 26–28 já converge para o coletor único. Nenhuma
+política portátil nova ou demanda de registro QGK foi identificada.
+
+### Provas propostas e observabilidade
+
+- **16.** O código não verifica retorno nulo de CFNumberCreate ou
+  CFDictionaryCreate antes de consumir os ponteiros. Injetar falha em
+  cada criação em piloto isolado, contar liberações e verificar o contrato
+  de retorno com o consumidor. Confirmar o caminho normal BGRA e o passo
+  de linha. É uma hipótese de falha parcial, sem ocorrência medida.
+- **17–19.** Reutilizar `iosurface_hub.py` com registro e retirada.
+  Conferir fronteiras de 16 e 17 itens, tempos anterior e igual a 5 s,
+  geração distinta, retenção pelo quadro e liberação única de pendências.
+- **20–28.** Preservar R248-VIEW1, VIEW2, VIEW3 e VIEW5. Conferir
+  EINTR, status em cache, consulta com erro, saída não zero e prazo
+  vencido. Uma coleta terminal por filho, sem sinal após erro de consulta.
+- **29.** Antes de eliminar a cópia, medir alocações na preparação de
+  argv e comparar caminho, argv[0], terminadores, ambiente explícito,
+  diretório e descritores. Simular erro por etapa em processo isolado.
+  Em 518 a restauração é tentada mesmo se posix_spawn falhar, mas o
+  retorno é descartado. Definir com o Core o tratamento se a restauração
+  falhar com filho já criado, inclusive coleta e diagnóstico, antes de
+  alterar esse contrato.
+
+Evitar relógio e log por chave, consulta ao PID ou passagem do relay.
+O relay já diagnostica recusa em `relay.rs:219`. Se houver hipótese
+de contenção, medir separadamente espera por INIT_PORTS_LOCK e duração
+da criação em piloto, sem registrar argumentos ou ambiente. Não há
+estimativa de ganho. A revisão independente e o relatório incremental
+seguem pendentes. Próxima posição original de display em platforms, 30.
+
+Recuperação com `ctx_resume`, busca por rótulo completo, `ctx_execute`
+e `ctx_batch`. Uma consulta recebeu caminho indefinido antes de o índice
+ser resolvido e foi refeita com o caminho exato. GitNexus por contexto,
+relações e impacto. `daily git status` para a árvore. Sem leitura direta
+de código, atualização de índice ou alteração do runtime nesta etapa.

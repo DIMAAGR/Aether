@@ -401,6 +401,40 @@ fn main(){
            revised=("blob", "framework_status", "image", "store"))
         self.assertIn('include_str!("../package_cache.lock")',front)
 
+    def test_package_replica_paths(self):
+        storage = self.owner(CONSTANTS / "android/storage.rs")
+        cache = self.owner(CORE / "package_cache/mod.rs")
+        linux = self.owner(ROOT / "src/subsystems/linux/descriptors/protected.rs")
+        names = ("PACKAGE_PRIMARY", "PACKAGE_BACKUP", "PACKAGE_RESERVE",
+                 "RESTRICTIONS_PRIMARY", "RESTRICTIONS_BACKUP", "RESTRICTIONS_RESERVE")
+        declarations = []
+        for name in names:
+            start = storage.index("pub(crate) const " + name + ":")
+            self.assertFalse(storage[:start].rstrip().endswith('#[cfg(feature = "keystore")]'))
+            declarations.append(storage[start:storage.index(";", start) + 1])
+        replicas = cache[cache.index("const PACKAGES:"):cache.index("fn open_store(")]
+        records = linux[linux.index("struct Record {"):linux.index("];", linux.index("const RECORDS:")) + 2]
+        for source in (replicas, records):
+            for name in names:
+                self.assertEqual(source.count("storage_paths::" + name + ".as_bytes()"), 1)
+        pilot("mod storage_paths {\n" + "\n".join(declarations) + "\n}\n" + replicas + records + r"""
+fn main() {
+    let expected = [
+        ("/data/system/packages.xml", "/data/system/packages-backup.xml"),
+        ("/data/system/users/0/package-restrictions.xml", "/data/system/users/0/package-restrictions-backup.xml"),
+    ];
+    for (i, (primary, backup)) in expected.into_iter().enumerate() {
+        let record = &RECORDS[i + 2];
+        let (path, reserve, old) = PACKAGE_REPLICAS[i];
+        assert_eq!(path, primary.as_bytes());
+        assert_eq!(old, backup.as_bytes());
+        assert_eq!(reserve, format!("{primary}.reservecopy").as_bytes());
+        assert_eq!((record.primary, record.reserve, record.backup), (path, reserve, old));
+        assert_eq!(record.mode, 0o660);
+    }
+}
+""")
+
     def test_backup(self):
         check = self.method(CORE / "package_cache/recovery.rs","cold_recovery_needed")
         pilot(r'''

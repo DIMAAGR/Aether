@@ -256,13 +256,13 @@ fn optional<T: Default>(result: io::Result<T>) -> io::Result<T> {
     }
 }
 
-const PACKAGES: &[u8] = b"/data/system/packages.xml";
-const RESTRICTIONS: &[u8] = b"/data/system/users/0/package-restrictions.xml";
+const PACKAGES: &[u8] = storage_paths::PACKAGE_PRIMARY.as_bytes();
+const RESTRICTIONS: &[u8] = storage_paths::RESTRICTIONS_PRIMARY.as_bytes();
 const PACKAGE_REPLICAS: [(&[u8], &[u8], &[u8]); 2] = [
     (
         PACKAGES,
         storage_paths::PACKAGE_RESERVE.as_bytes(),
-        b"/data/system/packages-backup.xml",
+        storage_paths::PACKAGE_BACKUP.as_bytes(),
     ),
     (
         RESTRICTIONS,

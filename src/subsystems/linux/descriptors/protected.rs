@@ -2,6 +2,7 @@
 //! live only in the admitted worker. The durable authority has separate handles.
 use super::private_directory::SYSTEM;
 use super::{Content, Descriptors, FileResource, O_DIRECTORY, O_PATH};
+use crate::core::constants::android::storage as storage_paths;
 use crate::subsystems::linux::verity::{IntegrityEnvironment, SealedObject};
 use std::{
     collections::BTreeSet,
@@ -38,15 +39,15 @@ const RECORDS: [Record; 4] = [
         mode: 0o771,
     },
     Record {
-        primary: b"/data/system/packages.xml",
-        backup: b"/data/system/packages-backup.xml",
-        reserve: b"/data/system/packages.xml.reservecopy",
+        primary: storage_paths::PACKAGE_PRIMARY.as_bytes(),
+        backup: storage_paths::PACKAGE_BACKUP.as_bytes(),
+        reserve: storage_paths::PACKAGE_RESERVE.as_bytes(),
         mode: 0o660,
     },
     Record {
-        primary: b"/data/system/users/0/package-restrictions.xml",
-        backup: b"/data/system/users/0/package-restrictions-backup.xml",
-        reserve: b"/data/system/users/0/package-restrictions.xml.reservecopy",
+        primary: storage_paths::RESTRICTIONS_PRIMARY.as_bytes(),
+        backup: storage_paths::RESTRICTIONS_BACKUP.as_bytes(),
+        reserve: storage_paths::RESTRICTIONS_RESERVE.as_bytes(),
         mode: 0o660,
     },
 ];

@@ -22,6 +22,10 @@ class IconParcel(unittest.TestCase):
                 self.assertIn(symbol, files[name])
                 self.assertNotIn(symbol, facade)
                 self.assertEqual(sum(s.count(symbol) for s in files.values()), 1)
+        if owner == "icon":
+            fields = "use crate::core::constants::android::manifest::{ICON, LABEL};"
+            self.assertEqual(files["metadata"].count(fields), 1)
+            files["metadata"] = files["metadata"].replace(fields, "")
         for text in [facade, *files.values()]:
             self.assertNotIn("crate::core", text)
 

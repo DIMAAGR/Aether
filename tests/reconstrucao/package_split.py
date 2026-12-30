@@ -2,6 +2,7 @@
 import unittest
 from zipfile import ZipFile
 
+from .constant_modules import CORE
 from .selecao import PACKAGE, ROOT, function, pilot
 
 
@@ -27,14 +28,14 @@ def stored(directory):
 
 def diagnostics(body, setup=lambda directory: None):
     root = (PACKAGE / "mod.rs").read_text()
-    limits = root[root.index("const MIB:"):root.index("#[cfg(test)]\nmod tests")]
+    limits = root[root.index("pub use crate::core::constants::android::apk::{"):root.index("#[cfg(test)]\nmod tests")]
     owner = PACKAGE / "diagnostics.rs"
     imports = f'#[path="{owner}"] mod diagnostics;\npub use diagnostics::{{ApkError,ErrorKind}};\n'
     inspection = PACKAGE / "inspection"
     budget = (inspection / "mod.rs").read_text()
     inventory = (inspection / "inventory.rs").read_text()
     file = (inspection / "file.rs").read_text().replace("pub(in super::super) ", "")
-    program = r"""
+    program = CORE + r"""
 mod zip;
 mod shared {
     pub mod algorithms {#[path="@SRC/shared/algorithms/checksum.rs"] pub mod checksum;}
@@ -46,7 +47,7 @@ mod shared {
 }
 mod package {
 use crate::shared::codecs::zip::{Entry,ZipArchive};
-""" + imports + "\n" + limits + budget[budget.index("const MANIFEST:"):] + "\n"
+""" + imports + "\n" + limits + budget[budget.index("use crate::core::constants::android::apk::MANIFEST_ENTRY"):] + "\n"
     program += function(inventory, "read_manifest") + "\n" + function(file, "manifest_xml")
     program += "\npub fn check(){\n" + body + "\n}}\nfn main(){package::check()}"
     def prepare(directory):
@@ -64,7 +65,14 @@ class PackageSplit(unittest.TestCase):
         for part in ("pub struct ApkError", "pub enum ErrorKind", "impl From<ZipError>"):
             self.assertIn(part, owner)
             self.assertNotIn(part, body)
-        self.assertNotIn("crate::core", owner + body)
+        self.assertNotIn("crate::core", owner)
+        allowed = """#[cfg(feature = "keystore")]
+use crate::core::constants::android::apk::{self as apk_limits, MANIFEST_ENTRY, RESOURCES_ENTRY};
+pub use crate::core::constants::android::apk::{
+    LIBRARY_ALIGNMENT, MAX_APK_SIZE, MAX_ENTRY_SIZE, MAX_MANIFEST_SIZE, MAX_TOTAL_EXTRACTED,
+};"""
+        self.assertEqual(body.count(allowed), 1)
+        self.assertNotIn("crate::core", body.replace(allowed, ""))
 
     def test_errors(self):
         diagnostics(r"""

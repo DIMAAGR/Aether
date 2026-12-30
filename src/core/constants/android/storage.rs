@@ -7,12 +7,12 @@ pub(crate) const CE_ROLLBACK: &str = "misc_ce/0/rollback";
 pub(crate) const CE_SDK_SANDBOX: &str = "misc_ce/0/sdksandbox";
 pub(crate) const CURRENT_PROFILES: &str = "misc/profiles/cur/0";
 pub(crate) const DE_SDK_SANDBOX: &str = "misc_de/0/sdksandbox";
-#[cfg(feature = "keystore")]
+pub(crate) const PACKAGE_PRIMARY: &str = "/data/system/packages.xml";
+pub(crate) const PACKAGE_BACKUP: &str = "/data/system/packages-backup.xml";
 pub(crate) const PACKAGE_RESERVE: &str = "/data/system/packages.xml.reservecopy";
 pub(crate) const REFERENCE_PROFILES: &str = "misc/profiles/ref";
-#[cfg(feature = "keystore")]
+pub(crate) const RESTRICTIONS_PRIMARY: &str = "/data/system/users/0/package-restrictions.xml";
 pub(crate) const RESTRICTIONS_BACKUP: &str = "/data/system/users/0/package-restrictions-backup.xml";
-#[cfg(feature = "keystore")]
 pub(crate) const RESTRICTIONS_RESERVE: &str =
     "/data/system/users/0/package-restrictions.xml.reservecopy";
 #[cfg(feature = "keystore")]

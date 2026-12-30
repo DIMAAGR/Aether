@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241/247 · [Core 85–97](reconstrucao/core_onda2.md#core-85-a-97-e-réplicas-de-pacotes) sobre 31ba87f8. Retomar em 98, product.rs. Platforms continua em display 30 e shared em arquivos 68. O build da biblioteca sem keystore voltou a passar.
+
 AET-241/247 · [Core 69–84](reconstrucao/core_onda2.md#core-69-a-84-e-digest-de-apk) sobre fb786bdd. Retomar na posição 85, check_version. Fila original preservada. Inventário legado ainda com 16 caminhos.
 
 AET-241/248 · [Contrato QGK e rodada por pasta](reconstrucao/core_onda2.md#contrato-de-snapshots-do-qgk-e-revisão-paralela) sobre `0838045c`. Próxima posição 69 no Core, 488 em execution, 65 em shared, 633 em Linux e 67 em pacotes. Plataformas encerrou apenas arquivos 2–50. Conservar os blocos e conferir sobreposição histórica antes de somar cobertura.
