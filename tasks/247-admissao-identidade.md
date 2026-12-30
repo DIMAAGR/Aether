@@ -1,5 +1,9 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
+[Leitura de identidade](../docs/research/reconstrucao/core_onda2.md#core-39-a-46--bootstrap-e-broker) · texto hexadecimal de largura fixa em quatro pontos, sem mudança na autoridade de admissão.
+
+Plano de revisita Core 39–46 · Consolidar decodificação textual de 32 bytes em shared/algorithms/digest, usada pelo lançamento e pela descoberta de vizinhos. Preservar verificação de identidade e recibos no Android. Exercitar caixa mista, comprimento, caracteres inválidos, dados não ASCII e controles do broker. Reverter leitores juntos se houver divergência.
+
 [Diagnóstico e inspeção](../docs/research/reconstrucao/core_onda2.md#core-427-a-455). Classificação tipada usada por admissão e relatório. Quatro portas usam o mesmo orçamento de entrada.
 
 Plano 431–455. Mover a classificação de diagnósticos para core/domain/diagnosis. Doctor deve identificar explicitamente os dois resultados de compatibilidade AET-061, preservando Check e State públicos. Relatório, splits e memorização devem consumir a mesma classificação sem interpretar a mensagem. Provar que a redação de evidência não altera o bloqueio e preservar as decisões sobre ABI, digest, assinatura, namespace e carregamento efetivo. Reversão conjunta de Doctor, domínio e admissão.

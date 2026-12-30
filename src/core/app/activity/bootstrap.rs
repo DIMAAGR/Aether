@@ -58,11 +58,7 @@ pub fn confine_worker() -> io::Result<Option<Duration>> {
 pub fn launch_client(channel: UnixStream, digest: &str) -> io::Result<()> {
     let app = AdmittedApp::from_digest(digest).ok_or(io::ErrorKind::InvalidInput)?;
     let (signer, component) = catalog::Entry::pins(app)?;
-    let mut cert = [0; 32];
-    for (i, byte) in cert.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&signer[2 * i..2 * i + 2], 16)
-            .map_err(|_| io::ErrorKind::InvalidData)?;
-    }
+    let cert = crate::shared::algorithms::digest::parse_digest_hex(signer)?;
     crate::android::binder::host_service::launch::run(
         channel,
         app.package(),

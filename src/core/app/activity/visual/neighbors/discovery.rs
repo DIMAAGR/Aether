@@ -1,18 +1,6 @@
 //! Package discovery. A provider hint never replaces admission of the APK.
 use super::*;
 
-fn hex_to_32(hex: &str) -> io::Result<[u8; 32]> {
-    if hex.len() != 64 {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    let mut out = [0u8; 32];
-    for (slot, pair) in out.iter_mut().zip(hex.as_bytes().chunks_exact(2)) {
-        let s = std::str::from_utf8(pair).map_err(|_| io::ErrorKind::InvalidData)?;
-        *slot = u8::from_str_radix(s, 16).map_err(|_| io::ErrorKind::InvalidData)?;
-    }
-    Ok(out)
-}
-
 impl Shared {
     /// The stored APK is read and verified once for each session.
     /// Service-only/companion `.aet` packages without an enabled launcher
@@ -40,26 +28,27 @@ impl Shared {
             }
         };
         let read = if has_runtime {
-            Some(container::inspect_stored_base(package, |file, digest_hex| {
-                let signature = package::signature::verify_file_with_digest(file, digest_hex)
-                    .map_err(io::Error::other)?;
-                if signature.signers.len() != 1 {
-                    return Err(io::ErrorKind::Unsupported.into());
-                }
-                // The provider list is a hint from a different open. Even
-                // resolved components cannot identify the signed APK here.
-                let manifest = package::unverified_manifest(file).map_err(io::Error::other)?;
-                check_name(&manifest)?;
-                let signing = package::settings::verified_signing_info_from_file(
-                    file,
-                    &signature,
-                    digest_hex,
-                )
-                .inspect_err(|e| eprintln!("neighbors: {package}: signature: {e}"))
-                .ok();
-                let digest = hex_to_32(digest_hex)?;
-                Ok((manifest, signature, signing, digest))
-            })?)
+            Some(container::inspect_stored_base(
+                package,
+                |file, digest_hex| {
+                    let signature = package::signature::verify_file_with_digest(file, digest_hex)
+                        .map_err(io::Error::other)?;
+                    if signature.signers.len() != 1 {
+                        return Err(io::ErrorKind::Unsupported.into());
+                    }
+                    // The provider list is a hint from a different open. Even
+                    // resolved components cannot identify the signed APK here.
+                    let manifest = package::unverified_manifest(file).map_err(io::Error::other)?;
+                    check_name(&manifest)?;
+                    let signing = package::settings::verified_signing_info_from_file(
+                        file, &signature, digest_hex,
+                    )
+                    .inspect_err(|e| eprintln!("neighbors: {package}: signature: {e}"))
+                    .ok();
+                    let digest = crate::shared::algorithms::digest::parse_digest_hex(digest_hex)?;
+                    Ok((manifest, signature, signing, digest))
+                },
+            )?)
         } else {
             match container::stored_mapped_with_digest(package) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => None,
@@ -82,7 +71,8 @@ impl Shared {
                         )
                         .inspect_err(|e| eprintln!("neighbors: {package}: signature: {e}"))
                         .ok();
-                        let digest = hex_to_32(&digest_hex)?;
+                        let digest =
+                            crate::shared::algorithms::digest::parse_digest_hex(&digest_hex)?;
                         Some((report.inventory.manifest, report.signature, signing, digest))
                     }
                 }
@@ -130,7 +120,6 @@ impl Shared {
         self.app(self.own.package())?
             .ok_or_else(|| unavailable("this app has no container"))
     }
-
 }
 
 impl Shared {
@@ -183,7 +172,7 @@ impl Shared {
             return Ok(None);
         };
         let (_, file, digest) = container::stored_file_and_digest(package)?;
-        if hex_to_32(&digest)? != known.digest {
+        if crate::shared::algorithms::digest::parse_digest_hex(&digest)? != known.digest {
             return Err(unavailable("the app changed"));
         }
         let declared = authenticator::declared(&known.manifest, &mut |name, limit| {

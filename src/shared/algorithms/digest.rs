@@ -8,20 +8,29 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 /// Use text only at boundaries that store or transport a hex digest.
-pub(crate) fn sha256_stream_hex(
-    source: impl std::io::Read,
-    limit: u64,
-) -> std::io::Result<String> {
+pub(crate) fn sha256_stream_hex(source: impl std::io::Read, limit: u64) -> std::io::Result<String> {
     sha256_stream(source, limit).map(|raw| digest_hex(&raw))
 }
 
 /// Neighbour APKs already carry a binary digest. Compare those bytes
 /// directly after checking that the opened file still has the same version.
-pub(crate) fn sha256_stream(
-    source: impl std::io::Read,
-    limit: u64,
-) -> std::io::Result<[u8; 32]> {
+pub(crate) fn sha256_stream(source: impl std::io::Read, limit: u64) -> std::io::Result<[u8; 32]> {
     bounded_digest(source, 0..=limit)?.ok_or_else(|| std::io::ErrorKind::InvalidData.into())
+}
+
+/// Decodifica exatamente 32 bytes sem aceitar sinais ou prefixos numéricos.
+#[cfg(any(test, feature = "keystore"))]
+pub(crate) fn parse_digest_hex(text: &str) -> std::io::Result<[u8; 32]> {
+    use std::io::ErrorKind::InvalidData;
+    let mut bytes = [0; 32];
+    if text.len() != bytes.len() * 2 {
+        return Err(InvalidData.into());
+    }
+    let digit = |byte: u8| char::from(byte).to_digit(16).ok_or(InvalidData);
+    for (slot, pair) in bytes.iter_mut().zip(text.as_bytes().chunks_exact(2)) {
+        *slot = ((digit(pair[0])? << 4) | digit(pair[1])?) as u8;
+    }
+    Ok(bytes)
 }
 
 pub(crate) fn digest_hex(digest: &[u8]) -> String {
@@ -142,6 +151,25 @@ mod tests {
 #[cfg(test)]
 mod reconstrucao_stream {
     use super::*;
+
+    #[test]
+    fn exact_hex_digest_round_trip() {
+        let bytes = std::array::from_fn::<_, 32, _>(|i| (i * 7) as u8);
+        assert_eq!(parse_digest_hex(&digest_hex(&bytes)).unwrap(), bytes);
+        assert_eq!(parse_digest_hex(&"Af".repeat(32)).unwrap(), [0xaf; 32]);
+        for bad in [
+            "0".repeat(63),
+            "0".repeat(65),
+            "+1".repeat(32),
+            "é".repeat(32),
+            "0g".repeat(32),
+        ] {
+            assert_eq!(
+                parse_digest_hex(&bad).unwrap_err().kind(),
+                std::io::ErrorKind::InvalidData
+            );
+        }
+    }
     use std::io::{self, ErrorKind, Read};
 
     #[test]

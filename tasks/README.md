@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241/247 · [Bootstrap e broker](../docs/research/reconstrucao/core_onda2.md#core-39-a-46--bootstrap-e-broker) · quatro usos do leitor de digest, 6 testes Rust e 17 pilotos aprovados.
+
 AET-241 · [Lista de propriedades](../docs/research/reconstrucao/core_onda2.md#core-25-a-38--propriedades-de-sessão) · 4 testes Rust e 16 pilotos aprovados.
 
 AET-241/248 em curso · [Espera sem captura](../docs/research/reconstrucao/core_onda2.md#core-12-a-24--espera-supervisionada) centralizada em cinco pontos. 46 testes Rust e 49 pilotos, três Rust ignorados.

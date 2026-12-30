@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241/247 · [Core 39–46](reconstrucao/core_onda2.md#core-39-a-46--bootstrap-e-broker) sobre `9a98bcfe`. Retomar 47, catalog::admit. Filas preservadas.
+
 AET-241 · [Core 25–38](reconstrucao/core_onda2.md#core-25-a-38--propriedades-de-sessão) em `649a7b6c`. Retomar 39, bootstrap. Preservar filas e separar o caminho direto da sessão gerenciada.
 
 AET-241/248 · [Core 12–24](reconstrucao/core_onda2.md#core-12-a-24--espera-supervisionada) reconciliado em `e6b239ed`. Próxima linha 25, `boot_files::create`. Preservadas as oito filas.

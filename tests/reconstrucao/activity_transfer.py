@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-from .selecao import ROOT
+from .selecao import ROOT, function
 from .constant_modules import pilot
 
 
@@ -28,7 +28,9 @@ class ActivityTransfer(unittest.TestCase):
         self.assertTrue((ACT / "bootstrap.rs").is_file())
         with tempfile.TemporaryDirectory() as scratch:
             work = Path(scratch)
-            (work / "probe.rs").write_text(BOOT.replace("BOOT_FILE", str(ACT / "bootstrap.rs")))
+            digest = (ROOT / "src/shared/algorithms/digest.rs").read_text()
+            probe = BOOT.replace("DIGEST_READER", function(digest, "parse_digest_hex"))
+            (work / "probe.rs").write_text(probe.replace("BOOT_FILE", str(ACT / "bootstrap.rs")))
             subprocess.run(["rustc", "--edition=2024", "--cfg", 'feature="keystore"', "probe.rs"],
                            cwd=work, check=True)
             for wait, profile, result in (
@@ -49,6 +51,9 @@ class ActivityTransfer(unittest.TestCase):
 BOOT = r"""
 use std::{cell::RefCell, io::{self,ErrorKind},path::Path,time::Duration,os::unix::net::UnixStream};
 #[path="BOOT_FILE"] mod bootstrap;
+mod shared { pub mod algorithms { pub mod digest {
+DIGEST_READER
+}}}
 thread_local! {static EVENTS:RefCell<String>=RefCell::new(String::new());}
 fn mark(c:char){EVENTS.with(|s|s.borrow_mut().push(c))}
 fn execute(n:&str,p:&Path,i:bool,v:bool,h:Option<u16>)->io::Result<bool>{
@@ -76,8 +81,8 @@ impl AdmittedApp{
  fn package(&self)->&'static str{"x"} fn version(&self)->u32{42}
 }
 mod catalog{pub struct Entry; impl Entry {
- pub fn pins(_:crate::AdmittedApp)->std::io::Result<(String,&'static str)>{
- crate::mark('c');Ok(("af".repeat(32),"x/y"))}
+ pub fn pins(_:crate::AdmittedApp)->std::io::Result<(&'static str,&'static str)>{
+ crate::mark('c');Ok(("afafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafaf","x/y"))}
 }}
 mod android {pub mod binder {pub mod host_service {pub mod launch {
  pub fn run(_:std::os::unix::net::UnixStream,p:&str,v:u32,c:&str,s:&[u8;32])->std::io::Result<()>{

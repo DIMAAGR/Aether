@@ -1,5 +1,29 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Core 39 a 46 · Bootstrap e broker
+
+Base `9a98bcfe`. Frequência pelo fluxo, sem amostragem dinâmica.
+
+|Linha|Método|Decisão|
+|---|---|---|
+|39|run|Uma delegação por comando, manter opção install sem preview.|
+|40|preview|Delegar visual sem instalação nem prazo explícito.|
+|41|window|Rejeitar mais de 300 s antes de execute.|
+|42|confine_worker|Validar ambiente, resolver temporário antes da contenção e aguardar liberação apenas depois. Preservar ordem.|
+|43|launch_client|Por lançamento admitido, obter pins antes de decodificar e enviar 32 bytes ao serviço.|
+|44|Delivery::new|Uma flag por entrega, inicializada sem perda.|
+|45|Delivery::report|Por observação, pular relógio após perda. A troca atômica suprime diagnósticos repetidos, sem serializar endpoints distintos.|
+|46|emit|Validar identificadores e estado antes da linha de schema 2 em buffer local de 512 bytes. Manter caminhos de erro.|
+
+- Revisão individual de oito posições, sem crédito duplo.
+- Custo linear fixo em 64 bytes sem alocar ou converter pares para UTF-8. Sem ganho temporal medido.
+- Duplicação removida em bootstrap e visual/neighbors/discovery, incluindo hex_to_32.
+- Arquitetura em shared/algorithms/digest, junto do codificador. Sem nova migração para o Core.
+- QGK sem nova política. Preservados estados, razões e identidade dos endpoints.
+- Consumidores em launch_client, Shared::app e declared_by, quatro chamadas. Aceitar apenas 64 dígitos hexadecimais, inclusive caixa mista. Sinais antes aceitos pela conversão numérica deixam de ser válidos. Nenhuma alteração na verificação da assinatura.
+- Observabilidade sem novo evento. As perdas write zero, interrupted e other são controles negativos.
+- Validação macOS. Vermelho `0MmwRcS0`, verde `wkhfhHTo` seis testes nativos e `AtfDjDxN` 17 testes dos pilotos. Comprimentos 63 e 65, sinais, texto não ASCII, caractere inválido, ida e volta e caixa mista. Integração e M00 pendentes.
+
 ## Core 25 a 38 · Propriedades de sessão
 
 Base `649a7b6c`. Frequências estruturais. As chamadas qualificadas em session e binder_domain/direct foram confirmadas em fonte porque o grafo não as resolveu.

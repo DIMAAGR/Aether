@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Segunda onda 39–46](../docs/research/reconstrucao/core_onda2.md#core-39-a-46--bootstrap-e-broker) · oito posições, leitor compartilhado fora do Core, controles de perda de trace mantidos.
+
 [Segunda onda 25–38](../docs/research/reconstrucao/core_onda2.md#core-25-a-38--propriedades-de-sessão) · 14 entradas reconciliadas. Duas alocações no piloto de construção da lista em cada modo.
 
 Plano Core 25–38 · Medir alocações da lista de propriedades nos modos de instalação e lançamento com I/O substituído. Preservar caminhos, ordem, área de status fora da lista, validação de tamanho e digests. Reverter construção da lista se houver divergência.

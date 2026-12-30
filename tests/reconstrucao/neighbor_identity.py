@@ -37,6 +37,7 @@ fn reset() -> io::Result<()> {
     Ok(())
 }
 mod shared { pub mod algorithms { pub mod digest {
+    DIGEST_READER
     use super::super::super::*;
     pub fn sha256_stream_hex(mut file:&File, _:u64)->io::Result<String>{
         HASHES.fetch_add(1,SeqCst);
@@ -190,7 +191,9 @@ def exercise(case):
     listed = next(l for l in source.splitlines() if l.strip().startswith("listed:"))
     probe = FIXTURE.replace("LISTED_FIELD", listed)
     probe = probe.replace("METHODS", method("app") + "\n" + method("owner_of"))
-    probe = probe.replace("SUPPORT", function(source, "hex_to_32") + "\n" + function(source, "number"))
+    digest = (ROOT / "src/shared/algorithms/digest.rs").read_text()
+    probe = probe.replace("DIGEST_READER", function(digest, "parse_digest_hex"))
+    probe = probe.replace("SUPPORT", function(source, "number"))
     probe = probe.replace("CHECKS", function(private, "open_private_object") + "\n" +
                           function(private, "same_version"))
     probe = probe.replace("CONTAINER", "\n".join(function(container, name) for name in readers))
