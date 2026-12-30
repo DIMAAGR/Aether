@@ -42,7 +42,6 @@ const UNSPECIFIED: i32 = -1000;
 const MAX_CHANNELS: usize = 5000;
 const MAX_GROUPS: usize = 6000;
 /// r1 hands a longer list over through a binder, which is not modelled.
-
 const MAX_REPLY: usize = 128 * KIB as usize;
 /// `NotificationManagerService.MAX_PACKAGE_NOTIFICATIONS`.
 const MAX_ACTIVE: usize = 50;

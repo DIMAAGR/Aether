@@ -243,7 +243,6 @@ pub use crate::core::constants::android::apk::{
 };
 /// Maximum size accepted by the package reader, including container imports.
 pub const MAX_APK_SIZE: u64 = apk_limits::MAX_APK_SIZE;
-use crate::core::constants::android::manifest::{ICON, LABEL};
 
 #[cfg(test)]
 mod tests {

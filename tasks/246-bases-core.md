@@ -24,6 +24,14 @@ Um cache geral confundiria versões. Desligar o novo leitor, recompor adaptadore
 
 ### Constantes compartilhadas · 30/12/2026
 
+#### Décima primeira rodada
+
+As 564 constantes incluem o tamanho do cabeçalho do recibo do installd. O emissor e o verificador reservam os mesmos 28 bytes antes do nome do pacote. A prova monta os bytes de referência de forma independente. O leitor de ícones importa os atributos de manifesto diretamente e os comentários de seis limites voltaram a acompanhar suas declarações.
+
+- Compilação aprovada em `130059.QIeeoJ4k`. Os 126 testes Rust de `130119.DoC56PBc` e as 49 provas de reconstrução de `130058.R5G2naQn` passaram. A análise estrutural `130213.qMWkJoPq` manteve zero referências a core/constants entre os 1.820 diagnósticos globais.
+- A M00 da árvore ativa parou em cargo fmt --check em `130133.Yy5l5rvW`. Entre os 175 caminhos em src, 174 já apareciam em `124924.pu6aHSal`. O restante foi editado na AET-248.
+- Para isolar a etapa seguinte, cópias privadas formatadas executaram tests/verify.sh. A revisão de controle anterior a b6c45dad está em `125808.tHdNuzB3`. A revisão 086013a8 em `125718.T2BWyfpV` apresentou 31 erros no alvo de testes da biblioteca. Com os ajustes desta rodada, `130111.ys3PaGQk` apresentou 24 nesse alvo. Todos os pares de mensagem e arquivo restantes com localização ocorreram no controle. A geração de fixtures passou nas cópias. O Clippy interrompeu a execução, sem aprovação da M00.
+
 #### Décima rodada
 
 O inventário soma 563 constantes em `src/core/constants`. A rodada reuniu os rótulos de APK, as raízes de confiança, as máscaras de gravidade e os valores de Binder. Linux e os serviços convertem limites pelo contrato de bytes. As representações de identidade, arquivos e telemetria respeitam as fronteiras entre módulos. Valores exclusivos de ABI, fixtures e implementações do host permanecem com seus donos.

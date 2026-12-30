@@ -39,3 +39,7 @@ pub(crate) const MAX_SETTINGS_XML: usize = crate::core::constants::units::MIB as
 pub(crate) const APK_DATA: &str = "u:object_r:apk_data_file:s0";
 pub(crate) const APK_TEMP: &str = "u:object_r:apk_tmp_file:s0";
 pub(crate) const TRUSTED_ROOTS: &str = "/apex/com.android.conscrypt/cacerts";
+
+/// Tag, UID, SDK de destino e inodes CE e DE, sem o nome do pacote.
+pub(crate) const INSTALL_RECEIPT_HEADER_BYTES: usize =
+    4 + size_of::<u32>() + size_of::<i32>() + 2 * size_of::<u64>();

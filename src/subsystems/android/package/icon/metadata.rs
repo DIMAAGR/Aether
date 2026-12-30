@@ -1,11 +1,12 @@
 //! A label request can stop before loading a drawable. Keep drawing errors
 //! in the nested result so the caller can still use the application label.
 use super::super::{
-    ICON, LABEL, MANIFEST_ENTRY, MAX_ENTRY_SIZE, MAX_MANIFEST_SIZE, Manifest, RESOURCES_ENTRY,
+    MANIFEST_ENTRY, MAX_ENTRY_SIZE, MAX_MANIFEST_SIZE, Manifest, RESOURCES_ENTRY,
     axml::{self, Event, Value},
     manifest,
 };
 use super::{Layer, Source, attr, resolve, vector::vector};
+use crate::core::constants::android::manifest::{ICON, LABEL};
 use crate::shared::codecs::zip::ZipArchive;
 use std::io::{self, ErrorKind::InvalidData};
 

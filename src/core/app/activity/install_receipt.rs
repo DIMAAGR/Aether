@@ -128,9 +128,9 @@ impl Registered {
     ) -> io::Result<()> {
         // Size the wire record from admission, never from the peer.
         // The fixed part is tag, uid, target SDK and two 64-bit inodes.
-        const HEADER: usize = 4 + 4 + 4 + 8 + 8;
+        use crate::core::constants::android::storage::INSTALL_RECEIPT_HEADER_BYTES;
         let package = app.package().as_bytes();
-        let mut expected = Vec::with_capacity(HEADER + package.len());
+        let mut expected = Vec::with_capacity(INSTALL_RECEIPT_HEADER_BYTES + package.len());
         expected.extend_from_slice(tag);
         let uid = crate::android::binder::FixturePrincipal::VisualProbe(app).uid();
         expected.extend(uid.to_le_bytes());

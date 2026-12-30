@@ -34,7 +34,6 @@ const NO_RESOURCES: i32 = 1;
 /// r1 has no such limit. Windows take up to 124 MiB, and an app that keeps
 /// its images in hardware bitmaps has one buffer for each. Pages are only
 /// taken from the Mac once something draws on them.
-
 const BUDGET: u64 = 512 * MIB;
 const MAX_OUTSTANDING: usize = 512;
 /// One buffer, which has to fit a single texture upload of the GL driver.

@@ -45,7 +45,6 @@ const HEAD: usize = 20;
 /// Bytes in a piece. The provider counts characters, of up to three bytes.
 const PIECE: usize = 240_000;
 /// Bytes on their way to a window that does not read them.
-
 const BACKLOG: usize = 64 * MIB as usize;
 
 /// One piece of a message. The text goes on in the next one while `more`.

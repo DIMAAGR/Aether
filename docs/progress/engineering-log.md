@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 30 Dec 2026 · [AET-246 installation receipts](../../tasks/246-bases-core.md#décima-primeira-rodada) · Cargo check, 126 Rust tests and 49 reconstruction checks passed. M00 stopped at formatting. On a formatted copy, fixture generation passed and Clippy stopped the run. The remaining diagnostics with source locations also occurred on the control revision.
+
 [Service stop and domain decisions](../research/reconstrucao/core_onda2.md#core-410-a-417). One typed event per traced service. Eighteen native tests and twelve pilots passed, including collection after log failure.
 
 - 30 Dec 2026 · [AET-246 guest files, units and Binder](../../tasks/246-bases-core.md#décima-rodada) · Cargo check passed. No forbidden dependencies on Core constants remain. 494 Rust tests and 162 reconstruction checks passed, six Rust tests were ignored and two failures reproduced on the original revision. M00 stopped at the existing formatting check.

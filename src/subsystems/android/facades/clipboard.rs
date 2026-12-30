@@ -19,7 +19,6 @@ const REMOVE_LISTENER: u32 = 8;
 const HAS_TEXT: u32 = 9;
 const DISPATCH_CHANGED: u32 = 1;
 /// A Binder transaction holds less than this.
-
 const MAX_CLIP: usize = MIB as usize;
 const MAX_LISTENERS: usize = 32;
 

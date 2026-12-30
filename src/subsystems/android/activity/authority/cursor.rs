@@ -22,7 +22,6 @@ const GET_EXTRAS: u32 = 5;
 const CLOSE: u32 = 7;
 
 /// What a window may take of a parcel of 28 KiB, beside the column names.
-
 const WINDOW: usize = 20 * KIB as usize;
 const SLOT: usize = 16;
 

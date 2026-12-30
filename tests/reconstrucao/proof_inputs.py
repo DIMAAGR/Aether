@@ -2,6 +2,7 @@
 import unittest
 
 from .selecao import ROOT, function, pilot
+from .constant_modules import CONSTANTS, pilot as snapshot_pilot
 from .visual_request import LAUNCH_SLOT
 
 CORE = ROOT / "src/core"
@@ -29,13 +30,14 @@ class ProofInputs(unittest.TestCase):
         # are the only platform seams, with all data queued before reading.
         body = source[source.index("use super::*;"):source.index("#[cfg(test)]")]
         body = body.replace(function(source, "data_id"), IDENTITY)
-        pilot(ALLOC + LAUNCH_SLOT + RECEIPTS + "mod receipt {\n" + body + "\n}")
+        slot = LAUNCH_SLOT.replace("mod core {", f'mod core {{ #[path="{CONSTANTS}"] pub mod constants;')
+        pilot(ALLOC + slot + RECEIPTS + "mod receipt {\n" + body + "\n}")
 
     def test_manifest(self):
-        pilot(ALLOC + FILES + snapshot() + MANIFEST)
+        snapshot_pilot(ALLOC + FILES + snapshot() + MANIFEST)
 
     def test_timezone_diagnostic(self):
-        pilot(ALLOC + FILES + snapshot() + DIAGNOSTIC)
+        snapshot_pilot(ALLOC + FILES + snapshot() + DIAGNOSTIC)
 
 
 ALLOC = r"""

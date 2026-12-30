@@ -13,7 +13,6 @@ use crate::android::package::app_info::provider_class;
 
 const MAX_VISITORS: usize = 64;
 /// How much of a message the URIs take.
-
 const MAX_NEWS: usize = 256 * KIB as usize;
 
 impl<A: App> ActivityAuthority<'_, A> {
