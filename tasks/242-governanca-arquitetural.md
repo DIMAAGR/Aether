@@ -1,5 +1,9 @@
 # AET-242 · Governança do código e inventário das provas
 
+[Reconciliação dos destinos](../docs/research/reconstrucao/core_onda2.md#mapa-de-destinos-após-2f965ade) · migration.py aprovado e cinco testes aprovados. legacy.json preservado.
+
+Reconciliação do mapa em `2f965ade`. Comparar origens e destinos com o índice Git, preservar a base original, registrar adições com sua procedência no suplemento e controlar arquivos sem vínculo sem ampliar exclusões. Para ativos sem tarefa explícita no commit, a AET-242 registra apenas a custódia do inventário. Revisão de métodos, consumo e execução exigem evidências independentes.
+
 30/12 · [Governança incremental](../docs/research/reconstrucao/requisitos.md#piloto-de-governança). Catálogo de 34 requisitos. Duas provas determinísticas, 32 sem comprovação no piloto. Três permissões excedentes retiradas da política de arquitetura. As oito filas permanecem abertas.
 
 30/12 · Fase 3, extensão [requisitos da AET-241](../tools/architecture/requirements.tsv). Reutilizar governance, inventário de chamadas, decisões e GitNexus. Antes da alteração do coletor, testar raiz adicional, permissões de camada excedentes, substituição ou retirada de critérios, laudo genérico e expiração por consumidor. Exercitar o caminho real sobre a recuperação de diretórios em f2d5629c. Relatório incremental independente da bateria do marco. Manter o comando anterior e as oito filas sem mutação. Ausência de prova e conflito entre política e regra bloqueiam o aceite. Reversão pela retirada da opção incremental.

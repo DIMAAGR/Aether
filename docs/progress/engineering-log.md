@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+2026-12-30 · [AET-242 migration map](../research/reconstrucao/core_onda2.md#mapa-de-destinos-após-2f965ade). 3,828 present rows and 1,257 existing exclusions. Five checker tests passed. The separate legacy inventory still reports 17 paths.
+
 2026-12-30 · [AET-241/247 launch frames](../research/reconstrucao/core_onda2.md#core-47-a-64--mensagens-de-lançamento). 16 Rust tests passed, one signed fixture ignored, 28 pilot tests passed. A full writer accepts the catalog frame in one call instead of two.
 
 2026-12-30 · [AET-241/247 bootstrap and broker](../research/reconstrucao/core_onda2.md#core-39-a-46--bootstrap-e-broker). Six Rust tests and 17 pilot tests passed, including intentional trace delivery errors.

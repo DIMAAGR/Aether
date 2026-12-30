@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241/242 · [Reconciliação do mapa](reconstrucao/core_onda2.md#mapa-de-destinos-após-2f965ade) concluída. Retomar Core 65 sem contar vínculos como revisão. Inventário legado de 17 caminhos pendente.
+
 AET-241/247 · [Core 47–64](reconstrucao/core_onda2.md#core-47-a-64--mensagens-de-lançamento) em `38a23f56`. Retomar 65 em gate_trace. Reconciliar à parte divergências de mapa e inventário legado.
 
 AET-241/247 · [Core 39–46](reconstrucao/core_onda2.md#core-39-a-46--bootstrap-e-broker) sobre `9a98bcfe`. Retomar 47, catalog::admit. Filas preservadas.

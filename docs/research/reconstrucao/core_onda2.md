@@ -1,5 +1,14 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Mapa de destinos após 2f965ade
+
+O relatório `coiCoMSW` encontrou 86 itens sem vínculo no índice Git além de uma linha parcial e uma ausente. O histórico confirma a mudança de container.rs para container/mod.rs em `bc4b0b52` e a divisão de units.rs entre mod.rs e bytes.rs em `63ee6ff1`. A origem permanece no plano e na base congelada.
+
+- Dos 43 destinos do Core, três pertencem às duas origens corrigidas e 40 são suplementares. Incluem supervisão por escopo de `f771bbf9`, transferência de recursos de `6d832550`, identidade de `f4b92f86` e parâmetros compartilhados da AET-246.
+- O relatório `wxRfC0tX` confirmou zero pendências no Core e 43 externas. As inclusões externas abrangem Traces, ferramentas de revisão, perfis, orientações locais e decodificação. Os 15 PNG de `02165ee1` foram vinculados à custódia do inventário após verificar a assinatura de formato. O commit de origem não atribui tarefa nem comprova consumo.
+- `p8XH66GU` aprovou a comparação do índice com 3.828 linhas presentes e 1.257 exclusões preexistentes, sem novas exceções. Suplemento com 153 destinos únicos ordenados. Cinco testes em `iWj6xKaL`. O controle de legado `zjiOb2VZ` continua independente.
+- O grafo `VFiza6r8` em `2f965ade` confirma Entry::identity, Entry::send e Client::serve nos três caminhos do contrato de lançamento. Nenhum crédito adicional por método, otimização, duplicação, transferência arquitetural, QGK, consumidor ou instrumentação pela atualização das tabelas.
+
 ## Core 47 a 64 · Mensagens de lançamento
 
 Base `38a23f56`. Fluxos pelo grafo e fonte. Frequências inferidas salvo contagem de Write em teste.

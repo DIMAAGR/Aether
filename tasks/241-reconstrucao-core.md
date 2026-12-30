@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Mapa após 2f965ade](../docs/research/reconstrucao/core_onda2.md#mapa-de-destinos-após-2f965ade) · 83 itens suplementares reconciliados e duas origens redirecionadas. Sem alteração na cobertura por método.
+
 [Core 47–64](../docs/research/reconstrucao/core_onda2.md#core-47-a-64--mensagens-de-lançamento) · 18 entradas originais e contrato de lançamento compartilhado. Sem crédito por arquivos apenas mapeados.
 
 [Segunda onda 39–46](../docs/research/reconstrucao/core_onda2.md#core-39-a-46--bootstrap-e-broker) · oito posições, leitor compartilhado fora do Core, controles de perda de trace mantidos.
