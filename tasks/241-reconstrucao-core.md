@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+**Carga média e descritores.** 677e7656 transfere getloadavg a Platforms. Linux mantém o layout de 112 bytes e Pending sem escrita parcial. HLOAD1 e SYSINFO1 exercitam amostras completas e incompletas com dublês. DPL1/2 verificam posição de descritores e volumes. Oito testes na execução nativa principal. Em external.rs, o piloto SNAP1 se aplica somente à leitura no worker. As outras seis decisões ainda aguardam prova direta.
+
 [Buffers de pacotes Unix](../docs/research/reconstrucao/interfaces_continuo.md#capacidade-unix) · e64487e5. Linux define o padrão, a duplicação e os mínimos de envio e recepção. Platforms preserva a configuração do transporte físico sob trava e só publica a capacidade após sucesso. INET compartilha o padrão mantendo seu cálculo. R241-PKT1 e PBUF1 aprovados.
 
 **LW3 e abertura do Core.** Shared e Subsystems conferiram 19 acessos adicionais a campos unsigned com limites já verificados, além dos três de LW2. Mantidos campos assinados, máscaras e erros. Dez pilotos de LW3 e quinze testes nativos selecionados passaram. [Reconciliação 293–299](../docs/research/reconstrucao/core_onda2.md#reconciliação-de-abertura) com provas parciais.

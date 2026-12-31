@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241 · [Amostra de carga](reconstrucao/interfaces_continuo.md). Publicado 677e7656. Conferir a identidade de instalação a partir de 300. Pressão de swap na última compilação. Evitar sobrepor builds, inventário integral e reindexação do grafo.
+
 AET-241 · [Buffers Unix](reconstrucao/interfaces_continuo.md#capacidade-unix) em e64487e5. Resolver no Linux o valor das opções e manter no Darwin a capacidade física. Pendência seguinte na fronteira host de sysinfo.
 
 AET-241 · [Core até 299](reconstrucao/core_onda2.md#reconciliação-de-abertura). Retomar na identidade de instalação, posição 300. Subsystems e Shared conferiram 22 leituras numéricas. O relatório de d140a2ce retomou a coleta após estabilização de iovec.

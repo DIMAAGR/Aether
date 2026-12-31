@@ -17,7 +17,7 @@ método com [revisoes.tsv](indices/revisoes.tsv), sem somar revisitas.
 | Caminho | Originais | Mesma posição | Outras revisões registradas | Pareceres da onda | Pareceres fora da onda |
 |---|---:|---:|---:|---:|---:|
 | src/interfaces | 139 | 103 | 26 | 138 | 26 |
-| src/platforms | 722 | 686 | 159 | 535 | 127 |
+| src/platforms | 722 | 686 | 159 | 586 | 129 |
 
 Os 861 originais têm referência histórica. Dos 72 deslocados, 64 têm nome
 único no arquivo. Em `macos/iosurface_hub/mod.rs` os dois conjuntos de
@@ -36,7 +36,7 @@ entradas fora de `src/interfaces`, sob coordenação geral.
 | cli/natural | 22 | 21 |
 | cli/natural/parser | 27 | 27 |
 | cli/profile | 1 | 1 |
-| platforms/macos | 275 | 91 |
+| platforms/macos | 275 | 142 |
 | macos/app_launcher | 1 | 1 |
 | macos/iosurface_hub | 35 | 35 |
 | macos/memory | 73 | 73 |
@@ -65,6 +65,18 @@ do Settings e os pontos de entrada de empacotamento. Nenhum crédito de CLI
 para essas quatro filas.
 
 ## Fronteiras examinadas
+
+### Nome do launcher
+
+Em `macos/app_launcher.rs`, `publish` admite até 255 bytes ASCII em segmentos alfanuméricos ou com sublinhado. `bundle_name` retém até 224 e acrescenta doze caracteres de resumo para o nome do bundle. O limite de 230 do container considera seus próprios sufixos. Core e Subsystems confirmaram a distinção. Shared não oferece validador sintático equivalente e apontou o caminho sem indicação em `installed_icon`.
+
+Em `core/app/activity/binder_domain/direct/presenter/command.rs`, a ausência de `visual/container/location.rs::launcher_name` usa o pacote de `AdmittedApp`. O índice privado escolhe em `subsystems/android/admission/mod.rs:166` uma linha de registro ou a sessão vinculada. `registry.rs:36` exige `package_name` ao ler tanto a fixture assinada como a linha de terceiro. `bind_session` aplica a mesma verificação em `mod.rs:82`, inclusive no caminho de `visual/external.rs:61` e na prova de `binder/domain/mod.rs:325`. `all` e `registered` apenas selecionam índices, e `for_process_digest` reutiliza a identidade existente. Em `admission/digest.rs:54–68`, a inicial permitida é letra ASCII ou sublinhado e os demais bytes são alfanuméricos ASCII ou sublinhado. O corte em 224 respeita fronteiras UTF-8 por essa pré-condição. Conferir novamente se um chamador passar um nome sem admissão.
+
+### Carga do host
+
+Suplemento fora da segunda onda e das revisões anteriores. `platforms/macos/process/mod.rs#677:15#load_average` assume a leitura dos três valores de Darwin antes feita em `subsystems/linux/runtime/mod.rs:37`. O GitNexus mostrou `syscall` chamando `sysinfo`, com cinco impactos a montante. O Context Mode encontrou uma única chamada a `libc::getloadavg` em `src` antes da extração. A interface de relógio vizinha continua intacta. A leitura só fornece a amostra se os três campos foram escritos. Linux conserva diagnóstico, unidade fixa e estrutura de memória do convidado. Shared sugeriu controles de retorno parcial e Subsystems e Core aprovaram a separação. Para reverter, restaurar a leitura no mesmo ponto de `sysinfo` antes de retirar a função.
+
+`R241-HLOAD1`, `tests.reconstrucao.host_load_average.HostLoadAverage.test_complete_sample`, falhou por ausência de `load_average` em `run-20261230-210353.JtGfI2kB` (1) e passou em `run-20261230-210410.xDOP9mWr` (0, um teste). O dublê exerce erro, zero, dois prefixos incompletos e o trio completo, preservando um valor zero legítimo. A prova isolada não mede a carga real do sistema. O grafo anterior à inserção atribuiu o trecho a símbolos vizinhos de teste, o que exige conferir a nova aresta após a atualização.
 
 ### Capacidade Unix
 

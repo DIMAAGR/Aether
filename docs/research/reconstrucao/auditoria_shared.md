@@ -188,6 +188,53 @@ A conferência comparou a declaração no commit citado, o pai do commit, a posi
 
 O recibo nativo de grupo `YB3RtLoS` não substitui os controles focais da tabela. A revisão confirmou a presença das seleções em cases.tsv e a extração das funções pelos pilotos, sem nova execução.
 
+## Sete decisões de visual/external
+
+Em [external.rs](../../../src/core/app/activity/visual/external.rs), GitNexus confirmou os consumidores declarados nos sete registros. A conferência de origem distingue as condições usadas pelo Core.
+
+- `authenticate_with_digest` (10) serve `admitted`. `from_profile` (31) também serve `install_received` e aplica a política de instalação ao relatório. Já `authenticate_opening` (19), usado por `external_app_with_data`, passa pelo perfil de abertura e autentica os splits.
+- `bind_signed` (40) verifica esquema e correspondência com exatamente um signatário antes de `bind` (53). Este reconstrói a identidade e os processos declarados, e também é chamado pelo worker. O ponto de convergência preserva a diferença de responsabilidades.
+- `check_regime` (75) serve `launch_request` e `launch_installed`. A recusa depende simultaneamente de aplicativo externo e regime com SystemServer.
+- `bind_installed_worker` (89), reexportado para `launch` e `run`, exige arquivo regular de um vínculo dentro do limite, relê o APK com versão conferida, confronta o digest e extrai a identidade. O supervisor responde pelos outros APKs.
+
+Concordância com dono Core. O caso comum `R247-SNAP1` em [cases.tsv](../../../tests/reconstrucao/cases.tsv) trata do offset e da versão da leitura no último caminho. O recibo por si só deixa em aberto as verificações de esquema, signatário, splits e regime. Lacuna comunicada ao coordenador.
+
+## Recibos de leitura e de transporte
+
+**Palavras.** No recorte de `R241-LW3` em [linux_words.py](../../../tests/reconstrucao/linux_words.py), a delegação de 19 leituras adicionais compreende 12 campos de 64 e sete de 32 bits sem sinal. Permanecem locais as conversões de sinal, as máscaras e as condições de acesso do chamador. O recibo `50E6VfSG` registra o vermelho e `gp5DUmqV` registra dez testes aprovados incluindo os pilotos dependentes. A comparação de expressões extraídas com inteiros Python exercita desalinhamento e ordem de bytes. O alcance é o das expressões e dos pilotos selecionados.
+
+**Capacidades em e64487e5.** Os usos diretos em [options.rs](../../../src/subsystems/linux/sockets/options.rs#L51) completam a lacuna das chamadas no grafo. Linux lê a ausência como 212.992 e só envia ao host um valor positivo, após limitar, dobrar e aplicar o mínimo de cada sentido. INET reutiliza o padrão e mantém sua própria transformação do valor guardado. [PacketStream](../../../src/platforms/macos/packet_stream.rs#L105) reserva zero para ausência. No envio, a trava protege a operação física e o valor observado é publicado após o sucesso. Na recepção só se guarda a capacidade. O piso físico do quadro é independente da leitura pelo convidado. `NonZeroI32` exclui zero, enquanto os mínimos no único chamador excluem negativos.
+
+- [R241-PKT1](../../../tests/reconstrucao/socket_holds.py) confronta os dois sentidos, o padrão inicial, os limites de i32, zero, 64, 129, 1025 e o teto. Após os vermelhos `tCFvTiZk` e `b4FPgHqM`, os recibos `ZyQST3Ki` e `51LwTwHa` registram oito casos aprovados em cada passagem. A cobertura dos ramos de INET permanece parcial.
+- [R241-PBUF1](../../../tests/reconstrucao/packet_cost.py) separa a configuração do transporte simulado da política Linux. O recibo `vFHlakk9` mostra E0308 e `tg3SNb2o` um caso aprovado. A falha injetada preserva o valor anterior. O recibo nativo `kJhYrJLi` registra 27 aprovados e 1.572 filtrados. Conferência documental sem reexecução.
+
+## Dez criações de Subsystems e uma primitiva de Platforms
+
+Confrontei cada introdução com o histórico da declaração no arquivo atual. A consulta de `page_segments` inclui o parâmetro de vida explícito. Os nove consumidores de `place` e os dois caminhos de `open` aparecem no GitNexus. As referências a `read_source`, `observed` e `on_volume` foram confirmadas também na fonte.
+
+| Introdução | Declaração | Fronteira verificada |
+| --- | --- | --- |
+| 48a2c7d1 | [inspect](../../../src/subsystems/environment/container.rs#L133) | `validate` entrega os mesmos bytes e digest à inspeção. |
+| 48a2c7d1 | [container_package](../../../src/subsystems/environment/manifest.rs#L75) | Orçamento do componente e gramática são combinados em cinco consumidores. |
+| 0ff4ee7a | [page_segments](../../../src/subsystems/execution/elf/mod.rs#L258) | `aligned_copy` e `finalize_compat_4k_protections` percorrem páginas em ordem. O avanço descarta intervalos terminados no limite inferior e exclui inícios no limite superior. |
+| f6258dee | [read_source](../../../src/subsystems/linux/descriptors/io.rs#L127) | `file_syscalls/io.rs` 79 consulta a tabela e recebe a fonte após recusa de O_PATH e classificação de espera. |
+| f6258dee | [place](../../../src/subsystems/linux/descriptors/opening.rs#L154) | A reserva precede a criação do nome pelo número escolhido. As nove rotas inserem conteúdo e flags pelo mesmo mecanismo. |
+| f6258dee | [place_transaction](../../../src/subsystems/linux/descriptors/opening.rs#L467) | `open` 481 e 488, para acesso SELinux e rótulo de criação, usam os mesmos flags e tradução de EMFILE. |
+| f6258dee | [observed](../../../src/subsystems/linux/descriptors/volume/opening.rs#L174) | `volume_watch` 506 obtém metadados após passagem, permissão de leitura e verificações READ e GETATTR. |
+| f6258dee | [on_volume](../../../src/subsystems/linux/descriptors/volume/opening.rs#L443) | `unowned.rs` 239 e `metadata.rs` 190 propagam o erro antes do teste de presença. [descriptor_placement.py](../../../tests/reconstrucao/descriptor_placement.py) distingue ausência, presença e caminho recusado. O recibo `LnefiCDT` contém dois testes aprovados. |
+| f6258dee | [sysinfo](../../../src/subsystems/linux/runtime/mod.rs#L29) | O despacho chama Linux, que mantém os diagnósticos e decide se escreve no destino. |
+| f6258dee | [system_information](../../../src/subsystems/linux/runtime/mod.rs#L52) | A conversão de cargas em ponto fixo e a representação de 112 bytes pertencem ao ABI Linux. |
+
+A nova [load_average](../../../src/platforms/macos/process/mod.rs#L677) recebe uma amostra do host e entrega as três cargas somente com retorno igual a três. [HLOAD1](../../../tests/reconstrucao/host_load_average.py) simula −1, zero e contagens de um a três, com recibos `JtGfI2kB` e `xDOP9mWr`. [SYSINFO1](../../../tests/reconstrucao/linux_sysinfo.py) verifica o destino, os bytes da resposta e a ausência de escrita nas falhas, com recibos `rMxLkoXx` e `HfqukF97`. Cada verde contém um teste. A separação mantém a operação do Darwin em Platforms e as decisões do convidado em Linux.
+
+## Direção das chamadas de PacketStream
+
+O primeiro recorte de `fase_platforms.tsv` confundia alguns métodos chamados com consumidores. Encaminhei a correção ao dono. Em [packet_stream.rs](../../../src/platforms/macos/packet_stream.rs#L127), `send` chama `send_files`, que divide `send_record` com `try_send_record`. A recepção simples chama `receive_record`. As entradas externas abaixo complementam o grafo.
+
+- [LMKD](../../../src/subsystems/android/lmkd/clients.rs#L80) usa `receive` em `command` e `send` em `reply`. [Pacotes Linux](../../../src/subsystems/linux/sockets/packets.rs#L40) usam `send_files`, `receive` e `receive_record` em 40, 70 e 251. A chamada em `sockets/mod.rs` 248 tem receptor Connected.
+- [Vsync](../../../src/subsystems/android/display/vsync/subscriptions.rs#L181) usa `try_send_record` em `serve`. O descarte de BitTubeSender e [endpoints](../../../src/subsystems/linux/sockets/endpoints.rs#L529) usam `shutdown`.
+- [submit_parcel](../../../src/subsystems/linux/binder/submission.rs#L114) e [add](../../../src/subsystems/android/display/window_session/creation.rs#L279) usam `export_channel`. Os controles locais em `packet_stream.rs` 308–329 distinguem exportação de canal e envio de descritores.
+
 ## Continuidade
 
 Em uma leitura de posições locais foram confrontados 468 registros de Subsystems, 164 de Interfaces e 170 de Platforms. Cada posição apontava para o nome indicado no arquivo e coluna registrados. É uma conferência de localização. A revisão semântica desta unidade limita-se às decisões descritas acima. Cada fila evolui separadamente. Conferir a revisão e o recibo incremental antes de resolver os impedimentos ou aceitar novas migrações.

@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**AET-241 · [Host load and Linux layout](../../tasks/241-reconstrucao-core.md).** 677e7656 moved host sampling into Darwin process support. HLOAD1 and SYSINFO1 failed before migration (JtGfI2kB, rMxLkoXx), then passed (xDOP9mWr, HfqukF97). The main native run passed eight tests (MEKb9Edu), with child runs reported separately. Both descriptor placement pilots passed (LnefiCDT). Case inspection passed (YudtyrO1). No benchmark or integrated validation.
+
 **AET-241 · [Unix packet capacity](../research/reconstrucao/interfaces_continuo.md#capacidade-unix).** 27 native socket and packet tests passed (kJhYrJLi). Eight Linux pilots passed (51LwTwHa) and one Darwin capacity pilot passed (tg3SNb2o). Consumer and inspector checks passed (x8MJoTvG, 56g8fpFs). The legacy inventory still differs by the same 16 entries (skV8ySy5).
 
 **AET-241 · [Shared Linux field reads](../../tasks/241-reconstrucao-core.md).** LW3 failed before migration (50E6VfSG). Ten pilots passed (gp5DUmqV) and 15 filtered native tests passed across LW2 and LW3 (1mLkbr9v). The inspector passed (NtcqXoS6). Five supplementary Core tests passed (j9jbjcdW). These checks do not cover every syscall.
