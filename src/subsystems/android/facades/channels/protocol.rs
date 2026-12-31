@@ -25,13 +25,6 @@ pub(super) fn write_marked(writer: &mut Writer, value: Option<&str>) {
     }
 }
 
-fn write_nullable(writer: &mut Writer, value: Option<&str>) {
-    match value {
-        Some(value) => writer.string(value),
-        None => writer.i32(-1),
-    };
-}
-
 fn size(request: &mut Reader<'_>) -> io::Result<usize> {
     usize::try_from(request.i32()?).map_err(|_| invalid())
 }
@@ -154,8 +147,8 @@ impl Channel {
             .i32(self.blockable)
             .i32(self.bubbles)
             .i32(self.original_importance);
-        write_nullable(writer, self.parent.as_deref());
-        write_nullable(writer, self.conversation.as_deref());
+        writer.nullable_string(self.parent.as_deref());
+        writer.nullable_string(self.conversation.as_deref());
         writer
             .i32(self.demoted)
             .i32(self.important_conversation)
@@ -331,7 +324,7 @@ impl Channels {
                 }
             }
             GET_DELEGATE => {
-                write_nullable(reply, None);
+                reply.nullable_string(None);
             }
             CREATE | CREATE_GROUPS => {
                 if request.i32().map_err(malformed)? != 1 {

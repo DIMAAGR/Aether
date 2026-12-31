@@ -211,8 +211,11 @@ tests/reconstrucao/manifest_attributes.py	AET-241	Pares de nome e ID anteriores 
 tests/reconstrucao/graphics_contract.py	AET-241	Seleção do apresentador, ciclo de vida e retenção gráfica com pressão e preferência controladas
 tests/reconstrucao/telemetry_surface.py	AET-241	Superfície de telemetria na compilação comum e nos controles de teste
 tests/reconstrucao/visual_reservation.py	AET-241	Resolução e encaminhamento da abertura com e sem telemetria
+tests/reconstrucao/host_resolver.py	AET-241	Leitura de configuração do resolvedor sem interpretar servidores, ocultar erros ou acessar configurações pessoais
 tests/reconstrucao/binder_export.py	AET-241	Marca, flags, nó, cookie, estabilidade e offsets de referências Binder locais
 tests/reconstrucao/reply_objects.py	AET-241	Resposta Binder sem objetos, combinações de anexos, prioridade e ordem de liberação
 tests/reconstrucao/account_filter.py	AET-241	Contagem e bytes de listas de contas filtradas com duplicatas, UTF16 e prefixo existente
 src/core/foundation/time.rs	AET-241	Conversão verificada de timestamps em milissegundos extraída de QuickCore
 tests/reconstrucao/clock_millis.py	AET-241	Truncamento, domínio e limites de overflow da conversão comum de tempo
+tests/reconstrucao/resolver_projection.py	AET-241	Projeção do resolvedor sem rota, com erro de leitura e lista mista de servidores
+tests/reconstrucao/nullable_text.py	AET-241	Escrita de string UTF16 opcional e consumidores de contas e canais

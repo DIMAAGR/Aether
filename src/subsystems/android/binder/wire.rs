@@ -433,6 +433,13 @@ impl Writer {
             .i32(INTERFACE_HEADER as i32)
             .string(descriptor)
     }
+
+    pub(crate) fn nullable_string(&mut self, value: Option<&str>) -> &mut Self {
+        match value {
+            Some(text) => self.string(text),
+            None => self.i32(-1),
+        }
+    }
 }
 
 #[cfg(test)]

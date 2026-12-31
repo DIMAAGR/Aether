@@ -72,17 +72,6 @@ pub(crate) fn nullable_account(request: &mut Reader<'_>) -> io::Result<Option<(S
     Ok(Some((account_type, name)))
 }
 
-fn write_nullable(reply: &mut Writer, value: Option<&str>) {
-    match value {
-        Some(text) => {
-            reply.string(text);
-        }
-        None => {
-            reply.i32(-1);
-        }
-    }
-}
-
 // `Parcel.writeValue`.
 pub(super) use crate::core::constants::android::parcel::VAL_INTEGER;
 pub(super) use crate::core::constants::android::parcel::VAL_STRING;
@@ -282,7 +271,7 @@ pub(in super::super) fn answer(
             finish(request)?;
             own(&key.0)?;
             let record = accounts.read()?.get(&key);
-            write_nullable(reply, record.and_then(|rec| rec.password.as_deref()));
+            reply.nullable_string(record.and_then(|rec| rec.password.as_deref()));
         }
         SET_PASSWORD | CLEAR_PASSWORD => {
             let key = read_account(request)?;
@@ -317,8 +306,7 @@ pub(in super::super) fn answer(
             finish(request)?;
             own(&key.0)?;
             let record = accounts.read()?.get(&key);
-            write_nullable(
-                reply,
+            reply.nullable_string(
                 record.and_then(|rec| rec.user_data.get(&field).map(String::as_str)),
             );
         }
@@ -341,7 +329,7 @@ pub(in super::super) fn answer(
             let kind = request.string().map_err(malformed)?;
             finish(request)?;
             own(&key.0)?;
-            write_nullable(reply, accounts.token(&key, &kind)?.as_deref());
+            reply.nullable_string(accounts.token(&key, &kind)?.as_deref());
         }
         INVALIDATE_AUTH_TOKEN => {
             // Whoever has a token may say that it does not work any more.
@@ -401,7 +389,7 @@ pub(in super::super) fn answer(
             let record = accounts.read()?.get(&key).filter(|record| {
                 types.managed(&key.0) || is_visible(resolved(Some(record), package))
             });
-            write_nullable(reply, record.and_then(|rec| rec.previous_name.as_deref()));
+            reply.nullable_string(record.and_then(|rec| rec.previous_name.as_deref()));
         }
         GET_PACKAGES_AND_VISIBILITY => {
             let key = read_account(request)?;

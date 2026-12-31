@@ -28,7 +28,7 @@ pub(super) fn host_link() -> Option<Link> {
         return None;
     }
     // macOS keeps the servers of its main service here.
-    let known = std::fs::read_to_string("/etc/resolv.conf").unwrap_or_default();
+    let known = inet::resolver_config().unwrap_or_default();
     let servers = (known.lines())
         .filter_map(|line| line.strip_prefix("nameserver ")?.trim().parse().ok())
         .filter(|server: &IpAddr| !server.is_loopback())

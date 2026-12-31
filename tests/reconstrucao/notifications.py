@@ -5,6 +5,7 @@ from .facade_owners import mounted
 
 from .account_choice import counter
 from .selecao import ROOT, function, pilot
+from .constant_modules import CORE
 from .wire_text import HARNESS
 
 
@@ -30,10 +31,12 @@ def example(module, case):
         if name == module:
             body += case
         body += "\n}\n"
-    pilot(body + "fn main(){" + module + "::run()}\n")
+    pilot(CORE + body + "fn main(){" + module + "::run()}\n")
 
 
 FIXTURE = r"""
+use crate::core::constants::units::KIB;
+fn note(args: std::fmt::Arguments<'_>) { eprintln!("{args}"); }
 use std::io;
 use toast::ToastAction;
 static PLAIN:AtomicUsize=AtomicUsize::new(0);

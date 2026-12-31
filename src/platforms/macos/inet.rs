@@ -483,3 +483,8 @@ impl AsFd for RouteChanges {
         self.0.as_fd()
     }
 }
+
+/// Read the Mac resolver file without selecting servers or hiding I/O errors.
+pub(crate) fn resolver_config() -> io::Result<String> {
+    std::fs::read_to_string("/etc/resolv.conf")
+}

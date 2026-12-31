@@ -6,6 +6,7 @@ from .facade_owners import mounted
 from .account_choice import counter
 from .facades import FIXTURE
 from .selecao import ROOT, function, pilot
+from .constant_modules import CORE
 from .wire_text import HARNESS
 
 
@@ -25,7 +26,8 @@ def example(case, private=""):
     wire = (ANDROID / "binder/wire.rs").read_text()
     facade = (ANDROID / "facades/mod.rs").read_text()
     helpers = "\n".join(function(facade, name) for name in ["finish", "malformed"])
-    pilot(HARNESS.split("const VALUES:")[0] + "\nmod wire{\n" + wire + "\n}" + mock
+    helpers += """\nfn note(args: std::fmt::Arguments<'_>) { eprintln!("{args}"); }\n"""
+    pilot(CORE + HARNESS.split("const VALUES:")[0] + "\nmod wire{\n" + wire + "\n}" + mock
           + helpers + MODEL + "\nmod accounts{\n" + source + HELPERS
           + "\npub fn run(){\n" + case + "\n}}\nfn main(){accounts::run()}")
 
