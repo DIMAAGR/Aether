@@ -678,3 +678,25 @@ A conferência dos pilotos separou o que é extraído dos dublês.
 O controle nativo `rejects_wrong_grant` chama o verificador real.
 `R249-P2` substitui `load_platform_rules`. Esta conferência de vínculos
 não executou novamente os testes históricos.
+
+### Reserva visual e vínculos da CLI
+
+`R241-VRES1/2` em `tests/reconstrucao/visual_reservation.py` passaram
+com e sem telemetria (`YjKnwVgX`, 2/2). O piloto extrai
+`resolve_installed`, `resolve_locked` e `open`. A resolução verifica a
+ordem das seis operações e a interrupção em cada recusa. A abertura
+preserva as tabelas opcionais e encaminha a chamada uma vez, sem prova
+prévia ou solicitação de perfil. O piloto substitui a leitura de arquivo,
+a validação do catálogo e `open_with_preverified`. O controle anterior
+`R248-OPR1` substitui `resolve_installed` e `R248-OPR2` verifica a
+presença de `Entry::resolve` no texto.
+
+No relatório incremental `a7d8ed5e`, os 168 destinos de Interfaces, 896
+de Platforms e 59 de Telemetry coincidiram com os registros. Os três
+métodos novos de Interfaces e os 15 de Platforms têm posição e commit.
+Em `fase_interfaces.tsv`, a conferência dos chamadores e montagens ligou
+14 métodos a controles existentes. A saída de permissões em JSON usa
+`R252-PERM1/2/3`. O piloto de texto substitui esse emissor. O estado dos
+aplicativos usa o teste nativo de JSON, pois `R241-CW1` substitui o
+renderizador. A CLI encaminha a explicação primeiro a `cli::explain`,
+que decide quando recorrer a `natural::explain`.

@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- [AET-241](../research/reconstrucao/core_onda2.md) · 686c4970. GitNexus KpYY3NiZ, 40.757 nós, 110.095 arestas, 2.030 arquivos e 3.835 pares CALLS distintos entre arquivos. W9wNHCd6 com grafo alinhado e 2/39 demonstrados antes das respostas. TIME1 e AP3 EMqLyVgb → gIlPF1xe → 7b8DraPr 2/2. CBASE1 tOsKjkic → pMksMxSV → E44I2vhf 4/4. cargo check --offline --locked --features keystore,telemetry --lib -j 2 ePnhRzYO → FecDob0w com 19 avisos. EXT1–3 uTwqW3e2 3/3, ATT RjT8I2Ux 31/31 e ACNT1 FncRfY2f 1/1. Migração e consumidores tG7sSQZ5, 505haEbi, fbJvZXnu e c32LuFRo com saída zero.
+
 - AET-241 · [segunda onda](../research/reconstrucao/core_onda2.md) até bc78d287. Recibos locais em `~/.local/share/aether-context-tools/logs/run-*.<id>`. ATT1/2 e LA3 GnDRsGx6 → AJQeLkia 3/3. Migração e consumidores vczwYS0T e 6SFPG5pO com saída zero. VRES1/2 YjKnwVgX 2/2. Relatório jqNhfpQi parcial (2/39).
 - 26c1596c · OPTREC1 ImIQplG5 → f69Gtocd (import KIB) → 9purm1ts 3/3 e Khv4Sq9X 68 nativos. CBASE1 YZtCsrsR → IJKsdiGi 4/4. EXP1/2 bmIlBu4S → LoyrFsO7, KE9QwX81 6/7 e END1 duLfpCSt. Controles WYA1o2Lf e OYgE1FJ4.
 - 8942f071 · same_version FhvHr5a1 → vYZDTu0f → 9iGVAvlU 6/6 após restringir a normalização à expressão movida. EUy0WBH4 20 aprovados e um ignorado antes da guarda de direct_roots, xjGJ1Rza → W8xc45Bf 6/6 depois. Telemetry oBOvj7qW → wSJwTJl2 3/3 e SLW8kKhe 18 nativos.

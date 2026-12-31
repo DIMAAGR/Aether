@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[686c4970](../docs/research/reconstrucao/core_onda2.md) · clock_millis em foundation, leitor produtivo de APK restaurado e revisão do grupo Core sem lacunas de mapeamento em W9wNHCd6. Aceite e segunda revisão integral permanecem abertos.
+
 [Checkpoint até bc78d287](../docs/research/reconstrucao/core_onda2.md) · entradas do perfil, processo installd, registros opcionais e respostas Binder. Manter inventários e pareceres independentes. Ainda faltam decisões por origem, conciliação de destinos e provas de aceite.
 
 **30/12 · fb718e96.** [Revisão de sessão e processos](../docs/research/reconstrucao/core_onda2.md) e [inventário](../docs/research/reconstrucao/indices/fase_core.tsv). A coleta 76d5b4c2-r2 é anterior aos últimos acréscimos. Conferir as cinco pendências de consumidores de Binder e confrontar as 429 origens restantes do grupo Core. Preservar as filas e os testes independentes.

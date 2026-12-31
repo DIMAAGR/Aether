@@ -1,5 +1,9 @@
 # Continuidade do Aether · M07 a M16
 
+### AET-241 · grafo e inventário em 686c4970
+
+[Segunda onda](reconstrucao/core_onda2.md) em revisão arquitetural. Relatório local `241-migration.IH2ZUnMu/requirements-686c4970-graph` W9wNHCd6 registra 4.699 decisões originais, 132 criações e 2.231 origens restantes em Subsystems. Houve 2.578 pendências nesse mesmo grupo e 2.254 destinos sem mapa. Corrigida depois do relatório a lista de pares da migração hex_to_32. Respostas por evidência ainda em conciliação. O grafo não registra o callback de leitura do APK. Confirmar também compilações sem cfg(test) ao mover ou retirar callbacks.
+
 ### AET-241 · recibos até bc78d287
 
 Fase arquitetural em curso na [segunda onda](reconstrucao/core_onda2.md). Relatório local `241-migration.IH2ZUnMu/requirements-26c1596c-plus-vres` (jqNhfpQi, a7d8ed5e mais inventários locais) com 4.262 decisões de 6.930 origens, 132 criações à parte, 2.371 pendências entre registros, 2.668 origens descobertas e 2.687 destinos sem mapa. Dois requisitos demonstrados, 37 sem prova e zero violações. Preservar as filas. Reconciliar os 161 visuais e 61 restantes do Core, os 2.446 de Subsystems e as criações antes de recalcular. O relatório antecede ATT e a revisão independente posterior. Índice de texto em bc78d287 com 5.312 fontes, grafo em a8232dc5 precisa atualização.

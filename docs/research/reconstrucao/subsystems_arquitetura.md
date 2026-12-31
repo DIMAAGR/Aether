@@ -683,3 +683,23 @@ O registro com contexto teve impacto crítico de 16 no grafo. No piloto anterior
 ### R241-ATT1 e R241-ATT2
 
 `Parcel::has_reply_objects` responde somente pela presença de offsets, arquivo, região ou tubo na resposta. Os caminhos `launch::call` e `HostService::void_status` tinham o mesmo predicado. As duas rotas liberam o buffer antes de recusar anexos. O lançamento ainda retorna bytes e a chamada void ainda distingue status de indisponibilidade, permissão e cauda. Esta regra não autoriza anexos nem decide o transporte de desenho. GitNexus registrou dois chamadores em call e três em void_status e nenhum método equivalente em Parcel. A fonte confirmou ambos e as implementações de direitos. Os pares concordaram com o proprietário local. GnDRsGx6 recusou as duas novas provas com LA3 verde. AJQeLkia passou ATT1, ATT2 e LA3 com 16 combinações, status negativos, cauda, ordem da liberação e falha ao liberar.
+
+A mudança ATT foi publicada em bc78d287. RjT8I2Ux passou 31 testes de host_service e parcel em Cargo offline com keystore e telemetry, sem ignorados. As recusas observadas correspondem aos casos negativos de perfil e reentrada.
+
+## Contas e visibilidade
+
+Em `facades/accounts`, a autoridade de atividade pede a descoberta quando necessária, olha o tipo registrado, solicita o consentimento e consome as mudanças. A fachada aplica a visibilidade por conta, verifica o pacote e condiciona concessões à existência do registro. O cofre entrega notícias sem credenciais e mantém separados os acessos ao índice público e aos dados protegidos. A fonte confirmou as ligações de `accounts_command`, `declared_authenticators`, `uninstall` e as chamadas de sessão que o grafo a8232dc5 não enumerou. Nenhuma escolha administrativa nova foi introduzida.
+
+Em f6258dee as três emissões de `protocol.rs` deixaram de usar `write_filtered` e passaram a `Writer::counted`. Ambas as versões gravam a posição antes de escrever os itens, avaliam cada item uma vez e atualizam o prefixo após possíveis realocações. O destino conta em i32 e a origem convertia usize para i32 ao final. O contrato é o de contagem representável em uma palavra assinada. O limite de 64 se aplica às alterações do cofre e ao carregamento de registros protegidos. Não há prova desse mesmo limite sobre todo índice importado ou sobre o catálogo de autenticadores. O parecer de Shared ressalvou esse alcance. Interfaces, Platforms e Core concordaram com a reutilização em Binder.
+
+R241-ACNT1 passou em FncRfY2f com o Writer e `write_accounts` reais, prefixo não vazio, contagem zero, filtro parcial, duplicata, par substituto e ordem das visitas. R249-FACCT4 contém as demais projeções, incluindo autenticadores e mapa de visibilidade. Não foi reexecutado neste recorte.
+
+A leitura de palavra em `vault/codec.rs::decode_u32` recusa truncamento antes de avançar a referência da fatia e consome os quatro bytes separados. Shared não expõe o mesmo contrato de cursor. A conversão em si usa o método da biblioteca padrão. Com Platforms, a comparação de `vault/directory.rs::write_private` com `private_files::publish` mostrou diferenças de diretório preso, nome temporário, verificação de inode, sincronização e limpeza. Mantida a operação local sem atribuir ao arquivo de contas as garantias do outro caminho.
+
+## Fachadas de ausência, alarmes, AppOps e áudio
+
+A seleção do descritor por nó em `absent` precede a interpretação de códigos coincidentes. A captura R249-FAC9 percorre 18 ofertas e combina permissões de WiFi e rollback. O catálogo de AppOps lê a tabela r1 uma vez por LazyLock e associa a decisão ao switch efetivo. Isso difere da identificação de um serviço ausente pelo par de nó e código.
+
+Em `alarm`, o relógio civil e o tempo desde a inicialização coexistem. O prazo mais cedo usa tempo decorrido mesmo para disparos de calendário. A fonte confirma consumidores em jobs e reprodução além de `state::next_alarm` e `due_alarms`. O identificador de PendingIntent aparece também em duas expectativas independentes. As provas AAM3 e AAM4 tratam substituição e retirada de alarmes.
+
+Em `audio`, a observação do callback e do dispatcher é compartilhada quando coincidem. A perda de foco mantém separados o motivo e a obrigação de notificar, incluindo falha durante a segunda aquisição. O identificador numérico de stream também pode ser alias de volume, com conversão de faixa antes da escrita. AAM1 e AAM2 são as referências focais para ganho e referências. Os nomes dos métodos de teste foram confrontados com a montagem, sem contar nova execução.

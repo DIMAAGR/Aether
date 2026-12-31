@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241 · [686c4970](../docs/research/reconstrucao/core_onda2.md) com 985 origens classificadas no grupo Core. A fase continua em Subsystems e na comprovação dos requisitos.
+
 AET-241 em andamento · [Core e Binder até bc78d287](../docs/research/reconstrucao/core_onda2.md). O relatório parcial jqNhfpQi mantém 37 requisitos sem demonstração.
 
 [AET-241](241-reconstrucao-core.md) · 30/12. [Sessão e processos](../docs/research/reconstrucao/core_onda2.md) com 556/985 decisões originais do grupo Core. Restam 429 fora da fila histórica. A revisão arquitetural segue aberta.

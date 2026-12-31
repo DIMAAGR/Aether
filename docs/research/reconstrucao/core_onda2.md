@@ -1,5 +1,15 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+### Conversão de tempo e leitor do APK · 686c4970
+
+- Métodos. O grupo Core do verificador inclui os 14 pontos de entrada na raiz de src. As 985 origens têm decisão (955 manter, 19 mover, 2 fundir, uma reescrever e 8 remover), além de 78 criações. As 161 decisões visuais passaram por revisão cruzada. Não se infere aceite integral ou cobertura de todos os requisitos a partir da contagem.
+- Custo. Cada clock_millis válido verifica dois campos, multiplica segundos e soma a fração truncada com aritmética verificada. Não há leitura de relógio, alocação ou espera nessa conversão. Uma chamada por timestamp, inclusive uma por pacote admitido em visit_reviewed_packages. Sem benchmark ou ganho atribuído.
+- Arquitetura e consumidores. O corpo único de quickcore/settings.rs passou a foundation/time.rs em 686c4970. Removidos os reexports de quickcore e regime. A escolha de Monotonic continua em uptime_millis. start_millis, stage_update, stage_application, visit_reviewed_packages e with_product convertem os respectivos campos no mesmo ponto. Também migraram os testes de perfil, regime e app_worker. Reverter exige recolocar o corpo e os dois reexports, restaurar os caminhos e o dublê AP3. Não há nova opção de CLI ou Settings.
+- Duplicação e QGK. A conversão já tinha um corpo. Não contabilizar a retirada de dois reexports como fusão de algoritmos. Não se alteraram serviços, políticas ou autorização. Não se introduziu executor. A leitura antecipada dos defaults conserva join no escopo e precedência do erro do manifesto. A coleta de reuse permanece local à thread.
+- Instrumentação. Observer::timed atende ao contrato Sink. O caminho de settled não prova o uso desse método. Não há evidência nova de instrumentação integral.
+- Validação. TIME1 falhou com arquivo ausente (EMqLyVgb). Após a transferência, o dublê AP3 sombreou constantes do harness (gIlPF1xe). O import direto e a função local corrigiram a colisão. 7b8DraPr passou nos dois casos. TIME1 cobre truncamento, máximo exato, segundos negativos, nanos fora do intervalo e overflow na multiplicação e na soma, todos os inválidos com InvalidData. Erros de consulta do host permanecem nos chamadores.
+- Correção de parecer. A remoção produtiva de base em 26c1596c estava errada. GitNexus indicava zero chamadores mas inventory::admitted_bytes passa a função como valor para read_admitted. O cargo check ePnhRzYO falhou com E0425. Em 3052d116 restauramos a definição e importação em produção. CBASE1 agora compila os três corpos com recibo controlado e verifica recusa antes da leitura além do digest inválido. tOsKjkic vermelho, pMksMxSV falha na extração da visibilidade, E44I2vhf quatro aprovados e FecDob0w biblioteca compilada. Não reintroduzir a guarda sem migrar o callback.
+
 ### Segunda onda · de 3d5e9085 a bc78d287
 
 - Métodos. A contagem em jqNhfpQi é de decisões (4.262/6.930). Não comprova segunda revisão individual concluída. O parecer de Shared e a fonte corrigiram os vínculos de check_current pela closure de verify_pending_app e de InstalledCode em commit, prepare, installed_state e VisualRequest.
