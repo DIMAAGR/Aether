@@ -1,7 +1,8 @@
 """AET-249. Meter the real Binder text codec with independent UTF-16 fixtures."""
 import unittest
 
-from .selecao import ROOT, pilot
+from .constant_modules import pilot
+from .selecao import ROOT
 
 
 HARNESS = r"""
@@ -83,6 +84,11 @@ def codec(main):
 
 
 class WireText(unittest.TestCase):
+    def test_shared_interface_header(self):
+        source = (ROOT / "src/subsystems/android/binder/wire.rs").read_text()
+        self.assertEqual(source.count("self.interface_header()?"), 2)
+        self.assertEqual(source.count("self.i32()? as u32 == INTERFACE_HEADER"), 1)
+
     def test_writer(self):
         codec(r"""
 fn main() {
@@ -154,6 +160,9 @@ fn main() {
         let mut r = Reader::new(&bytes[..n]);
         assert_eq!(r.interface("A").unwrap_err().kind(),InvalidData);
         assert_eq!(r.position(),if n<8 {0} else {8});
+        let mut observed = Reader::new(&bytes[..n]);
+        assert_eq!(observed.descriptor().unwrap_err().kind(), InvalidData);
+        assert_eq!(observed.position(), r.position());
     }
     let mut wrong = header();
     wrong[8] ^= 1;
@@ -161,7 +170,9 @@ fn main() {
     let mut r = Reader::new(&wrong);
     assert_eq!(r.interface("A").unwrap_err().kind(),PermissionDenied);
     assert_eq!(r.position(),12);
-    assert_eq!(Reader::new(&wrong).descriptor().unwrap_err().kind(),InvalidData);
+    let mut observed = Reader::new(&wrong);
+    assert_eq!(observed.descriptor().unwrap_err().kind(), InvalidData);
+    assert_eq!(observed.position(), 12);
     let mut malformed = bad();
     let mut rejected = (0,0);
     malformed.push(((-1i32).to_le_bytes().to_vec(),4));

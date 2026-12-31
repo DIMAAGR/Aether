@@ -264,20 +264,17 @@ impl<'a> Reader<'a> {
         self.bytes.len()
     }
 
-    /// The strict mode policy and work source belong to the caller's runtime.
     /// The interface token without checking it: strict mode, work source,
     /// header and descriptor. For observation only, never for authorization.
     pub(crate) fn descriptor(&mut self) -> io::Result<String> {
-        self.take(8)?;
-        if self.i32()? as u32 != INTERFACE_HEADER {
+        if !self.interface_header()? {
             return Err(invalid());
         }
         self.string()
     }
 
     pub(crate) fn interface(&mut self, descriptor: &str) -> io::Result<()> {
-        self.take(8)?;
-        if self.i32()? as u32 != INTERFACE_HEADER {
+        if !self.interface_header()? {
             return Err(ErrorKind::PermissionDenied.into());
         }
         let text = self.nullable_utf16()?.ok_or_else(invalid)?;
@@ -300,6 +297,13 @@ impl<'a> Reader<'a> {
             1 => Ok(true),
             _ => Err(invalid()),
         }
+    }
+
+    /// Skip the caller's strict mode and work source. A complete but different
+    /// header has distinct meanings for observation and authorization.
+    fn interface_header(&mut self) -> io::Result<bool> {
+        self.take(8)?;
+        Ok(self.i32()? as u32 == INTERFACE_HEADER)
     }
 }
 
