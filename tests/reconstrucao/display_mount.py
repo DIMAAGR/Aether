@@ -9,6 +9,7 @@ import tempfile
 
 from .selecao import ROOT
 from .constant_modules import CORE
+from .binder_export import local_binder
 
 ANDROID = ROOT / "src/subsystems/android"
 DISPLAY = ANDROID / "display"
@@ -455,6 +456,7 @@ def turn(body, edit=lambda path, text: text):
         contract = (ANDROID / "binder/host_service/contract.rs").read_text()
         put(android + "binder/mod.rs", BINDER + block(contract, "pub(crate) fn push_binder(")
             + block(contract, "pub(crate) fn push_stable_binder(")
+            + local_binder(contract)
             + "\n" + block(contract, "pub(crate) struct Call<'a>") + "\n}\n")
         copy(ANDROID / "binder/wire.rs", android + "binder/wire.rs")
         copy(ANDROID / "visual_fixture.rs", android + "visual_fixture.rs")

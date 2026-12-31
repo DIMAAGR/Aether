@@ -23,7 +23,21 @@ def exercise(case):
     parcel = source("parcel/mod")
     for name, text in parts.items():
         parcel = parcel.replace(f"\nmod {name};\n", "\n", 1) + f"\nmod {name} {{\n{text}\n}}\n"
-    pilot(r"""
+    constants = ROOT / "src/core/constants"
+    pilot(f"""
+mod core {{pub mod constants {{
+    #[path="{constants}/environment/mod.rs"] pub mod environment;
+    #[path="{constants}/units/bytes.rs"] pub mod units;
+    pub mod android {{
+        #[path="{constants}/android/binder.rs"] pub mod binder;
+        #[path="{constants}/android/interfaces.rs"] pub mod interfaces;
+        #[path="{constants}/android/memory.rs"] pub mod memory;
+    }}
+}}}}
+mod shared {{pub mod codecs {{pub mod binary {{
+    #[path="{ROOT}/src/shared/codecs/binary/little_endian.rs"] pub mod little_endian;
+}}}}}}
+""" + r"""
 use std::{io,fs::{self,File},sync::{Arc,Weak,Mutex}};
 mod platforms {
     pub mod unix_rights {

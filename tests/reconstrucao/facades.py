@@ -2,6 +2,7 @@
 import unittest
 
 from .account_choice import counter, part
+from .binder_export import local_binder
 from .selecao import ROOT, function
 from .constant_modules import pilot
 from .wire_text import HARNESS
@@ -30,6 +31,7 @@ def example(module, case, dispatch=False):
     if module == "discovery":
         host = (android / "binder/host_service/contract.rs").read_text()
         body += DISCOVERY + function(host, "push_binder") + "\n" + function(host, "push_stable_binder") + "\n"
+        body += local_binder(host)
     if dispatch:
         facade = (android / "facades/dispatch.rs").read_text()
         prefix = part(facade, "        let mut request = Reader::with_objects(call.parcel, call.objects);\n        let mut reply",

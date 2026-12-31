@@ -246,6 +246,14 @@ fn counter_request(app: AdmittedApp, hold: Window<'_>, full_logs: bool, requeste
     full_logs && app == VisualFixture::Counter.app() && hold == Window::Interactive(25) && requested
 }
 
+/// Only a missing record is optional. Its owner interprets empty or malformed bytes.
+fn read_optional_record(dir: &File, name: &[u8], limit: usize) -> io::Result<Option<Vec<u8>>> {
+    match private_files::read_object(dir, name, limit) {
+        Ok((bytes, _)) => Ok(Some(bytes)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
 
 #[cfg(test)]
 mod tests {

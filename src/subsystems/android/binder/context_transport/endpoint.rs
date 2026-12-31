@@ -1,5 +1,6 @@
 //! A participant can lose its connection before or after the broker commits a call.
 use super::*;
+use crate::core::constants::android::binder::FLAT_BINDER_FLAG_TXN_SECURITY_CTX;
 use crate::shared::codecs::binary::little_endian::{u32_at, u64_at};
 
 pub(super) fn serve(
@@ -533,7 +534,7 @@ fn run_endpoint(
                                 uid: call.reply.endpoint.principal.uid(),
                                 reply: false,
                                 parcel: call.parcel,
-                                security_context: if node.flags & 0x1000 == 0 {
+                                security_context: if node.flags & FLAT_BINDER_FLAG_TXN_SECURITY_CTX == 0 {
                                     Vec::new()
                                 } else {
                                     let mut sid =

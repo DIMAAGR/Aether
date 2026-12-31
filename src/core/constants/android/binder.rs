@@ -6,6 +6,8 @@ pub(crate) const TYPE_HANDLE: u32 = 0x7368_2a85;
 pub(crate) const TYPE_BINDER: u32 = 0x7362_2a85;
 pub(crate) const TYPE_FD: u32 = 0x6664_2a85;
 pub(crate) const OBJECT_SIZE: usize = 24;
+pub(crate) const FLAT_BINDER_FLAG_ACCEPTS_FDS: u32 = 0x100;
+pub(crate) const FLAT_BINDER_FLAG_TXN_SECURITY_CTX: u32 = 0x1000;
 
 /// Transações reservadas pelo AIDL estável.
 pub(crate) const INTERFACE_VERSION: u32 = 0x00ff_ffff;

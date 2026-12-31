@@ -118,10 +118,8 @@ pub fn list_pending_apps() -> io::Result<Vec<PendingApp>> {
             Ok(r) => r,
         };
         let pinned = &reservation.0;
-        let receipt = match private_files::read_object(pinned, RECEIPT, RECEIPT_LIMIT) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e),
-            Ok((receipt, _)) => receipt,
+        let Some(receipt) = read_optional_record(pinned, RECEIPT, RECEIPT_LIMIT)? else {
+            continue;
         };
         let lease = volume::Lease::acquire(pinned, false)?;
         lease.binding.checked(&path.join("volume"))?;

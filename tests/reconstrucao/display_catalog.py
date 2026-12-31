@@ -250,7 +250,8 @@ class DisplayCatalog(unittest.TestCase):
         method = source[start:source.index("    pub(in crate::core::app::activity) fn check_volume", start)]
         method = method.replace("record.rsplitn(", "PREFIXES.fetch_add(1,Relaxed);record.rsplitn(")
         method = method.replace("pub(super) ", "").replace("<[u8]>::to_vec", "copy_prefix")
-        pilot(REBIND.replace("BODY", method))
+        helper = function((APP / "activity/mod.rs").read_text(), "read_optional_record")
+        pilot(REBIND.replace("BODY", method) + "\n" + helper)
 
     def test_screen_arithmetic(self):
         source = (APP / "display.rs").read_text()

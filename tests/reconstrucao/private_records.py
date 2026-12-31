@@ -15,6 +15,38 @@ def product(path):
 
 
 class PrivateRecords(unittest.TestCase):
+    def test_optional_record(self):
+        helper = function((ACTIVITY / "mod.rs").read_text(), "read_optional_record")
+        for name in ("app_components", "app_documents", "app_languages",
+                     "visual/window_size", "visual/installation_identity", "visual/pending"):
+            self.assertIn("read_optional_record(", product(ACTIVITY / f"{name}.rs"), name)
+        pilot(r"""
+use std::io;
+type File = u8;
+mod private_files {
+    use super::*;
+    pub fn read_object(dir:&File, name:&[u8], limit:usize)->io::Result<(Vec<u8>,u64)> {
+        assert_eq!((name,limit),(&b"fixture"[..],3));
+        match *dir {
+            0 => Err(io::ErrorKind::NotFound.into()),
+            1 => Ok((vec![],1)),
+            2 => Ok((vec![0,255,1],2)),
+            3 => Err(io::ErrorKind::PermissionDenied.into()),
+            _ => Err(io::ErrorKind::InvalidData.into()),
+        }
+    }
+}
+""" + helper + r"""
+fn main() {
+    let read = |n| read_optional_record(&n,b"fixture",3);
+    assert_eq!(read(0).unwrap(),None);
+    assert_eq!(read(1).unwrap(),Some(vec![]));
+    assert_eq!(read(2).unwrap(),Some(vec![0,255,1]));
+    assert_eq!(read(3).unwrap_err().kind(),io::ErrorKind::PermissionDenied);
+    assert_eq!(read(4).unwrap_err().kind(),io::ErrorKind::InvalidData);
+}
+""")
+
     def test_late_writes(self):
         """Every late record finds the volume by name and checks its owner."""
         users = {name: product(ACTIVITY / f"{name}.rs") for name in
@@ -31,7 +63,8 @@ class PrivateRecords(unittest.TestCase):
         documents = users["app_documents"].replace(re.search(r"^use super::.*$", users["app_documents"], re.M).group(), "")
         components, documents = (re.sub(r"^use (crate|std).*\n|^//!.*\n", "", t, flags=re.M)
                                  for t in (components, documents))
-        pilot(r"""
+        profile_pilot(r"""
+use crate::core::constants::units::KIB;
 use std::{cell::Cell,fs::File,io,path::{Path,PathBuf},sync::{Arc,Mutex}};
 #[derive(Clone,Default)] struct World(Arc<Mutex<(Vec<String>,u8,Option<Vec<u8>>)>>);
 static WORLD:std::sync::LazyLock<World> =std::sync::LazyLock::new(Default::default);
@@ -60,6 +93,7 @@ mod private_files {use super::*;
         WORLD.0.lock().unwrap().2=Some(bytes.to_vec());Ok(0)
     }
 }
+""" + function((ACTIVITY / "mod.rs").read_text(), "read_optional_record") + r"""
 type SaveComponents=Box<dyn Fn(&str)->io::Result<()>+Send>;
 struct Documents{kept:Vec<u8>,save:Box<dyn Fn(&[u8])->io::Result<()>+Send>}
 impl Documents{fn new(kept:&[u8],save:Box<dyn Fn(&[u8])->io::Result<()>+Send>)->Self{Self{kept:kept.into(),save}}}

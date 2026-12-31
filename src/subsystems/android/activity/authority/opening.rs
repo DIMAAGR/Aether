@@ -1,4 +1,5 @@
 use super::*;
+use crate::core::constants::android::binder::FLAT_BINDER_FLAG_TXN_SECURITY_CTX;
 
 impl VisualHost {
     pub(crate) fn prepare(
@@ -266,19 +267,19 @@ impl Start {
         owner.publish_window(compositor_timeout)?;
         owner.offer_display()?;
         host.service
-            .add_service("package", PACKAGE_NODE, Stability::System, 0x1000)?;
+            .add_service("package", PACKAGE_NODE, Stability::System, FLAT_BINDER_FLAG_TXN_SECURITY_CTX as i32)?;
         owner
             .start
             .bind
             .services
             .push(("package".into(), Binder::Local(PACKAGE_NODE)));
         host.service
-            .add_service("display", DISPLAY_NODE, Stability::System, 0x1000)?;
+            .add_service("display", DISPLAY_NODE, Stability::System, FLAT_BINDER_FLAG_TXN_SECURITY_CTX as i32)?;
         // The CE grant is already held for this app. Offer the local node
         // in the ordinary service cache without starting a user controller.
         for (name, node) in [("user", USER_NODE)].into_iter().chain(profile.offers()) {
             host.service
-                .add_service(name, node, Stability::System, 0x1000)?;
+                .add_service(name, node, Stability::System, FLAT_BINDER_FLAG_TXN_SECURITY_CTX as i32)?;
             owner
                 .start
                 .bind
@@ -290,7 +291,7 @@ impl Start {
                 "storagestats",
                 STORAGE_STATS_NODE,
                 Stability::System,
-                0x1000,
+                FLAT_BINDER_FLAG_TXN_SECURITY_CTX as i32,
             )?;
         }
         // StorageManager uses the bound process cache. The private node
@@ -321,12 +322,12 @@ impl Start {
         }
         host.check()?;
         host.service
-            .add_service("activity", ACTIVITY_MANAGER_NODE, Stability::System, 0x1000)?;
+            .add_service("activity", ACTIVITY_MANAGER_NODE, Stability::System, FLAT_BINDER_FLAG_TXN_SECURITY_CTX as i32)?;
         host.service.add_service(
             "activity_task",
             ACTIVITY_TASK_MANAGER_NODE,
             Stability::System,
-            0x1000,
+            FLAT_BINDER_FLAG_TXN_SECURITY_CTX as i32,
         )?;
         Ok(host)
     }

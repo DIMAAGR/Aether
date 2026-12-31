@@ -3,7 +3,7 @@ from hashlib import sha256
 import unittest
 
 from .container_source import BASE, FACADE
-from .selecao import pilot
+from .selecao import function, pilot
 from .update_identity import decision
 
 class ContainerOwners(unittest.TestCase):
@@ -57,6 +57,34 @@ fn main(){
         self.owns("inventory", "list_containers installed_now container_states verify_admitted read_admitted")
         self.owns("location", "root locate share hold_current remember from_path install_source launcher_name")
         self.owns("removal", "remove uninstall storage_of forget_storage")
+
+    def test_base_fixture(self):
+        location = (BASE / "location.rs").read_text()
+        facade = FACADE.read_text()
+        self.assertIn("#[cfg(test)]\npub(super) fn base(", location)
+        self.assertIn("#[cfg(test)]\nuse location::base;", facade)
+        self.assertEqual(location.count("fn base("), 1)
+        production, fixtures = facade.split("#[cfg(test)]\nmod tests {", 1)
+        self.assertNotIn("base(", production)
+        self.assertEqual(fixtures.count("base(&"), 3)
+        pilot(r'''
+mod location {
+    use std::{fs::File, io};
+    pub(super) struct Manifest(pub bool);
+    fn base_with_digest(_: &File, manifest: &Manifest) -> io::Result<(Vec<u8>, String)> {
+        if !manifest.0 { return Err(io::ErrorKind::InvalidData.into()); }
+        Ok((b"apk".to_vec(), "digest".into()))
+    }
+''' + function(location, "base") + r'''
+}
+fn main() -> std::io::Result<()> {
+    let dir = std::fs::File::open(".")?;
+    assert_eq!(location::base(&dir, &location::Manifest(true))?, b"apk");
+    assert_eq!(location::base(&dir, &location::Manifest(false)).unwrap_err().kind(),
+               std::io::ErrorKind::InvalidData);
+    Ok(())
+}
+''')
 
     def owns(self, module, names):
         path = BASE / (module + ".rs")

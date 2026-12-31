@@ -210,3 +210,4 @@ tests/reconstrucao/core_units.py	AET-241	Unidades de armazenamento, limite infer
 tests/reconstrucao/manifest_attributes.py	AET-241	Pares de nome e ID anteriores à migração dos atributos de aplicativo e autenticador
 tests/reconstrucao/graphics_contract.py	AET-241	Seleção do apresentador, ciclo de vida e retenção gráfica com pressão e preferência controladas
 tests/reconstrucao/telemetry_surface.py	AET-241	Superfície de telemetria na compilação comum e nos controles de teste
+tests/reconstrucao/binder_export.py	AET-241	Marca, flags, nó, cookie, estabilidade e offsets de referências Binder locais

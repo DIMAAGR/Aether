@@ -4,7 +4,7 @@
 
 use crate::core::constants::units::KIB;
 
-use super::{AdmittedApp, private_files, volume};
+use super::{AdmittedApp, private_files, read_optional_record, volume};
 use crate::android::package::authority::SaveComponents;
 use std::{io, path::Path};
 
@@ -20,11 +20,7 @@ pub(super) fn prepare(
     app: AdmittedApp,
 ) -> io::Result<(String, SaveComponents)> {
     let header = format!("{}\n", app.package());
-    let bytes = match private_files::read_object(&lease.root, RECORD, MAX_RECORD) {
-        Ok((bytes, _)) => bytes,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
-        Err(error) => return Err(error),
-    };
+    let bytes = read_optional_record(&lease.root, RECORD, MAX_RECORD)?.unwrap_or_default();
     // Validate the whole record even on a package mismatch. Restore can
     // consume the matching record's buffer without copying it to a new one.
     let mut kept = String::from_utf8(bytes).map_err(|_| io::ErrorKind::InvalidData)?;

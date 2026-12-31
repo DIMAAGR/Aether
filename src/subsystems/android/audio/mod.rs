@@ -190,7 +190,7 @@ fn serve_policy(
             parameters::NAME,
             parameters::NODE,
             Stability::System,
-            0x1000,
+        crate::core::constants::android::binder::FLAT_BINDER_FLAG_TXN_SECURITY_CTX as i32,
         )?;
     }
     let mut policy = Policy {

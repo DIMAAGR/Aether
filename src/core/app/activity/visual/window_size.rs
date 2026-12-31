@@ -23,13 +23,12 @@ fn encode([width, height]: [u32; 2]) -> String {
 }
 
 pub(super) fn load(container: &File) -> io::Result<Option<[u32; 2]>> {
-    match private_files::read_object(container, RECORD, 16) {
-        Ok((bytes, _)) => parse(&bytes).map(Some).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidData, "tamanho de janela ilegível")
-        }),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e),
-    }
+    let Some(bytes) = super::read_optional_record(container, RECORD, 16)? else {
+        return Ok(None);
+    };
+    parse(&bytes)
+        .map(Some)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "tamanho de janela ilegível"))
 }
 
 /// What an opening starts from. A damaged record only costs the size.

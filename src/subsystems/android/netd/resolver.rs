@@ -23,7 +23,8 @@ pub(super) struct Resolver {
 
 impl Resolver {
     pub(super) fn publish(service: &HostService) -> io::Result<Self> {
-        service.add_service(NAME, NODE, Stability::System, 0x1000)?;
+        use crate::core::constants::android::binder::FLAT_BINDER_FLAG_TXN_SECURITY_CTX;
+        service.add_service(NAME, NODE, Stability::System, FLAT_BINDER_FLAG_TXN_SECURITY_CTX as i32)?;
         Ok(Self { node: NODE })
     }
 

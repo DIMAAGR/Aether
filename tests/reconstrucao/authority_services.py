@@ -2,6 +2,7 @@
 import unittest
 
 from .account_choice import part
+from .binder_export import local_binder
 from .selecao import ROOT, function
 from .constant_modules import pilot
 from .wire_text import HARNESS
@@ -37,6 +38,7 @@ def exercise(main):
           + "struct ActivityResult {who:Option<String>,request:i32,code:i32,data:Option<Box<intent::Intent>>}\n"
           + "mod services {use super::*;\n"
           + function(host, "push_binder") + "\n" + function(host, "push_stable_binder") + "\n"
+          + local_binder(host)
           + part(host, "pub(crate) enum Stability", "/// What a service does")
           + part(source, "use std::{", "impl<A: App> ActivityAuthority") + FIXTURE
           + part(source, "    /// `ActiveServices.retrieveServiceLocked`", "    /// `setServiceForegroundInnerLocked`")

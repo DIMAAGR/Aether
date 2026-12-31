@@ -2,6 +2,7 @@
 import unittest
 
 from .allocations import FRESH_COUNTER
+from .binder_export import local_binder
 from .selecao import ROOT, function
 from .constant_modules import pilot
 
@@ -178,6 +179,7 @@ mod sf{pub mod presentation{
  }
 ''' + section(wire,"#[derive(Default)]\npub(crate) struct Writer","\n#[cfg(test)]") +
         function(host,"push_binder") + function(host,"push_stable_binder") +
+        local_binder(host) +
         function(leaf("metrics"),"stats") + r'''
 fn expected(ids:&[(i64,i32)],commit:bool,release:bool,previous:Option<(u64,i64)>)->Option<Parcel>{
  let ids=ids.iter().filter(|x|x.1==i32::from(commit)).collect::<Vec<_>>();

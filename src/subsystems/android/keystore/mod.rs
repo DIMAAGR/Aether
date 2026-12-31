@@ -190,7 +190,7 @@ pub fn serve(
         "android.security.maintenance",
         MAINTENANCE,
         Stability::System,
-        0x1000,
+        crate::core::constants::android::binder::FLAT_BINDER_FLAG_TXN_SECURITY_CTX as i32,
     )?;
     println!("keystore: registered");
     service.run(&mut store)

@@ -1,6 +1,6 @@
 //! One application and user per leased volume. The private preference
 //! lives outside Android's data tree, with no path supplied by the app.
-use super::{AdmittedApp, private_files, visual_request, volume};
+use super::{AdmittedApp, private_files, read_optional_record, visual_request, volume};
 use crate::android::{
     activity::{authority::AppLanguages, configuration::Configuration},
     package::locale_config,
@@ -54,10 +54,8 @@ fn supported(tag: &str) -> bool {
 fn read(root: &File, app: AdmittedApp) -> io::Result<Option<String>> {
     // SHA-256 hex followed by a canonical language[-region], or just
     // the digest for an explicit reset to the inherited configuration.
-    let record = match private_files::read_object(root, PREFERENCE, app.digest().len() + 5) {
-        Ok((bytes, _)) => bytes,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e),
+    let Some(record) = read_optional_record(root, PREFERENCE, app.digest().len() + 5)? else {
+        return Ok(None);
     };
     let tag = record
         .strip_prefix(app.digest().as_bytes())

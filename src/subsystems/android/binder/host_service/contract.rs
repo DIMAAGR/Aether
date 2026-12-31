@@ -46,9 +46,18 @@ pub(crate) fn push_stable_binder(
     stability: Stability,
 ) {
     offsets.push(reply.bytes.len() as u64);
+    write_local_binder(
+        reply,
+        node,
+        stability,
+        crate::core::constants::android::binder::FLAT_BINDER_FLAG_TXN_SECURITY_CTX as i32,
+    );
+}
+
+pub(super) fn write_local_binder(reply: &mut Writer, node: u64, stability: Stability, flags: i32) {
     reply
         .i32(TYPE_BINDER as i32)
-        .i32(0x1000)
+        .i32(flags)
         .i64(node as i64)
         .i64(node as i64)
         .i32(stability as i32);

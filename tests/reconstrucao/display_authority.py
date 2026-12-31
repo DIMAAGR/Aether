@@ -2,7 +2,9 @@
 import unittest
 
 from .allocations import FRESH_COUNTER
-from .selecao import ROOT, function, pilot
+from .selecao import ROOT, function
+from .constant_modules import pilot
+from .binder_export import local_binder
 from .switch_cost import method
 
 
@@ -16,6 +18,7 @@ SERVICE = (ANDROID / "binder/host_service/contract.rs").read_text()
 def exercise(case):
     wire = (ANDROID / "binder/wire.rs").read_text().split("#[cfg(test)]")[0]
     push = function(SERVICE, "push_binder") + function(SERVICE, "push_stable_binder")
+    push += local_binder(SERVICE)
     push = push.replace("    offsets.push(", "    PUSHES.fetch_add(1,Relaxed);\n    offsets.push(")
     methods = [method(MANAGER, name) for name in ("died", "forget_last", "sized")]
     methods += [method(IDS, name) for name in ("sweep_window_ids", "release_window_id",

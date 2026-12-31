@@ -1274,6 +1274,7 @@ R251-DOF5	python	tests.reconstrucao.descriptor_owners.DescriptorOwners.test_cove
 R247-CO1	python	tests.reconstrucao.container_owners.ContainerOwners.test_owners	-
 R247-CO2	python	tests.reconstrucao.container_owners.ContainerOwners.test_admission	-
 R247-CO3	python	tests.reconstrucao.container_owners.ContainerOwners.test_readers	-
+R241-CBASE1	python	tests.reconstrucao.container_owners.ContainerOwners.test_base_fixture	-
 R245-SO1	python	tests.reconstrucao.settings_output.SettingsOutput.test_unknown	-
 R245-SO2	python	tests.reconstrucao.settings_output.SettingsOutput.test_write	-
 R245-SO3	python	tests.reconstrucao.settings_output.SettingsOutput.test_generation	-
@@ -1516,6 +1517,7 @@ R248-OPR3	python	tests.reconstrucao.opening_reuse.OpeningReuse.test_lease	-
 R247-OPR4	python	tests.reconstrucao.opening_reuse.OpeningReuse.test_base_file	-
 R248-OPR5	python	tests.reconstrucao.opening_reuse.OpeningReuse.test_subject	-
 R247-PRV1	python	tests.reconstrucao.private_records.PrivateRecords.test_late_writes	-
+R241-OPTREC1	python	tests.reconstrucao.private_records.PrivateRecords.test_optional_record	-
 R247-PRV2	python	tests.reconstrucao.private_records.PrivateRecords.test_preferences	-
 R247-PRV3	python	tests.reconstrucao.private_records.PrivateRecords.test_image	-
 R247-PRV4	python	tests.reconstrucao.private_records.PrivateRecords.test_zoom_levels	-
@@ -1825,3 +1827,5 @@ R241-GFX2	python	tests.reconstrucao.graphics_contract.GraphicsContract.test_rust
 R241-BND1	python	tests.reconstrucao.wire_objects.WireObjects.test_frame	-
 R241-BND2	python	tests.reconstrucao.wire_objects.WireObjects.test_frame_owner	-
 R241-TEL1	python	tests.reconstrucao.telemetry_surface.TelemetrySurface.test_modes	-
+R241-EXP1	python	tests.reconstrucao.binder_export.BinderExport.test_encoding	-
+R241-EXP2	python	tests.reconstrucao.binder_export.BinderExport.test_routes	-

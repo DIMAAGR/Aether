@@ -158,11 +158,7 @@ impl NativeFreshSettingsProof {
     }
 
     fn read_origin(dir: &File) -> io::Result<Option<Vec<u8>>> {
-        match private_files::read_object(dir, Self::ORIGIN, 160) {
-            Ok((record, _)) => Ok(Some(record)),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e),
-        }
+        read_optional_record(dir, Self::ORIGIN, 160)
     }
 
     pub(super) fn reopen(

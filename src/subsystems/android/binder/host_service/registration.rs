@@ -24,7 +24,8 @@ impl HostService {
         name: &str,
         stability: Stability,
     ) -> io::Result<Self> {
-        Self::register_with_flags(domain, name, stability, 0x1000)
+        use crate::core::constants::android::binder::FLAT_BINDER_FLAG_TXN_SECURITY_CTX;
+        Self::register_with_flags(domain, name, stability, FLAT_BINDER_FLAG_TXN_SECURITY_CTX as i32)
     }
 
     fn register_with_flags(
@@ -107,12 +108,7 @@ impl HostService {
         let mut request = Writer::default();
         request.interface(SERVICE_MANAGER_DESCRIPTOR).string(name);
         let offset = request.bytes.len() as u64;
-        request
-            .i32(TYPE_BINDER as i32)
-            .i32(flags)
-            .i64(node as i64)
-            .i64(node as i64)
-            .i32(stability as i32);
+        contract::write_local_binder(&mut request, node, stability, flags);
         self.register_object(request, vec![offset])
     }
 

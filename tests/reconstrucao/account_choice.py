@@ -2,6 +2,7 @@
 import unittest
 
 from .bundle import bundle_source
+from .binder_export import local_binder
 from .selecao import ROOT, function
 from .constant_modules import pilot
 from .wire_text import HARNESS
@@ -75,6 +76,7 @@ def compose(android,binder,accounts,parent,host,bundle,adding,ask,methods,limit,
             + function(parent,"searches") + "\n"
             + "const TYPE_BINDER:u32=0x7362_2a85;\n"
             + function(host,"push_binder") + "\n" + function(host,"push_stable_binder") + "\n"
+            + local_binder(host)
             + part(host,"pub(crate) enum Stability", "/// What a service does")
             + f'#[path="{accounts}/choice.rs"] mod choice;\n'
             + f'#[path="{accounts}/consent.rs"] mod consent;\n'

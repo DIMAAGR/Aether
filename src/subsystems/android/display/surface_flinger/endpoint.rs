@@ -9,7 +9,13 @@ pub(crate) fn serve(
 ) -> io::Result<()> {
     let domain = Domain::remote(channel, FixturePrincipal::SurfaceFlinger)?;
     let binder = HostService::register_with_security_context(domain, NAME, Stability::System)?;
-    binder.add_service("SurfaceFlinger", LEGACY_ROOT, Stability::System, 0x1100)?;
+    use crate::core::constants::android::binder::{FLAT_BINDER_FLAG_ACCEPTS_FDS, FLAT_BINDER_FLAG_TXN_SECURITY_CTX};
+    binder.add_service(
+        "SurfaceFlinger",
+        LEGACY_ROOT,
+        Stability::System,
+        (FLAT_BINDER_FLAG_TXN_SECURITY_CTX | FLAT_BINDER_FLAG_ACCEPTS_FDS) as i32,
+    )?;
     let next_connection = DISPLAY_TOKEN + 1;
     let managed = if let Some(publication) = hosted {
         if display.configuration().is_none() {
