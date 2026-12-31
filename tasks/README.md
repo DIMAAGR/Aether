@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241 · [Identidade até 318](../docs/research/reconstrucao/core_onda2.md#identidade-de-instalação). Três provas focais aprovadas. Reconciliar destinos e manter as pendências dos consumidores.
+
 AET-241 · [Amostra de carga do host](../docs/research/reconstrucao/interfaces_continuo.md). Coleta em Platforms e layout em Linux. TDD focal concluído, validação integrada pendente.
 
 AET-241 · [Capacidade de sockets](../docs/research/reconstrucao/interfaces_continuo.md#capacidade-unix). Semântica Unix transferida ao Linux com nove pilotos e 27 testes nativos aprovados.

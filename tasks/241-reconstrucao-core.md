@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Identidade 300–318](../docs/research/reconstrucao/core_onda2.md#identidade-de-instalação). Conferidos consumidores de check_signature e check_installed. O alias de hex remonta a f4b92f86. Três casos de identidade passaram no binário de MEKb9Edu, recibo llMMuqNw.
+
 **Carga média e descritores.** 677e7656 transfere getloadavg a Platforms. Linux mantém o layout de 112 bytes e Pending sem escrita parcial. HLOAD1 e SYSINFO1 exercitam amostras completas e incompletas com dublês. DPL1/2 verificam posição de descritores e volumes. Oito testes na execução nativa principal. Em external.rs, o piloto SNAP1 se aplica somente à leitura no worker. As outras seis decisões ainda aguardam prova direta.
 
 [Buffers de pacotes Unix](../docs/research/reconstrucao/interfaces_continuo.md#capacidade-unix) · e64487e5. Linux define o padrão, a duplicação e os mínimos de envio e recepção. Platforms preserva a configuração do transporte físico sob trava e só publica a capacidade após sucesso. INET compartilha o padrão mantendo seu cálculo. R241-PKT1 e PBUF1 aprovados.

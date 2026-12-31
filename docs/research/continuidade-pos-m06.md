@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241 · [Identidade 300–318](reconstrucao/core_onda2.md#identidade-de-instalação). Retomar na posição 319. A reconciliação histórica não substitui validação direta. Reindexação de LW2 e LW3 pendente para conferir chamadas a Shared.
+
 AET-241 · [Amostra de carga](reconstrucao/interfaces_continuo.md). Publicado 677e7656. Conferir a identidade de instalação a partir de 300. Pressão de swap na última compilação. Evitar sobrepor builds, inventário integral e reindexação do grafo.
 
 AET-241 · [Buffers Unix](reconstrucao/interfaces_continuo.md#capacidade-unix) em e64487e5. Resolver no Linux o valor das opções e manter no Darwin a capacidade física. Pendência seguinte na fronteira host de sysinfo.

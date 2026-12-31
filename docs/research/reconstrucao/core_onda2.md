@@ -1,5 +1,9 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Identidade de instalação
+
+Na reconciliação 300–318, a posição 306 corresponde à migração histórica f4b92f86 para foundation/identity.rs. O método de comparação da assinatura é utilizado por new, verify_pending_app e install. verify_receipt chama check_installed. A leitura privada de origem que rebind e reopen compartilham ainda requer registro suplementar. Os três casos llMMuqNw discriminam origem, geração, proprietário, metadados de assinatura e compatibilidade de recibos legados. Não exercitam individualmente os 19 métodos.
+
 ## Reconciliação de abertura
 
 Posições 293–299. O grafo confirmou os sete conjuntos de chamadores da revisão anterior. Os contratos de abertura, instalação e vínculo no worker têm evidências de entrada distintas. R247-SNAP1 cobre a leitura estável usada pelo worker. A prova da política completa e dos demais caminhos de admissão segue pendente. Sem alteração funcional nesse conjunto.

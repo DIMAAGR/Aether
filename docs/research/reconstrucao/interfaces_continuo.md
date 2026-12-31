@@ -17,7 +17,7 @@ método com [revisoes.tsv](indices/revisoes.tsv), sem somar revisitas.
 | Caminho | Originais | Mesma posição | Outras revisões registradas | Pareceres da onda | Pareceres fora da onda |
 |---|---:|---:|---:|---:|---:|
 | src/interfaces | 139 | 103 | 26 | 138 | 26 |
-| src/platforms | 722 | 686 | 159 | 586 | 129 |
+| src/platforms | 722 | 686 | 159 | 718 | 158 |
 
 Os 861 originais têm referência histórica. Dos 72 deslocados, 64 têm nome
 único no arquivo. Em `macos/iosurface_hub/mod.rs` os dois conjuntos de
@@ -36,7 +36,7 @@ entradas fora de `src/interfaces`, sob coordenação geral.
 | cli/natural | 22 | 21 |
 | cli/natural/parser | 27 | 27 |
 | cli/profile | 1 | 1 |
-| platforms/macos | 275 | 142 |
+| platforms/macos | 275 | 274 |
 | macos/app_launcher | 1 | 1 |
 | macos/iosurface_hub | 35 | 35 |
 | macos/memory | 73 | 73 |
@@ -66,6 +66,12 @@ para essas quatro filas.
 
 ## Fronteiras examinadas
 
+**Reconciliação das filas de origem.** O cruzamento com `revisoes.tsv` e a segunda onda descompactada com verificação de SHA resultou em 164 registros de Interfaces e 877 de Platforms. Cada destino foi conferido pelo nome e pela posição na fonte. Em Platforms, 873 decisões mantêm o método, três alteram a interface de capacidade Unix e uma criação de leitura da carga fica fora da tabela de origem. Faltam a regra de origem de pacote na CLI, os três leitores do catálogo de ART e as duas posições de FIONREAD. Esta contagem não inclui toda a fila de métodos suplementares nem os projetos de interface externos.
+
+**Retorno do serviço de propriedades.** `macos/unix_stream.rs:237` acumula até quatro bytes e usa prazo absoluto de dois segundos para aguardar o descritor em caso de WouldBlock. Fechamento retorna a quantidade parcial. A interpretação do código e a recusa de resposta incompleta ficam em `subsystems/linux/sockets/mod.rs:366` e os controles de referência em `subsystems/android/properties/service.rs:619,662`. Subsystems e Shared concordaram em preservar a operação de transporte. Shared propôs parametrizar largura e prazo se estes passarem a expressar política do protocolo convidado. Não se infere aceitação do resultado pelo mero preenchimento do buffer.
+
+**Raiz do runtime.** O grafo anterior resolveu as duas declarações de `macos/runtime.rs::root` na primeira posição. A fonte separa explicitamente os dois casos por `bundled-runtime`. A posição 6:8 usa o manifesto da compilação de desenvolvimento. A posição 11:8 resolve o executável, segue a posição canônica do bundle e retém `Resources/Runtime` em OnceLock. A busca qualificada identificou 29 pares distintos de arquivo abreviado e método consumidor para `runtime::root`. Eles selecionam a implementação pela compilação.
+
 ### Nome do launcher
 
 Em `macos/app_launcher.rs`, `publish` admite até 255 bytes ASCII em segmentos alfanuméricos ou com sublinhado. `bundle_name` retém até 224 e acrescenta doze caracteres de resumo para o nome do bundle. O limite de 230 do container considera seus próprios sufixos. Core e Subsystems confirmaram a distinção. Shared não oferece validador sintático equivalente e apontou o caminho sem indicação em `installed_icon`.
@@ -79,6 +85,8 @@ Suplemento fora da segunda onda e das revisões anteriores. `platforms/macos/pro
 `R241-HLOAD1`, `tests.reconstrucao.host_load_average.HostLoadAverage.test_complete_sample`, falhou por ausência de `load_average` em `run-20261230-210353.JtGfI2kB` (1) e passou em `run-20261230-210410.xDOP9mWr` (0, um teste). O dublê exerce erro, zero, dois prefixos incompletos e o trio completo, preservando um valor zero legítimo. A prova isolada não mede a carga real do sistema. O grafo anterior à inserção atribuiu o trecho a símbolos vizinhos de teste, o que exige conferir a nova aresta após a atualização.
 
 ### Capacidade Unix
+
+A revisão independente de Shared corrigiu a direção dos consumidores em oito entradas. Em particular, a emissão vem de `lmkd/clients.rs:153`, `sockets/packets.rs:40` e `display/vsync/subscriptions.rs:181`. A recepção parte de `lmkd/clients.rs:80` e `sockets/packets.rs:70,251`. A exportação do canal ocorre em `binder/submission.rs:114` e `display/window_session/creation.rs:279`. O fechamento vem de `sockets/endpoints.rs:529` e `display/vsync/subscriptions.rs:13`. A emissão em `sockets/mod.rs:248` usa Connected.
 
 Em `src/platforms/macos/packet_stream.rs`, os registros anteriores de `new` (53:19) estão em `tdd_host_primitives.md`, os de `buffer` (99:19) e `set_buffer` (103:19) em `tdd_packet_cost.md`. O GitNexus em 649fecb6 apontou doze impactos para o construtor e nenhum para os acessores. A fonte confirmou o único leitor e o único configurador em `subsystems/linux/sockets/options.rs`, `get_option` e `set_option`. As chamadas a `new` em Linux (`endpoints.rs:429`, `binder/mod.rs:528,567`), Android (`lmkd/clients.rs:48`, `display/vsync/subscriptions.rs:31`) e as de `pair` (`endpoints.rs:43`, `window_session/creation.rs:277`) conservam a assinatura e a criação física da conexão.
 

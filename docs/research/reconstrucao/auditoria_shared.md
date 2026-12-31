@@ -235,6 +235,20 @@ O primeiro recorte de `fase_platforms.tsv` confundia alguns métodos chamados co
 - [Vsync](../../../src/subsystems/android/display/vsync/subscriptions.rs#L181) usa `try_send_record` em `serve`. O descarte de BitTubeSender e [endpoints](../../../src/subsystems/linux/sockets/endpoints.rs#L529) usam `shutdown`.
 - [submit_parcel](../../../src/subsystems/linux/binder/submission.rs#L114) e [add](../../../src/subsystems/android/display/window_session/creation.rs#L279) usam `export_channel`. Os controles locais em `packet_stream.rs` 308–329 distinguem exportação de canal e envio de descritores.
 
+## Delta de consumidores de Shared
+
+GitNexus em 649fecb6 registra 522 relações CALLS com alvo em Shared. Frente às 521 de a3ed6689, a única relação adicional é `linux/procfs.rs::gzip_stored` para `crc32`. O alias `read_u64` em `linux/sockets/mod.rs` continua sendo uma importação com chamadas verificadas na fonte.
+
+Os deltas d140a2ce e ffc19410 acrescentaram 22 expressões em dez métodos. Contando cada par de chamador e leitor uma vez, há 12 relações a confirmar na reindexação do grafo.
+
+| Leitor | LW2 em d140a2ce | LW3 em ffc19410 | Relações pendentes |
+| --- | --- | --- | --- |
+| `u16_at` | poll × 1 | — | 1 |
+| `u32_at` | — | drawing, get, control, bind_uevent e message_of × 1 cada, ioctl × 2 | 6 |
+| `u64_at` | entries × 2 | ioctl e sigaltstack × 2 cada, control e sigaction × 4 cada | 5 |
+
+Os dois métodos que acessam larguras diferentes são `linux/binder/ioctl.rs::ioctl` e `linux/network_config.rs::control`. A conferência na fonte permanece válida para os arquivos observados. O campo `pending_consumers` reserva as relações até confrontá-las com o grafo atualizado.
+
 ## Continuidade
 
 Em uma leitura de posições locais foram confrontados 468 registros de Subsystems, 164 de Interfaces e 170 de Platforms. Cada posição apontava para o nome indicado no arquivo e coluna registrados. É uma conferência de localização. A revisão semântica desta unidade limita-se às decisões descritas acima. Cada fila evolui separadamente. Conferir a revisão e o recibo incremental antes de resolver os impedimentos ou aceitar novas migrações.
