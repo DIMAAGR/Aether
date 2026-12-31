@@ -3,9 +3,10 @@ import textwrap
 import unittest
 
 from .allocations import FRESH_COUNTER
+from .shared_hex import hex_module
 from .selecao import ROOT, function, pilot
 
-IDENTITY = f'''mod core {{ pub mod foundation {{
+IDENTITY = hex_module() + f'''mod core {{ pub mod foundation {{
     #[path="{ROOT / 'src/core/foundation/identity.rs'}"] pub mod identity;
 }} }}
 '''

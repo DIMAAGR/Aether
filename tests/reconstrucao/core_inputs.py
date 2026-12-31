@@ -3,11 +3,12 @@ import os
 import unittest
 
 from .allocations import FRESH_COUNTER
+from .shared_hex import hex_module
 from .selecao import ROOT, function
 from .constant_modules import pilot
 
 ACTIVITY = ROOT / "src/core/app/activity"
-IDENTITY = f'#[path="{ROOT}/src/core/foundation/identity.rs"] mod identity;\n'
+IDENTITY = hex_module() + f'#[path="{ROOT}/src/core/foundation/identity.rs"] mod identity;\n'
 
 
 def memory():

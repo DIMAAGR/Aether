@@ -3,6 +3,7 @@ import json
 import unittest
 
 from .selecao import ROOT, pilot
+from .shared_hex import hex_functions
 
 
 def check(body):
@@ -23,11 +24,10 @@ def check(body):
     owners = f"""
 mod core {{
     pub mod constants {{ pub mod android {{
+        #[path="{core}/constants/android/identity.rs"] pub mod identity;
         #[path="{core}/constants/android/probe.rs"] pub mod probe;
+        #[path="{core}/constants/android/selinux.rs"] pub mod selinux;
     }} }}
-    pub mod foundation {{
-        #[path="{core}/foundation/identity.rs"] pub mod identity;
-    }}
 }}
 """
     pilot(owners + "#[path=" + json.dumps(str(android / "visual_fixture.rs")) + "] mod visual_fixture;\n" + r"""
@@ -36,6 +36,7 @@ static PREFIXES:AtomicUsize=AtomicUsize::new(0);
 static VISITS:AtomicUsize=AtomicUsize::new(0);
 // No APK-set hashing is part of catalog lookup.
 mod shared {pub mod algorithms {pub mod digest {
+""" + hex_functions() + r"""
     pub fn sha256_hex(_:&[u8])->String {unreachable!()}
 }}}
 macro_rules! format {

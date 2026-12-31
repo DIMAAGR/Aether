@@ -10,18 +10,7 @@ pub(crate) fn matches_decimal(field: &str, expected: i64) -> bool {
     !field.starts_with('+') && !digits.starts_with('0') && field.parse() == Ok(expected)
 }
 
-/// Lowercase digits only, so that equal bytes always have equal text.
-pub(crate) fn hex_text(value: &str, length: usize) -> bool {
-    value.len() == length
-        && value
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
-/// The text of a SHA-256: an APK, a certificate or a set of APKs.
-pub(crate) fn hex(value: &str) -> bool {
-    hex_text(value, 64)
-}
+pub(crate) use crate::shared::algorithms::digest::{hex, hex_text};
 
 /// Canonical lowercase UUID text. Version and variant depend on the issuer.
 pub(crate) fn uuid_text(value: &[u8]) -> bool {

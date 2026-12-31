@@ -4,6 +4,7 @@ import unittest
 
 from .allocations import FRESH_COUNTER, LIVE_COUNTER
 from .selecao import ROOT, function, pilot
+from .shared_hex import hex_functions
 
 
 def receipt(minor, **extra):
@@ -27,7 +28,7 @@ def manifest_support():
     codec = codec.replace('#[cfg(any(test, feature = "keystore"))]', "")
     codec = codec.replace('#[cfg(feature = "keystore")]', "")
     admission = (src / "subsystems/android/admission/digest.rs").read_text()
-    admission += "\n" + (src / "core/foundation/identity.rs").read_text()
+    admission += "\n" + hex_functions()
     names = "\n".join(function(admission, n) for n in (
         "java_name", "package_name", "split_name", "split_file", "hex_text", "hex"))
     container = (env / "container.rs").read_text()

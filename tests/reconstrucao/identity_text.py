@@ -3,6 +3,7 @@ import re
 import unittest
 
 from .manifest_cost import receipt
+from .shared_hex import hex_functions
 from .selecao import PACKAGE, ROOT, function, pilot
 
 SRC = ROOT / "src"
@@ -21,7 +22,7 @@ def reader(body):
     env = CONTAINER.parent
     codec = (SRC / "shared/codecs/json.rs").read_text().split("#[cfg(test)]")[0]
     codec = codec.replace('#[cfg(any(test, feature = "keystore"))]', "")
-    admission = production(ADMISSION) + "\n" + production(IDENTITY)
+    admission = production(ADMISSION) + "\n" + hex_functions()
     names = [n for n in ("java_name", "package_name", "split_name", "split_file", "hex_text", "hex")
              if f"fn {n}(" in admission]
     container = (env / "container.rs").read_text()
@@ -66,11 +67,11 @@ fn main(){
 
     def test_one_digest_rule(self):
         units = {path: len(NIBBLE.findall(production(path))) for path in (
-            ADMISSION, CONTAINER, PACKAGE / "signature/verifier.rs",
+            ADMISSION, IDENTITY, CONTAINER, PACKAGE / "signature/verifier.rs",
             SRC / "core/services/configuration.rs",
             SRC / "core/app/activity/visual/installation_identity.rs")}
         self.assertEqual(sum(units.values()), 0, units)
-        self.assertEqual(len(NIBBLE.findall(production(IDENTITY))), 1)
+        self.assertEqual(len(NIBBLE.findall(hex_functions())), 1)
         reader(r"""
 fn main(){
     let good="0123456789abcdef".repeat(4);

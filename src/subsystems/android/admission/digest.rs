@@ -46,7 +46,7 @@ pub fn short_component(package: &str, class: &str) -> String {
     }
 }
 
-pub(crate) use crate::core::foundation::identity::{hex, hex_text};
+pub(crate) use crate::shared::algorithms::digest::{hex, hex_text};
 
 /// Used for launch identities and once per stored permission. Reject long
 /// input before splitting and check segments without collecting them. Both

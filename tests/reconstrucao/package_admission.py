@@ -338,9 +338,9 @@ class PackageAdmission(unittest.TestCase):
         return content
 
     def test_catalog(self):
-        identity = ROOT / "src/core/foundation/identity.rs"
+        identity = ROOT / "src/shared/algorithms/digest.rs"
         digest = self.owner(ANDROID / "admission/digest.rs")
-        self.assertIn("pub(crate) use crate::core::foundation::identity::{hex, hex_text};", digest)
+        self.assertIn("pub(crate) use crate::shared::algorithms::digest::{hex, hex_text};", digest)
         front = self.split(ANDROID / "admission", {
             "digest": ("file", "split_file", "set_digest", "split_name", "short_component", "java_name"),
             "registry": ("registry", "decimal", "row", "parse"),

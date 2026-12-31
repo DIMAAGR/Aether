@@ -97,6 +97,19 @@ fn bounded_digest(
     }
 }
 
+/// Check the exact byte length and lowercase hexadecimal spelling.
+pub(crate) fn hex_text(value: &str, length: usize) -> bool {
+    value.len() == length
+        && value
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Check the canonical text representation of a SHA-256 digest.
+pub(crate) fn hex(value: &str) -> bool {
+    hex_text(value, 64)
+}
+
 #[cfg(all(test, feature = "keystore"))]
 mod tests {
     use super::*;

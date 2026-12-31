@@ -3,6 +3,7 @@ import re
 import unittest
 
 from .constant_modules import UNIT_CONTRACT
+from .shared_hex import hex_functions
 from .selecao import ROOT, pilot
 from .wire_text import HARNESS
 
@@ -33,7 +34,11 @@ static VISITS: AtomicUsize = AtomicUsize::new(0);
 static COUNT: AtomicUsize = AtomicUsize::new(0);
 fn tick() { COUNT.fetch_add(1, Relaxed); }
 fn reset() -> usize { COUNT.swap(0, Relaxed) }
-mod shared { pub mod codecs { pub mod json {
+mod shared {
+pub mod algorithms { pub mod digest {
+""" + hex_functions() + """
+}}
+pub mod codecs { pub mod json {
 """ + json + """
 }}}
 mod core {

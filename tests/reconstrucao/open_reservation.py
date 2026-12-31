@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 from .container_source import FACADE
+from .shared_hex import hex_functions
 from .selecao import ROOT
 
 
@@ -245,9 +246,8 @@ class OpenReservation(unittest.TestCase):
         if body == DIRECT:
             body = body.replace("pub mod contracts {", "pub mod contracts {" + module)
             container = FACADE.read_text()
-            identity = (ROOT / "src/core/foundation/identity.rs").read_text()
             random = container[container.index("fn random()"):].split("\n}", 1)[0] + "\n}"
-            hex_fn = identity[identity.index("fn hex_text("):].split("\n}", 1)[0] + "\n}"
+            hex_fn = hex_functions()
             body = (body.replace("/* NONCE */", random).replace("/* HEX */", hex_fn)
                     .replace("/* PROFILE */", str(visual / "profiling.rs")))
         else:

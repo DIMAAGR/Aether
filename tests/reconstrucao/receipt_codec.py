@@ -3,6 +3,7 @@ import unittest
 
 from .allocations import FRESH_COUNTER
 from .selecao import ROOT, pilot
+from .shared_hex import hex_module
 
 
 HARNESS = r'''
@@ -74,4 +75,4 @@ class ReceiptCodec(unittest.TestCase):
         start = source.index("    pub(super) fn record(")
         methods = source[start:source.index("\n}", start)].replace("pub(super) ", "")
         identity = (core / "foundation/identity.rs").read_text()
-        pilot(FRESH_COUNTER + "\nmod identity {\n" + identity + "\n}\n" + HARNESS + methods + CASES)
+        pilot(FRESH_COUNTER + hex_module() + "\nmod identity {\n" + identity + "\n}\n" + HARNESS + methods + CASES)
