@@ -461,6 +461,7 @@ R249-ACC2D	python	tests.reconstrucao.account_choice.AccountChoice.test_snapshot_
 R249-CAP1	python	tests.reconstrucao.binder_capture.BinderCapture.test_budget	-
 R249-CAP2	python	tests.reconstrucao.binder_capture.BinderCapture.test_output	-
 R249-CAP3	python	tests.reconstrucao.binder_capture.BinderCapture.test_filters	-
+R241-OBSL1	python	tests.reconstrucao.binder_capture.BinderCapture.test_observation_labels	-
 R249-ACC6	python	tests.reconstrucao.account_choice.AccountChoice.test_missing_snapshot	-
 R249-AUTH1	python	tests.reconstrucao.account_authority.AccountAuthority.test_response	-
 R249-AUTH2	python	tests.reconstrucao.account_authority.AccountAuthority.test_news	-

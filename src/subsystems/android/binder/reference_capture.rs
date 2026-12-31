@@ -8,7 +8,7 @@
 //! which differ between runs. Only platform descriptors can be selected.
 use crate::core::constants::environment as env_keys;
 use crate::shared::algorithms::digest::digest_hex;
-use super::{FixturePrincipal, wire::Reader};
+use super::{FixturePrincipal, observation::platform_interface, wire::Reader};
 use std::{
     collections::BTreeMap,
     fmt::Write,
@@ -38,13 +38,7 @@ impl ReferenceCapture {
         let mut selected = BTreeMap::new();
         for entry in spec.split(';').filter(|e| !e.is_empty()) {
             let (descriptor, codes) = entry.split_once(':')?;
-            let platform = (descriptor.starts_with("android.")
-                || descriptor.starts_with("com.android."))
-                && descriptor.len() <= 128
-                && descriptor
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'$'));
-            if !platform {
+            if !platform_interface(descriptor) {
                 return None;
             }
             let codes = codes

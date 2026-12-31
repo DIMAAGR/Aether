@@ -9,6 +9,7 @@ pub(crate) mod kept;
 pub(crate) mod host_service;
 mod members;
 mod node_refs;
+mod observation;
 mod offers;
 mod parcel;
 #[cfg(feature = "keystore")]

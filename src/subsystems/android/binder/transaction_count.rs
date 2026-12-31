@@ -8,7 +8,7 @@
 //! descriptor. A Service Manager lookup answered without a binder is counted
 //! as an absent contract. The totals are written when the authority ends,
 //! followed by `binder-count-end`; a log without that line is incomplete.
-use super::{FixturePrincipal, wire::Reader};
+use super::{FixturePrincipal, observation::platform_interface, wire::Reader};
 use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
 use crate::core::constants::environment as env_keys;
 use std::{
@@ -165,15 +165,6 @@ fn shown(name: String, allowed: fn(&str) -> bool) -> String {
     } else {
         "<other>".to_owned()
     }
-}
-
-// Platform AIDL descriptors only; an app's own interfaces stay unnamed.
-fn platform_interface(name: &str) -> bool {
-    (name.starts_with("android.") || name.starts_with("com.android."))
-        && name.len() <= 128
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'$'))
 }
 
 // Service Manager names such as `activity`, `media.audio_policy` or

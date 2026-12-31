@@ -8,7 +8,9 @@ from .constant_modules import CORE
 
 def capture_dependencies():
     digest = (ROOT / "src/shared/algorithms/digest.rs").read_text()
-    return (CORE + "mod shared { pub mod algorithms { pub mod digest {\n"
+    observation = ROOT / "src/subsystems/android/binder/observation.rs"
+    return (CORE + f'#[path="{observation}"] mod observation;\n'
+            + "mod shared { pub mod algorithms { pub mod digest {\n"
             + function(digest, "digest_hex") + "\n" + function(digest, "append_hex")
             + "\n} } }\n")
 
@@ -49,6 +51,32 @@ pub fn run(){
 
 
 class BinderCapture(unittest.TestCase):
+    def test_observation_labels(self):
+        binder = ROOT / "src/subsystems/android/binder"
+        for name in ("transaction_count.rs", "reference_capture.rs"):
+            body = (binder / name).read_text()
+            self.assertIn("observation::platform_interface", body)
+            self.assertNotIn('starts_with("com.android.")', body)
+        path = binder / "observation.rs"
+        pilot(f'#[path="{path}"] mod observation;\n' + r"""
+fn main() {
+    use observation::platform_interface;
+    for prefix in ["android.", "com.android."] {
+        for size in [96, 97, 127, 128, 129] {
+            let name = format!("{prefix}{}", "A".repeat(size - prefix.len()));
+            assert_eq!(platform_interface(&name), size <= 128);
+        }
+        assert!(platform_interface(&format!("{prefix}I_2$Inner")));
+        for bad in ["é", "/", "-", " ", "\n", "\0"] {
+            assert!(!platform_interface(&format!("{prefix}I{bad}")));
+        }
+    }
+    for other in ["", "app.I", "androidx.I", "android", "com.androidx.I"] {
+        assert!(!platform_interface(other));
+    }
+}
+""")
+
     def test_budget(self):
         exercise(r"""
 let cap=ReferenceCapture::parse("android.ITest:2").unwrap();
