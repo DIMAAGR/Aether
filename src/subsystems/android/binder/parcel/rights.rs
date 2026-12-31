@@ -143,6 +143,7 @@ impl Parcel {
     }
 
     pub(crate) fn file_offset(&self) -> io::Result<Option<usize>> {
+        use crate::shared::codecs::binary::little_endian::u32_at;
         let mut file = None;
         let mut end = 0;
         for &offset in &self.offsets {
@@ -157,7 +158,7 @@ impl Parcel {
                 .bytes
                 .get(offset..end)
                 .ok_or(io::ErrorKind::InvalidInput)?;
-            let kind = u32::from_le_bytes(data[..4].try_into().unwrap());
+            let kind = u32_at(data, 0);
             match kind {
                 TYPE_FD if file.is_none() => file = Some(offset),
                 TYPE_BINDER | TYPE_HANDLE => {}
@@ -215,8 +216,9 @@ impl Parcel {
         authorize: &mut impl FnMut(bool) -> io::Result<bool>,
     ) -> io::Result<Option<BufferReference>> {
         use io::ErrorKind;
-        let word = |at| u32::from_le_bytes(data[at..at + 4].try_into().unwrap());
-        let long = |at| u64::from_le_bytes(data[at..at + 8].try_into().unwrap());
+        use crate::shared::codecs::binary::little_endian::{u32_at, u64_at};
+        let word = |at| u32_at(data, at);
+        let long = |at| u64_at(data, at);
         let kind = word(0);
         if kind == TYPE_FD || (kind == TYPE_BINDER && long(8) == 0 && long(16) == 0) {
             return Ok(None);

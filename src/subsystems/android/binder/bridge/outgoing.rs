@@ -8,6 +8,7 @@ impl Bridge {
     /// before waiting for the peer. Sensitive input stays with Parcel::drop
     /// for its mandatory wipe, even if object translation fails midway.
     fn outgoing(&self, mut frame: Frame, parcel: &mut Parcel) -> io::Result<Frame> {
+        use crate::shared::codecs::binary::little_endian::{u32_at, u64_at};
         if parcel.region.is_some()
             || parcel.tube.is_some()
             || parcel.input_channel
@@ -28,9 +29,9 @@ impl Bridge {
         let mut table = self.table();
         for &offset in &frame.offsets {
             let object = object(&mut frame.bytes, offset)?;
-            let kind = u32::from_le_bytes(object[..4].try_into().unwrap());
-            let flags = u32::from_le_bytes(object[4..8].try_into().unwrap());
-            let node = u64::from_le_bytes(object[8..16].try_into().unwrap());
+            let kind = u32_at(object, 0);
+            let flags = u32_at(object, 4);
+            let node = u64_at(object, 8);
             match kind {
                 TYPE_FD => {}
                 TYPE_HANDLE => {
@@ -63,6 +64,7 @@ impl Bridge {
     /// Submit here what the other side wrote. It can only name what this side
     /// sent to it and still holds.
     fn submit(&self, tid: i64, reply: bool, frame: Frame) -> io::Result<()> {
+        use crate::shared::codecs::binary::little_endian::{u32_at, u64_at};
         let Frame {
             target,
             code,
@@ -82,8 +84,8 @@ impl Bridge {
         let mut nodes = Vec::new();
         for &offset in &offsets {
             let object = object(&mut bytes, offset)?;
-            let value = u64::from_le_bytes(object[8..16].try_into().unwrap());
-            match u32::from_le_bytes(object[..4].try_into().unwrap()) {
+            let value = u64_at(object, 8);
+            match u32_at(object, 0) {
                 TYPE_FD if file.is_some() => {}
                 TYPE_HANDLE => {
                     let known = u32::try_from(value).is_ok_and(|h| table.pinned.contains_key(&h));

@@ -4,6 +4,8 @@ import re
 import unittest
 
 from .selecao import ROOT, pilot
+from .constant_modules import pilot as constants_pilot
+from .linux_words import WORDS
 from .unix_retire import host
 
 BINDER = ROOT / "src/subsystems/android/binder"
@@ -88,7 +90,7 @@ class BinderOwners(unittest.TestCase):
 
     def test_principals(self):
         self.unit("policy", "access")
-        pilot(host() + r'''
+        constants_pilot(WORDS + host() + r'''
 mod android {pub mod admission {
     #[derive(Clone,Copy)] pub struct AdmittedApp;
     impl AdmittedApp {pub fn package(self)->&'static str{"test.app"}}

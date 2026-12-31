@@ -469,6 +469,9 @@ R241-WSET1	python	tests.reconstrucao.window_actions.WindowActions.test_productio
 R241-WP1	python	tests.reconstrucao.web_piece.WebPiece.test_wire	-
 R241-FION1	python	tests.reconstrucao.descriptor_available.DescriptorAvailable.test_available	-
 R241-BF1	python	tests.reconstrucao.binder_fields.BinderFields.test_frames	-
+R241-BF2	python	tests.reconstrucao.binder_fields.BinderFields.test_bridge	-
+R241-BF3	python	tests.reconstrucao.binder_fields.BinderFields.test_rights	-
+R241-BF4	python	tests.reconstrucao.binder_fields.BinderFields.test_policy	-
 R241-HEX1	python	tests.reconstrucao.shared_hex.SharedHex.test_representation	-
 R241-HROOT1	python	tests.reconstrucao.host_trust_store.HostTrustStore.test_system_roots_pem	-
 R241-ROOT1	python	tests.reconstrucao.android_roots.AndroidRoots.test_delivery	-

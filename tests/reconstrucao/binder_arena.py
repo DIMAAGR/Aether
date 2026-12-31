@@ -2,6 +2,9 @@
 import unittest
 
 from .allocations import FRESH_COUNTER
+from .constant_modules import pilot as constants_pilot
+from .linux_words import WORDS
+from .unix_retire import host
 from .selecao import ROOT, pilot, function
 
 BINDER = ROOT / "src/subsystems/android/binder"
@@ -65,7 +68,7 @@ fn main() {
 class BinderArena(unittest.TestCase):
     def test_frames(self):
         source = BINDER / "policy/mod.rs"
-        pilot(FRESH_COUNTER + r"""
+        constants_pilot(WORDS + host() + FRESH_COUNTER + r"""
 mod android {pub mod admission {
     #[derive(Clone,Copy)] pub struct AdmittedApp;
     impl AdmittedApp {pub fn package(self)->&'static str{"example.app"}}

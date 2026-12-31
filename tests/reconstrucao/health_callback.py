@@ -2,17 +2,18 @@
 import unittest
 
 from . import health_cost
-from .selecao import ROOT, pilot
+from .constant_modules import pilot
+from .linux_words import WORDS
+from .selecao import ROOT
 
 
 def transfer():
     base = ROOT / "src/subsystems/android/binder/parcel"
-    types = (base / "mod.rs").read_text()
     rights = (base / "rights.rs").read_text()
     # Use real offset validation, transfer and translation. The synthetic
     # endpoint table has a local export and a reference returning to its owner.
     methods = rights[rights.index("    pub(crate) fn file_offset("):]
-    return (types[types.index("const OBJECT_SIZE:"):types.index("pub(super) const FLAT_")]
+    return ("use crate::core::constants::android::binder::{OBJECT_SIZE,TYPE_HANDLE,TYPE_BINDER,TYPE_FD};\n"
             + r"""
 use std::sync::{Arc,Weak};
 const STRONG:u8=1;
@@ -45,7 +46,7 @@ impl Payload {
 
 
 def program(body):
-    pilot(health_cost.instrument(False) + health_cost.HARNESS.split("fn exercise(")[0] + body)
+    pilot(WORDS + health_cost.instrument(False) + health_cost.HARNESS.split("fn exercise(")[0] + body)
 
 
 class HealthCallback(unittest.TestCase):

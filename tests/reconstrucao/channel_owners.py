@@ -4,6 +4,7 @@ import unittest
 
 from .selecao import ROOT, function, pilot
 from .constant_modules import pilot as constants_pilot
+from .linux_words import WORDS
 from .private_directory import creation_helpers
 from .unix_retire import host
 
@@ -157,7 +158,7 @@ fn main(){
     def test_accesses(self):
         source = POLICY.read_text()
         self.assertEqual(source.count("for access in"), 1, "one loop asks for a list of accesses")
-        constants_pilot(host() + r"""
+        constants_pilot(WORDS + host() + r"""
 mod broker { pub mod policy {
 #[derive(Clone,Copy)]
 pub enum FixturePrincipal{SystemServer,HostedActivity(u8),Lmkd,Keystore,Other}

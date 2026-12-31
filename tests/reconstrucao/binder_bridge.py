@@ -2,6 +2,7 @@
 import unittest
 
 from .allocations import FRESH_COUNTER
+from .linux_words import WORDS
 from .selecao import ROOT, function
 from .constant_modules import pilot
 from .unix_retire import host
@@ -29,7 +30,7 @@ def fixture(*, transport=True):
     elif "write_parts(stream" in part:
         codec = (ROOT / "src/subsystems/android/binder/parcel/codec.rs").read_text().replace("pub(in super::super)", "pub(super)")
         part += function(codec, "write_parts").replace("pub(super) ", "")
-    return source, FRESH_COUNTER + part
+    return source, FRESH_COUNTER + WORDS + part
 
 
 def wire(main):

@@ -68,9 +68,10 @@ impl Frame {
     }
 
     pub(super) fn read(mut stream: &UnixStream) -> io::Result<Self> {
+        use crate::shared::codecs::binary::little_endian::u32_at;
         let mut head = [0; HEADER];
         stream.read_exact(&mut head)?;
-        let word = |at: usize| u32::from_le_bytes(head[at..at + 4].try_into().unwrap());
+        let word = |at| u32_at(&head, at);
         let (bytes, offsets) = (word(14) as usize, word(18) as usize);
         if bytes > MAX_PARCEL || offsets > MAX_OFFSETS || head[1] > 1 {
             return Err(ErrorKind::InvalidData.into());

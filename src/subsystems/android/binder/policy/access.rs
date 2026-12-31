@@ -202,15 +202,13 @@ impl Policy {
         &mut self,
         query: &str,
     ) -> std::io::Result<Option<[u32; 6]>> {
+        use crate::shared::codecs::binary::little_endian::u32_at;
         self.exchange(format_args!("{query}"), |channel, code| match code {
             2 => Ok(None),
             3 => {
                 let mut payload = [0; 24];
                 channel.read_exact(&mut payload)?;
-                Ok(Some(std::array::from_fn(|i| {
-                    let start = i * 4;
-                    u32::from_le_bytes(payload[start..start + 4].try_into().expect("vetor SELinux"))
-                })))
+                Ok(Some(std::array::from_fn(|i| u32_at(&payload, i * 4))))
             }
             _ => Err(ErrorKind::InvalidData.into()),
         })
