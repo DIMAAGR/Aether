@@ -1,5 +1,9 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+## Corte 9a784f71
+
+[Segunda onda](../docs/research/reconstrucao/core_onda2.md). Conferidos os destinos de 431–455, corrigida a posição 217 e retomada a reconciliação documental em 2–40. [Dvm9HG2n](../docs/research/continuidade-pos-m06.md) registra 3.521 origens ainda sem decisão. A fase permanece aberta.
+
 ## Formato da área de propriedades
 
 Posição 26. O produtor em boot_files e o leitor em Android precisam concordar sobre o tamanho da área, o espaço inicial do nó e da cópia de recuperação e as duas palavras de identificação. Colocar a representação em Android Properties e manter no Core a projeção dos arquivos e a lista de caminhos. R241-AREA1 deve conferir o cabeçalho literal, tamanho e zeros, preservar limites de alocação e recusa de tamanho incorreto. Manter o SHA de zero_area e os oráculos de leitura independentes. Reverter em conjunto se houver divergência. Não muda um comportamento Android ou configuração de usuário.

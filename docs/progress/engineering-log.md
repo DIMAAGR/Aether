@@ -95,6 +95,17 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-241 · propriedade de formatos e contratos de entrada
+
+[Revisão individual](../research/reconstrucao/core_onda2.md) e [acompanhamento da fase](../research/continuidade-pos-m06.md).
+
+- 9a784f71. FRT5 hquOi3Yi e PuvROmB6 mostraram divergências históricas de importações, expressões e auxiliares de teste. Conferidos 16 corpos desde 67ed4478 e exigidas três expressões atuais e nove imports exatos. SEARCH1 rK6OK7d4 vermelho e ABPCx8FL 2/2 com a faixa do Core. O8bMHKTY 27/27 incluindo identidade de busca. MJNwMOhq e SjxEqq81 passaram.
+- 8858e994. zKEuBzIk expôs ausência de APPLICATION_SUPPORT no modelo de decisão. KCEFamdT 9/9 após ligar a constante de produção e verificar também invalid e random. R247-CO1 e CO3 são evidência estrutural. R247-WIRE1 e pilotos de boot oNkPjWpf 4/4.
+- 9496d373. 3ejs7Nob confirmou a cópia em boot_files. st7u66rI 55/55 incluindo zero_area e o lote completo de installd. wZTkoMSE passou a área e falhou em seis montagens de Properties por imports ausentes. yAFuyTjs 7/7 com os módulos reais. Mantidos controles independentes do cabeçalho, SHA e preenchimento. woKQ4pFE e 3cVzNlm6 passaram.
+- 0171bc1b. y9p031CT detectou dois literais ICD1. 4PRuw9yA 2/2 após consolidar o marcador no produtor e leitor. 1bbKMAFQ e zd9hB17W passaram. eGWvK1wr 23 aprovados e um ignorado em projeção e supervisão.
+- b589056a. 0tsmroNS e FIBq5pYf vermelhos. G95LaC9s detectou escopo incorreto do piloto. qkMc01NE 2/2 após restaurar o módulo. KBfCYRbp 12/12 com locale C privada e decisão de aceitação no Android. xIGYArAx e HfOH7ptd passaram.
+- 4c521b4f e a9da372a. ik1jXOng vermelho, G8nKgXs5 2/2 após retirada exclusiva de verify_for_storage sem consumidor. DEOnwqjR 41/41. OO86DATu detectou a montagem de caminho antiga. eGRlG3Gz 12/12 após correção, mantendo os três consumidores que fornecem digest. OOgqPjCk e w2OUj0wg passaram. S9U3tdWd 20/20 em admissão e containers.
+
 ### AET-241 · transações e propriedades
 
 - fa04705c. [Resultado](../research/reconstrucao/subsystems_arquitetura.md) de JGptjqdu sobre os mesmos filtros de uvn8wZCJ. 666 aprovações, zero falhas e seis ignorados. Confirmados o teste das quatro transações e o controle nativo de abertura. wire_class mantém a grafia qualificada da ABI. O nome curto derivado de PACKAGE pertence ao teste. Não houve alteração em capturas, máscaras ou asserções. lUhMGPuq e KeUM1YWW passaram.

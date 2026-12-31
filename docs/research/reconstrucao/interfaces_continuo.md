@@ -209,7 +209,13 @@ Os controles `settings/tests/drive.m`, `studio/tests/drive.swift` e `traces/Test
 
 ## Fronteiras examinadas
 
-**Reconciliação das filas de origem.** A tabela separa a segunda onda de outros registros anteriores de `revisoes.tsv`. Incluindo as criações, o TSV de Interfaces tem 168 decisões e o de Platforms tem 894. Em Platforms são 873 permanências, treze criações, seis reescritas, uma transferência e uma retirada de produção. A única posição sem destino saiu exclusivamente da produção. A CLI registra 165 permanências e três criações. Os projetos de interface externos têm contagem separada.
+**Reconciliação das filas de origem.** A tabela separa a segunda onda de outros registros anteriores de `revisoes.tsv`. Incluindo as criações, o TSV de Interfaces tem 168 decisões e o de Platforms tem 895. Em Platforms são 873 permanências, catorze criações, seis reescritas, uma transferência e uma retirada de produção. A única posição sem destino saiu exclusivamente da produção. A CLI registra 165 permanências e três criações. Os projetos de interface externos têm contagem separada.
+
+### Conversão numérica em locale C
+
+Em `b589056a`, `macos/locale.rs:3` recebeu a operação nativa de `android/properties/service.rs::double`. A função usa uma locale C numérica privada, confere a construção da cadeia terminada por NUL, limpa o erro da thread antes da chamada e o lê antes de liberar a locale. Só retorna valor se a leitura avançou e consumiu toda a entrada sem erro. A escolha de aceitar NaN e recusar infinitos permanece no consumidor Android. O GitNexus confirmou `valid_type` chamado por `set`, `load_persistent` e `boot_value`. Shared e Subsystems concordaram com esse limite e a coordenação aprovou a extração.
+
+O teste nativo `platforms::macos::locale::tests::c_double_requires_full_input_and_preserves_special_values` cobre entrada vazia, espaços, NUL, sufixo, vírgula, notação hexadecimal, subfluxo, transbordo, recuperação após erro, zero negativo, NaN e infinitos. O vermelho `223937.0tsmroNS` apresentou E0432 (101). Em `224021.KBfCYRbp`, passaram os doze selecionados de locale e propriedades (0). O controle de política R241-PDOUBLE1 teve vermelho em `223943.FIBq5pYf` e passou com PSV1 em `224012.qkMc01NE` (dois testes, saída 0).
 
 ### Abertura por caminho
 

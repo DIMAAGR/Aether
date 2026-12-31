@@ -1,5 +1,9 @@
 # Continuidade do Aether · M07 a M16
 
+## AET-241 · 9a784f71
+
+Dvm9HG2n contabilizou 3.409 decisões de 6.930 origens, 67 criações em separado. Restam 678 origens de Core e 2.843 de Subsystems. Das 454 posições de métodos da fila local do Core (linha 1 é cabeçalho), 2–40 e 196–455 reconciliadas inclusive os dois aliases documentados. Continuar por 41–195 e pelos registros fora dessa fila. O relatório ainda enumera 1.991 pendências por registro, quatro entradas com consumidores a conferir, 3.595 posições atuais sem vínculo e 37 requisitos sem prova. As categorias se sobrepõem. As sete ausências de referência de teste do recibo kxBSy1FQ foram tratadas em 8858e994. Conferir novas criações antes de fechar a unidade. Auditoria independente de binder_domain em paralelo. A sincronização e14fcdaa recuperou o índice após bloqueio temporário, com 5.291 fontes elegíveis e zero obsoletas naquela revisão. Refazer grafo após a próxima transferência estrutural.
+
 ## AET-241 · 698ed5b4
 
 [Relatório incremental](reconstrucao/fases.md) PV963eWV. 3.262 decisões em 6.930 origens e 54 criações separadas, 3.668 origens sem decisão. Core 242/985, Interfaces 165/165, Platforms 881/881, Shared 120/120, Subsystems 1.854/4.779. A fila local do Core chega à posição 430, mas a contagem inclui posições históricas e não substitui o denominador da fase. Restam 1.884 registros com pendências detalhadas, quatro entradas com consumidores pendentes e 3.753 posições atuais sem correspondência. Categorias sobrepostas. Sem conflito de identidade ou de dependências registrado. Dois requisitos provados e 37 sem prova. Seguir 431–455, depois reconciliar lacunas originais e criações.

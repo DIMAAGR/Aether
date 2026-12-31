@@ -1,5 +1,13 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Fecho da sequência 431–455 e reconciliação 2–40
+
+Nove origens de container.rs em mod.rs e location.rs, 15 decisões mantidas de admissão e uma remoção. O resultado tipado em Finding substituiu a busca textual em deferred. Confrontadas três criações de diretórios gerenciados, quatro auxiliares de admissão e Finding::new, distinto do construtor de Check. O piloto de diretórios usa APPLICATION_SUPPORT e PLACE de produção e mantém o caminho esperado independente. CO1 verifica localização e unicidade, CO3 os leitores. Essas provas de estrutura não demonstram todos os fluxos de instalação.
+
+Config_path na posição 217 é local a base_without_library_config. Nas posições 2–20, o caminho de projeção percorre componentes de forma distinta da operação Linux de nome único. A conversão de status em código do protocolo continua própria de Binder. wait_success migrou para supervisor em 649a7b6c. 21–40 preservam a concorrência entre monitor do broker e readiness e sua ordem de coleta. A posição 26 mudou de proprietário em 9496d373. Android Properties monta a área vazia com a mesma marca, versão, tamanho e espaço inicial que o leitor valida. O Core continua dono dos caminhos, publicação e manifesto da sessão. registration produz o quadro ICE1 usado em ambos os extremos do contrato de instalação.
+
+Indicadores. 64 origens verificadas em 431–455 e 2–40, mais a reconciliação de 217. Sem medição de ganho computacional. Unificados cabeçalho de propriedade, identificador de protocolo ICD1 e faixa de UIDs. O Core delegou o formato Bionic e manteve a montagem. QGK sem mudança. Migrações de consumidores documentadas por linha. Instrumentação preservada. Provas focais no diário.
+
 ## Configuração, supervisão e telemetria
 
 416–423. O regime é projetado pela CLI e consumido na escolha do adaptador. A declaração de automação preserva limite, ambiente e signatário. A ausência de preferência permanece distinta de conteúdo inválido. 424–426. A origem still_running corresponde à reescrita try_wait em 9e3d4ba2. Os consumidores compartilham a observação com status de saída e repetição exclusiva em Interrupted. Em Drop a perda de posse não autoriza sinal. 427–430. Totals é inicializado por accumulate via or_default. A chamada encontrada em complete usa outro tipo. O transporte de traces preserva a identidade do pai e só transfere sessão própria.
