@@ -28,7 +28,7 @@ pub(crate) fn reject(
     line: fmt::Arguments<'_>,
 ) {
     reply.bytes.clear();
-    reply.i32(exception).string(interface).i32(0);
+    reply.exception_header(exception, interface);
     note(line);
 }
 
@@ -60,7 +60,7 @@ pub(crate) fn write_refusal(
     exception: i32,
     reason: &str,
 ) {
-    reply.i32(exception).string(reason).i32(0);
+    reply.exception_header(exception, reason);
     report_refusal(service, code, exception);
 }
 

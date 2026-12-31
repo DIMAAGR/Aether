@@ -48,7 +48,7 @@ fn write_cause(reply: &mut Writer, class: &str, message: &str) {
     cause.string("android.os.ParcelableException");
     cause.string(class).string(message);
     *reply = Writer::default();
-    reply.i32(EX_PARCELABLE).string(message).i32(0);
+    reply.exception_header(EX_PARCELABLE, message);
     reply.i32(cause.bytes.len() as i32 + 4);
     reply.bytes.extend_from_slice(&cause.bytes);
 }

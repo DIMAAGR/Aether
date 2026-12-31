@@ -133,7 +133,7 @@ impl<P: Peers> Service for Health<'_, P> {
                     // Replace the entire tentative result, including status.
                     // Never expose a partial value after a failed host read.
                     reply.bytes.clear();
-                    reply.i32(exception).string("").i32(0); // empty remote stack trace
+                    reply.exception_header(exception, ""); // empty remote stack trace
                     if exception == EX_SERVICE_SPECIFIC {
                         reply.i32(STATUS_UNKNOWN);
                     }

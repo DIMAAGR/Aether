@@ -146,7 +146,7 @@ impl Service for Policy<'_> {
                 }
             }
         } else if call.node == parameters::NODE && !self.flinger {
-            reply.i32(EX_ILLEGAL_STATE).string(descriptor).i32(0);
+            reply.exception_header(EX_ILLEGAL_STATE, descriptor);
         } else if call.node > parameters::NODE
             || (call.node == parameters::NODE && call.code == dose::GET)
         {
@@ -157,7 +157,7 @@ impl Service for Policy<'_> {
                         "audio: rejected node={} code={} exception={code}",
                         call.node, call.code
                     ));
-                    reply.i32(code).string(descriptor).i32(0);
+                    reply.exception_header(code, descriptor);
                 }
             }
         } else if call.node == parameters::NODE && call.code == parameters::SET_MEMORY {
@@ -194,7 +194,7 @@ impl Service for Policy<'_> {
                         } else {
                             descriptor
                         };
-                        reply.i32(code).string(message).i32(0);
+                        reply.exception_header(code, message);
                     }
                 },
             }

@@ -283,10 +283,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         let session = matches!(call.node, USER_NODE | MOUNT_NODE | STORAGE_STATS_NODE);
         if session && !self.session_client(call) {
             let mut reply = Writer::default();
-            reply
-                .i32(EX_SECURITY)
-                .string("service outside the admitted session")
-                .i32(0);
+            reply.exception_header(EX_SECURITY, "service outside the admitted session");
             return Parcel::new(reply.bytes, Vec::new());
         }
         if call.node >= DISPLAY_NODE && !session {
@@ -400,10 +397,10 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                                 );
                             }
                             _ => {
-                                reply
-                                    .i32(EX_SECURITY)
-                                    .string("invalid getPackageInstaller request")
-                                    .i32(0);
+                                reply.exception_header(
+                                    EX_SECURITY,
+                                    "invalid getPackageInstaller request",
+                                );
                             }
                         }
                         return Parcel::new(reply.bytes, offsets);
@@ -438,10 +435,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 }
             }
             let mut reply = Writer::default();
-            reply
-                .i32(EX_SECURITY)
-                .string("service outside the admitted session")
-                .i32(0);
+            reply.exception_header(EX_SECURITY, "service outside the admitted session");
             return Parcel::new(reply.bytes, Vec::new());
         }
         if call.node == SETTINGS_NODE {
@@ -461,10 +455,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 });
             }
             let mut reply = Writer::default();
-            reply
-                .i32(EX_SECURITY)
-                .string("settings not acquired by the attached process")
-                .i32(0);
+            reply.exception_header(EX_SECURITY, "settings not acquired by the attached process");
             return Parcel::new(reply.bytes, Vec::new());
         }
         let mut reply = Writer::default();

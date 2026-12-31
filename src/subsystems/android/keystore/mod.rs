@@ -170,7 +170,7 @@ impl Service for Store {
         ));
         result.unwrap_or_else(|code| {
             let mut out = Writer::default();
-            out.i32(-8).string(SERVICE).i32(0).i32(code);
+            out.exception_header(-8, SERVICE).i32(code);
             Parcel::new(out.bytes, Vec::new())
         })
     }

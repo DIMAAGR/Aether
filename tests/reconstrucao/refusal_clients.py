@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from . import document_grants
+from .constant_modules import CORE
 from .common_adapters import refusal_module
 from .activity_owners import leaf, method
 from .selecao import ROOT
@@ -23,7 +24,7 @@ CLIENTS = [
 
 def run(source, *, closed=False):
     with tempfile.TemporaryDirectory() as directory:
-        Path(directory, "main.rs").write_text("#![allow(dead_code,unused_imports)]\n" + source)
+        Path(directory, "main.rs").write_text("#![allow(dead_code,unused_imports)]\n" + CORE + source)
         subprocess.run(["rustc", "--edition", "2024", "main.rs"], cwd=directory, check=True)
         # FD 2 is present but unwritable in the failure control. Leave the
         # parent's diagnostics untouched, including during compilation.

@@ -42,7 +42,7 @@ impl Failure {
     }
 
     fn write(&self, reply: &mut Writer) {
-        reply.i32(self.exception).string(&self.message).i32(0); // empty remote stack trace
+        reply.exception_header(self.exception, &self.message); // empty remote stack trace
         if self.exception == EX_SERVICE_SPECIFIC {
             reply.i32(self.code);
         }

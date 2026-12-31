@@ -54,10 +54,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         if let Err(error) = answered {
             eprintln!("web: code={}: {error}", call.code);
             reply = Writer::default();
-            reply
-                .i32(EX_ILLEGAL_STATE)
-                .string("this session has no web pages")
-                .i32(0);
+            reply.exception_header(EX_ILLEGAL_STATE, "this session has no web pages");
         } else if reply.bytes.is_empty() {
             reply.i32(0);
         }

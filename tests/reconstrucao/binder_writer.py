@@ -1,7 +1,7 @@
 """AET-245. Binder owns the common exception suffix, never the refusal decision."""
 import unittest
 from .common_adapters import ANDROID, AUTHORITY, item
-from .selecao import pilot
+from .constant_modules import pilot
 
 
 BINDER = ANDROID / "binder"
@@ -9,6 +9,28 @@ SOURCE = BINDER / "refusal.rs"
 
 
 class BinderWriter(unittest.TestCase):
+    def test_exception_header(self):
+        wire = BINDER / "wire.rs"
+        pilot(f'#[path="{wire}"] mod wire;\n' + r"""
+const TYPE_FD: u32 = 0x66642a85;
+fn main() {
+    for (code, message) in [(-1i32, ""), (-5, "ab"), (-8, "é🙂"), (-9, "a\0b")] {
+        let mut out = wire::Writer::default();
+        out.i32(73).exception_header(code, message).i32(91);
+        let units: Vec<u16> = message.encode_utf16().collect();
+        let mut expected = 73i32.to_le_bytes().to_vec();
+        expected.extend(code.to_le_bytes());
+        expected.extend((units.len() as i32).to_le_bytes());
+        for u in units { expected.extend(u.to_le_bytes()); }
+        expected.extend([0, 0]);
+        while expected.len() % 4 != 0 { expected.push(0); }
+        expected.extend(0i32.to_le_bytes());
+        expected.extend(91i32.to_le_bytes());
+        assert_eq!(out.bytes, expected);
+    }
+}
+""")
+
     def test_owner(self):
         self.assertIn("pub(crate) mod refusal;", (BINDER / "mod.rs").read_text())
         transport = (AUTHORITY / "transport.rs").read_text()
@@ -21,7 +43,10 @@ class BinderWriter(unittest.TestCase):
         owner = SOURCE.read_text()
         self.assertNotIn("authority::", owner)
         self.assertNotIn("reason", item(owner, "report_refusal"))
-        self.assertEqual(item(owner, "write_refusal").count("string(reason)"), 1)
+        for name in ("write_refusal", "reject"):
+            self.assertEqual(item(owner, name).count(".exception_header("), 1)
+        header = item((BINDER / "wire.rs").read_text(), "exception_header")
+        self.assertEqual(header.count("string(reason)"), 1)
 
     def test_io(self):
         self.assertTrue(SOURCE.is_file(), "missing common I/O diagnostic")

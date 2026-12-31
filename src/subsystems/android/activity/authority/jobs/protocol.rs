@@ -135,7 +135,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         {
             eprintln!("jobs: code={}: {reason}", call.code);
             reply = Writer::default();
-            reply.i32(exception).string(&reason).i32(0);
+            reply.exception_header(exception, &reason);
         }
         Parcel::new(reply.bytes, Vec::new())
     }

@@ -1365,6 +1365,7 @@ R253-BEN17	python	tests.reconstrucao.cycle_contract.CycleContract.test_owner_cyc
 R245-BWR1	python	tests.reconstrucao.binder_writer.BinderWriter.test_owner	-
 R245-BWR2	python	tests.reconstrucao.binder_writer.BinderWriter.test_records	-
 R245-BWR3	python	tests.reconstrucao.binder_writer.BinderWriter.test_io	-
+R241-EXHDR1	python	tests.reconstrucao.binder_writer.BinderWriter.test_exception_header	-
 R242-SITES	python	tools.architecture.test_focused.FocusedTests.test_site_catalog	-
 R244-MA1	tool:architecture	sites::tests::matches_guard	-
 R244-MA2	python	tests.reconstrucao.site_catalog.SiteCatalog.test_macro_pending	-

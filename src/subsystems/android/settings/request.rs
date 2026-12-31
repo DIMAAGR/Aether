@@ -260,7 +260,7 @@ impl Service for SettingsAuthority {
                     "settings-authority: refused code={} uid={} exception={exception}",
                     call.code, call.uid
                 ));
-                reply.i32(exception).string(&reason).i32(0);
+                reply.exception_header(exception, &reason);
             }
             Some(Refusal::Database(code, reason)) => {
                 note(format_args!(

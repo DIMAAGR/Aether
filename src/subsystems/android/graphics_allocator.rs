@@ -266,7 +266,7 @@ impl Service for Allocator {
                 call.code
             );
             let mut reply = Writer::default();
-            reply.i32(exception).string("").i32(0);
+            reply.exception_header(exception, "");
             if exception == SERVICE_SPECIFIC {
                 reply.i32(code);
             }

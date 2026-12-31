@@ -82,7 +82,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
             Err(Refusal::Exception(exception, reason)) => {
                 eprintln!("accounts: code={}: {reason}", call.code);
-                reply.i32(exception).string(&reason).i32(0);
+                reply.exception_header(exception, &reason);
             }
         }
         Parcel::new(reply.bytes, Vec::new())

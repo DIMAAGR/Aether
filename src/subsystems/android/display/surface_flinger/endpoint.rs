@@ -165,7 +165,7 @@ impl Service for SurfaceFlinger<'_> {
                     return Parcel::new((-19i32).to_le_bytes().to_vec(), Vec::new());
                 }
                 let mut reply = Writer::default();
-                reply.i32(EX_ILLEGAL_STATE).string("display gone").i32(0);
+                reply.exception_header(EX_ILLEGAL_STATE, "display gone");
                 return Parcel::new(reply.bytes, Vec::new());
             };
             let transition = matches!(
@@ -260,10 +260,9 @@ impl Service for SurfaceFlinger<'_> {
             Ok(reply) => reply,
             Err(exception) => {
                 let mut reply = Writer::default();
+                reply.exception_header(exception, "");
                 if exception == EX_SERVICE_SPECIFIC {
-                    reply.i32(exception).string("").i32(0).i32(NAME_NOT_FOUND);
-                } else {
-                    reply.i32(exception).string("").i32(0);
+                    reply.i32(NAME_NOT_FOUND);
                 }
                 Parcel::new(reply.bytes, Vec::new())
             }

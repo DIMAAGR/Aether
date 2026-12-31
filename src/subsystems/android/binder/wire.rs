@@ -453,6 +453,12 @@ impl Writer {
             None => self.i32(-1),
         }
     }
+
+    /// Append the exception code, message and empty remote stack trace.
+    /// The service owns any following error code or parcelable payload.
+    pub(crate) fn exception_header(&mut self, exception: i32, reason: &str) -> &mut Self {
+        self.i32(exception).string(reason).i32(0)
+    }
 }
 
 #[cfg(test)]

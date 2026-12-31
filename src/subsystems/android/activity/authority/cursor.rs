@@ -191,6 +191,6 @@ impl Cursors {
 fn refuse_cursor(code: u32) -> Parcel {
     eprintln!("cursor: unanswered code={code}");
     let mut reply = Writer::default();
-    reply.i32(EX_SECURITY).string("cursor operation").i32(0);
+    reply.exception_header(EX_SECURITY, "cursor operation");
     Parcel::new(reply.bytes, Vec::new())
 }

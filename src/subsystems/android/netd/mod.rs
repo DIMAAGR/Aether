@@ -241,10 +241,7 @@ impl Service for Reporter<'_> {
                 Ok((errno, message)) => {
                     // BinderUtil::statusFromErrcode writes a positive Linux
                     // errno after the empty remote stack trace header.
-                    reply
-                        .i32(EX_SERVICE_SPECIFIC)
-                        .string(message)
-                        .i32(0)
+                    reply.exception_header(EX_SERVICE_SPECIFIC, message)
                         .i32(errno);
                     refusal::note(format_args!("netd: global alert unavailable errno={errno}"));
                 }

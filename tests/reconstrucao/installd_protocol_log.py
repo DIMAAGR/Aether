@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from . import installd
+from .constant_modules import CORE
 from .selecao import ROOT
 
 
@@ -67,7 +68,7 @@ class InstalldProtocolLog(unittest.TestCase):
         collect.assert_called_once()
         with tempfile.TemporaryDirectory() as directory:
             source, = collect.call_args.args
-            Path(directory, "main.rs").write_text("#![allow(dead_code,unused_imports)]\n" + source)
+            Path(directory, "main.rs").write_text("#![allow(dead_code,unused_imports)]\n" + CORE + source)
             subprocess.run(["rustc", "--edition", "2024", "main.rs"], cwd=directory, check=True)
             if broken:
                 read, write = os.pipe()
