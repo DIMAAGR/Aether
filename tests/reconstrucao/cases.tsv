@@ -1851,3 +1851,4 @@ R241-INB1	python	tests.reconstrucao.binder_inbox.Inbox.test_routes_and_control	-
 R241-PKR1	python	tests.reconstrucao.package_readers.PackageReaders.test_read_error	-
 R241-PKR2	python	tests.reconstrucao.package_readers.PackageReaders.test_strings	-
 R241-SCHK1	python	tests.reconstrucao.service_frames.ServiceFrames.test_checkpoint_messages	-
+R241-RET1	python	tests.reconstrucao.queued_release.QueuedRelease.test_release	-

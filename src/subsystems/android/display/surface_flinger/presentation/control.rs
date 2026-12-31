@@ -122,12 +122,7 @@ impl Queue {
         while let Some((frame, _)) = self.frames.pop_front() {
             self.charges.remove(&frame.buffer);
             self.withdrawn_after = Some(frame.number);
-            send(frame.listener, 2, release(&frame))?;
-            for commit in [true, false] {
-                if let Some(parcel) = stats(id, &frame, None, false, -1, commit) {
-                    send(frame.listener, 1, parcel)?;
-                }
-            }
+            return_frame(id, &frame, &mut send)?;
             eprintln!(
                 "surfaceflinger: released hidden layer={} frame={}",
                 id.sequence(),
@@ -147,12 +142,7 @@ impl Queue {
         while let Some((frame, _)) = self.frames.pop_front() {
             self.charges.remove(&frame.buffer);
             self.released_closing = Some(self.released_closing.unwrap_or(0).max(frame.number));
-            send(frame.listener, 2, release(&frame))?;
-            for commit in [true, false] {
-                if let Some(parcel) = stats(id, &frame, None, false, -1, commit) {
-                    send(frame.listener, 1, parcel)?;
-                }
-            }
+            return_frame(id, &frame, &mut send)?;
             eprintln!(
                 "surfaceflinger: released closing layer={} frame={}",
                 id.sequence(),
@@ -426,4 +416,18 @@ impl Queue {
             .get(&id)
             .map(|entry| (self.generation, entry.size, entry.format))
     }
+}
+
+fn return_frame(
+    id: scene::LayerId,
+    frame: &Frame,
+    send: &mut impl FnMut(u32, u32, Parcel) -> io::Result<()>,
+) -> io::Result<()> {
+    send(frame.listener, 2, release(frame))?;
+    for commit in [true, false] {
+        if let Some(parcel) = stats(id, frame, None, false, -1, commit) {
+            send(frame.listener, 1, parcel)?;
+        }
+    }
+    Ok(())
 }
