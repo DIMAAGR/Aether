@@ -222,3 +222,4 @@ tests/reconstrucao/nullable_text.py	AET-241	Escrita de string UTF16 opcional e c
 tests/reconstrucao/strict_bool.py	AET-241	Cursor, truncamento, diagnóstico e rotas de leitura estrita dos campos Binder de 0 ou 1
 src/subsystems/android/binder/observation.rs	AET-241	Regra de descritores de plataforma compartilhada pela contagem e captura de referência
 tests/reconstrucao/binder_inbox.py	AET-241	Admissão, cancelamento por destino e retenção de mensagens de controle na fila Binder
+tests/reconstrucao/package_readers.py	AET-241	Conversão de erro de leitura de APK e escolha de strings simples e compostas de recursos

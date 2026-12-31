@@ -1848,3 +1848,6 @@ R241-BOOL2	python	tests.reconstrucao.strict_bool.StrictBool.test_routes	-
 R241-MRK1	python	tests.reconstrucao.strict_bool.StrictBool.test_marked	-
 R241-LAY1	python	tests.reconstrucao.strict_bool.StrictBool.test_layout_params	-
 R241-INB1	python	tests.reconstrucao.binder_inbox.Inbox.test_routes_and_control	-
+R241-PKR1	python	tests.reconstrucao.package_readers.PackageReaders.test_read_error	-
+R241-PKR2	python	tests.reconstrucao.package_readers.PackageReaders.test_strings	-
+R241-SCHK1	python	tests.reconstrucao.service_frames.ServiceFrames.test_checkpoint_messages	-
