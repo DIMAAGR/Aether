@@ -177,6 +177,8 @@ tests/reconstrucao/android_roots.py	AET-241	Entrega das raízes ao Android sem e
 tests/reconstrucao/shared_hex.py	AET-241	Representação hexadecimal minúscula de largura exata
 tests/reconstrucao/descriptor_available.py	AET-241	Contagem legível em pipes e sockets Darwin
 tests/reconstrucao/web_piece.py	AET-241	Cabeçalho dos fragmentos do canal Web
+src/platforms/macos/process_usage.rs	AET-241	Amostra de uso de processo Darwin com RUSAGE_INFO_V4
+tests/reconstrucao/host_usage_v4.py	AET-241	Retorno de uso, falha e identidade de processo
 tests/reconstrucao/host_load_average.py	AET-241	Coleta completa da carga média no macOS
 tests/reconstrucao/linux_sysinfo.py	AET-241	Layout Linux sysinfo e erros sem escrita parcial
 tests/reconstrucao/procfs_gzip.py	AET-241	Enquadramento gzip de procfs e delegação do CRC32 compartilhado

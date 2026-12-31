@@ -29,6 +29,7 @@ pub(crate) mod power_source;
 pub(crate) mod private_files;
 pub(crate) mod process;
 pub(crate) mod process_identity;
+mod process_usage;
 #[cfg(feature = "keystore")]
 pub(crate) mod runtime;
 #[cfg(feature = "keystore")]

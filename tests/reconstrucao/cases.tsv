@@ -1610,6 +1610,7 @@ R241-LW3	python	tests.reconstrucao.linux_words.LinuxWords.test_guest_headers	-
 R241-PKT1	python	tests.reconstrucao.socket_holds.SocketHolds.test_packet_capacity	-
 R241-PBUF1	python	tests.reconstrucao.packet_cost.PacketCost.test_configured_capacity	-
 R241-HLOAD1	python	tests.reconstrucao.host_load_average.HostLoadAverage.test_complete_sample	-
+R241-V4H1	python	tests.reconstrucao.host_usage_v4.HostUsageV4.test_accounting	-
 R241-SYSINFO1	python	tests.reconstrucao.linux_sysinfo.LinuxSysinfo.test_layout	-
 R241-DPL1	python	tests.reconstrucao.descriptor_placement.DescriptorPlacement.test_table	-
 R241-DPL2	python	tests.reconstrucao.descriptor_placement.DescriptorPlacement.test_volume	-

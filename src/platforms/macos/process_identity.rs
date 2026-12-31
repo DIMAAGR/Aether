@@ -106,18 +106,7 @@ impl ProcessIdentity {
 
     pub(crate) fn usage(&self) -> io::Result<Usage> {
         let pid = self.pid() as libc::c_int;
-        let mut rusage = std::mem::MaybeUninit::<libc::rusage_info_v4>::zeroed();
-        // SAFETY: the buffer matches the flavor and zero is valid for its fields.
-        if unsafe {
-            libc::proc_pid_rusage(
-                pid,
-                libc::RUSAGE_INFO_V4,
-                rusage.as_mut_ptr().cast::<libc::rusage_info_t>(),
-            )
-        } != 0
-        {
-            return Err(io::Error::last_os_error());
-        }
+        let rusage = super::process_usage::read_v4(pid)?;
         let mut task = std::mem::MaybeUninit::<libc::proc_taskinfo>::zeroed();
         let size = size_of::<libc::proc_taskinfo>() as libc::c_int;
         // SAFETY: the buffer matches the flavor and the size given.
@@ -138,8 +127,8 @@ impl ProcessIdentity {
         if !self.is_alive() {
             return Err(io::Error::from_raw_os_error(libc::ESRCH));
         }
-        // SAFETY: both calls succeeded and the buffers started zeroed.
-        let (rusage, task) = unsafe { (rusage.assume_init(), task.assume_init()) };
+        // SAFETY: proc_pidinfo wrote a complete task record to a zeroed buffer.
+        let task = unsafe { task.assume_init() };
         Ok(Usage {
             footprint: rusage.ri_phys_footprint,
             resident: rusage.ri_resident_size,

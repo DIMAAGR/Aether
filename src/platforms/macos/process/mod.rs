@@ -559,13 +559,9 @@ pub(crate) fn ending(child: &Child, patience: Duration) -> Option<Ending> {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    let mut usage = std::mem::MaybeUninit::<libc::rusage_info_v4>::zeroed();
-    // SAFETY: the flavor matches the buffer, which is read only on success.
-    let peak = unsafe {
-        let pid = child.id() as libc::pid_t;
-        (libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V4, usage.as_mut_ptr().cast()) == 0)
-            .then(|| usage.assume_init().ri_lifetime_max_phys_footprint >> 20)
-    };
+    let peak = super::process_usage::read_v4(child.id() as libc::pid_t)
+        .ok()
+        .map(|usage| usage.ri_lifetime_max_phys_footprint >> 20);
     Some(Ending::Killed(peak))
 }
 
