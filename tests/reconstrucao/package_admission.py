@@ -66,6 +66,11 @@ class PackageAdmission(unittest.TestCase):
         return next(m[2] for m in METHOD.finditer(self.owner(path)) if m[3] == name)
 
     def before_literal_moves(self, unit, source):
+        if unit == ("package_cache", "code"):
+            # TIME1 checks the moved conversion. Retain the original digest.
+            current = "crate::core::foundation::time::clock_millis("
+            self.assertEqual(source.count(current), 2)
+            source = source.replace(current, "regime::clock_millis(")
         if unit == ("visual", "selection"):
             # PATHOPEN1 checks the host helper and the single read_bounded call.
             call = "crate::platforms::private_files::open_read_nofollow_nonblock(path)?"
@@ -78,6 +83,18 @@ class PackageAdmission(unittest.TestCase):
             self.assertEqual(source.count("private_files::open_directory_nofollow("), 1)
             source = source.replace("private_files::open_directory_nofollow(", "package_cache::directory(")
         if unit == ("package_cache", "product"):
+            # Inline only the checked path composition for the historic body hash.
+            inputs = CORE / "profile_inputs.rs"
+            self.assertIn("use crate::core::constants::profile as profile_paths;",
+                          self.owner(inputs).splitlines())
+            self.assertEqual(self.method(inputs, "image_path").split("{", 1)[1].strip(),
+                             "root.join(profile_paths::AOSP_PROFILE).join(name)\n}")
+            moved = ("let system =\n            profile_inputs::image_path("
+                     "crate::platforms::runtime::root(), profile_inputs::SYSTEM);")
+            self.assertEqual(source.count(moved), 1)
+            source = source.replace(moved, """let system = crate::platforms::runtime::root()
+            .join(profile_paths::AOSP_PROFILE)
+            .join(profile_inputs::SYSTEM);""")
             for name in ("SYSTEM", "PINS"):
                 self.assertEqual(source.count("profile_inputs::" + name), 1)
                 source = source.replace("profile_inputs::" + name, name)
@@ -180,7 +197,10 @@ class PackageAdmission(unittest.TestCase):
             alias, _, name = symbol.partition("::")
             binding = IMPORTS[alias]
             line = f"use crate::core::constants::{binding};"
-            self.assertEqual(source.splitlines().count(line), 1, unit)
+            imports = (self.owner(CORE / "profile_inputs.rs")
+                       if alias == "profile_paths" and unit == ("package_cache", "product")
+                       else source)
+            self.assertEqual(imports.splitlines().count(line), 1, unit)
             module = binding.split(" as ")[0] if name else binding.rsplit("::", 1)[0]
             if symbol == "MIB":
                 self.assertIn("pub use bytes::MIB;", self.owner(CONSTANTS / "units/mod.rs").splitlines())

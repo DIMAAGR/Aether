@@ -199,17 +199,26 @@ fn main(){
         self.assertNotIn("system_profile::", cache)
         for source in ACTIVITY.rglob("*.rs"):
             self.assertNotRegex(product(source), r"\bpackage_cache::(?:image|store|stored_blob|blob|SYSTEM|PRODUCT|PINS)\b")
-        names = ["image", "store", "blob_parts", "blob"]
+        self.assertEqual(cache.count(".join(profile_paths::AOSP_PROFILE)"), 1)
+        for path, partition in (("package_cache/product.rs", "SYSTEM"),
+                                ("binder_domain/managed.rs", "PRODUCT")):
+            consumer = product(ACTIVITY / path)
+            self.assertNotIn("profile_paths::AOSP_PROFILE", consumer)
+            self.assertIn("profile_inputs::image_path(", consumer)
+            self.assertIn("profile_inputs::" + partition, consumer)
+        names = ["image_path", "image", "store", "blob_parts", "blob"]
         profile_pilot(r"""
 use std::{fs::{self,File},io::{self,Read},os::unix::fs::OpenOptionsExt,path::Path};
 mod libc {pub const O_DIRECTORY:i32=0x100000;pub const O_NOFOLLOW:i32=0x100;}
-mod platforms {pub mod runtime {pub fn root()->std::path::PathBuf{std::env::current_dir().unwrap()}}}
+mod platforms {pub mod runtime {pub fn root()->&'static std::path::Path{std::path::Path::new(".")}}}
 mod private_files {use super::*;
 """ + directory_reader() + r"""
 }
 """ + "\n".join(function(cache, n) for n in names).replace("pub(super) ", "") + r"""
 fn main(){
     let digest="ab".repeat(32);
+    let alternate = Path::new("/private/root with spaces");
+    assert_eq!(image_path(alternate, "product"), alternate.join("target/m05-aosp-profile/product"));
     let missing=[image("sys"),store()].map(|r|r.unwrap_err().kind());
     assert_eq!(missing,[io::ErrorKind::NotFound;2]);
     for d in ["target/m05-aosp-profile/sys","target/store/sha256/ab"]{fs::create_dir_all(d).unwrap();}

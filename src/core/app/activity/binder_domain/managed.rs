@@ -3,7 +3,6 @@
 use super::*;
 use crate::core::constants::environment as env_keys;
 use crate::core::constants::logs as log_files;
-use crate::core::constants::profile as profile_paths;
 use crate::core::constants::session as session_files;
 use crate::core::contracts::diagnostic_event::ChildEvent;
 use std::{
@@ -101,8 +100,7 @@ impl Plan {
             .env(env_keys::TEST_PROJECTED_APEX, PROFILE_PATHS.archive(root)?)
             .env(
                 "AETHER_TEST_AOSP_PROFILE",
-                root.join(profile_paths::AOSP_PROFILE)
-                    .join(profile_inputs::PRODUCT),
+                profile_inputs::image_path(root, profile_inputs::PRODUCT),
             )
             .env("AETHER_TEST_NATIVE_SYSTEM_SERVER_JNI", "audio-policy")
             .env(

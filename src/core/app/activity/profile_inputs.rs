@@ -9,11 +9,12 @@ pub(super) const PINS: &str = include_str!("package_cache.lock");
 
 /// A partition of the reviewed platform image, by the digest of its product.
 pub(super) fn image(name: &str) -> io::Result<File> {
-    private_files::open_directory_nofollow(
-        &crate::platforms::runtime::root()
-            .join(profile_paths::AOSP_PROFILE)
-            .join(name),
-    )
+    private_files::open_directory_nofollow(&image_path(crate::platforms::runtime::root(), name))
+}
+
+/// Compose the partition path without opening it or deciding admission.
+pub(super) fn image_path(root: &std::path::Path, name: &str) -> std::path::PathBuf {
+    root.join(profile_paths::AOSP_PROFILE).join(name)
 }
 
 /// The Store, where each object is named by its own SHA-256. The name proves

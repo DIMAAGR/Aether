@@ -1,5 +1,4 @@
 //! Bind the pinned product and revalidate its handles through publication.
-use crate::core::constants::profile as profile_paths;
 use crate::core::constants::session as session_files;
 use super::*;
 
@@ -44,9 +43,8 @@ impl Setup {
 
 impl Pending {
     pub(in super::super) fn new(logs: &Path, deferred: Vec<u8>, original: File) -> io::Result<Self> {
-        let system = crate::platforms::runtime::root()
-            .join(profile_paths::AOSP_PROFILE)
-            .join(profile_inputs::SYSTEM);
+        let system =
+            profile_inputs::image_path(crate::platforms::runtime::root(), profile_inputs::SYSTEM);
         Self::bind(logs, &system, profile_inputs::PINS, deferred, original)
     }
 
