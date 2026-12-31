@@ -1,6 +1,16 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+### Governança incremental · f9e76f06
+
+- Métodos. A mudança do inspetor corrige a seleção de requisitos. Antes, a próxima posição da fila, inclusive histórica, encerrava o método. A última posição podia absorver testes e comentários. A assinatura e a chave final vêm agora de syn, inclusive para funções na mesma linha. O modo --calls preserva a saída antiga. --calls-with-spans é obrigatório no relatório e rejeita ausência de faixa. Mudanças em calls.rs invalidam o contexto das respostas.
+- Validação. No mesmo conjunto de 2.355 métodos Rust com código inalterado entre os relatórios de 43980391 e f9e76f06, excluídos os cinco arquivos produtivos da mudança BOOL, 307 ganharam e 277 perderam perguntas. A diferença preliminar de 583 passou a 584 ao incluir a última linha de um método de 80 linhas. stats em series.rs:47 recuperou A02f e A19. send_record em packet_stream.rs:142–220 recuperou oito requisitos. O recorte de 79 linhas exclui A07. Esses totais são de aplicabilidade, sem concessão de aceite.
+- Arquitetura e duplicação. A leitura do arquivo de configuração do resolvedor é de Platforms. A filtragem fica em host_link. Writer::nullable_string substitui duas implementações de write_nullable. Reader::strict_bool substitui três decodificadores para contratos que exigem zero ou um. Mantêm-se as 27 chamadas dos oráculos de teste e a semântica mais ampla dos demais booleanos.
+- Consumidores. Sete emissões opcionais em contas e canais, 28 leituras estritas em alarm, notification, layout e response. O grafo 43980391 confirma host_link para resolver_config. O callback de probe precisa de conferência pela fonte.
+- Custo, QGK e instrumentação. Sem mudança de política QGK, alegação de ganho de tempo ou contagem adicional de instrumentação. Os dados do inspetor representam sintaxe. A classificação arquitetural continua independente de aprovação e frequência em execução.
+
 ### Conversão de tempo e leitor do APK · 686c4970
+
+Repetição após refatoração em 43980391, recibo 9Kwd0GfZ. TIME1, AP3 e CBASE1 passaram novamente (3/3). O nativo application_timestamp_truncates_to_guest_uptime_millis passou em sNQVxCbY. A conferência pela fonte inclui a chamada de teste omitida pelo grafo, totalizando seis funções produtivas e três de teste com dez usos textuais da conversão. O grafo 43980391 preservou o contexto dos dois métodos.
 
 - Métodos. O grupo Core do verificador inclui os 14 pontos de entrada na raiz de src. As 985 origens têm decisão (955 manter, 19 mover, 2 fundir, uma reescrever e 8 remover), além de 78 criações. As 161 decisões visuais passaram por revisão cruzada. Não se infere aceite integral ou cobertura de todos os requisitos a partir da contagem.
 - Custo. Cada clock_millis válido verifica dois campos, multiplica segundos e soma a fração truncada com aritmética verificada. Não há leitura de relógio, alocação ou espera nessa conversão. Uma chamada por timestamp, inclusive uma por pacote admitido em visit_reviewed_packages. Sem benchmark ou ganho atribuído.

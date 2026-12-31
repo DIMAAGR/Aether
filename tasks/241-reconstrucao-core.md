@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Inspeção por corpo em f9e76f06](../docs/research/reconstrucao/core_onda2.md) · recálculo de aplicabilidade e revisão independente das evidências. Sem início da fase de otimização.
+
 [686c4970](../docs/research/reconstrucao/core_onda2.md) · clock_millis em foundation, leitor produtivo de APK restaurado e revisão do grupo Core sem lacunas de mapeamento em W9wNHCd6. Aceite e segunda revisão integral permanecem abertos.
 
 [Checkpoint até bc78d287](../docs/research/reconstrucao/core_onda2.md) · entradas do perfil, processo installd, registros opcionais e respostas Binder. Manter inventários e pareceres independentes. Ainda faltam decisões por origem, conciliação de destinos e provas de aceite.

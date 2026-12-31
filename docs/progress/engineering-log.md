@@ -95,6 +95,11 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- AET-241 · [recortes Rust](../research/reconstrucao/core_onda2.md), RNGUgy7H com 62 referências aceitas e nenhuma rejeição em 30 métodos. As respostas permanecem separadas da aprovação global.
+
+- [AET-241](../research/reconstrucao/core_onda2.md) · f9e76f06. Limites de métodos uGWlpWlm, QzXT2IGQ e GVp5aNzC vermelhos, FC8JjukW 1 Rust e FxzPyXm2 19 Python. Binário desatualizado zwLunjuS, recompilado fXUBWVLC e relatório preliminar UUw2e8oA. Limiar Ug86MQTZ → WZD7zJ9x, contexto Rd2ThTd5 → itlKTyTj 29 Python e c7k6Idrj 7 Rust. Formatação xdcaklJS usou edição errada, PEr89qkZ em 2024 detectou três diferenças anteriores em main.rs e uma nova em calls.rs, corrigida em ThFRpQHG. Build LMoLOFbY e grafo KfijWSuF (40.783 nós, 110.148 arestas). UPqBIiWU 2/39 requisitos completos sem respostas.
+- 0afdbe65 · BOOL1/2 ddNkV2ZV → yOUY0olm 7/7, tidX9OzX 20 nativos. 43980391 · HRES1 b23v97IG → TddIBHTx. NSTR1/2 rM331Fp7 → RydRoZBx 5/7 com HRES2 e JBR10/11, qra5WevE 2/2 após corrigir dependências dos extratores, CrWNCK8Z 20 nativos. Repetições 9Kwd0GfZ 3/3, sNQVxCbY 3/3 e XuHys4R4 12/12. Grafo ZBuVEs38 e relatório VJAdNDTY, wiQyELTR com 63 referências locais em 30 métodos antes de corrigir os recortes. Migração aIG4pnyc e eP2xSov3 falhou durante cadastro de pilotos, fRcVLDEg e b6XZSAWU passaram depois do stage.
+
 - [AET-241](../research/reconstrucao/core_onda2.md) · 686c4970. GitNexus KpYY3NiZ, 40.757 nós, 110.095 arestas, 2.030 arquivos e 3.835 pares CALLS distintos entre arquivos. W9wNHCd6 com grafo alinhado e 2/39 demonstrados antes das respostas. TIME1 e AP3 EMqLyVgb → gIlPF1xe → 7b8DraPr 2/2. CBASE1 tOsKjkic → pMksMxSV → E44I2vhf 4/4. cargo check --offline --locked --features keystore,telemetry --lib -j 2 ePnhRzYO → FecDob0w com 19 avisos. EXT1–3 uTwqW3e2 3/3, ATT RjT8I2Ux 31/31 e ACNT1 FncRfY2f 1/1. Migração e consumidores tG7sSQZ5, 505haEbi, fbJvZXnu e c32LuFRo com saída zero.
 
 - AET-241 · [segunda onda](../research/reconstrucao/core_onda2.md) até bc78d287. Recibos locais em `~/.local/share/aether-context-tools/logs/run-*.<id>`. ATT1/2 e LA3 GnDRsGx6 → AJQeLkia 3/3. Migração e consumidores vczwYS0T e 6SFPG5pO com saída zero. VRES1/2 YjKnwVgX 2/2. Relatório jqNhfpQi parcial (2/39).

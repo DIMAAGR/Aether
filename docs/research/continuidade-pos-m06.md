@@ -1,5 +1,11 @@
 # Continuidade do Aether · M07 a M16
 
+RNGUgy7H · `requirements-f9e76f06-answers` preserva 62 referências em 30 métodos e zero rejeições. A02f de load_average saiu na reavaliação. Dois requisitos completos, 37 ainda sem comprovação integral.
+
+### AET-241 · inspeção por corpo Rust
+
+Em f9e76f06, UPqBIiWU em `241-migration.IH2ZUnMu/requirements-f9e76f06-graph` tem 4.949 origens com decisão, 136 criações, 1.981 origens restantes, 2.831 pendências de comprovação e 2.001 destinos sem mapa, todos em Subsystems. O grupo Core continua com 985 origens. [Recortes e evidências](reconstrucao/core_onda2.md). A resposta de 43980391 não vale automaticamente para o inspetor novo. Manter a fila de decisões, a segunda revisão, os recibos originais e as comparações. Próximos alvos em display, activity, package e composição de entradas físicas do perfil.
+
 ### AET-241 · grafo e inventário em 686c4970
 
 [Segunda onda](reconstrucao/core_onda2.md) em revisão arquitetural. Relatório local `241-migration.IH2ZUnMu/requirements-686c4970-graph` W9wNHCd6 registra 4.699 decisões originais, 132 criações e 2.231 origens restantes em Subsystems. Houve 2.578 pendências nesse mesmo grupo e 2.254 destinos sem mapa. Corrigida depois do relatório a lista de pares da migração hex_to_32. Respostas por evidência ainda em conciliação. O grafo não registra o callback de leitura do APK. Confirmar também compilações sem cfg(test) ao mover ou retirar callbacks.

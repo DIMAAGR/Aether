@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241 · [f9e76f06](../docs/research/reconstrucao/core_onda2.md) delimita a análise pelo corpo Rust e reabre a verificação das provas. Continuam pendentes 1.981 origens no relatório UPqBIiWU.
+
 AET-241 · [686c4970](../docs/research/reconstrucao/core_onda2.md) com 985 origens classificadas no grupo Core. A fase continua em Subsystems e na comprovação dos requisitos.
 
 AET-241 em andamento · [Core e Binder até bc78d287](../docs/research/reconstrucao/core_onda2.md). O relatório parcial jqNhfpQi mantém 37 requisitos sem demonstração.
