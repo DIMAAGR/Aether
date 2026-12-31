@@ -6,9 +6,9 @@ use super::volume;
 #[cfg(test)]
 use std::io;
 
-pub(super) use super::quickcore::{
-    ComponentUse, Installed, SessionSettings, clock_millis, quickcore, uptime_millis,
-};
+pub(super) use super::quickcore::{ComponentUse, Installed, SessionSettings, quickcore, uptime_millis};
+#[cfg(test)]
+use crate::core::foundation::time::clock_millis;
 pub use crate::core::domain::regime::Regime;
 
 const APPSEARCH_MAINTENANCE: &str =

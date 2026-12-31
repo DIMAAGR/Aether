@@ -243,7 +243,7 @@ mod private_files {
     pub fn open_directory_nofollow(_: &std::path::Path)->std::io::Result<()>{Ok(())}
 """ + function(private, "same_version") + r"""
 }
-mod regime {pub fn clock_millis(_:i64,_:i64)->std::io::Result<i64>{Ok(5)}}
+fn clock_millis(_:i64,_:i64)->std::io::Result<i64>{Ok(5)}
 mod role_apex {
     use super::*;
     pub fn visit_apks(_: &Path,mut cb:impl FnMut(File,&str,&str)->io::Result<()>)->io::Result<()>{

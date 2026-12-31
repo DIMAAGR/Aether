@@ -1833,3 +1833,5 @@ R241-EXP1	python	tests.reconstrucao.binder_export.BinderExport.test_encoding	-
 R241-EXP2	python	tests.reconstrucao.binder_export.BinderExport.test_routes	-
 R241-ATT1	python	tests.reconstrucao.reply_objects.ReplyObjects.test_status	-
 R241-ATT2	python	tests.reconstrucao.reply_objects.ReplyObjects.test_routes	-
+R241-ACNT1	python	tests.reconstrucao.account_filter.AccountFilter.test_accounts	-
+R241-TIME1	python	tests.reconstrucao.clock_millis.ClockMillis.test_checked_conversion	-

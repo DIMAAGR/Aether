@@ -402,7 +402,7 @@ mod tests {
         );
         let code = app.code_path().to_owned();
         let (s, ns) = process::clock_time(process::Clock::Realtime)?;
-        let now = regime::clock_millis(s, ns)?;
+        let now = crate::core::foundation::time::clock_millis(s, ns)?;
 
         let list = fs::read_to_string(dir.join("packages.list"))?;
         let mut requested = 0;

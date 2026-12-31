@@ -35,7 +35,7 @@ struct WorkerSpec<'a> {
 fn start_millis() -> io::Result<(i64, i64)> {
     let millis = |clock| {
         let (seconds, nanos) = process::clock_time(clock)?;
-        regime::clock_millis(seconds, nanos)
+        crate::core::foundation::time::clock_millis(seconds, nanos)
     };
     let uptime = millis(process::Clock::Monotonic)?;
     Ok((millis(process::Clock::BootTime)?, uptime))

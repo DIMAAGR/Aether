@@ -33,7 +33,7 @@ pub(in super::super) fn stage_update<'a>(
     check_code(app, &application)?;
     let version = write_code(&lease.data(path)?, &lease.root, &application)?;
     lease.binding.checked(path)?;
-    let modified = regime::clock_millis(version.mtime(), version.mtime_nsec())?;
+    let modified = crate::core::foundation::time::clock_millis(version.mtime(), version.mtime_nsec())?;
     Ok((application, modified))
 }
 
@@ -80,7 +80,7 @@ pub(in super::super) fn stage_application<'a>(
     same_version(&version, &written)?;
     Ok((
         application,
-        regime::clock_millis(version.mtime(), version.mtime_nsec())?,
+        crate::core::foundation::time::clock_millis(version.mtime(), version.mtime_nsec())?,
     ))
 }
 

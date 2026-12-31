@@ -2,6 +2,7 @@
 use crate::core::constants::android::identity as package_names;
 use crate::core::constants::profile as profile_paths;
 use crate::core::constants::session as session_files;
+use crate::core::foundation::time::clock_millis;
 use crate::core::constants::android::identity::{
     FUSED_LOCATION_PACKAGE, SETTINGS_PACKAGE, SHELL_PACKAGE,
 };
@@ -153,7 +154,7 @@ pub(super) fn visit_reviewed_packages(
         if bytes.len() as u64 != before.len() || sha256_hex(&bytes) != pin {
             return Err(BAD.into());
         }
-        let modified = regime::clock_millis(before.mtime(), before.mtime_nsec())?;
+        let modified = clock_millis(before.mtime(), before.mtime_nsec())?;
         visit(guest, bytes, modified)
     })
 }

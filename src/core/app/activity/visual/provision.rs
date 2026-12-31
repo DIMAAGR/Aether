@@ -119,7 +119,7 @@ pub(super) fn with_product<T>(
         let (s, ns) = process::clock_time(process::Clock::Realtime)?;
         write(Ready {
             product,
-            now_ms: regime::clock_millis(s, ns)?,
+            now_ms: crate::core::foundation::time::clock_millis(s, ns)?,
             properties: &properties,
             work,
         })

@@ -7,7 +7,7 @@ use crate::android::{
         core_settings::{BindingSettings, Defaults},
     },
 };
-use crate::core::constants::units::NANOS_PER_SECOND;
+use crate::core::foundation::time::clock_millis;
 use crate::platforms::{process, stages};
 
 // Only immutable image data crosses the thread boundary. Keep the JAR result
@@ -92,16 +92,6 @@ impl SessionSettings {
 pub(in super::super) fn uptime_millis() -> io::Result<i64> {
     let (seconds, nanos) = process::clock_time(process::Clock::Monotonic)?;
     clock_millis(seconds, nanos)
-}
-
-pub(in super::super) fn clock_millis(seconds: i64, nanos: i64) -> io::Result<i64> {
-    if seconds < 0 || !(0..NANOS_PER_SECOND as i64).contains(&nanos) {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    seconds
-        .checked_mul(1000)
-        .and_then(|s| s.checked_add(nanos / 1_000_000))
-        .ok_or(io::ErrorKind::InvalidData.into())
 }
 
 #[cfg(test)]

@@ -15,7 +15,7 @@ use std::{
 
 mod binding;
 mod settings;
-pub(super) use settings::{SessionSettings, clock_millis, uptime_millis};
+pub(super) use settings::{SessionSettings, uptime_millis};
 
 pub(super) struct Installed<'a> {
     #[cfg(feature = "telemetry")]

@@ -213,7 +213,7 @@ mod tests {
         };
         let now = |clock| -> io::Result<i64> {
             let (s, n) = process::clock_time(clock)?;
-            regime::clock_millis(s, n)
+            crate::core::foundation::time::clock_millis(s, n)
         };
         let uptime = now(process::Clock::Monotonic)?;
         let elapsed = now(process::Clock::BootTime)?;
