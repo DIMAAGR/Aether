@@ -20,7 +20,7 @@ pub(crate) use macos::{
     trust_store, user_display,
 };
 pub(crate) use macos::{
-    confinement, directory_changes, fd_events, idle_sleep, inet, memory, memory_pressure,
+    confinement, directory_changes, fd_events, idle_sleep, inet, locale, memory, memory_pressure,
     packet_stream, power_source, private_files, process, process_identity, signals, table_query,
     thread_pointer, thread_policy, tree_changes, unix_rights, unix_stream, wait_address,
     window_actions,

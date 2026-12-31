@@ -7,6 +7,7 @@ tools/architecture/test_phases.py	AET-241	Controles de progresso, evidência e f
 src/subsystems/android/package/settings/signing/file.rs	AET-241	Interpretação do bloco APK no leitor de arquivos Android
 src/subsystems/android/capture.rs	AET-241	Leitura de campos e bytes de capturas de referência sob cfg(test)
 src/platforms/macos/private_files/path.rs	AET-241	Abertura de leitura por caminho com O_NOFOLLOW e O_NONBLOCK
+src/platforms/macos/locale.rs	AET-241	Conversão numérica completa com locale C privada ao backend macOS
 tests/reconstrucao/path_open.py	AET-241	Consumidores de abertura nativa e montagem da primitiva real nos pilotos
 tests/reconstrucao/android_signing_file.py	AET-241	Contrato entre diretório ZIP e leitura Android
 .agents/skills/gitnexus-cli/SKILL.md	AET-241	Instruções locais de gitnexus-cli
@@ -107,6 +108,7 @@ tests/reconstrucao/completion_contract.py	AET-241	Precedência de falha, confirm
 tests/reconstrucao/verify_apk_owner.py	AET-241	Fonte Java única no Android Package e invalidação do inventário de entradas
 tests/reconstrucao/android_capture.py	AET-241	Leitura independente das duas capturas e comparação de 234 mensagens
 tests/reconstrucao/property_info_read.py	AET-241	Ordem de descarte, teto de leitura e erros de property_info
+tests/reconstrucao/property_double.py	AET-241	Política Android para double após conversão numérica do hospedeiro
 src/core/foundation/synchronization.rs	AET-248	Transferência única de recursos por geração de lançamento
 src/core/services/configuration/activity.rs	AET-248	Leitura única dos caminhos do perfil de Activity para cinco consumidores
 src/core/services/concurrency/mod.rs	AET-248	Coleta de tarefas de escopo e recuperação após lançamento parcial

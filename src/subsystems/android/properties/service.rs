@@ -394,34 +394,7 @@ pub(super) fn integer_parts(value: &str) -> Option<(bool, u64)> {
 }
 
 fn double(value: &str) -> bool {
-    let Ok(input) = std::ffi::CString::new(value) else {
-        return false;
-    };
-    let mut end = std::ptr::null_mut();
-    unsafe extern "C" {
-        fn strtod_l(
-            input: *const libc::c_char,
-            end: *mut *mut libc::c_char,
-            locale: libc::locale_t,
-        ) -> libc::c_double;
-    }
-    // SAFETY: the C locale is private to this call. The input is NUL terminated
-    // and strtod_l only writes the supplied end pointer and thread-local errno.
-    let (parsed, error) = unsafe {
-        let locale = libc::newlocale(libc::LC_NUMERIC_MASK, c"C".as_ptr(), std::ptr::null_mut());
-        if locale.is_null() {
-            return false;
-        }
-        *libc::__error() = 0;
-        let parsed = strtod_l(input.as_ptr(), &mut end, locale);
-        let error = *libc::__error();
-        libc::freelocale(locale);
-        (parsed, error)
-    };
-    error == 0
-        && end != input.as_ptr().cast_mut()
-        && end == input.as_ptr().wrapping_add(value.len()).cast_mut()
-        && !parsed.is_infinite()
+    crate::platforms::locale::parse_c_double(value).is_some_and(|parsed| !parsed.is_infinite())
 }
 
 fn read(socket: &mut UnixStream, mut bytes: &mut [u8], deadline: Instant) -> io::Result<()> {

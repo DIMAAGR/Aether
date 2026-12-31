@@ -20,6 +20,7 @@ pub(crate) mod iosurface_hub;
 pub(crate) mod key_wrapping;
 #[cfg(feature = "keystore")]
 pub(crate) mod legacy_digest;
+pub(crate) mod locale;
 pub mod memory;
 pub(crate) mod memory_pressure;
 #[cfg(feature = "zephyr-core")]
