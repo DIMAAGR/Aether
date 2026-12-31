@@ -13,7 +13,8 @@ pub(crate) use codec::valid_transaction_flags;
 #[cfg(test)]
 use codec::write_body;
 pub(super) use codec::{
-    encode_parcel, payload_len, read_parcel, read_payload, with_layout, write_parts,
+    encode_offsets, encode_parcel, payload_len, read_offsets, read_parcel, read_payload,
+    with_layout, write_parts,
 };
 pub(super) use lifetime::wipe;
 
@@ -47,8 +48,8 @@ pub(crate) const MAX_OFFSETS: usize = 64;
 const ASYNC_SPACE: usize = super::RECEIVER_BYTES / 2;
 const MAX_ASYNC: usize = 256;
 const MAX_ASYNC_FILES: usize = 8;
-pub(crate) use crate::core::constants::android::binder::TYPE_FD;
 pub(super) use crate::core::constants::android::binder::FLAT_BINDER_FLAG_ACCEPTS_FDS;
+pub(crate) use crate::core::constants::android::binder::TYPE_FD;
 /// Of one process. Android sets no limit here: its framework collects the ones
 /// nobody uses after each 1000 it creates, so a process may hold more than that.
 const MAX_OBJECTS: usize = 4096;

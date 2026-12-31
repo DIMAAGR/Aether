@@ -4,6 +4,7 @@ import unittest
 from .account_choice import part
 from .selecao import ROOT, function
 from .constant_modules import pilot
+from .linux_words import WORDS
 
 BINDER = ROOT / "src/subsystems/android/binder"
 
@@ -24,8 +25,7 @@ def owner(run):
         "\nuse std::{", "\nuse crate::net::UnixStream;\nuse std::{", 1).replace(
         "\n#[cfg(test)]\n", "\n")
     body = front + inner
-    pilot(r"""
-#![allow(unused_imports)]
+    pilot("#![allow(unused_imports)]\n" + WORDS + r"""
 use std::sync::{Arc,atomic::{AtomicUsize,Ordering::Relaxed}};
 static SAME:AtomicUsize=AtomicUsize::new(0);
 static READS:AtomicUsize=AtomicUsize::new(0);

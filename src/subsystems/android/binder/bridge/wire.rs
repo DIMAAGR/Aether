@@ -52,9 +52,7 @@ impl Frame {
         }
         let mut table = [[0; 8]; MAX_OFFSETS];
         let table = &mut table[..self.offsets.len()];
-        for (slot, offset) in table.iter_mut().zip(&self.offsets) {
-            *slot = offset.to_le_bytes();
-        }
+        encode_offsets(&self.offsets, table.as_flattened_mut());
         let mut parts = [
             IoSlice::new(&head),
             IoSlice::new(&self.bytes),
@@ -84,12 +82,7 @@ impl Frame {
         stream.read_exact(&mut frame.bytes)?;
         // Read exactly the announced table, without buffering a subsequent
         // SCM_RIGHTS marker in an ordinary read and losing its descriptor.
-        if offsets != 0 {
-            let mut table = [[0; 8]; MAX_OFFSETS];
-            let table = &mut table[..offsets];
-            stream.read_exact(table.as_flattened_mut())?;
-            frame.offsets = table.iter().copied().map(u64::from_le_bytes).collect();
-        }
+        frame.offsets = read_offsets(stream, offsets)?;
         if head[1] == 1 {
             let file = unix_rights::receive_marked_descriptor(stream.as_fd())?;
             frame.file = Some(Arc::new(file));

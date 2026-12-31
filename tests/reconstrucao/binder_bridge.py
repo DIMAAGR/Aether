@@ -29,7 +29,8 @@ def fixture(*, transport=True):
         part = part[:end] + "\n    }\n}\n" + part[part.index("#[derive(Default)]"):]
     elif "write_parts(stream" in part:
         codec = (ROOT / "src/subsystems/android/binder/parcel/codec.rs").read_text().replace("pub(in super::super)", "pub(super)")
-        part += function(codec, "write_parts").replace("pub(super) ", "")
+        for name in ("write_parts", "encode_offsets", "read_offsets"):
+            part += function(codec, name).replace("pub(super) ", "") + "\n"
     return source, FRESH_COUNTER + WORDS + part
 
 
@@ -148,6 +149,13 @@ for (at,b) in [(1,2),(16,5),(18,65)]{
 assert_eq!(MARK.load(Relaxed),2);
 assert_eq!(calls,3,"read requests");
 """)
+        # The two headers put the table on opposite sides of the payload.
+        # Only the bounded little-endian table codec is shared.
+        binder = ROOT / "src/subsystems/android/binder"
+        for name in ("bridge/wire.rs", "parcel/codec.rs"):
+            source = (binder / name).read_text()
+            self.assertIn("read_offsets(stream,", source)
+            self.assertIn("encode_offsets(&", source)
     # Keep the real translation and table logic. Observe only at Domain boundaries.
     def test_outgoing(self):
         source, body = fixture(transport=False)

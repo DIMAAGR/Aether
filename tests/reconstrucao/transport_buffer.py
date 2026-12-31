@@ -36,7 +36,8 @@ def check(body, adapt=lambda source: source):
     region = codec[codec.index("pub(crate) enum SharedRegion"):codec.index("impl SharedRegion")]
     wipe = function(codec, "wipe").replace("fn wipe(", "fn scrub(")
     writer = "\n".join(function(codec, name) for name in (
-        "payload_len", "write_body", "write_payload", "parcel_kind", "write_parcel", "with_layout", "write_parts", "encode_parcel"
+        "payload_len", "write_body", "write_payload", "parcel_kind", "write_parcel", "encode_offsets",
+        "with_layout", "write_parts", "encode_parcel"
     ) if f"fn {name}" in codec)
     pilot(adapt(counter + WORDS + "mod core {" + UNIT_CONTRACT + "}\n" + r'''
 use crate::core::constants::units::KIB;

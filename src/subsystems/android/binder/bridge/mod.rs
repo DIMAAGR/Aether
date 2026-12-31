@@ -22,7 +22,7 @@ use super::{
     host_service::HostEvent,
     parcel::{
         ACCEPT_FDS, FAILED_TRANSACTION, MAX_OFFSETS, MAX_PARCEL, ONE_WAY, ReceivedParcel,
-        STATUS_CODE, TYPE_FD, write_parts,
+        STATUS_CODE, TYPE_FD, encode_offsets, read_offsets, write_parts,
     },
 };
 use crate::platforms::unix_rights;

@@ -1,7 +1,7 @@
 //! Validate layout before reserving or writing either private transport frame.
+use super::*;
 use crate::core::constants::android::memory::SHM_ALIGNMENT;
 use crate::core::constants::units::KIB;
-use super::*;
 
 pub(crate) fn valid_transaction_flags(flags: u32, reply: bool) -> bool {
     // The Android Java receiver interprets FLAG_COLLECT_NOTED_APP_OPS.
@@ -52,19 +52,32 @@ fn received_socket(stream: &UnixStream) -> io::Result<File> {
     Ok(file)
 }
 
+/// Parcel and bridge frames place this table on opposite sides of the payload.
+pub(in super::super) fn read_offsets(mut stream: impl Read, count: usize) -> io::Result<Vec<u64>> {
+    if count > MAX_OFFSETS {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    let mut table = [[0; 8]; MAX_OFFSETS];
+    let table = &mut table[..count];
+    stream.read_exact(table.as_flattened_mut())?;
+    Ok(table.iter().copied().map(u64::from_le_bytes).collect())
+}
+
+pub(in super::super) fn encode_offsets(offsets: &[u64], table: &mut [u8]) {
+    debug_assert_eq!(table.len(), size_of_val(offsets));
+    for (slot, offset) in table.chunks_exact_mut(8).zip(offsets) {
+        slot.copy_from_slice(&offset.to_le_bytes());
+    }
+}
+
 pub(in super::super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Parcel> {
     let mut header = [0; 2];
     stream.read_exact(&mut header)?;
     let count = usize::from(header[0]);
-    if count > MAX_OFFSETS {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    let mut table = [0; MAX_OFFSETS * size_of::<u64>()];
-    let table = &mut table[..count * size_of::<u64>()];
-    stream.read_exact(table)?;
-    let offsets = (table.chunks_exact(8))
-        .map(|offset| u64::from_le_bytes(offset.try_into().unwrap()))
-        .collect();
+    let offsets = read_offsets(stream, count)?;
     let mut parcel = Parcel::new(read_payload(stream)?, offsets);
     parcel.clear = flags & CLEAR_BUF != 0;
     parcel.file = match header[1] {
@@ -309,16 +322,17 @@ pub(in super::super) fn with_layout(
     let mut table = [0; 2 + MAX_OFFSETS * size_of::<u64>()];
     let table = &mut table[..2 + parcel.offsets.len() * size_of::<u64>()];
     table[..2].copy_from_slice(&header);
-    for (slot, offset) in table[2..].chunks_exact_mut(8).zip(&parcel.offsets) {
-        slot.copy_from_slice(&offset.to_le_bytes());
-    }
+    encode_offsets(&parcel.offsets, &mut table[2..]);
     emit(table, len, suffix)
 }
 
 /// Complete a frame fragment while its caller holds the stream direction.
 /// Advancing by bytes, even across slice boundaries, prevents a short write
 /// from duplicating data or letting a rights marker overtake the frame.
-pub(in super::super) fn write_parts(mut stream: impl Write, parts: &mut [io::IoSlice<'_>]) -> io::Result<()> {
+pub(in super::super) fn write_parts(
+    mut stream: impl Write,
+    parts: &mut [io::IoSlice<'_>],
+) -> io::Result<()> {
     let mut remaining = parts;
     while !remaining.is_empty() {
         match stream.write_vectored(remaining) {
