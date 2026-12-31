@@ -32,7 +32,7 @@ class ContainerOwners(unittest.TestCase):
                          "9ca60681b7a1ddbe6c590887fa0248e05d3dfd22e4e3a27c0cfef821f1d32504")
         self.assertEqual(sha256(transaction[start:end]).hexdigest(),
                          "9092dfa7b94446a485485719179b32375d102eb19773aace6de068377d20f0f1")
-        for fn in ("install_received", "install_confirmed", "install_with_options"):
+        for fn in ("invalid", "random", "install_received", "install_confirmed", "install_with_options"):
             self.assertEqual(parent.count(f"fn {fn}("), 1)
         for module in ("approval", "publication", "removal", "location", "inventory", "transaction"):
             self.assertEqual(parent.count(f"mod {module};"), 1, module)

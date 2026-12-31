@@ -2,6 +2,7 @@
 import unittest
 
 from .container_source import FACADE, container_package_source, container_source
+from .constant_modules import CORE
 from .selecao import pilot
 
 
@@ -44,7 +45,8 @@ def decision():
     special = ""
     if "struct SilentTarget {" in source:
         special = fragment(source, "struct SilentTarget {", "fn update_in_place(")
-    return MOCK + container_package_source() + special + update + ordinary + silent + install
+    return (CORE + "use crate::core::constants::paths::APPLICATION_SUPPORT;\n"
+            + MOCK + container_package_source() + special + update + ordinary + silent + install)
 
 
 MOCK = r'''
