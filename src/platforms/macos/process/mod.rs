@@ -673,6 +673,14 @@ fn usage_for(pid: libc::pid_t, include_energy: bool) -> io::Result<ChildUsage> {
     })
 }
 
+/// Return the complete one-, five- and fifteen-minute host load sample.
+pub(crate) fn load_average() -> Option<[f64; 3]> {
+    let mut loads = [0.0; 3];
+    // SAFETY: the exclusive array holds all three doubles requested from Darwin.
+    let count = unsafe { libc::getloadavg(loads.as_mut_ptr(), 3) };
+    (count == 3).then_some(loads)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

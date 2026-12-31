@@ -1596,6 +1596,10 @@ R241-LW2	python	tests.reconstrucao.linux_words.LinuxWords.test_vector_fields	-
 R241-LW3	python	tests.reconstrucao.linux_words.LinuxWords.test_guest_headers	-
 R241-PKT1	python	tests.reconstrucao.socket_holds.SocketHolds.test_packet_capacity	-
 R241-PBUF1	python	tests.reconstrucao.packet_cost.PacketCost.test_configured_capacity	-
+R241-HLOAD1	python	tests.reconstrucao.host_load_average.HostLoadAverage.test_complete_sample	-
+R241-SYSINFO1	python	tests.reconstrucao.linux_sysinfo.LinuxSysinfo.test_layout	-
+R241-DPL1	python	tests.reconstrucao.descriptor_placement.DescriptorPlacement.test_table	-
+R241-DPL2	python	tests.reconstrucao.descriptor_placement.DescriptorPlacement.test_volume	-
 R247-IPT1	python	tests.reconstrucao.installd_paths.InstalldPaths.test_reopened_layout	-
 R247-IPT2	python	tests.reconstrucao.installd_paths.InstalldPaths.test_cache_handles	-
 R247-CVD1	python	tests.reconstrucao.container_digest.ContainerDigest.test_one_digest_per_apk	-

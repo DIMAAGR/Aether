@@ -32,11 +32,8 @@ pub(super) fn sysinfo(address: usize) -> Result<i64, Pending> {
     let (seconds, nanos) =
         crate::platforms::process::clock_time(crate::platforms::process::Clock::BootTime)
             .map_err(|_| Pending("relógio Darwin indisponível"))?;
-    let mut loads = [0.0; 3];
-    // SAFETY: the array has the three places that the call may write.
-    if unsafe { libc::getloadavg(loads.as_mut_ptr(), 3) } != 3 {
-        return Err(Pending("carga do Darwin indisponível"));
-    }
+    let loads = crate::platforms::process::load_average()
+        .ok_or(Pending("carga do Darwin indisponível"))?;
     let free = (memory.free)
         .checked_sub(memory.speculative)
         .ok_or(Pending("contagem de páginas especulativas inconsistente"))?;
