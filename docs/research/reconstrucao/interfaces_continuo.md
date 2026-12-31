@@ -211,6 +211,59 @@ Os controles `settings/tests/drive.m`, `studio/tests/drive.swift` e `traces/Test
 
 **Reconciliação das filas de origem.** A tabela separa a segunda onda de outros registros anteriores de `revisoes.tsv`. Incluindo as criações, o TSV de Interfaces tem 168 decisões e o de Platforms tem 896. Em Platforms são 873 permanências, quinze criações, seis reescritas, uma transferência e uma retirada de produção. A única posição sem destino saiu exclusivamente da produção. A CLI registra 165 permanências e três criações. Os projetos de interface externos têm contagem separada.
 
+### Abertura de diretório por caminho
+
+`package_cache::directory` exigia as mesmas flags de leitura de diretório
+que o launcher, o verificador Android e as chamadas diretas em
+`snapshot::create`, `location::locate` e `diagnostics/retention`.
+O destino é `platforms/macos/private_files/path.rs:17`. A migração consta
+no registro do Core com sua origem, sem contar outra criação em Platforms.
+O diretório final deve existir e não pode ser um link simbólico. Os pais
+continuam com resolução normal. A abertura relativa a descritor e os
+contratos com flags adicionais ficaram separados.
+
+Em `app_launcher.rs`, `folder` conserva a conversão de ausência em
+`Ok(None)` para `find` e `remove`. `publish` cria o diretório quando
+necessário e continua a conferir UID e modo depois de abri-lo. O grafo
+de `20cf5cb2` mostrou os dois chamadores de `folder`. A inspeção da
+fonte completou a relação de `publish` com `install_received` e a ligação
+de `package_cache/product.rs` ao antigo módulo pai via `use super::*`.
+Core, Shared, Subsystems e Platforms concordaram com a transferência.
+
+O grafo atualizado em `76d5b4c2` identifica 47 chamadores distintos
+de `open_directory_nofollow`. A fonte contém 55 chamadas em 48
+chamadores, incluindo testes. O teste nativo novo chama o método cinco
+vezes, `role_apex::stage` duas e o controle de recuperação a frio três.
+Em `visual/control.rs`, `shown` pertence a `open_or_show` e `current` a
+`wait_closed`. O recibo incremental `76d5b4c2-r2` confere os 168 destinos
+de Interfaces e os 896 de Platforms, incluindo a transferência do Core.
+
+O nativo `o7N24Vyl` registrou E0425 e a prova de rota `wlbpTnSM`
+detectou a declaração anterior. O recibo `RmXwQDio` aprovou R241-PATHOPEN1
+e R241-PATHOPEN2. A segunda prova cobre a retirada do método de Core e
+as sete chamadas diretas nos cinco arquivos com flags antes repetidas.
+O teste nativo cobre diretório, link final, pai simbólico, entrada regular,
+ausência, modo de leitura, bloqueio e fechamento no exec. A conferência
+de formatação dos três arquivos Rust passou em `FIQdscXx` depois dos
+ajustes de quebra de linha indicados em `qTYqtmtZ` e `cPrNeOb5`.
+
+### Leitura de padrões do QuickCore
+
+Os nove destinos suplementares examinados em `cbbe24c5` incluem quatro
+em `quickcore/settings.rs`. Os controles anteriores cobriam
+`collect_image` diretamente. O Context Mode confirmou os callbacks de
+`read_defaults` em `link.run` e `unwrap_or_else`. O grafo identificou
+os vínculos de `read_image` e `prepare_with_defaults` com a preparação
+da sessão.
+
+R241-QD1 e R241-QD2 passaram em `Yn15pQNQ` com o código real da
+orquestração e threads reais. O primeiro caso confere o vínculo com a
+thread auxiliar, a coleta da leitura e a prioridade do erro de manifesto.
+O segundo confere a reutilização do resultado, a leitura serial na ausência
+do auxiliar, os campos transferidos e a prioridade da falha de autoridade.
+As fontes de imagem, vínculo de telemetria, relógio e projeções Android
+são dublês. A prova não inicia o convidado nem mede latência.
+
 ### Admissão externa e vínculo do trabalhador
 
 Em `20cf5cb2`, o GitNexus encontrou doze chamadas para os sete métodos de
@@ -266,7 +319,10 @@ de UID quando o tipo ou o modo já impedem a admissão. O valor anterior
 não tinha outro uso. Preservam-se os erros e a validação anterior ao
 provisionamento. O clone compara o UID do arquivo de origem, o installd
 confia no descritor e o verity observa um único UID para dois diretórios.
-Essas três políticas continuam separadas.
+Essas três políticas continuam separadas. Em `76d5b4c2`, o grafo e a
+fonte confirmaram o quinto consumidor. A função local `checked` em
+`package_cache::cache_dir` exige o mesmo predicado para cada componente
+aberto, desde `data` até a versão do cache.
 
 O GitNexus apontou impacto alto para `readonly_snapshot` e encontrou
 `open_neighbor_node` e `framework_snapshot`. A chamada de `Store::open`

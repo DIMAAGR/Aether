@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+**30/12 · Reconciliação do Core após fb718e96.** [Inventário](reconstrucao/indices/fase_core.tsv) com 556 decisões originais e 76 criações. A fila histórica de 454 posições foi confrontada com revisoes.tsv. Continuar as outras 429 origens, incluindo a raiz de src. Coordenação acompanha visual, visual_request, perfis de lançamento e integração. Revisores cobrem telemetria, display, gráficos, diagnóstico e system_profile. Continuam pendentes a comprovação de consumidores e a retomada do relatório incremental. Sem regressão integrada autorizada.
+
 **30/12 · AET-241, fase arquitetural em curso.** Em 86f32533 retomar a fila do Core em 101 (Pending::bind). A revisão independente de Binder e 41–100 corrigiu consumidores e separou PATHOPEN1 de PATH1. Cruzar novas origens de activity com o histórico antes de incorporá-las. O relatório cbbe24c5 tem 3.713/6.930 origens decididas e 75 criações fora desse numerador, 2 requisitos provados e 37 em aberto. Não antecipa otimização nem baterias. [Recibos](reconstrucao/core_onda2.md).
 
 ## AET-241 · 9a784f71

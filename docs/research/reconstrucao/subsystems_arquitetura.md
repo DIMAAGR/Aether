@@ -377,3 +377,49 @@ Store::open passou a usar private_files::is_private_directory em 20cf5cb2. O mes
 Em 0c7e1f0d, sample em binder/offers.rs e Startup::request em binder/startup.rs delegam a conversão de UptimeRaw a process::clock_ns. Ao receber uma fração inválida, segundos negativos ou valor não representável o observador omite a marca. O relatório não interfere na transação. A leitura anterior de sample já tratava transbordamento, e a de startup dependia de multiplicação representável. O relógio permanece condicionado a keystore, à ativação da amostra e ao filtro de despachos elegíveis. Nada mudou nos domínios de Monotonic, BootTime ou Realtime. GitNexus 20cf5cb2 mostrou sample chamado por observe e request pela fixture, enquanto domain/request.rs:324 e 341 mostram a criação da marca antes de post e seu commit somente em sucesso. R241-BUP1 detectou a chamada antiga em DJuCfNuh e passou em kKThpztQ com e sem keystore, usando retorno controlado do relógio. Preserva zero chamadas quando desabilitado, falha recuperável sem marca e conteúdo temporal exato na primeira entrega efetiva.
 
 A contagem de transações e o observador de primeiro uso distinguem prefixo de consulta e requisição completa. A oferta aceita até 127 bytes de nome, o contador 96 e a primeira utilização só expõe nomes estáticos. A escolha de critérios mais amplos em um deles não se estende aos demais. As notificações de recusa separam motivo da resposta privada e campos permitidos no diagnóstico.
+
+## Display e relógio monotônico
+
+Em 86f32533, Android conservou as decisões dos três consumidores e delegou a leitura e a conversão a Platforms via `clock_ns(Clock::Monotonic)`. A validação da plataforma encaminha segundos negativos, fração inválida e overflow como InvalidData pelas rotas de erro existentes. Shared, Interfaces, Platforms e Core concordaram com a separação. O relógio de vsync e as projeções em milissegundos não mudaram.
+
+- `input_dispatcher/focus.rs::cancel_gesture` consome o movimento antes de ler o relógio. A falha impede o próximo ID e envio. A fonte mostrou o chamador adicional em delivery.rs:159.
+- `surface_flinger/endpoint.rs::idle` preserva a tentativa posterior antes de avançar a sequência e publicar. O despacho dinâmico em binder/host_service/contract.rs:155 complementa o grafo 20cf5cb2.
+- `presentation/metrics.rs::now` devolve o resultado integral. O levantamento na fonte inclui as chamadas em coordenador, recibos e sobreposições além de timing.
+
+R241-DCLK1 falhou em WtuXBRMn e passou em LD0VpUOA com R250-DW1 e R250-TURN1. Os dublês entregam os mesmos tempos em nanossegundos e preservam a contagem das leituras. O coordenador confirmou 18 testes nativos em O8lHWkqc.
+
+## Referências Binder e autenticação de IBulkCursor
+
+Em e9453f1b, `Reader::nullable_handle` passou a consumir a decisão de `Reader::binder`. Mantém o valor remoto e a ausência. Uma referência local continua inválida depois da leitura de estabilidade. Um handle sem offset não consome a marca. A validação de cookie e a diferença entre objeto não listado e nulo seguem no leitor local. Os pares confirmaram que a decisão pertence ao Parcel de Android. O grafo 20cf5cb2 omitiu os 34 pontos recuperados na fonte.
+
+- Binder tem service_handle em host_service/registration.rs.
+- Activity usa ui_mode, published_providers, send_sender, send_broadcast, broadcast_call, service_call, provider_call em dois pontos e provided.
+- Facades usa set e answer de alarm, discovery::connect, power::acquire duas vezes e power::answer, register_device_listener, answer em app_ops, clipboard e audio/client, text_toast, content::body e observer, connectivity::register duas vezes, playback::controlled e volume::request_focus três vezes.
+- Display usa window_manager::dispatch, display_manager::register, scene_wire::focus_request e duas leituras em input_sink.
+
+R241-BH1 cobre truncamentos, marca diferente, faixa assinada, nó, cookie, offset, cursor e leitura do próximo objeto. Passe inicial com seletor estrutural incompatível em wogfKyGK. O seletor foi corrigido antes do RED de R241-BH2 kXAnz2XT. Ambos passaram em shQYBMhH. R249-JBR10 falhou em b3dfA8ro por falta das constantes Core e da importação de note. JBR10 e 11 passaram em bJwN1kfV com as duas importações corrigidas.
+
+Em 76d5b4c2, Cursors::answer usa o verificador estrito de interface no lugar da observação do nome. O controle por sessão e nó continua em transport.rs::answer_with_file. As recusas mantêm o Parcel EX_SECURITY mesmo quando o leitor distingue PermissionDenied e InvalidData. Permanecem observadores os usos em transaction_count e reference_capture. R241-CUR1/2 passaram em zTc8lLGY após RED B9AztTxk. Cada comprimento truncado, nome incorreto, nulo, cabeçalho e substituto UTF16 inválido conserva posição e resposta. R249-ACX1 exigiu a assinatura de interface no dublê em eXZiDWqX e passou em J0F8LoES com os mesmos limites e contadores.
+
+## Diretório do verificador
+
+Em 76d5b4c2, a abertura do diretório de trabalho em signature/verifier.rs foi delegada a Platforms. Permanecem no chamador a criação em modo privado, o guardião de remoção, a publicação por descritor e a autenticação prévia do JAR. O cache conserva a combinação própria com O_CLOEXEC. O impacto de verifier no grafo alcança 15 métodos com dois diretos. REC4 passou na origem em shQYBMhH e recusou a ausência da nova chamada em fyqrpGv2. O controle exige uma única ocorrência com o mesmo argumento e reconstrói só essa abertura para comparar ao hash anterior. REC4/6 passaram em FJsNcLx2.
+
+## Confirmação de referências em Binder
+
+Em ca858333, o Domain recebeu a ordem de confirmação de uma máscara de aquisições. As três rotas tinham a mesma iteração fraca seguida de forte. Cada bit chama o método unitário com o nó e cookie originais e reavalia a conexão. A primeira falha interrompe o laço. A máscara sem bits conhecidos não consulta o transporte. Os pareceres de Shared, Interfaces, Platforms e Core mantiveram a sequência no domínio convidado.
+
+- Bridge::node mantém a liberação da raiz e a distinção entre aquisição e entrega sem aquisição.
+- offer preserva o envio unidirecional e as confirmações do primeiro thread exportador.
+- HostClient::next devolve aquisição e liberação originais ao chamador. O contrato de serviço usa next além de transact_answering observado no grafo.
+- Linux preserva o reconhecimento unitário em write_read. Os oráculos em bridge/tests.rs e context_transport/tests.rs continuam independentes. A importação WEAK da ponte só serve aos testes e deve ficar junto deles para preservar a extração do piloto.
+
+R241-BACK1/2 tiveram RED em VSdOcEqA e passaram em TS1GgrbB. Após conferir o delimitador do extrator, gPRfdBty confirmou os dois, R249-BOW3/9 e R241-BB5. As 256 máscaras foram testadas sem falha e com falha em cada tipo de referência. O grafo 20cf5cb2 não mostrou consumidores de Domain::acknowledge nem de offer, ambos conferidos no código. O emissor de registro de chamadas precisa confirmar a nova função antes da inclusão suplementar.
+
+## Referência nula nas janelas e construtores de atributos
+
+Em fb718e96 os seis usos de produção antes encaminhados por window::null_binder chamam Writer::null_binder. Os pares confirmaram a ausência de transformação e a preservação do adaptador apenas sob cfg(test) para a fixture congelada. R241-DS4 passou antes em BDW3ruZK. R241-DS5 exercitou as duas rotas reais antes de exigir o isolamento do adaptador em ERrhyHuT. A retirada de foco emite uma referência nula, o token presente emite zero, a janela de consumidor emite cinco sem offsets. O controle mantém os bytes literais e o contador independente. R241-DS3/4/5 e R250-DW4 passaram em q2cCRc71.
+
+Em d762221c as funções const attr de app_info e authenticator convergiram no construtor privado de core/constants/android/manifest.rs:10. O Context Mode comparou os pares de nome e ID de d762221c^ com o arquivo atual. Todos os 81 e os seis pares, respectivamente, estão presentes. O homônimo de icon/mod.rs consulta valores existentes por empréstimo e tem 11 usos na fonte, sem arestas no grafo. A conferência é estática.
+
+O coordenador publicou a confirmação de referências da ponte em ca858333 e informou 12 nativos verdes em wdbFFtp0.

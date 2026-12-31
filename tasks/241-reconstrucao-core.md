@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+**30/12 · fb718e96.** [Revisão de sessão e processos](../docs/research/reconstrucao/core_onda2.md) e [inventário](../docs/research/reconstrucao/indices/fase_core.tsv). A coleta 76d5b4c2-r2 é anterior aos últimos acréscimos. Conferir as cinco pendências de consumidores de Binder e confrontar as 429 origens restantes do grupo Core. Preservar as filas e os testes independentes.
+
 **30/12 · 86f32533.** [Decisões e limites](../docs/research/reconstrucao/core_onda2.md) de Binder, diretórios, relógios e posições 41–100. Relatório cbbe24c5 com 3.217 originais sem decisão, 2.144 pendências e 3.286 destinos sem mapeamento. Conjuntos distintos. Seguir em Pending::bind e confrontar os destinos novos.
 
 ## Corte 9a784f71

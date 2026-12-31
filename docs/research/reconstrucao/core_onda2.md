@@ -1,5 +1,15 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## 30/12 · Sessão, processos e abertura de diretórios
+
+**Cobertura individual.** Após fb718e96, 556 das 985 origens do grupo Core têm decisão. Há 76 criações separadas. As posições 101–195 cobrem publicação, processos, perfis, APEX e adaptador. Duas linhas da fila de 454 posições referenciam coordenadas posteriores à origem. As posições 324 e 325 de visual/mod.rs correspondem a deref 88:8 e list_apps 154:8 em revisoes.tsv. A fila original está preservada. Restam 415 origens sob core e 14 na raiz do grupo. A contagem expressa decisões e não aprovação.
+
+**Arquitetura e consumidores.** Em 76d5b4c2, o cache deixou de fornecer directory e session. A operação de caminho com O_DIRECTORY e O_NOFOLLOW passou a [Platforms](../../../src/platforms/macos/private_files/path.rs). Core, launcher e verificador usam esse proprietário. Operações relativas ao descritor ou com flags diferentes continuam separadas. O [snapshot](../../../src/core/app/activity/snapshot.rs) abre a sessão por caminho ou por pai já fixado, reusado por app_snapshot, role_apex e snapshot::create. O caminho de packages.list também usa esse contrato. O grafo UCveIeJd aponta dez chamadores de open_session e quatro de open_session_at. A conferência de fontes inclui closures e testes.
+
+**Concorrência e QGK.** O recibo de installd é registrado antes de admit_direct. Projeção e abertura do worker dependem do código admitido. O caminho de sessão passa a projeção APEX e o manifesto de boot para a decisão de pacotes. Não há prova de independência para despachar todas essas etapas juntas. A coleta já usa ObservedChild para três observações, mantendo a ordem dos erros. O piloto QD1/2 exerceu a leitura de defaults em thread e o fallback serial. Não se mediram ganhos de tempo, RAM ou custo. Nenhum executor global, modificação de QGK ou ampliação de telemetria.
+
+**Remoções e validação.** A partir de 07e00ea0, role_apex::entries existe apenas para o teste e a produção chama append_entries diretamente. Em e9453f1b nullable_handle projeta o resultado de binder. Em ca858333 três consumidores usam a confirmação de referências do Domain em ordem WEAK, STRONG. Em fb718e96 seis chamadas de janela e foco usam Writer diretamente. IDs e limitações constam no [diário](../../progress/engineering-log.md).
+
 ## 30/12 · Catálogo, Binder e cache até 86f32533
 
 - **Métodos.** A reconciliação das posições 41–100 inclui as duas configurações de workspace, o catálogo, o protocolo de admissão, o registro de observações e o vínculo de Setup. Conferidos 93 originais de binder_domain por identidade e posição, com 91 permanências e duas remoções (user_directory em d5d4f8f4 e profile_path em 8bbc8d22). A [revisão independente](auditoria_shared.md) complementou 32 métodos sem ligação direta no grafo. Os intervalos não se somam a revisitas.
