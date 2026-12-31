@@ -18,7 +18,7 @@ use input_message::*;
 mod platforms{
     pub mod process {
         pub enum Clock{Monotonic}
-        pub fn clock_time(_:Clock)->std::io::Result<(i64,i64)>{Ok((1,0))}
+        pub fn clock_ns(_:Clock)->std::io::Result<i64>{Ok(1_000_000_000)}
         pub fn entropy(_: &mut[u8])->std::io::Result<()>{Ok(())}
     }
     pub mod fd_events{

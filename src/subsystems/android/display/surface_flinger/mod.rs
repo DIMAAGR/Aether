@@ -27,7 +27,7 @@ use super::{
 };
 use crate::android::{admission::AdmittedApp, visual_fixture::VisualFixture};
 use crate::{
-    platforms::process::{Clock, clock_time},
+    platforms::process::{Clock, clock_ns},
     subsystems::android::binder::{
         Domain, FixturePrincipal, Parcel, STATUS_CODE,
         host_service::{Call, HostEvent, HostService, Service, Stability, push_binder},

@@ -1,6 +1,5 @@
 //! Serve the admitted display and drain pending events without extending the grant.
 use super::*;
-use crate::core::constants::units::NANOS_PER_SECOND;
 
 pub(crate) fn serve(
     channel: UnixStream,
@@ -417,11 +416,10 @@ impl Service for SurfaceFlinger<'_> {
             if entry.offered.is_some() || entry.current(snapshot, &self.windows.scene().windows) {
                 continue;
             }
-            let Ok((seconds, nanos)) = clock_time(Clock::Monotonic) else {
+            let Ok(timestamp) = clock_ns(Clock::Monotonic) else {
                 self.retry_update = true;
                 return;
             };
-            let timestamp = seconds * NANOS_PER_SECOND as i64 + nanos;
             let id = self.update_id;
             let Some(next) = id.checked_add(1) else {
                 self.retry_update = true;

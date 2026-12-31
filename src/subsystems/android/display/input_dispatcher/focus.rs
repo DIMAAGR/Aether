@@ -1,6 +1,5 @@
 //! Focus transitions order gesture cancellation before the focus event.
 use super::*;
-use crate::core::constants::units::NANOS_PER_SECOND;
 
 impl Connection {
     pub(crate) fn new(channel: PacketStream) -> Self {
@@ -64,9 +63,8 @@ impl Connection {
 
     pub(super) fn cancel_gesture(&mut self) -> io::Result<()> {
         if let Some(mut motion) = self.active_motion.take() {
-            use crate::platforms::process::{Clock, clock_time};
-            let (sec, ns) = clock_time(Clock::Monotonic)?;
-            motion.origin.event_time = sec * NANOS_PER_SECOND as i64 + ns;
+            use crate::platforms::process::{Clock, clock_ns};
+            motion.origin.event_time = clock_ns(Clock::Monotonic)?;
             motion.origin.event_id = Self::dispatcher_id()?;
             motion.action = 3; // ACTION_CANCEL
             self.send(&Outgoing::Motion(motion), Instant::now())?;

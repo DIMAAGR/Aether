@@ -32,8 +32,8 @@ def block(text, start):
 PLATFORMS = r'''
 pub mod process {
     pub enum Clock { Monotonic }
-    pub fn clock_time(_: Clock) -> std::io::Result<(i64, i64)> {
-        Ok((1, crate::TIME.fetch_add(1000, crate::Relaxed) as i64))
+    pub fn clock_ns(_: Clock) -> std::io::Result<i64> {
+        Ok(1_000_000_000 + crate::TIME.fetch_add(1000, crate::Relaxed) as i64)
     }
     pub fn entropy(b: &mut [u8]) -> std::io::Result<()> { b.fill(7); Ok(()) }
 }
@@ -208,7 +208,7 @@ use crate::core::constants::android::{
 use super::{DisplayConfiguration, DisplayView, SharedSlot, scene, scene_wire, HostedWindows,
     WindowManager, window_authority::WindowAuthority};
 use crate::android::{admission::AdmittedApp, visual_fixture::VisualFixture};
-use crate::{platforms::process::{Clock, clock_time}, subsystems::android::binder::{Parcel,
+use crate::{platforms::process::{Clock, clock_ns}, subsystems::android::binder::{Parcel,
     host_service::{Call, HostService, push_binder}, wire::{Reader, Writer}}};
 use presentation::Queue;
 use std::{collections::BTreeMap, io, os::fd::AsFd, os::unix::net::UnixStream};

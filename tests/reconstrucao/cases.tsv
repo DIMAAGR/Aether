@@ -473,6 +473,10 @@ R241-BF2	python	tests.reconstrucao.binder_fields.BinderFields.test_bridge	-
 R241-BF3	python	tests.reconstrucao.binder_fields.BinderFields.test_rights	-
 R241-BF4	python	tests.reconstrucao.binder_fields.BinderFields.test_policy	-
 R241-HEX1	python	tests.reconstrucao.shared_hex.SharedHex.test_representation	-
+R241-SHLINK1	python	tests.reconstrucao.shared_links.SharedLinks.test_remember	-
+R241-SHLINK2	python	tests.reconstrucao.shared_links.SharedLinks.test_packet_offsets	-
+R241-SHLINK3	python	tests.reconstrucao.shared_links.SharedLinks.test_rights_decode	-
+R241-SHLINK4	python	tests.reconstrucao.shared_links.SharedLinks.test_lifecycle_guard	-
 R241-HROOT1	python	tests.reconstrucao.host_trust_store.HostTrustStore.test_system_roots_pem	-
 R241-ROOT1	python	tests.reconstrucao.android_roots.AndroidRoots.test_delivery	-
 R241-NETD1	python	tests.reconstrucao.netd_fields.NetdFields.test_control	-
@@ -1798,3 +1802,7 @@ R241-SUP2	python	tests.reconstrucao.android_support_paths.AndroidSupportPaths.te
 R241-GZ1	python	tests.reconstrucao.procfs_gzip.ProcfsGzip.test_single_block	-
 R249-DS-PATHS	python	tests.reconstrucao.display_scene.DisplayScene.test_window_paths	-
 R241-BUP1	python	tests.reconstrucao.binder_uptime.BinderUptime.test_observers	-
+R241-EXT1	python	tests.reconstrucao.external_binding.ExternalBinding.test_admission	-
+R241-EXT2	python	tests.reconstrucao.external_binding.ExternalBinding.test_regime	-
+R241-EXT3	python	tests.reconstrucao.external_binding.ExternalBinding.test_worker	-
+R241-DCLK1	python	tests.reconstrucao.display_clock.DisplayClock.test_errors	-
