@@ -21,7 +21,7 @@ type Row = (&'static str, u32, u32, u32, &'static str);
 
 // init.rc and plat_file_contexts, Android 15 r1. Pre-installation
 // environments can still reopen without an APK staging directory.
-const APP: Row = ("app", SYSTEM, SYSTEM, 0o771, "u:object_r:apk_data_file:s0");
+const APP: Row = ("app", SYSTEM, SYSTEM, 0o771, storage_paths::APK_DATA);
 
 /// Parents precede children.
 #[rustfmt::skip]

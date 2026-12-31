@@ -37,6 +37,7 @@ LITERAL_MOVES = {
     ],
     ("package_cache", "code"): [
         ("storage_paths::APP_DIR_PREFIX", "/data/app/", 1),
+        ("storage_paths::APK_DATA", "u:object_r:apk_data_file:s0", 1),
         ("BASE_APK.as_bytes()", "base.apk", 2),
     ],
     ("package_cache", "records"): [
@@ -465,7 +466,14 @@ fn main(){
            "48d93e1d1475d6337e945c14c65ea8f966e44c38a8b82616bda5d557bf4e86b3",
            (b"#[cfg(test)]\npub(super) fn publish_initial",238,
             "e3e188a5a7313215b87ad83ed4af38aee25b7ba9de18c455cd94482252b5621c"),
-           revised=("blob", "framework_status", "image", "store"))
+           revised=("blob", "framework_status", "image", "store", "blob_parts", "stored_blob"))
+        # These two helpers postdate the 41 original bodies. Pin both here.
+        for name, expected in (
+            ("blob_parts", "accb28597b9f63964aaac7368c43574ef5550c70c82efdf9a0e0554918918846"),
+            ("stored_blob", "05ee86b96dc6925abec5bb47e2e56def4a9264331f7ae037ca1299df575c6da3"),
+        ):
+            body, = (m[2] for m in METHOD.finditer(front) if m[3] == name)
+            self.assertEqual(sha256(body.encode()).hexdigest(), expected, name)
         self.assertIn('include_str!("../package_cache.lock")',front)
 
     def test_state_reads(self):

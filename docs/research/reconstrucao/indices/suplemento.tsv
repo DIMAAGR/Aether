@@ -111,6 +111,7 @@ tests/reconstrucao/property_info_read.py	AET-241	Ordem de descarte, teto de leit
 tests/reconstrucao/property_double.py	AET-241	Política Android para double após conversão numérica do hospedeiro
 tests/reconstrucao/install_magic.py	AET-241	Marca, volume e truncamento do cabeçalho privado de dados iniciais
 tests/reconstrucao/search_identity.py	AET-241	Faixa de UID e constantes de produção na autoridade de pesquisa
+tests/reconstrucao/apk_data_label.py	AET-241	Rótulo dos diretórios de aplicativos e artefatos publicados
 src/core/foundation/synchronization.rs	AET-248	Transferência única de recursos por geração de lançamento
 src/core/services/configuration/activity.rs	AET-248	Leitura única dos caminhos do perfil de Activity para cinco consumidores
 src/core/services/concurrency/mod.rs	AET-248	Coleta de tarefas de escopo e recuperação após lançamento parcial

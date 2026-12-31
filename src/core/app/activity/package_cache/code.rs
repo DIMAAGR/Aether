@@ -103,7 +103,7 @@ fn write_code(
         uid: 1000,
         gid: 1000,
         mode,
-        label: "u:object_r:apk_data_file:s0".into(),
+        label: storage_paths::APK_DATA.into(),
     };
     if Identity::of(&apps)? != identity(0o771) {
         return Err(INVALID.into());
