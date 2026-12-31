@@ -17,7 +17,7 @@ pub use macos::stages;
 #[cfg(feature = "keystore")]
 pub(crate) use macos::{
     app_launcher, iosurface_hub, legacy_digest, runtime, session_control, session_meeting, trace,
-    user_display,
+    trust_store, user_display,
 };
 pub(crate) use macos::{
     confinement, directory_changes, fd_events, idle_sleep, inet, memory, memory_pressure,

@@ -43,6 +43,8 @@ pub(crate) mod thread_policy;
 #[cfg(feature = "keystore")]
 pub(crate) mod trace;
 pub(crate) mod tree_changes;
+#[cfg(feature = "keystore")]
+pub(crate) mod trust_store;
 pub(crate) mod unix_rights;
 pub(crate) mod unix_stream;
 #[cfg(feature = "keystore")]

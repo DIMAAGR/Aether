@@ -8,13 +8,14 @@ use std::{collections::BTreeMap, io};
 pub(crate) use crate::core::constants::android::storage::TRUSTED_ROOTS as DIRECTORY;
 /// Where native code has looked since before the module of Conscrypt.
 pub(crate) const SYSTEM_DIRECTORY: &str = "/system/etc/security/cacerts";
+#[cfg(test)]
 const HOST_ROOTS: &str = "/etc/ssl/cert.pem";
 const BEGIN: &str = "-----BEGIN CERTIFICATE-----";
 const END: &str = "-----END CERTIFICATE-----";
 
 /// The name of each root and its PEM text, the only form that GnuTLS reads.
 pub(crate) fn roots() -> io::Result<Vec<(String, String)>> {
-    named(&std::fs::read_to_string(HOST_ROOTS)?)
+    named(&crate::platforms::trust_store::system_roots_pem()?)
 }
 
 fn named(bundle: &str) -> io::Result<Vec<(String, String)>> {
