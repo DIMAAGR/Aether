@@ -48,25 +48,176 @@ entradas fora de `src/interfaces`, sob coordenação geral.
 | macos/window | 80 | 80 |
 | macos/window/state | 16 | 16 |
 
-O perímetro físico inclui 39 arquivos Rust e um Java na CLI. No hospedeiro
-há 82 Rust, 12 Swift, seis fontes assembler, um cabeçalho e um shader Metal.
-Fachadas, installer, alloc_profile e fontes fora da fila precisam de revisão
-suplementar. A localização física por si só não atribui identidade original.
+O perímetro de origem inclui 39 arquivos Rust e um Java na CLI. O Java passou a Android em b694217c. O levantamento do hospedeiro encontrou 82 arquivos Rust, 12 Swift, seis fontes assembler, um cabeçalho e um shader Metal. O suplemento por linguagem abaixo mantém as posições fora da fila Rust separadas.
 
-### Interfaces externas
+### Verificador de assinatura em Java
 
-Contagem separada das filas acima. [Settings](indices/settings.tsv) registra
-146 métodos em nove arquivos, [Studio](indices/revisoes_studio.tsv) 382 em
-39 e [Admin](indices/revisoes_admin.tsv) 415 em 29. Há 38 arquivos Rust em
-Admin. Confrontar os nove adicionais com os suplementos antes de criar IDs.
-[Traces](rodada_traces.md) tem quatro arquivos Swift em disco. Preservar as
-revisões anteriores e verificar também as pontes Swift do Studio, Objective-C
-do Settings e os pontos de entrada de empacotamento. Nenhum crédito de CLI
-para essas quatro filas.
+Em b694217c, `src/interfaces/cli/inspect/VerifyApk.java` passou a `src/subsystems/android/package/signature/VerifyApk.java`. `main:14` trata os resultados de apksig e o perfil da API 35 para os consumidores do verificador, inclusive armazenamento. `digest:10` é chamado por `main`. O GitNexus encontrou a chamada interna e a fonte confirmou a entrada por `verifier.rs:98–111`, que grava o arquivo em diretório privado antes de executar Java. O caminho compilado mudou. O nome em disco e nos argumentos continua `VerifyApk.java`. Shared e Subsystems recomendaram este dono e Core aprovou a transferência. A origem tem 3.338 bytes e SHA-256 `fb7ef8cd54f707e4ab60c35608e754a9e9ebe2665dc83c9232d2fbb6b98fd3c7`.
+
+`tests/differential/compat_campaign.py:34` passou a identificar a fonte no novo destino. A identificação de ferramentas em `checkpoint` inclui o próprio script. O digest do script mudou e `prior_record` recusa reaproveitar inventários com o conjunto anterior. Nenhum recibo anterior foi regravado. A reversão precisa manter concordância entre a localização do Java, a inclusão no Rust e os caminhos de inventário e de teste.
+
+Em `tests.reconstrucao.verify_apk_owner.VerifyApkOwner`, R241-JAVA1 (`test_single_android_source`) verifica cópia única, nome, tamanho, hash e argumentos. R241-JAVA2 (`test_inventory_rejects_changed_inputs`) executa as funções reais de inventário em diretório temporário com insumos sintéticos. Alterações isoladas de Java, campanha, fontes da campanha, JAR, APK e marca de inspeção impedem reutilização. O primeiro vermelho `220626.xNLkAKOr` parava na origem ausente. A preparação do layout de destino a partir da única fonte existente permitiu demonstrar também o caminho antigo do inventário em `220641.oJsuQGTu` (saída 1). Os dois testes passaram em `221020.NOQ04nCR` (saída 0). Essa prova de localização e coerência não executou apksig nem a bateria diferencial.
+
+### Suplemento do hospedeiro
+
+O Context Mode contou 295 declarações `func` e treze inicializadores explícitos em doze fontes Swift sob `src/platforms/macos`. O GitNexus retornou 305 nós Function em Swift. O grafo incluiu closures e referências de eventos, e omitiu quatro sobrecargas de `webView` em `web_pages.swift:133,949,954,967`. Conferi a fonte para distinguir as duas formas de contagem. As referências abaixo indicam linhas de declaração, chamadas, callbacks e entradas ABI. As decisões mantêm os métodos nos respectivos adaptadores de host.
+
+#### Launcher, instalação e apresentação auxiliar
+
+| Fonte e posições | Consumidor e decisão |
+| --- | --- |
+| app_launcher.swift 21,29,39,44,45,56 | A entrada AppKit instala o delegado e observa ativação. `launch` usa `cli` e `usable` para localizar o executável e confere o pacote do plist. A inicial de cada segmento aceita letra ASCII ou sublinhado. O filtro de publicação Rust admite também dígito e o contrato Android acrescenta limite de 255 bytes. Não fundir esses filtros. |
+| app_launcher.swift 115,120,124,131,140 | Reabertura e notificações passam por `reopen` e `request`. A terminação aguarda a sessão e `finish` encerra o indicador e apresenta a falha. O launcher e `installer/installer.swift:192` fornecem explicitamente `--regime quickcore`. A escolha padrão da CLI em `launch.rs:345` só vale na ausência da opção e depende de `bundled-runtime`. A abertura segue submetida à admissão do runtime. |
+| crash_report.swift 14,33,50,69,80 | O launcher entrega linhas a `receive` e chama `show` ao terminar com falha. `choose` responde à ação da tela, `performClose` cancela o modal e `path` fornece o desenho da vista. |
+| dock_loading.swift 9,21,45,58 | `begin` acompanha a abertura, `update` reage à ativação, `clear` cancela a atenção e `end` remove a observação ao apresentar ou concluir. |
+| launcher_notices.swift 21,24,36,46,60 | Os callbacks `opened` e `answered` informam o launcher. O inicializador de Notice e `text` interpretam os campos limitados recebidos por `receive`. O texto exige marcador, pares hexadecimais e UTF-8 válido. |
+| launcher_notices.swift 86,90,100,115,123,129,149,155 | A ativação pede `check` e `note` lê o estado de notificações. `follow` sequencia as ações, `show` e `remove` aplicam alterações locais e `end` remove avisos persistentes. Os dois delegados do sistema distinguem apresentação e resposta. |
+| installer/main.swift 4 e installer/installer.swift 51,93,97,101,117,123,150,188 | A aplicação inicializa o instalador. Documento, diretório e metadados laterais pertencem à preparação da seleção. `inspect` e `install` usam `run` da CLI, `releaseStaged` libera o preparo e `start` inicia o pacote com opção explícita. |
+| installer/installer.swift 220,223,224,228,229,232,233,241,258,262,281,298 | O delegado dirige abertura e reabertura, protege a instalação em curso na tentativa de fechar e libera a janela encerrada. `window` hospeda as vistas, `showWelcome` reutiliza a janela, `open` recebe arquivos e solicita abertura ou instalação e `choose` configura o seletor. |
+| installer/views.swift 44,52,66,79,107,199 | `makeBody` desenha a ação. `details` usa `row` e `permissions`. `sensitive` destaca 26 nomes na apresentação. `close` identifica a janela da revisão. A concessão continua em Android, inclusive em `permissions/mod.rs::runtime_requests` e `requests.rs::members`. Shared, Core e Subsystems concordaram em preservar a distinção. |
+| surface.swift 15,63 | `MacSurface.submit` apresenta o conteúdo e `revoke` invalida a superfície e a camada. As fixtures `graphics-buffer/{hello,live}.swift` são compiladas por `tests/differential/hello-surface.py:37` e `tools/android_session/session.py:3547`. Não atribuir esses métodos ao apresentador de produção. |
+| key_wrapping.swift 13,14,21,28,37,43,51,61,71,87,99,117 | As entradas C de criação, selagem, verificação e mensagens são consumidas por `key_wrapping.rs`. Conservar na ponte de plataforma a criação e reabertura do proprietário, as chamadas às bibliotecas nativas e a representação de retorno por FFI. |
+| user_keys.swift 12,18,25,30,44,55,79 | `userKeys` cria ou reabre o conjunto e usa `seal` ou `open`, com derivação local. `releaseUserKeys` encerra a retenção transferida pela ABI. Esses métodos e os anteriores estão na compilação Swift de `build.rs:13–14`. |
+
+#### Janela AppKit e Metal
+
+Em `android_window.swift`, a leitura da fonte encontrou 118 funções e os inicializadores 49 e 530. Os 121 nós Function do grafo incluem as closures locais `bits` (307), `reply` (1417) e `finish` (1439). Mantê-las nos métodos proprietários evita transportar estado dos eventos para fora da janela. As entradas abaixo se referem ao mesmo arquivo.
+
+| Linhas | Decisão e consumidores |
+| --- | --- |
+| 13,37 | `destination` restringe o destino oferecido por `performAction`. `allowed` seleciona tipos de arquivo exibíveis por `show`. As decisões específicas do sistema de janelas permanecem no host. |
+| 49,59,80,85,87,93,99,114,119,128,137,144 | `PresentationArea` interpreta a configuração da área de trabalho. A amostragem e o limite do canvas alimentam o redimensionamento. `desktopLayout` e `layout` posicionam o quadro, `shape` orienta o ajuste e `position` traduz coordenadas para rolagem e emissão de eventos. |
+| 154,160,162 | `keepsFiles` seleciona ações que preservam anexos. `mouseUp` registra o clique com `release`. `performAction` e os diálogos consomem o gesto em `consume`. Não transferir esse estado temporal para o leitor de pacote. |
+| 179,189,201,229,254,276,277,310,329 | Os callbacks de teclado usam `accepts` e `performKeyEquivalent`. `typed` e `strokes` alimentam o pressionamento, com `release` e `letter` locais. A soltura corresponde ao evento guardado. |
+| 288,293,347,356,363,364,365,375,388 | A rolagem normaliza deslocamento. Eventos de botão, arrasto e soltura passam por `emit`, que pode cancelar o estado local. |
+| 410,433,444 | `showAutomationWarning`, `sendFixtureScroll` e `sendFixtureEvent` pertencem às configurações condicionais de automação em 406–454. O aviso aparece em `prepareWindow` e as entradas de fixture continuam separadas do caminho ordinário do AppKit. |
+| 466,493,516,530 | `observe` alimenta `DisplayReceipt.accept`. `decide` consulta `DropRetry.after`. `learn` atualiza `RestLimit` somente com amostras pertinentes. O inicializador de Layer relaciona descritor e imagem para a composição. |
+| 633,645,670,679,684,697,708,741,789 | `presented` inicia a repetição por `warm` e `presentAgain`. `learn` e `coolDown` controlam cadência. O timer usa `retryFrame`. Mudança de oclusão e decisão de apresentação acionam `withdrawCovered` ou `deferFrame`. `keepSize` responde a redimensionamento. |
+| 797,852,874,882,895,934,943,968 | `main` inicia a janela oculta e observa comandos. Os avisos de saída de Settings usam `settingsLeft` e `sendSettingsLeft`. `observePages` e `placePages` integram a biblioteca web. `observeActions` entrega as ações a `performAction`. |
+| 1109,1148,1153,1164,1195,1227 | A ação de visualização usa `show` e `openChosen`. `askInstaller` e `installApk` tratam a escolha com a conferência de cada arquivo por `isArchive`. `share` abre o serviço de compartilhamento. Esses controles de seleção não concedem admissão. |
+| 1260,1331,1370,1416 | `performAction` abre Settings e diálogos de permissão, conta e documento. Os callbacks de documento preservam o retorno de conclusão e cancelamento. A decisão de runtime continua em Android. |
+| 1463,1482,1667,1696,1759 | `main` configura a observação do canal e o renderizador. O prazo de `awaitFirstFrame` pertence à janela. `prepareWindow` prepara a vista e `receive` pode revelar a janela em `showWindow`. |
+| 1773,1777,1781,1783,1789,1797,1801,1805,1809,1819,1847,1875,1895 | Os callbacks AppKit de tela cheia e monitor acionam o redimensionamento. `positionFrame` e `requestLayout` projetam a geometria. `receive` solicita `reshape` e este chama `place`. |
+| 1907,1936,2141,2153,2175,2181,2187 | `drainIosSlots` recebe superfícies por Mach. `receive` lê metadados do cabeçalho C e mapeia pixels quando necessário. `encode` e `encodeActiveBase` alimentam a renderização. `texture` resolve a superfície usada em `whole` e `mixed`. |
+| 2195,2214,2222,2239,2266,2316 | `prepareLayers` prepara o renderizador para `mixes`. `mixed` trata a composição, `encodeIos` e `drawIos` usam o recurso de GPU. `announceRead` informa ao produtor que não há mais leitores dos quadros anteriores. A confirmação de exibição continua pendente até a apresentação. |
+| 2339,2350,2359,2378,2385,2425,2438,2463 | `drawNext` encaminha a sobrecarga por tipo. `promote` e `overtake` coordenam os quadros pendentes. Os sinais chegam a `observe` e `decide`, que distinguem espera, falha e confirmação em `presented`. |
+| 2595,2611,2626,2637,2641,2649,2657,2681,2686,2710,2722,2724 | Mudanças de escala e foco conduzem à publicação da geometria. A reabertura e o Dock usam `restoreWindow`. Os delegados de encerramento e `stopInput` coordenam fechamento, e `finish` encerra também as páginas carregadas. |
+
+`frame_reader.h` possui treze funções. `aether_ios_init_receiver:71` e `aether_ios_recv_slot:119` atendem a janela nas linhas 1680 e 1915. `aether_packet_layers:237`, chamada em 1942, usa leitura de bytes (156), cabeçalho (173), memória compartilhada (191), tamanho do pixel (200), pixels de base (209) e validação de camada (224). `aether_base_size:216` expõe o cálculo da base à janela. As fachadas `aether_packet:370` e `aether_frame:374` passam por `aether_packet_ios:366` e têm consumidores em `tests/fixtures/graphics-buffer/frame_reader.c`. Manter a validação de transporte no host.
+
+`metal/compose.metal` é incluído em `metal/mod.rs`. O pipeline seleciona pelo nome `corner:18` para converter coordenadas do retângulo e amostragem, `fill:24` para cor sólida e `paint:28` para textura e opacidade. São entradas de GPU sem chamadas Rust diretas.
+
+#### Páginas WebKit
+
+Em `web_pages.swift`, o recorte é de 104 declarações `func` e cinco inicializadores explícitos. Além de linhas iniciadas por atributos, os 109 nós do grafo incluem closures de `stop`, `number`, `part`, `answer`, `decide`, `free`, `near`, `block` e `mine`. Os homônimos do apresentador e da biblioteca foram separados por receptor. A propriedade permanece no adaptador WebKit por exigir objetos, fila e callbacks do sistema. O contrato Android continua no subsistema correspondente.
+
+| Linhas | Decisão e consumidores |
+| --- | --- |
+| 25,29,37,38,40,41,42,43,44,45,48 | `Frame` decide o destino do toque e primeiro clique. `Clip` encaminha teclado, ações equivalentes, botões, arrasto e rolagem segundo o contrato AppKit. |
+| 63,64,83,100,102,104,133 | `Ear` encaminha mensagens de script à página. `Courier` vincula página e tarefa WebKit, identifica trabalho ativo e responde a início e cancelamento. |
+| 137,142,148,158,178,196 | `end` cancela trabalhos restantes, `drop` remove uma tarefa e `fail` comunica falha. `head` processa a resposta e `next` pede o próximo trecho. `go` inicia a requisição condicionada à página. |
+| 212,228,240,246,257,274,287 | `list`, `custom` e `asksFirst` tratam cabeçalhos em `go`. `send` consulta cookies, `keep` retém os da resposta e `job` reconcilia uma tarefa da sessão com a requisição WebKit. |
+| 289,314,324,328 | Os delegados de URLSession tratam redirecionamento, resposta, dados e conclusão. O encerramento de uma requisição compete ao adaptador que mantém a tabela de tarefas. |
+| 469,483,518,525,527,530,536,539 | A página cria ou reutiliza a vista. `block`, `connects`, `reaches` e `follows` aplicam as restrições do pedido antes de carregar ou seguir navegação. `scripts` usa `add` para instalar os recursos da página. |
+| 573,596,609,611,630,638 | `layout` reposiciona e atualiza foco. `holds` participa da seleção para eventos, `give` e `drop` entregam ou terminam o gesto. As mensagens dos scripts retornam à página via `userContentController`. |
+| 645,669,681,735,773,778,783,799 | `picture` captura a vista. `receive` encaminha estado visual, carregamento e comandos. `deny` e `refuse` distinguem as recusas locais. `end` encerra observações e pedidos pendentes. |
+| 816,823,832,837,856,874,885,887 | `tell`, `ask` e `cancelFetch` usam o canal da coleção. `changed` agenda a publicação de estado. `moved` distingue mudanças de fragmento com `samePage` e `bare`. |
+| 893,927,944,949,954,965,967,971,1003 | Os delegados de navegação decidem sobre ação e resposta, acompanham início, confirmação, término e falhas provisórias ou posteriores e reagem ao encerramento do processo WebKit. `failed` projeta o erro para o canal. |
+| 1011,1018,1028,1033,1039,1059,1065 | Os callbacks de interface tratam nova janela, solicitações de script, diálogo, seletor e mídia. `Pages.object` é passado como função a `flatMap` em 1021. |
+| 1099,1117,1119,1125,1131,1138,1146,1154,1158,1164,1182 | `Pages` possui o canal e a vista. `inward` e `outward` convertem representações no limite da biblioteca. `catching` atende à configuração de esquema, `json` e `object` à representação das mensagens, `isFile`, `shows`, `device` e `reaches` à seleção local de destinos. |
+| 1187,1193,1199,1227,1254 | `layout` propaga dimensões. `whose` e `pointer` direcionam o evento e `take` mantém a interação da página. `picture` reúne a captura do aplicativo e das páginas para a prova. |
+| 1278,1310,1350,1361,1390,1399,1428 | `read` lê o canal, `prepare` aplica configurações e `receive` despacha por página. `cookies` usa `goes` para a seleção. `send` escreve respostas e `stop` encerra o conjunto. |
+| 1451,1458,1464,1470,1478 | A janela resolve `aether_web_start`, `aether_web_layout`, `aether_web_pointer` e `aether_web_stop` por símbolo em 909,936,919 e 2737. `aether_web_picture` é usado pela fixture `tests/fixtures/graphics-buffer/app_script.swift:739`. O uso de prova não implica que o símbolo seja privado do build de teste. |
+
+#### Fontes assembler
+
+Em `macos/thread_pointer`, o vínculo via `global_asm!` requer a leitura das inclusões e referências externas. O GitNexus não retornou funções desses arquivos. Permanecem no adaptador da ABI de plataforma, com separação entre código ativo e medição.
+
+| Fonte | Consumidores e decisão |
+| --- | --- |
+| cell.S 9,20,33 | `mod.rs:27` incorpora a célula TLS, seu acesso no contexto da thread e o descritor. A ponte e a fachada Rust consultam essa célula. |
+| bridge_frame.S 4,41 | `mod.rs:28` associa as macros de preservação e restauração do quadro às duas pontes de `slot.S`. |
+| slot.S 5–13 | `aether_tls_slot_bridge` é referenciada por `adaptation.rs`, `mod.rs` e `variants.rs`. `aether_x18_bridge` pertence a `x18.rs`. As duas mantêm destinos e consumidores distintos. |
+| check.S 5,27,85 | `tests.rs:4` usa o ciclo de verificação e a captura de estado nas provas do adaptador. |
+| probe.S 7,54,202 | `tests.rs:5` incorpora a captura, casos gerados por macro e o intervalo da prova de execução. |
+| variants.S 3,37,75,92,104,118 | `variants.rs:17` inclui preservação de quadro e medições de ponte, quadro, acesso e thunk sob `tls-variants`. A configuração comum dispensa essas medições. |
+
+### Decisões de integração externa
+
+#### Mediana do Admin
+
+No commit 09d18492, `interfaces/admin/src/bench.rs:320` passou a expor ao próprio crate a mediana de uma fatia ordenada e não vazia. `series.rs:47` tinha a mesma soma dos dois elementos centrais antes da divisão. A duplicação foi removida. O grafo indicou os consumidores `summary`, `compare` e `series::stats`. A fonte confirmou cinco usos, respectivamente um, dois e dois. Não havia dependência entre os arquivos e o novo caminho vai de `series` para `bench`. O piloto de Studio em `launches_split.py` já extrai a seção de `bench` que contém a função. A separação preserva mediana das diferenças absolutas e último valor finito em séries, média e p99 com pelo menos cem amostras no laboratório. Shared e Subsystems não encontraram equivalente no próprio escopo. Core aprovou a consolidação dentro do Admin. A reversão consiste em restaurar a função privada de `series` e restringir a visibilidade em `bench`.
+
+O piloto `R241-AMED1` de `tests.reconstrucao.admin_median.AdminMedian.test_sorted_sample` falhou com E0603 em `214057.jqhkTbkJ` (1) e passou em `214122.rdaz0gvn` (0, um caso). Exercita fatias pares, ímpares, unitárias, vazias e sem números finitos, preservação das entradas, último valor, dispersão, limiares 99 e 100 e comparação com bases positiva, nula e negativa. O scanner anterior a 09d18492 representa 425 posições do Admin. A transferência de `middle` aponta ao destino de `median`, e as posições posteriores em `series` foram conferidas na fonte após a remoção de quatro linhas.
+
+#### Contagem externa
+
+As filas de [Settings](indices/settings.tsv), [Studio](indices/revisoes_studio.tsv)
+e [Admin](indices/revisoes_admin.tsv) foram reconciliadas com os suplementos
+no [registro externo](indices/interfaces_externas.tsv). [Traces](rodada_traces.md)
+e os scripts de empacotamento permanecem separados das contagens Rust.
+
+#### Traces e empacotamento
+
+O recorte Swift de produção tem 27 posições em `interfaces/traces/Sources`. A consulta de chamadas no GitNexus retornou 14 funções. A fonte inclui também um inicializador e doze propriedades computadas. A tabela mantém separadas as extensões do recibo Rust. Cada posição permanece na interface que exibe a captura.
+
+| Fonte e posição | Consumidor | Responsabilidade |
+| --- | --- | --- |
+| Application.swift 5 main | entrada do executável | Distingue consulta do arquivo e abertura da aplicação. |
+| Application.swift 24 body | SwiftUI Scene | Abre a janela e liga aparecimento e abertura externa ao modelo. |
+| Capture.swift 8 measured | open, filter | Mede o carregamento e a filtragem do visualizador. |
+| Capture.swift 22 failed | main, includes, ink | Interpreta contagem e desfecho para classificar as linhas na tela. |
+| Capture.swift 26 category | ink | Separa o prefixo do nome usado para colorir a linha. |
+| Capture.swift 30 matches | includes | Busca textual no nome, módulo, arquivo, resultado, PID e thread. |
+| Capture.swift 49 aggregate | Timeline, Inspector | Diferencia tempo acumulado de intervalo de evento. |
+| Capture.swift 50 title | Timeline | Nomeia o tipo da captura aberta. |
+| Capture.swift 58 load | main, open | Chama o leitor do bundle com um caminho, decodifica a saída e distingue estados 4, 5 e 6. O contrato do arquivo permanece no leitor Rust do Admin. |
+| Capture.swift 83 text | open | Converte falha de leitura em mensagem da interface. |
+| Capture.swift 97 id | SwiftUI Identifiable | Identifica a origem pela localização do arquivo. |
+| Capture.swift 98 name | Viewer, display | Oferece o nome da origem para apresentação e ajuda. |
+| Capture.swift 101 display | Viewer, Timeline | Abrevia o identificador de sessão na lista. |
+| Capture.swift 106 discover | scan | Descobre até 200 capturas recentes após examinar até 12 mil entradas. Pula links, pacotes, ocultos, diretórios de sessão, volume e dados e limita profundidade. |
+| Capture.swift 134 elapsed | Timeline, Inspector | Seleciona unidade legível para duração opcional em nanossegundos. |
+| Capture.swift 165 init | TracesApp | Restaura a pasta escolhida no visualizador. |
+| Capture.swift 172 scan | TracesApp, chooseFolder | Atualiza a lista e reabre a seleção ou a primeira captura. |
+| Capture.swift 188 chooseFolder | Viewer | Seleciona pasta e persiste a preferência. |
+| Capture.swift 205 chooseFile | Viewer | Seleciona um arquivo e encaminha a abertura. |
+| Capture.swift 211 open | Viewer, TracesApp, scan, chooseFile | Limita a arquivos locais e descarta resposta assíncrona de pedido substituído pelo identificador. |
+| Capture.swift 239 filter | Browser, open | Ordena índices por tempo, duração, tempo próprio ou nome e conserva a seleção visível. |
+| Capture.swift 245 includes | filter | Combina filtro de falhas e busca textual da linha. |
+| Viewer.swift 7 ink | Timeline, Inspector | Prioriza a cor de falha antes da categoria. |
+| Viewer.swift 20 body | TracesApp | Liga a seleção de arquivo, lista e abertura externa ao modelo. |
+| Viewer.swift 106 body | Viewer | Exibe intervalos ou tempos acumulados na lista de eventos. |
+| Viewer.swift 216 field | Inspector | Apresenta rótulo e conteúdo de cada atributo. |
+| Viewer.swift 226 body | Viewer | Mostra os campos da linha selecionada e permite copiar seu nome. |
+
+O empacotamento mantém as responsabilidades abaixo. A revisão das fontes não executou montagem, assinatura nem abertura dos bundles.
+
+| Fonte em interfaces | Consumidor | Decisão |
+| --- | --- | --- |
+| settings/bundle.sh 29–32 | distribuição do Settings | Preservar pré-requisito da CLI, instalação do ícone e verificação da assinatura. |
+| studio/bundle.sh 18,24–27 | distribuição do Studio | Manter a cópia do ícone local e a chamada ao compilador comum antes da assinatura. |
+| traces/bundle.sh 14–16,23–28 | distribuição do Traces | Manter o leitor Rust junto do executável Swift, assinar o auxiliar e o bundle e verificar ambos. |
+| compile-icon.sh 10–27 | três bundles e tools/installer/bundle.py | Manter a decisão entre catálogo e ICNS conforme disponibilidade de actool e Xcode 26. Preservar recusa de catálogo existente. |
+| draw-icon.swift 25 color | carregamento de cores | Interpretar as cores da fonte em camadas para o desenho do ícone. |
+| draw-icon.swift 38 draw | laço de tamanhos 94–95 | Compor o ícone a cada escala usando gradiente e camadas. |
+| draw-icon.swift 48 shadow | draw | Configurar a sombra no contexto do desenho. |
+| draw-icon.swift 82 chunk | gravação 94–97 | Enquadrar imagens e o contêiner ICNS no formato de saída. |
+| studio/bundle/icon.swift 22 draw | comando manual na linha 1 e laço na 42 | Enquadrar raster fornecido na grade. Esse script recebe uma imagem pronta. O gerador comum recebe catálogo em camadas. Não há chamada do script manual na montagem do Studio. |
+
+Os controles `settings/tests/drive.m`, `studio/tests/drive.swift` e `traces/Tests/filter.swift` estão fora da produção. A assinatura e o modo de leitura locais continuam a cargo dos bundles e do leitor existente.
 
 ## Fronteiras examinadas
 
-**Reconciliação das filas de origem.** A tabela separa a segunda onda de outros registros anteriores de `revisoes.tsv`. Incluindo as criações, o TSV de Interfaces tem 167 decisões e o de Platforms tem 889. Em Platforms são 872 permanências, onze criações, quatro reescritas, uma transferência e uma retirada de produção. A única posição sem destino saiu exclusivamente da produção. Faltam a regra de origem de pacote na CLI e os três leitores do catálogo de ART. Os projetos de interface externos têm contagem separada.
+**Reconciliação das filas de origem.** A tabela separa a segunda onda de outros registros anteriores de `revisoes.tsv`. Incluindo as criações, o TSV de Interfaces tem 167 decisões e o de Platforms tem 890. Em Platforms são 870 permanências, doze criações, seis reescritas, uma transferência e uma retirada de produção. A única posição sem destino saiu exclusivamente da produção. Faltam a regra de origem de pacote na CLI e os três leitores do catálogo de ART. Os projetos de interface externos têm contagem separada.
+
+### Uso de processo V4
+
+Em 1dcef85a, `macos/process_usage.rs:4` centraliza duas chamadas ao mesmo formato V4 de libproc. O grafo 09d18492 mostrou `explain` em `process::ending` com dois impactos, e `android/lmkd/{pressure,registry}::usage` e uma prova de identidade em `ProcessIdentity::usage` com três. `ending` consulta o pico somente após SIGKILL, preserva WNOWAIT e converte falha em ausência da medida. `usage` propaga o erro antes de consultar a tarefa e verifica o audit token após as duas leituras. O leitor adquire o erro do sistema imediatamente. As demais informações V2 e V6 continuam com seus donos. A alteração deslocou `load_average` para 673:15 sem mudar seu contrato. Para reverter, repor os dois acessos V4 nos chamadores antes de remover a declaração do novo módulo.
+
+`R241-V4H1` em `tests.reconstrucao.host_usage_v4.HostUsageV4.test_accounting` falhou por E0425 em `215329.YBUSIDrK` (1) e passou em `215343.QrmgATLS` (0, um teste). O piloto compilou o leitor, os dois consumidores e dublês de sistema. Exercitou saída normal sem coleta, SIGKILL com pico conhecido e ausente, tarefa válida, identidade expirada, falha com errno 13 sem chamar a consulta posterior que escreveria 5. Não foi uma medição direta de libproc.
+
+Admin também usa V4 em `interfaces/admin/src/host.rs:45` para `alive`, `processes`, `started_ns` e `usage`. O grafo mostrou vinte impactos. As três resoluções de Cargo de runtime, Admin e Studio usam libc 0.2.191. O runtime exige macOS ARM64 e Rust 1.85. Admin exige Rust 1.89, sem recursos condicionais próprios e sem a mesma restrição explícita de alvo. O crate inclui fontes de constantes e contratos por caminho, sem precedente de importação de módulo nativo. `tools/architecture/consumers.py` acompanha essas inclusões, mas a tabela de dependências não define a relação de Admin com Platforms. Core, Shared e Subsystems concordam com a extração interna, deixando a participação de Admin pendente. O fallback da escala de tempo do painel fixa numerador e denominador em pelo menos um. A função do runtime reporta erro de leitura ou denominador zero e não foi fundida com ela.
 
 ### Certificados do sistema
 
@@ -100,7 +251,7 @@ Em `core/app/activity/binder_domain/direct/presenter/command.rs`, a ausência de
 
 ### Carga do host
 
-Suplemento fora da segunda onda e das revisões anteriores. `platforms/macos/process/mod.rs#677:15#load_average` assume a leitura dos três valores de Darwin antes feita em `subsystems/linux/runtime/mod.rs:37`. O GitNexus mostrou `syscall` chamando `sysinfo`, com cinco impactos a montante. O Context Mode encontrou uma única chamada a `libc::getloadavg` em `src` antes da extração. A interface de relógio vizinha continua intacta. A leitura só fornece a amostra se os três campos foram escritos. Linux conserva diagnóstico, unidade fixa e estrutura de memória do convidado. Shared sugeriu controles de retorno parcial e Subsystems e Core aprovaram a separação. Para reverter, restaurar a leitura no mesmo ponto de `sysinfo` antes de retirar a função.
+Suplemento fora da segunda onda e das revisões anteriores. `platforms/macos/process/mod.rs#673:15#load_average` (linha 677 antes da consolidação V4 em 1dcef85a) assume a leitura dos três valores de Darwin antes feita em `subsystems/linux/runtime/mod.rs:37`. O GitNexus mostrou `syscall` chamando `sysinfo`, com cinco impactos a montante. O Context Mode encontrou uma única chamada a `libc::getloadavg` em `src` antes da extração. A interface de relógio vizinha continua intacta. A leitura só fornece a amostra se os três campos foram escritos. Linux conserva diagnóstico, unidade fixa e estrutura de memória do convidado. Shared sugeriu controles de retorno parcial e Subsystems e Core aprovaram a separação. Para reverter, restaurar a leitura no mesmo ponto de `sysinfo` antes de retirar a função.
 
 `R241-HLOAD1`, `tests.reconstrucao.host_load_average.HostLoadAverage.test_complete_sample`, falhou por ausência de `load_average` em `run-20261230-210353.JtGfI2kB` (1) e passou em `run-20261230-210410.xDOP9mWr` (0, um teste). O dublê exerce erro, zero, dois prefixos incompletos e o trio completo, preservando um valor zero legítimo. A prova isolada não mede a carga real do sistema. O grafo anterior à inserção atribuiu o trecho a símbolos vizinhos de teste, o que exige conferir a nova aresta após a atualização.
 
@@ -307,6 +458,12 @@ python3 -m unittest tests.reconstrucao.cli_distribution.CliDistribution.test_lau
 ## Continuidade
 
 ### Interfaces externas
+
+**Conferência das posições.** A leitura das 954 origens únicas encontrou 953 destinos distintos na fonte, todos com o nome na linha e coluna indicadas. A diferença vem da mediana comum no Admin. São 939 permanências, onze criações suplementares, duas reescritas, uma fusão e uma decisão pendente. O campo de consumidores aponta chamadores relevantes, inclusive entradas por trait e eventos da janela. O inventário de chamadas permanece no recibo. A reconciliação de posições não encerra revisão independente nem validação.
+
+**Admin.** A entrada externa de `actions.rs:18` foi confirmada por fonte em `tests/support/dashboard/src/main.rs:13,104`. O executável importa `actions` com o nome de `commands` e passa os argumentos após `task` a `publish`. A busca nominal por `actions::publish` perdeu esse uso. A pendência do Admin é `host.rs:45` pela integração da leitura de uso V4 entre crates.
+
+**Studio.** Das 382 posições, 14 pertencem a módulos sob `cfg(test)` em `main.rs:4–5,15–16`. São `capture::shot` e os treze auxiliares de `usage.rs`. As 368 restantes incluem a página produtiva `pages/tests.rs`, responsável pela apresentação da bateria. `tests` aciona `comparison` e `case_detail` em 382 e 467, inclusive quando o grafo não encontra os alvos. O coletor reage a pedidos de página e descarta resultados substituídos por um novo turno. A seleção de sessão fixa ID e diretório para evitar misturar lotes. Os componentes de edição traduzem índices do GPUI entre UTF-16 e UTF-8 e movem a seleção por grafemas. O filtro de abertura em `main::package` exige caminho absoluto e extensão APK, deixando a validação do conteúdo ao runtime. Shared e Android concordaram com essa separação e com a delegação de `launches/comparison.rs::mib` a `format::bytes` do Admin.
 
 O [registro externo](indices/interfaces_externas.tsv) usa caminhos completos a partir de `interfaces/`, separados das contagens de `src`. O recibo `241-migration.IH2ZUnMu/requirements-3f4aae7a` contém 147 métodos de Settings, 425 de Admin e 382 de Studio em `calls-{settings,admin,studio}.stdout`. Os índices anteriores são `settings.tsv`, `revisoes_admin.tsv` e `revisoes_studio.tsv`. Mantive a identidade anterior por arquivo e método, conferindo posições e ordem dos homônimos. As origens históricas somam 146, 415 e 382, respectivamente. Os callbacks de macros de AppKit, os programas Swift e o empacotamento exigem conferência além desse denominador. Os campos de teste indicam o controle relacionado e não uma nova execução.
 

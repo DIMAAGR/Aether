@@ -1,5 +1,9 @@
 # Tarefas do Aether
 
+AET-241 em andamento até e13ff5cc. [Core 346–355](../docs/research/reconstrucao/core_onda2.md), contrato de conclusão, verificador Android e LMKD com validação focal. Próximo recorte em VisualRequest.
+
+AET-241 · [Abertura até 345](../docs/research/reconstrucao/core_onda2.md#abertura-e-provisionamento). Reconciliados consumidores de lançamento, instalação pendente e publicação do runtime. Verificação de grafo continua.
+
 AET-241 · [Raízes de confiança](../docs/research/reconstrucao/interfaces_continuo.md). Separada a leitura no host da interpretação no Android. Pilotos focais aprovados.
 
 AET-241 · [Gramática de texto](../docs/research/reconstrucao/core_onda2.md#texto-hexadecimal-e-consumidores). Core e Android reutilizam Shared. Consumidores indiretos aguardam reconciliação do grafo.

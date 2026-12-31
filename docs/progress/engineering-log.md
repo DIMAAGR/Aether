@@ -95,6 +95,21 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-241 · fronteira de identidade d8a802d0
+
+[Core 356–370](../research/reconstrucao/core_onda2.md). UWlefVzh 17 testes nativos aprovados. GitNexus EOeH4iw9 completo em e13ff5cc, 40.591 nós e 109.684 relações. Contexto de receive_once e uuid_text conferido. O grafo não cobre todas as chamadas por referência. NkeunmQx falhou nas duas extrações de uuid_text antes da mudança de proprietário. KEHKpo5v 2/2 e f2IaT5a9 8/8 com aviso de importação ociosa. OJ4Op0VN confirmou reexportação residual. Removida em Foundation, 4X6ubcAx 5/5 e yOGNxioO 8/8 sem o aviso de hex_text. Migração Iyos57u9 e consumidores ZoCRfpcR passaram.
+
+### AET-241 · APK, conclusão e LMKD
+
+[Recorte de Core](../research/reconstrucao/core_onda2.md) e [auditoria independente](../research/reconstrucao/auditoria_shared.md). Recibos em aether-context-tools/logs. Cargo offline, locked, keystore e telemetry, dois jobs, sem incremental, um thread de teste.
+
+- e13ff5cc removeu o adaptador de processo sem instância em LMKD. J1lAVJFg falhou com E0432 ao retirar o corte textual do piloto. IpVVwSFl 4/4 com Registry intacto, Admitted e Fake. ToQA6AFk 24/24 nativos incluindo assinatura. Migração cyxI6WHL e consumidores TZzZJyi1 passaram.
+- b694217c moveu a única fonte de VerifyApk.java da CLI para Android Package. oJsuQGTu vermelho, NOQ04nCR 2/2. Cou4xsho confirmou as duas divergências de caminho e impressão do corpo. A comparação exata encontrou somente uma substituição em include_bytes! e 3.338 bytes Java idênticos. h1e2KTcL 8/8 com impressão integral nova e SHA-256 do Java preservado. ghW1CSd3 e zXP97gOO passaram. A mudança em compat_campaign.py invalida reuso pelo digest do script. Recibos históricos preservados.
+- 7fbee14a. OFXm86M9 vermelho, XPSLnL1z 2/2 e uOqISBBa 13/15. OBS4 e DIR1 carregavam Foundation sem necessidade. Após remover esse import dos pilotos, 4F29n9Cz 2/2. PNHqLdXL 172 nativos aprovados e a_large_folder_is_queried_quickly ignorado. Migração jD1Ai0uU, consumidores mCLy47tC e inspeção u5b7kPNQ passaram. Y03j60hE manteve as 16 divergências legadas.
+- c8cb1933. DvUws5IV vermelho. H7EzcCfc e NifqywuH expuseram impressões antigas REC1–4. Comparação com 847f913d confirmou corpos inalterados em 16/19, 28/33, 24/25 e 25/27. Fixadas impressões individuais das mudanças de constantes, nomes, bloco de assinatura e leitura, preservados testes de origem. PW5uNREN 8/8. eBJRiKvW 33 nativos aprovados, três ignorados. UQQNVsbk, GnV3RDGh, sIvdgDQ4 e uXGQsfoI passaram. gHFGpT3Z manteve as 16 diferenças de PiWTQpg1. gKgJafPD 80 nativos, 0vnVAKTf cinco pilotos e cxIz9haW dois pilotos aprovados nos recortes de provisionamento e recuperação. Sem bateria integrada.
+
+**AET-241 · [Opening and provisioning](../research/reconstrucao/core_onda2.md#abertura-e-provisionamento).** Four pending-state tests passed using the earlier MEKb9Edu binary (bUJTllS1). DC3 and DIR3 passed (cxIz9haW). Additional focused results include two netd cases (5BHblTII), one Admin median case (rdaz0gvn), 13 Binder cases (1JPuMz4U) and one Darwin process accounting case (QrmgATLS). Inspector, migration and consumer checks passed (zsM5aNa0, uR9UBn6F, 0CUDL9e3). The incremental graph (auNfBXS1) missed known edges. Source-level consumers remain in the inventory.
+
 **AET-241 · [System roots](../../tasks/241-reconstrucao-core.md).** 03e08705 preserved the fixed macOS source and Android parsing. Host and delivery tests failed before migration (UgbsMJYQ, 6UmR3ye1), then passed (UfVeWW1W, 4G67QicN). The negative control stopped before opening the destination. Inspector, migration and consumer checks passed (Df4Vp0Kt, LOm0aaJU, SHInYCGY). No integrated network run.
 
 **AET-241 · [Shared readers and canonical text](../research/reconstrucao/core_onda2.md#texto-hexadecimal-e-consumidores).** Web and Settings entry tests passed (ZsKdi9Dl, X0BKkE2i). FIONREAD passed on pipes, sockets and an error control (SnPHCKJt). Binder passed two cases in nbroWkvd and four corrected harness cases in Bh76Hm2W. The shared text pilot, 18 Core tests and 11 Android cases passed (mDpLgoUn, 5gpXy0wP, In4jAbbA and 4Dj5vRXb). Case registration, migration and consumer checks passed (HLTXzM4d, 263v5Lil, IfRnbqLX). No full Cargo rerun after these migrations.

@@ -297,7 +297,7 @@ Após a correção do extrator, o recibo `Bh76Hm2W` registra quatro testes aprov
 
 ## Representação hexadecimal
 
-[hex_text e hex](../../../src/shared/algorithms/digest.rs#L101) surgiram em Foundation em f4b92f86 depois da fila original. A comparação dos dois corpos com a versão anterior à transferência confirmou igualdade textual. Há uma criação suplementar por destino em Shared. As três origens históricas continuam nos respectivos registros de consolidação de Core e Subsystems. [phases.py](../../../tools/architecture/phases.py#L97) permite uma criação com múltiplas consolidações e exclui criações da contagem de decisões históricas.
+[hex_text e hex](../../../src/shared/algorithms/digest.rs#L101) surgiram em Foundation em f4b92f86 depois da fila original. A comparação dos dois corpos com a versão anterior à transferência confirmou igualdade textual. Há uma criação suplementar por destino em Shared. Às três origens históricas iniciais somou-se `android/package/signature/verifier.rs#260:25#hex_digest`. O corpo em `48a2c7d1^` usava o mesmo limite de 64 bytes e o mesmo alfabeto minúsculo. Os quatro registros de consolidação permanecem em Core e Subsystems. [phases.py](../../../tools/architecture/phases.py#L97) permite uma criação com múltiplas consolidações e exclui criações da contagem de decisões históricas.
 
 **Fronteira.** A [política](../../../tools/architecture/policy.tsv) permite a Foundation e ao Android importar Shared. A reexportação Android anterior importava Foundation fora dessa lista. As duas fachadas preservam os nomes. Manter UUID na Foundation conserva a gramática de segmentos. No próprio Shared, `parse_digest_hex` aceita maiúsculas, converte para bytes e depende de configuração de compilação. Sua interface e o processamento de assinaturas permanecem inalterados. Os três donos e o coordenador concordaram com a separação. Platforms confirmou que nonce e UUID do host permitem maiúsculas.
 
@@ -309,6 +309,204 @@ Após a correção do extrator, o recibo `Bh76Hm2W` registra quatro testes aprov
 **Prova.** [R241-HEX1](../../../tests/reconstrucao/shared_hex.py) extrai os dois corpos reais sem carregar dependências do algoritmo de digest. Vermelho `212502.YBCUgwrx` por ausência de `hex_text` no destino, verde `212637.mDpLgoUn` com um teste aprovado. O piloto confere limites de largura, vazio, letras maiúsculas, sinais, espaço, quebra de linha, byte nulo e caracteres não ASCII de mesmo comprimento total em bytes. Dez pilotos de Foundation dependiam de extração ou inclusão do módulo anterior, distribuídos entre os responsáveis de Core e Subsystems.
 
 Os predicados e suas reexportações foram publicados em f272f208. A localização foi conferida em 101 e 109 de digest.rs. A reconciliação de consumidores permanece aberta para a próxima indexação.
+
+## Conferência do recibo 362fcb49
+
+Em `phases.json`, uma lacuna de pares na movimentação de `inet::available` e 12 campos de teste vazios em criações de Platforms e Interfaces. Encaminhei ao dono as referências abaixo, conferidas contra [cases.tsv](../../../tests/reconstrucao/cases.tsv) e as fontes dos casos. São vínculos de cobertura e não representam execuções novas.
+
+| Origem | Caso aplicável e limite |
+| --- | --- |
+| entry_exists | R247-ENTRY1 em [directory.rs 534](../../../src/platforms/macos/private_files/directory.rs#L534) distingue ausência, vínculos e erros. |
+| make_directory_if_missing e ensure_directory | R247-DIR2 em directory.rs 619 verifica que a criação mantém as conferências. R247-DIR1 e R247-DIR3 usam extração. |
+| visit_staged, entries_matching e Drop de Stream | R247-RCV2 em directory.rs 564 exercita a enumeração real e liberação do bloqueio por visita. [R247-RCV1](../../../tests/reconstrucao/recovery_scan.py#L56) substitui a enumeração por um dublê. O exercício indireto do descarte não mede vazamentos. |
+| open_component, remove_component e unlinked_reader | [R251-PO3](../../../tests/reconstrucao/private_objects.py#L171) lê o clone, provoca erro no componente e chama o leitor com nomes inválidos. |
+| open_profile e rewrite_profile | [R252-CLR4 e R252-CLR5](../../../tests/reconstrucao/cli_repeats.py#L187) passam por remoção e substituição concorrente do perfil. |
+| with_fixed_words | [R252-CLR2](../../../tests/reconstrucao/cli_repeats.py#L97) traduz entradas de show, check, verify, uninstall e inspect. O caso não cobre todas as aridades. |
+
+**Primitivas do host.** Em 33be0a6c, `fd_events::available` trata o retorno −1 e preserva o erro. `pipe_has_data` projeta a contagem em booleano. [R241-FION1](../../../tests/reconstrucao/descriptor_available.py) passou em `SnPHCKJt` após `fPQpFAIc`. Os usos da reexportação incluem `unix_stream.rs` 206 e `linux/descriptors/io.rs` 285. Em 22a80261 o wrapper `open_settings` permaneceu somente em testes. `R241-WSET1` passou com o teste de folha no recibo `X0BKkE2i` após E0308 em `4DgvGrl1`. Em 03e08705 [system_roots_pem](../../../src/platforms/macos/trust_store.rs#L3) preserva caminho fixo e erro de leitura. O Android mantém `named` e o caminho de referência da fixture. `R241-HROOT1` passou em `UfVeWW1W` após `UgbsMJYQ`.
+
+**Escolhas de permissão.** A comparação do grafo com [permission_choices.rs](../../../src/core/app/activity/visual/permission_choices.rs#L49) revelou consumidores de `Decisions::load` em `describe` (49), `session_choices` (85 e callback em 88) e [neighbors::permissions](../../../src/core/app/activity/visual/neighbors/identity.rs#L63). `Decisions::update` aparece em `session_choices` (90) e `decide_permissions` (165). Referências encaminhadas a Subsystems. A função de leitura armazenada para uso posterior conserva o diretório capturado.
+
+**Roteamento.** A consulta `ctx_doctor` após bloqueio do banco durante a sincronização terminou com falha de chamada. As consultas delimitadas pelo servidor local stdio voltaram a responder. Nenhuma configuração ou integração foi modificada.
+
+## Recorte 319–333 do Core e leituras de netd
+
+Em [launch.rs](../../../src/core/app/activity/visual/launch.rs), `launch_visual` (4) é fachada pública sem chamada interna localizada e fornece regime padrão e logs desligados. `launch_visual_with_logs` (7) decide o ambiente implícito. `launch_in` (18), também usado pela CLI e por `open_or_show`, determina o modo e a janela interativa. `launch` (31) encaminha sem seleção prévia. `launch_request` (48) recebe também as chamadas de `control.rs` 25 e `profiling.rs` 94, ausentes no recorte de arestas do GitNexus. A janela é validada antes da bifurcação. A decisão explícita de política em 83 está dentro do ramo de container. Neste caminho a recuperação ocorre depois de `launch_installed` retornar. Nos demais, precede a resolução de `subject` e o exame do regime. A diferença foi encaminhada ao coordenador.
+
+Em [mod.rs](../../../src/core/app/activity/visual/mod.rs#L88), `deref` (88) empresta a fatia do vetor ou mapeamento mantido por ApkBytes. `list_apps` (154) combina o catálogo e o estado da instalação para `apps::run`. Em [provision.rs](../../../src/core/app/activity/visual/provision.rs), `install_visual` (4) delega ao container com as opções padrão, enquanto `prepare_stopped` chama a instalação pendente.
+
+| [pending.rs](../../../src/core/app/activity/visual/pending.rs) | Verificação |
+| --- | --- |
+| read_source_copy 13 | Lê o arquivo da cópia, confere o digest e atende `verify_pending_app`, sua função local `check_current` e `install`. |
+| reject_pending 23 | Recusa o recibo ainda pendente nos caminhos de perfil e resolução sob reserva. |
+| reject_launcher 30 | Impede a coexistência de launcher durante a verificação e a publicação da instalação pendente. |
+| verify_receipt 42 | Confronta pacote, metadados, identidade do diretório e volume, dispositivo e estado pendente. Usado pela listagem, verificação, reconferência e instalação. |
+| list_pending_apps 91 | Ignora diretório ausente e reservas concorrentes ou desaparecidas. O filtro precede a cópia dos nomes usados pela CLI. |
+| verify_pending_app 138 | A CLI solicita verificação sob reserva. A função relê o APK, reinspeciona a assinatura e confere de novo o recibo e os bytes na operação local. |
+| install 240 | Publica o recibo no diretório de preparo e relê identidade e prova antes da renomeação. Depois confere dono, vínculo de volume e sincroniza o diretório. |
+
+O recibo `bUJTllS1` registrou quatro aprovações e 1.595 testes filtrados. Os casos cobrem a origem de Settings e seu volume, a recusa de admissão por registro pendente, a seleção antecipada de entradas e a reversão vinculada ao inode de preparo. Não demonstram execução completa das quinze operações.
+
+Em 1fa9db6e [Request::decode](../../../src/subsystems/android/netd/control.rs#L128) recebe 17 bytes após `read_exact` no endpoint. Há três leituras de 64 bits nos deslocamentos 1 e 9, sendo o segundo usado em dois ramos, e duas de 32 nos deslocamentos 9 e 13. [named](../../../src/subsystems/android/netd/certificates.rs#L29) lê quatro bytes no início de uma sequência fixa de 16. Os dois pilotos de campos `R241-NETD1` e `R241-NETD2` passaram em `5BHblTII` após o vermelho `kcz4Gexl`. O segundo usa sequência controlada. A cobertura de nomeação independe do cálculo do digest nativo.
+
+## Três criações de Core e conferência dos vínculos
+
+- [read_origin](../../../src/core/app/activity/visual/installation_identity.rs#L160), introduzida em e4b0de10, é chamada por `rebind` e `reopen`. A leitura limitada a 160 bytes trata NotFound como ausência e propaga os outros erros. [R247-DC3](../../../tests/reconstrucao/display_catalog.py#L247) extrai o trecho que contém os três métodos e usa um dublê para gerar o registro.
+- Em 24a9303c [pending_package e pending_directories](../../../src/core/app/activity/visual/pending.rs#L76) passaram a distinguir a regra de pacote da seleção de diretórios. `list_pending_apps` aplica ambas. `verify_pending_app` reutiliza a regra de pacote. O caso `R247-PEND1`, aprovado em `bUJTllS1`, exercita a filtragem em 373 e os nomes permitidos e reservados a partir de 375.
+
+No confronto posterior do recibo 362fcb49 com os registros de Interfaces e Platforms, os 12 campos de teste continham as referências identificadas acima. A movimentação de `available` passou a identificar Platforms e Core entre os donos consultados. Esta leitura verifica a correção das colunas. A decisão de aceite cabe ao próximo relatório incremental.
+
+## Grafo 09d18492
+
+O coordenador exportou `target/aet241-shared-09d18492.tsv`. Após encerramento do transporte do cliente, repeti a consulta pelo servidor GitNexus MCP local em stdio. Os cinco símbolos de destino existem. Das 53 triplas distintas, três não tinham origem identificada e cinco eram internas a Shared fora do recorte. As outras 45 coincidiram integralmente com o arquivo. O confronto usa leitor, nome do chamador e arquivo, preserva `hex → hex_text` e inclui os dois fechamentos `word` no respectivo método exterior. A consulta sem filtro de tipo para o chamador não revelou triplas externas adicionais.
+
+| Destino | Novos pares conferidos na fonte | Vistos no grafo | Faltas novas | Faltas do conjunto anterior |
+| --- | ---: | ---: | ---: | ---: |
+| u16_at | 1 | 0 | 1 | 10 |
+| u32_at | 12 | 11 | 1 | 12 |
+| u64_at | 8 | 7 | 1 | 7 |
+| hex_text | 3 | 2 | 1 | 0 |
+| hex | 16 | 3 | 13 | 0 |
+| Total | 40 | 23 | 17 | 29 |
+
+**As 17 faltas novas.** A fonte mostra `fd_events::poll` para u16, `run_endpoint` para u32 e u64 e `manifest::take` para hex_text. Para hex o grafo só encontrou os três consumidores de installation_identity. Faltaram `bind_session`, `registry::row`, `manifest::{parse,splits,take}`, `configuration::digests`, `contents::{examined,remember}`, `cache::{read_cached,write_cached}` e `verifier::{verify_file_with_digest,verify_snapshot_cached,parse_verified}`. As chamadas intermediadas pelos argumentos de `list` e `texts` foram contadas uma vez por consumidor. Os dois fechamentos visíveis de u32 são de `ashmem::drawing` e `web::Piece::decode`.
+
+**As 29 faltas anteriores.** Das 51 relações externas de leitura do grafo 649fecb6, 22 reapareceram. Os sete arquivos com as outras 29 têm o mesmo identificador de conteúdo em ambas as revisões. A busca em cada corpo e no fechamento `value` de theme.rs confirmou a presença das chamadas abaixo.
+
+| Arquivo em subsystems | u16_at | u32_at | u64_at |
+| --- | --- | --- | --- |
+| android/package/icon/mod.rs | resolve | — | — |
+| android/package/resource_table.rs | complex_entries, entry, entry_value | complex_entries, entry, entry_value, strings, types | — |
+| android/package/theme.rs | version | value | — |
+| execution/elf/dynamic.rs | — | — | parse_dynamic |
+| execution/elf/headers/layout.rs | executable_sections, expected_sizes, parse_header, read | exec_scanners, executable_sections, parse_header, parse_with_granularity | exec_scanners, executable_sections, parse_with_granularity, read |
+| execution/elf/relocations.rs | — | — | parse_rela |
+| execution/elf/symbols.rs | read_symbol | gnu_lookup, read_symbol | read_symbol |
+
+Os 46 pares ficam pendentes de confronto após a reconstrução integral. A fonte comprova uso mesmo sem aresta no grafo parcial.
+
+## Provisionamento e recuperação do Core
+
+No grafo 09d18492, faltam os métodos de [provision.rs](../../../src/core/app/activity/visual/provision.rs). A inspeção dos usos qualificados e reexportados confirmou as cinco decisões do arquivo.
+
+- `prepare_stopped` (10) lê a origem solicitada pela CLI e chama `pending::install`. `provision_quickcore` (17) atende `create_admitted`, conserva o atributo debuggable e prepara o código para o volume.
+- `with_code` (37) serve `provision_quickcore` e `replace_code`, repassando aplicação e imagem ao consumidor. `provision_native` (58) serve `provision_quickcore` e a instalação pendente de pending.rs 284. `with_product` (83) serve esse preparo nativo e `replace_code` em update.rs 123.
+
+Em [recovery.rs](../../../src/core/app/activity/visual/recovery.rs), confrontei os oito pontos com os consumidores.
+
+- `create` (5) mantém a reserva ao chamar `create_admitted` e retirar a árvore temporária. `prepare_installed` (19) é chamado por `launch_installed` e `install_received`. A chamada de `prepare` (31) também pode vir de `launch_named`.
+- `stage` (47) prepara o nome relativo tanto para `restore_runtime` (78) quanto para `prepare_runtime` (127). O primeiro preserva a concessão durante a restauração e o segundo transfere o volume depois de conferir a identidade. `create_admitted` (167) escolhe o preparo para o regime em uso e atende `create` e `prepare_runtime`.
+- `finish_runtime` (55), introduzido em 7240934a, recebe o resultado de ambos os caminhos em 122 e 164. Se o preparo for positivo, renomeia e sincroniza o pai. Se a renomeação já teve sucesso, falha de sincronização é propagada sem tentar remover a árvore publicada. Nos demais resultados remove o estágio pelo descritor.
+
+No recibo `cxIz9haW`, dois testes aprovados. [R247-DIR3](../../../tests/reconstrucao/private_directory.py) usa os corpos de `finish_runtime` e `prepare_runtime` com dublês e não executa `restore_runtime`. [R247-DC3](../../../tests/reconstrucao/display_catalog.py#L247) cobre o caminho de origem descrito acima.
+
+## Delta de Binder posterior ao grafo 09d18492
+
+Em d0f5bc91, seis métodos acrescentaram nove pares de chamador e leitor. O conjunto fica separado dos 46 pares a reexaminar no grafo anterior. Nos [quadros de saída](../../../src/subsystems/android/binder/bridge/outgoing.rs), `outgoing` e `submit` usam ambas as larguras. O [leitor do cabeçalho](../../../src/subsystems/android/binder/bridge/wire.rs) mantém `word` para u32. Em [rights.rs](../../../src/subsystems/android/binder/parcel/rights.rs), `file_offset` usa u32 e `translate_object` usa `word` e `long` para u32 e u64. Em [access.rs](../../../src/subsystems/android/binder/policy/access.rs), `access_vector` lê u32 em múltiplos de quatro. Preservar o vínculo dos fechamentos ao método exterior na nova consulta. [R241-BF2 a BF4](../../../tests/reconstrucao/binder_fields.py) integram o recibo `1JPuMz4U` de 13 aprovações.
+
+## Grafo 1dcef85a
+
+Depois da reconstrução integral `sfjmBtgd`, o MCP local do GitNexus confirmou a revisão 1dcef85a. Repeti a consulta por triplas distintas de destino, chamador e caminho. Das 102 triplas, 16 eram internas a Shared fora do recorte. As outras 86 incluem todas as 45 de 09d18492, as 29 anteriores que haviam desaparecido, as três relações de `poll` e `run_endpoint` e as nove de Binder posteriores. Para as funções locais de Binder, `word` em wire.rs corresponde a `Frame::read`, enquanto `word` e `long` em rights.rs pertencem a `translate_object`.
+
+| Destino | Pares esperados após Binder | Vistos | Ausentes no recorte inicial | Ausentes adicionais por busca na fonte |
+| --- | ---: | ---: | ---: | ---: |
+| u16_at | 16 | 16 | 0 | 0 |
+| u32_at | 41 | 41 | 0 | 0 |
+| u64_at | 24 | 24 | 0 | 5 |
+| hex_text | 3 | 2 | 1 | 0 |
+| hex | 16 | 3 | 13 | 0 |
+| Total | 100 | 86 | 14 | 5 |
+
+As 14 lacunas de representação hexadecimal continuam sendo as mesmas discriminadas em [09d18492](#grafo-09d18492). A comparação das referências diretas e dos aliases com a fonte acrescentou cinco usos de u64_at ausentes desde o grafo anterior, elevando a 105 o total conhecido e a 19 os pares pendentes. Uma consulta adicional por `read_u64` e `u64_at` encontrou o chamador `message` de sockets/mod.rs e deixou de fora o homônimo de packets.rs.
+
+- [packets::message](../../../src/subsystems/linux/sockets/packets.rs#L166), [rights::decode](../../../src/subsystems/linux/sockets/rights.rs#L113), [inet::set_option](../../../src/subsystems/linux/sockets/inet/options.rs#L160) e [inet::message_of](../../../src/subsystems/linux/sockets/inet/messages.rs#L172) usam o alias `read_u64` importado por Linux.
+- [lifecycle_array](../../../src/subsystems/execution/elf/dynamic.rs#L239) usa o leitor em `matches!`, no caminho sem relocação.
+
+A reconstrução também mostrou as chamadas de `roots` para `system_roots_pem` e de `ending` e `ProcessIdentity::usage` para [read_v4](../../../src/platforms/macos/process_usage.rs#L4). No recibo `QrmgATLS` um caso de `R241-V4H1` passou após E0425 em `YBUSIDrK`. A obtenção do erro imediatamente após a operação permanece no leitor e a decisão de identidade continua no chamador.
+
+Em provision.rs o grafo completo reconheceu entradas da CLI e chamadas internas. A fonte ainda complementa quatro relações ausentes em CALLS. São `create_admitted` para `provision_quickcore`, `replace_code` para `with_code` e `with_product`, e `pending::install` para `provision_native`.
+
+## Cinco criações de Subsystems
+
+As introduções foram conferidas no histórico de cada declaração. O grafo reconstruído confirmou cinco relações de entrada. A fonte complementa uma chamada por referência de função.
+
+- Em 5b1e2501, [activate_artd](../../../src/subsystems/android/binder/context_transport/mod.rs#L128) atende `supervise_observed` em 608. Em f6258dee, [reject](../../../src/subsystems/android/netd/mod.rs#L216) centraliza a recusa nas três ramificações de `Reporter::answer` em 238, 251 e 257.
+- Em [inode.rs](../../../src/subsystems/android/inode.rs), `has_guest_metadata` (12, 086013a8) informa presença a `app_writer`, mesmo se o atributo estiver malformado. `fields` (59) e `verify` (79) surgiram em 9be7b0c4. O grafo liga `fields` a `decode` e `verify` a `verify_identity`. A chamada em 83 via `and_then(Self::fields)` requer inspeção direta. A gramática de UID, GID, modo e rótulo pertence ao Android. [R241-INODE1](../../../tests/reconstrucao/inode_identity.py) passou em `uXGQsfoI` com leitura de atributo simulada. O controle distingue ausência, conteúdo inválido, divergência de identidade e falha de leitura.
+
+## Leitura de APK e conclusão de operações
+
+**Limite do pacote.** Em c8cb1933, [read_apk_prefix](../../../src/subsystems/android/package/inspection/file.rs#L34) recebe a capacidade inicial e conserva o byte sentinela após o limite do APK. Não há leitura equivalente em Shared. `read_stream` converte o erro de leitura e aplica a regra de tamanho. [installed](../../../src/core/app/activity/visual/update.rs#L79) mantém o cálculo do digest e a confirmação do pacote antes do perfil. [verify_file_with_digest](../../../src/subsystems/android/package/signature/verifier.rs#L175) preserva o caminho de cache, a posição inicial e a reserva pela extensão já validada. O consumidor ainda valida o comprimento final. [APKR1 e APKR2](../../../tests/reconstrucao/apk_prefix.py) distinguem prova em limite reduzido e conferência textual da ordem das chamadas.
+
+**Recibos de APK.** O vermelho `DvUws5IV` precede a extração. Os recibos intermediários `H7EzcCfc` e `NifqywuH` registram divergências nos controles históricos de corpos dos métodos. Em c8cb1933, [package_records.py](../../../tests/reconstrucao/package_records.py#L29) confere individualmente cada método revisado, conserva a contagem e o hash do conjunto restante e exige a lista exata de imports de constantes. O recibo `PW5uNREN` registra oito testes aprovados. A conferência dos hashes verifica o conteúdo aceito e não substitui controles comportamentais da leitura.
+
+**Responsabilidade de conclusão.** O [plano 122–124](../../../tasks/241-reconstrucao-core.md#L95) consolida em Core uma confirmação de uso único e conserva os prazos e a tradução de desconexão nos chamadores. A [segunda onda](core_onda2.md#L1494) também registra uma política de supervisão. O primeiro pânico invalida o resultado, seguido na precedência pelo erro da operação e pelo primeiro erro de monitor na ordem do protocolo. Os participantes precisam ser recolhidos mesmo após falha. A garantia se enquadra em [core/contracts](../../../RULES.md#L22). A proposta inicial de hospedar em Shared foi revista com base nesses requisitos e discutida com Subsystems, Interfaces e coordenação. Uma implementação em `core/contracts/completion.rs` permite atender Android e Core sem ampliar a dependência de Android sobre Foundation. A entrega de LaunchSlot por geração é distinta e permanece em Foundation.
+
+O estudo de impacto encontrou seis consumidores de produção. `receive_once` atende a abertura de companheiros, a autorização visual, o encerramento da telemetria e a confirmação do compositor. `MonitorResults` atende a coleta de monitores do Core e a supervisão observada do Binder. O módulo Core é privado em lib.rs. A mudança deve preservar visibilidade interna e compilação sem ativar features adicionais.
+
+Os extratores de `collect_scoped` aparecem em R248-DIR1, R248-OBS4 e R248-BDM4. R249-BC1 inclui o trecho de conclusão de Binder. R248-CAR1 usa a declaração LAUNCH_SLOT de visual_request.py e extrai o recebimento de companions.rs. Os pilotos de captura incluem a sessão real. A montagem de R247-PI2 exigiu atenção por acrescentar uma segunda declaração de contracts na mesma definição de Core. Os IDs de unidade R241-ACK1 e R248-SLOT2 exercitam respectivamente a confirmação e a entrega de LaunchSlot. A análise de dependências não antecipa o resultado da migração.
+
+## Revisão da publicação 7fbee14a
+
+Na comparação com o pai de 7fbee14a, [completion.rs](../../../src/core/contracts/completion.rs) preservou textualmente os corpos de `MonitorResults::{new,record,finish}`, `receive_once` e da prova de recebimento. Os seis consumidores passavam pelo contrato após a publicação. Android usa a direção autorizada por policy.tsv. A visibilidade segue interna ao crate e a declaração do módulo independe de features. O caso R241-ACK1 acompanha o novo caminho. LaunchSlot e R248-SLOT2 permanecem em Foundation.
+
+- `OFXm86M9` falhou na ausência do contrato. [R241-CMP1 e R241-CMP2](../../../tests/reconstrucao/completion_contract.py) cobrem a precedência do resultado e os vínculos de consumo.
+- `XPSLnL1z` registra duas aprovações de Binder. Em `uOqISBBa` passaram 13 de 15 casos. Os extratores de R248-OBS4 e R248-DIR1 falharam com E0433 por ausência do módulo Shared. `4F29n9Cz` registra as duas aprovações após o ajuste. O gerador de R247-PI2 agora acrescenta o recibo ao módulo contracts existente.
+- `PNHqLdXL` registra 172 aprovações, 1.426 testes filtrados e um ignorado, `a_large_folder_is_queried_quickly`. A conferência de migração em `jD1Ai0uU`, de consumidores em `mCLy47tC` e do inspetor em `u5b7kPNQ` teve saída zero. A aresta consultada antes da mudança pertence ao grafo 1dcef85a. A nova localização foi conferida nos originais.
+
+## Cobertura das linhas 117 a 177 do Core
+
+Referência às linhas físicas do TSV com cabeçalho na linha 1, até 176 decisões. A linha 117 corresponde a `bind_installed_worker` nas sete decisões de visual/external. As linhas 118–136 estão na revisão das dezenove decisões de identidade, 137–151 no recorte 319–333, 152–154 nas três criações de Core e 155–167 na revisão de provisionamento e recuperação. As linhas 168–177 seguem abaixo.
+
+| Método | Contrato e consumidores verificados |
+| --- | --- |
+| [splits::refused](../../../src/core/app/activity/visual/splits.rs#L12) | `authenticate`, `member`, `complete` e `read` usam InvalidInput. A relação do grafo com `replace_code` confundiu o método com a função local de update.rs 100, que usa PermissionDenied. |
+| authenticate 27 | `approval::read` e `authenticate_opening` recebem as partes verificadas. Conjunto vazio retorna cedo. Há controle de quantidade, isolamento, nomes repetidos sem distinção de caixa e disponibilidade de código ARM64 se houver ABI. |
+| member 67 | `authenticate` exige mesmo pacote e versão e rejeita componentes declarados. Divergência do conjunto de signatários percorre um caminho de erro distinto. |
+| complete 102 | `approval::complete` confere tipos requeridos e existência de partes quando a base as exige. |
+| read 136 | `approval::read` aceita arquivo avulso via `read_source`. Para diretório, a seleção retém uma sentinela de excesso, continua propagando erros de enumeração, ordena e exige base única. |
+| of 190 | `with_code` recupera os mapas de partes admitidas e as bibliotecas de cada parte. |
+| [update::settle](../../../src/core/app/activity/visual/update.rs#L14) | `restore_runtime` em recovery.rs 98 e `replace_code` usam a versão indicada nos registros do pacote para reconciliar as cópias. |
+| leave_only 22 | `settle` filtra diretórios por nome e tipo e só retira versões antigas após conferir a base e as identidades de diretório. |
+| installed 77 | `replace_code` obtém versão e assinatura do conteúdo instalado. A leitura está descrita no parecer de c8cb1933. |
+| replace_code 92 | `restore_runtime` em recovery.rs 101 exige versão coerente, autorização de atualização e ausência de regressão. Prepara o código, publica o registro, reconcilia as cópias e limpa o cache de código nessa ordem. |
+
+O recibo `gKgJafPD` contém os controles `a_split_must_be_of_the_same_app_version_and_signer` e `a_stopped_update_leaves_the_code_that_the_record_names`. Em `0vnVAKTf` passaram cinco casos de entradas visuais e aprovação. A conferência não generaliza os controles de diretório para todas as combinações de tipos de split.
+
+## Propriedade do arquivo Java e do registro LMKD
+
+Em b694217c a comparação de [VerifyApk.java](../../../src/subsystems/android/package/signature/VerifyApk.java) com o arquivo da CLI no pai do commit confirmou 3.338 bytes idênticos. No leitor Rust mudou apenas o caminho de inclusão. O nome de execução foi preservado. [R241-JAVA1 e R241-JAVA2](../../../tests/reconstrucao/verify_apk_owner.py) verificam origem única e invalidam a leitura anterior diante de alteração de insumos da campanha. O recibo `NOQ04nCR` tem duas aprovações.
+
+Em e13ff5cc a remoção do impl de Process para ProcessIdentity em [registry.rs](../../../src/subsystems/android/lmkd/registry.rs) preservou `Registry<Admitted>` na produção e `Registry<Fake>` em testes. O tipo de produção era inferido pelo campo em lmkd/mod.rs 58. [R249-LMK7](../../../tests/reconstrucao/lmkd_state.py) passou a extrair o original sem recortar o impl nem reescrever o import de Usage. O gerador agora inclui o diagnóstico real. Após E0432 em `J1lAVJFg`, o recibo `IpVVwSFl` registra quatro aprovações incluindo R243-LMS1 a R243-LMS3.
+
+## Grafo e13ff5cc
+
+O GitNexus integral em e13ff5cc retornou as mesmas 102 triplas brutas e as mesmas 86 elegíveis de 1dcef85a, sem adição ou perda no recorte. A busca na fonte continua necessária para 19 pares. A migração posterior de UUID substitui uma relação de origem, sem acrescentar outro ponto de aplicação da regra.
+
+O corpo de `uuid_text` introduzido em 0838045c só atendia dois métodos de [ashmem.rs](../../../src/subsystems/linux/ashmem.rs#L77). A inspeção de outros usos descartou `decode_boot`, que admite maiúsculas, exige NUL e rejeita zero, e `staged`, que recebe um trecho sem separadores. A revisão com todos os donos concluiu que o formato específico cabe em uma função privada do único módulo consumidor. A função chama [hex_text](../../../src/shared/algorithms/digest.rs#L101) para os cinco segmentos e preserva a comparação anterior de largura e separadores. A comparação dos corpos ignora somente a visibilidade e o novo import local. `device_path` continua aceitando uma quebra de linha final. `settings_array` ainda exige o tamanho esperado, a versão 4 e a variante admitida. [R241-LR5 e R241-LR6](../../../tests/reconstrucao/boot_identity.py) passaram em `KEHKpo5v` após o vermelho `NkeunmQx`. A relação de ashmem com `hex_text` fica separada até a atualização do grafo.
+
+## Posições 356–370 da fila de Core
+
+Confrontei as linhas físicas de `wave2/core.queue.tsv` com os registros atuais após conferir a integridade do objeto arquivado. As posições atuais da fonte abaixo incluem alterações anteriores de linha.
+
+| Método | Evidência na fonte |
+| --- | --- |
+| [InstalledCode::app](../../../src/core/app/activity/visual_request/code.rs#L325) | Retorna o aplicativo admitido. Há usos em processes/direct.rs 41, 79, 119, 222 e 245 e em package_cache/recovery.rs 59, no estado de recuperação. O uso em app_worker.rs 467 pertence a teste. |
+| installed 354 | Empresta o arquivo mantido pelo código instalado em `processes/direct.rs::start` 267. |
+| admit_direct 391 | `start` 260 exige confirmação da testemunha entre conferências de alvo e inodes e revalida após o preparo. |
+| [selector](../../../src/core/app/activity/visual_request/dispatch.rs#L7) | `authorize` confere geração, digest e modo antes de escolher o seletor. |
+| read_dispatch 21 | A autorização lê exatamente 17 bytes antes de conferir o recibo. |
+| check_dispatch 29 | `read_dispatch` exige geração e seletor correspondentes e um único vínculo do código. |
+| check_storage 39 | `authorize` confronta geração, sequência, etiqueta, inode, número de vínculos e os dois inodes privados distintos. |
+| supervise_finish 60 | `authorize` recebe primeiro A e mantém a identidade do processo nas etapas F e D. A perda L consome a geração depois do aceite. Uma mensagem incompleta permanece erro de protocolo. |
+| [bind_packages](../../../src/core/app/activity/visual_request/mod.rs#L30) | A sessão só pode associar a entrega antes de materializar a decisão de cache. |
+| cache_decision 37 | `authorize` e `package_cache/product.rs::decide` 32 consomem a entrega única sob identidade de volume conferida. |
+| VisualRequest::acquire 99 | `session/adapter.rs::prepare` 276 solicita o plano para digest admitido, geração e modo. |
+| [Lease::settings](../../../src/core/app/activity/volume.rs#L183) | `quickcore/binding.rs::prepare` 174 lê tabelas sob o volume. A ausência de config tem tratamento próprio. Arquivos transitórios, versões divergentes e troca do diretório impedem aceitar a leitura. |
+| Lease::acquire 229 | Os caminhos de instalação, restauração, reserva e `visual_request/mod.rs::with_installed_code` 128 abrem o diretório antes do bloqueio. |
+| existing 240 | `visual/mod.rs::reserved` usa a raiz existente sem autorizar criação. |
+| lock_root 244 | Ambos os construtores exigem bloqueio exclusivo e vinculam a identidade da raiz e de data. Só o ramo de criação prepara anchor, objects e data. |
+
+O recibo `UWlefVzh` registra 17 aprovações e 1.582 testes filtrados. Entre os controles estão a geração do plano, a perda de identidade de volume, os dados privados, a exigência de código autorizado e a ordem de encerramento. Encaminhei ao coordenador os consumidores complementares de `app`, `cache_decision` e `Lease::acquire`.
 
 ## Continuidade
 

@@ -227,3 +227,83 @@ R247-APX1 vermelho 212519.aKwSMV5y pelo dono anterior. Foram preservados os fing
 ### Recibos e posições após publicação
 
 O commit 8910fc7e contém a migração de Binder. Shared confirmou 18 expressões antigas convertidas em 23 pontos explícitos de leitura, 13 u32 e dez u64, após substituição das closures de metadados. A contagem dos pontos de leitura não é contagem de métodos ou de execuções. Em f272f208 os dois predicados hexadecimais passaram a Shared e os 18 pilotos de Core foram confirmados em 5gpXy0wP. Details::take também aplica list(..., hex) à linhagem e aos signatários em environment/manifest.rs:349,370. O caminho de largura 32 está na linha 332. O predicado uuid_text permanece no Core em foundation/identity.rs:16:15, com pendência de dependência para device_path e settings_array em Linux.
+
+## netd e raízes do sistema
+
+O grafo e as chamadas em processes/companions.rs:83 e tests/differential/m03.rs:447,449,453 distinguem o transporte por processo e o plano de controle INetd. Os canais não concedem acesso de rede pela mera publicação de IDnsResolver. A passagem de descritor depende do resultado de abertura e da verificação de destino. A política de coordenar os estados e a permissão por UID segue separada das consultas por appId e geração.
+
+O ADR 106 fixa o conjunto de autoridades nas raízes de sistema do macOS sem as inclusões individuais do usuário. No commit 03e08705, trust_store::system_roots_pem é a única leitura de produção do arquivo fixo /etc/ssl/cert.pem sob keystore. A constante independente HOST_ROOTS permanece restrita ao teste existente. Não há fonte alternativa. A nomeação, o processamento de certificados e a ordem de erros permanecem em Android. app_snapshot.rs:252 recebe a lista antes de abrir o destino.
+
+R241-ROOT1 vermelho 213338.6UmR3ye1 e verde 213500.4G67QicN. A prova executa o corpo de roots e o prefixo de add_trusted_roots até a primeira abertura de destino, interceptada por uma falha explícita se atingida. A leitura e a interpretação são dublês determinísticos. Os controles de erro nativo e formato inválido não alcançaram o destino e o texto chegou sem alteração ao interpretador. Platforms verificou separadamente o leitor em 213409.UgbsMJYQ e 213434.UfVeWW1W.
+
+A conversão de campos de netd/control.rs usa u64_at nas posições 1 e 9 e u32_at nas posições 9 e 13 com entrada fixa de 17 bytes. Os dois códigos de cookie continuam consumindo os oito bytes finais. O receptor em context_transport/endpoint.rs:186 lê o quadro completo primeiro. Em certificates.rs apenas a leitura inicial de quatro bytes de uma sequência fixa de 16 foi delegada. Os pilotos R241-NETD1 e 2 falharam antes da troca em 213927.kcz4Gexl e passaram em 214003.5BHblTII. O primeiro cobre codificação, leitura de campos, bits reservados e geração inválida. O segundo usa sequência controlada para comprovar ordem de bytes, zeros iniciais, colisão de nomes e propagação de erro. Não executa o digest nativo.
+
+Shared identificou usos de decisões de permissões que o grafo não cobria. O cruzamento da fonte confirmou permission_choices.rs:49,85,88,90,165 e neighbors/identity.rs:63. Foram acrescentadas também as chamadas de installed_for, may_open_all_files, battery_optimization e may_offer_installs em processos do Core e na autoridade Android.
+
+## Áudio Android
+
+Os 48 métodos de audio mantêm Binder, política de volume, identidade e notificação sob o contrato Android. A revisão combinou GitNexus, fontes de produção, testes no módulo e tdd_service_owners.md. Métodos de trait como answer e died passam pelo serviço registrado. Core chama serve_silent em binder_domain/direct/mod.rs:123. O despachante audioserver de tests/differential/m03.rs:422–426 cobre as entradas públicas serve e observe ausentes na busca limitada a src.
+
+O aviso unidirecional em events.rs:22 exige PID zero, enquanto system_server em protocol.rs:8 exige PID diferente de zero. Os dois verificam UID e contexto. Unificar esses predicados mudaria a autorização. A liberação do nó revoga as referências de sessão. A morte de um handle remove somente clientes associados e preserva o tratamento de falha de forget. A resposta do player, os códigos da política e o orçamento do serviço de parâmetros seguem regras próprias. Referências de testes indicam cobertura identificada, sem nova execução.
+
+Na retomada o cliente de ctx_resume demorou e a chamada stdio local retornou sessão sem entradas. A busca pela fonte do parecer recuperou R241-BF1. Interrompi uma busca recursiva lenta de m03.rs no Context Mode e confirmei os dois consumidores pelo conteúdo versionado com ctx_execute.
+
+## Binder, objetos da ponte e política
+
+Em d0f5bc91 seis métodos delegam somente a leitura de campos little-endian sem sinal ao módulo Shared. Os 47 contratos de bridge/{outgoing,wire}, parcel/rights e policy/access continuam com Android. Em GitNexus 09d18492 outgoing, submit, file_offset e translate_object tiveram impacto baixo. Para read e access_vector o grafo foi inconclusivo. A fonte confirma as chamadas da ponte e de domain/context.rs:217. A busca textual de Parcel::new encontrou 263 ocorrências em 96 arquivos, incluindo testes. É limite de investigação, sem afirmar resolução de cada alias.
+
+- R241-BF2 verifica os 22 prefixos incompletos do cabeçalho, duas mensagens consecutivas, a tabela, o marcador e o fim do objeto com soma verificada. O extrator exige os campos de outgoing e submit. A prova de tradução de saída é R241-BB3. A submissão completa requer integração.
+- R241-BF3 usa file_offset e transfer reais, com endpoint de prova. Verifica posição desalinhada, fim inválido, sobreposição, overflow, flag, endereço e cookie ao retornar ao dono. translate_object só recebe objetos de 24 bytes validados. O predicado returns de Parcel mantém Option em campos potencialmente ausentes. withhold preserva a seleção por i32.
+- R241-BF4 usa a conexão da política, todos os prefixos incompletos do vetor, aposentadoria depois de erro e seis valores distintos após read_exact. Código de ausência independente no R241-BA1.
+
+A revisão com Core, Shared e Interfaces preservou o controle de permissões, a conversão de tipos e os erros no dono. R241-BF2/3/4 falharam apenas nas exigências de delegação em 215215.GNC7QBE6. Passaram com R241-BB1–5, R241-BA1, R249-BOW2, R249-CDN2 e R165-HREG1/2 em 215309.1JPuMz4U, 13 casos. Os cinco extratores ajustados não constam de legado.tsv. As verificações originais foram mantidas com os módulos reais de constantes, palavras e encerramento de canal. Os demais testes indicados na fase são referências, sem atribuir nova execução.
+
+## Suplemento Android de cinco criações
+
+Conferi ausência das cinco origens nas filas históricas, revisoes.tsv e posicoes_onda2.tsv por arquivo e nome. O histórico de cada definição consta do TSV. O grafo 1dcef85a confirma supervise_observed, app_writer, decode, verify_identity e Reporter::answer. A passagem por and_then(Self::fields) em Identity::verify exigiu complementar o grafo pela fonte. A mesma revisão confirmou as nove ligações de Binder aos leitores de Shared, incluindo word de read e word e long de translate_object.
+
+R241-INODE1 passou em 215912.uXGQsfoI. O piloto usa as funções reais com leitura simulada de atributo. Verifica ausência, dados malformados ainda presentes, quatro divergências de identidade, igualdade e falha propagada. Não comprova persistência de atributos no sistema de arquivos. Shared não detém gramática equivalente. Platforms conserva o acesso ao atributo e Android distingue presença de validade. Os controles de artd e INetd são referências anteriores.
+
+## Health Android e observação
+
+Nos 45 métodos de health, o serviço interpreta a fonte de energia, administra os callbacks e responde ao Binder. inspection observa transições de inscrição após a execução em Health, sem substituir sua leitura de energia. O Core recebe o evento em gate_trace.rs:73 e as entradas públicas de prova têm chamadores em tests/differential/m03.rs:764 e 787.
+
+GitNexus e leitura da fonte distinguiram quatro implementações de Peers em HostService, o comportamento padrão de acknowledge_late e os pares de teste. Os auxiliares de reconstrucao_health e reconstrucao_trim exercem morte, reativação e liberação de recursos. Permanecem sob a fixture do próprio serviço. R165-HREG1 e HREG2 foram exercitados pela prova de Binder. Os demais vínculos de teste identificam controles anteriores. Não houve alteração de instrumentação nem nova medição.
+
+## Inspeção e verificação de APK
+
+c8cb1933 inclui R241-INODE1 e a leitura limitada de APK. GitNexus e Context Mode confirmaram três consumidores com o mesmo limite e impacto baixo. O consenso entre Core, Shared, Platforms e Android foi manter em package::read_apk_prefix a leitura bruta do teto mais um byte, com reserva zero ou o tamanho previamente verificado. R241-APKR1 e R241-APKR2 controlam limites e ordem. O coordenador conservou o vermelho DvUws5IV e a prova conjunta.
+
+installed conserva digest, conferência no volume e verificação de perfil nessa ordem. read_stream mantém o erro de leitura Android e check_apk_size. O verificador confere digest e cache antes de clonar, conferir tamanho e reposicionar. O byte excedente chega ao consumidor. As variantes de seleção de arquivo do host e leitura do JAR têm contratos próprios.
+
+A origem signature/verifier.rs#260:25#hex_digest aceitava precisamente 64 dígitos hexadecimais minúsculos. A revisão anterior a 48a2c7d1 confirma a gramática. O alias em signature/mod.rs segue admission::hex até a origem comum de f272f208.
+
+f6258dee substituiu os três consumidores de verify_for_storage por verify_for_storage_with_digest em approval, launch e staging. A busca textual e o grafo não encontraram consumidor Rust restante do invólucro. R247-REC6 exige a guarda keystore e REC4 controla o conjunto de métodos. Acrescentar cfg(test) antes da guarda conservaria a substring e mudaria a semântica sem consumidor de teste. Aguardamos reconciliação explícita desses controles.
+
+A dependência de empacotamento em verifier.rs:99 confirma confianca.md:16. O arquivo Java atende diagnóstico e admissão. A política não permite Android depender de Interfaces. Os pares favorecem mover o adaptador para junto do verificador, preservando os 3338 bytes e SHA-256 fb7ef8cd54f707e4ab60c35608e754a9e9ebe2665dc83c9232d2fbb6b98fd3c7. Antes da transferência, controlar a ocorrência única de include_bytes, a localização real de REC6 e o hash de verifier em revised de REC4. A lista de compat_campaign.py:34 também precisa da nova localização. Como inclui o próprio script na impressão de ferramentas, a mudança invalida a reutilização de checkpoints anteriores.
+
+## Keystore
+
+A leitura de 25 métodos confrontou o grafo com os pontos de despacho em mod.rs e o chamador externo tests/differential/m03.rs:373. O sufixo do alias em import.rs:35 tem largura variável e veda zero à esquerda. A validação da senha em mod.rs:94 emprega a gramática de dígitos ASCII em ambas as caixas. Esses contratos divergem da representação minúscula de SHA-256 em Shared. As operações do hospedeiro continuam nas primitivas existentes. A autorização pelo principal, a revogação da sessão e o protocolo Binder permanecem no subsistema. Esta revisão não executou as provas indicadas.
+
+O recibo adicional da leitura de APK foi recuperado por Shared. A série de oito casos em 220230.PW5uNREN inclui R241-APKR1 e R241-APKR2 após a reconciliação de assinaturas históricas.
+
+## Contratos de conclusão e empacotamento
+
+7fbee14a resolve wait_for_compositor e supervise_observed. A classificação anterior em Foundation não era permitida para Android. RULES.md atribui resultados de supervisão a contratos. O contrato de conclusão permanece no Core e os papéis, prazos e ordem continuam com cada chamador. Em GitNexus o segundo alcançou dois consumidores diretos e sete atingidos. A lacuna do primeiro foi resolvida em authority/session.rs:143 e nos testes. Depois do vermelho OFXm86M9 do coordenador, R249-BC1 e R248-BDM4 passaram em 220638.XPSLnL1z usando o módulo real.
+
+b694217c resolve o empacotamento do Java com o proprietário Android. O risco do verificador no grafo era crítico, dois chamadores diretos e dezesseis atingidos. A mudança do arquivo preservou o hash completo acima antes e depois do rename. O único ajuste Rust foi o argumento de include_bytes. Interfaces confirmou R241-JAVA1 e R241-JAVA2 em NOQ04nCR após o vermelho oJsuQGTu. Os recibos de compatibilidade dependem da ferramenta de checkpoint atual. O invólucro verify_for_storage segue pendente por motivo independente.
+
+## Registro de processos da sessão LMKD
+
+Em e13ff5cc o contrato privado Process continua em Admitted e na fixture Fake. Os três métodos de ProcessIdentity, originados em 0722c5f4, não tinham consumidores. GitNexus por identificador exato deu zero entradas e impacto desconhecido nos três métodos. A confirmação veio da fonte. O registro de supervisão é Registry<Admitted> em mod.rs:58, inclusive a inicialização inferida em supervision.rs. O adaptador de pressure.rs opera sobre a identidade mantida pelo admitido. Os testes de registry.rs usam Registry<Fake>. O trait pub(super) não tem consumidores externos e a identidade nativa permanece inalterada.
+
+O consenso entre os quatro donos permitiu retirar somente o impl do tipo bruto. A montagem anterior em lmkd_state.py recortava esse mesmo trecho antes de compilar. Substituí o recorte pelo registro integral de produção e incluí o diagnóstico real, também consumido por lmkd_split.py. O primeiro piloto R249-LMK7 falhou só por importar ProcessIdentity em 221115.J1lAVJFg. Com a remoção, R249-LMK7 e R243-LMS1–3 passaram em 221126.IpVVwSFl. O coordenador obteve 24 aprovações nativas em ToQA6AFk. As demais referências do TSV indicam cobertura histórica. Nenhum piloto isolado enviou sinal a processos reais.
+
+## Identificadores de região e Settings
+
+A gramática de uuid_text surgiu em 0838045c e não consta das filas originais. Registro a criação suplementar no destino de d8a802d0. A política vedava a dependência de Linux em Foundation. GitNexus e13ff5cc apontou impacto alto, com dois consumidores diretos e doze atingidos. Todos os usos de produção pertencem a ashmem. Após considerar Shared para o formato, os pares e o coordenador escolheram função privada em ashmem, com a validação de dígitos ainda em Shared. O dispositivo admite uma quebra final. A região de Settings exige tamanho de 4096 bytes, versão 4 e variante válida. A regra de host em sysctl.rs admite maiúsculas. O teste independente labels_are_version_4_uuids em Android permanece como oráculo.
+
+R241-LR5/6 falharam pela ausência do método em NkeunmQx, depois passaram em KEHKpo5v com a implementação real de hex_text. O coordenador confirmou 5/5 com identity_text em 4X6ubcAx e 8/8 nativos em yOGNxioO.
+
+Os 69 métodos de settings incluem código de produção e auxiliares de referência. A política de leitura, a distinção entre valor ausente e estado não modelado e a seleção por SDK pertencem ao provedor. A leitura do estado do volume chega por core/app/activity/volume.rs. O registro de geração conserva a aquisição somente após autorização e a publicação por Release/Acquire. O hex da fixture converte pares de caracteres em bytes para remontar os pedidos capturados. Ele não é um predicado de identidade. Os controles referenciados em Settings são históricos.

@@ -1,5 +1,17 @@
 # Continuidade do Aether · M07 a M16
 
+## AET-241 · d8a802d0
+
+[Core até 370](reconstrucao/core_onda2.md). Retomar em volume::inherit e depois display, doctor, policy e probe. Conciliar a origem de with_apk_bytes com Android e a nova posição de uuid_text em ashmem. [Revisão independente](reconstrucao/auditoria_shared.md) de 356–370 e grafo e13ff5cc. O grafo precede a retirada da origem Foundation. Revalidar a chamada direta ao Shared e os 19 pares anteriores. Manter as filas e os bloqueios de cada área.
+
+## AET-241 · contratos de conclusão e verificação de APK até e13ff5cc
+
+Segunda onda, fase de arquitetura. [Core](reconstrucao/core_onda2.md) até 355, seguir em visual_request/code.rs 356. [Parecer independente](reconstrucao/auditoria_shared.md) conferido até 355. A fila original e os métodos criados desde a origem têm contagens distintas. O relatório b694217c registrou 3.016 decisões em 6.930 origens, duas pendentes explícitas, 3.912 ainda sem decisão e 48 criações. O conflito de identidade de load_average foi corrigido no TSV e exige novo recibo. Dois requisitos provados, 37 sem prova e zero violações determinísticas naquele relatório. Nenhuma autorização de otimização global, bateria ou M00.
+
+Conferir no próximo grafo os seis consumidores de completion e o delta Java e LMKD contra a fonte. Em 1dcef85a a reconstrução completa sfjmBtgd recuperou 29 relações perdidas na incremental. Em 105 pares conhecidos de Shared, 86 apareceram no grafo e 19 somente na fonte. Investigar UUID com Linux e Shared, preservando os contratos de identidade.
+
+AET-241 · [Abertura e provisionamento](reconstrucao/core_onda2.md#abertura-e-provisionamento). Posições até 345. Próxima unidade em 346. Reconciliar relações após atualização do GitNexus. O grafo incremental de 09d18492 não localizou todos os símbolos de provision.rs e trust_store.rs.
+
 AET-241 · [Raízes do host](reconstrucao/interfaces_continuo.md). 03e08705 preserva a fonte de ADR 106. Continuar em 319. A atualização do grafo deve confirmar as chamadas novas e comparar os 37 pares registrados por Shared. Reconciliar a fila externa à parte.
 
 AET-241 · [Leituras e validação de texto](reconstrucao/core_onda2.md#texto-hexadecimal-e-consumidores). Pendentes atualização do grafo, reconciliação dos consumidores e revisão a partir de 319. O piloto de instalação não mede abertura completa.

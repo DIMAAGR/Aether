@@ -1,5 +1,9 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+## Corte e13ff5cc
+
+[Segunda onda até 355](../docs/research/reconstrucao/core_onda2.md). c8cb1933 centraliza a leitura limitada de APK, 7fbee14a conclui a migração dos seis consumidores de confirmação e agregação, b694217c remove a dependência do verificador na CLI e e13ff5cc remove o adaptador LMKD sem uso. [Resultados e limites](../docs/progress/engineering-log.md). Continuar reconciliação por origem e revisão independente.
+
 **Contrato de conclusão.** A decisão anterior de consolidar a recepção única no Core permanece. Transferir a confirmação e o resultado dos monitores a core/contracts/completion.rs conforme RULES § contratos. Android consome essas garantias em conjunto com os serviços do Core. Manter LaunchSlot na Foundation, sem abrir novas dependências de camada. Verificar prioridade de pânico, erro da operação e primeiro erro dos monitores, retenção apenas do papel estático, encerramento após prazo e erros de desconexão escolhidos pelo protocolo. Migrar seis chamadas, conservar ordem dos joins e reverter a unidade inteira se houver divergência.
 
 **Plano 346–355.** A inspeção, a verificação em arquivo e a leitura de código instalado consomem no máximo MAX_APK_SIZE + 1. Centralizar essa operação em Android Package. O último byte permite ao chamador detectar excesso. Manter a reserva de memória de cada caminho, a posição atual do descritor, os erros e a ordem das verificações de cache, tamanho, digest e versão. Cobrir entrada vazia, fronteira, excedente, leitura parcial e interrompida, falha depois de dados válidos e ordem dos consumidores. Reverter as três chamadas juntas se o contrato divergir.

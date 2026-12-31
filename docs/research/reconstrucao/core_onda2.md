@@ -1,5 +1,33 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Solicitação visual e volume
+
+356–358. Os acessos a app e installed usam o valor admitido e o descritor emprestado. A recuperação do cache também consulta app. Em admit_direct, os três controles cercam duas operações capazes de mudar a validade do estado observado. Preservados tanto os controles quanto a medição open.installd_receipt.
+
+359–363. Os quadros de solicitação, despacho, armazenamento e término têm tamanhos e critérios distintos. A ordem da confirmação inicial, término e descarte e o vínculo ao mesmo processo impedem executar as confirmações simultaneamente. Perda do proprietário tem resultado próprio. A duração de receive_once é explícita.
+
+364–366. O cache é ligado à sessão e consumido uma vez. Além de authorize, product::decide pode solicitar a decisão. acquire valida o digest antes da aquisição de código. Nenhuma mudança no custo foi medida.
+
+367–370. Lease::settings detecta arquivos transitórios, lê tabelas limitadas e confere novamente as versões e o vínculo. A ausência de config é permitida. acquire e existing convergem em lock_root sem reabrir o descritor já selecionado. A exclusão depende da descrição aberta. Não há razão para introduzir outro gerenciador de locks.
+
+O recorte acrescenta 15 leituras individuais. Em paralelo d8a802d0 retirou de Foundation a grafia do UUID de boot, usada apenas em ashmem. Os dois chamadores mantêm regras distintas de versão e origem. A validação de dígitos permanece em Shared. Sem mudança no QGK, no agendamento ou na instrumentação. UWlefVzh cobre o conjunto de testes de solicitação e volume, sem alegar execução de todos os métodos.
+
+## Partes, atualização e confirmação
+
+346–351. Em splits.rs, refused produz InvalidInput. authenticate e member conferem identidade, versão, certificados, ABI e partes antes de complete verificar os tipos exigidos. read usa read_source para arquivo avulso e, em diretório, aplica a sentinela de excesso, ordena e exige uma base. of reconstrói os mapas para with_code. O erro PermissionDenied local em update.rs não chama splits::refused apesar da aresta do grafo.
+
+352–355. settle e leave_only seguem a versão persistida e conferem identidades antes da remoção. installed em c8cb1933 passou a compartilhar read_apk_prefix com read_stream e verify_file_with_digest. O leitor Android limita os bytes à fronteira com uma sentinela. Reserva, cache, posição do descritor, tradução de erro, autenticação e decisão de substituir continuam com os consumidores. replace_code preserva a autorização e o volume. APKR2 comprova ordenação em fonte, sem executar replace_code.
+
+Em 7fbee14a, MonitorResults e receive_once passaram de Foundation para contracts/completion. As quatro funções surgiram depois da fila original. A movimentação interna conserva os corpos e remove monitor_results.rs. LaunchSlot permanece em Foundation. Concurrency e Binder agregam resultados. Dispatch, companions, telemetry/session e Android Activity recebem confirmações. Dois vínculos Android → Foundation removidos. Não há executor novo, mudança de prazo ou de ordem de encerramento.
+
+Indicadores deste recorte no Core. Dez origens revistas e quatro funções adicionais inventariadas. Custo sem medição de desempenho. Uma leitura limitada unificada em Android. Um contrato realocado no Core. QGK sem serviço novo. Três consumidores da leitura e seis da conclusão. Instrumentação sem incremento. [Validação focal](../../progress/engineering-log.md) separada da cobertura.
+
+## Abertura e provisionamento
+
+319–333. A janela é validada antes da escolha do ambiente. A política de container precede launch_installed. A recuperação de sobras ocorre depois dessa chamada. Para os demais ambientes, a recuperação antecede subject e check_regime. A fonte confirmou launch_request também em open_or_show e launch_profiled. Preparar a instalação parada pelo caminho de laboratório e instalar via launcher mantêm critérios distintos. bUJTllS1 inclui quatro testes de estado pendente executados com o binário MEKb9Edu anterior às últimas alterações de Shared. O recorte não mede tempo de abertura.
+
+334–345. A combinação de inventário, partes e imagem de sistema passa por with_code e with_product no provisionamento e na substituição do código. A reserva da pasta e a concessão de volume delimitam a publicação. finish_runtime não pode apagar um runtime já renomeado em resposta a falha posterior de sincronização. Em cxIz9haW, DIR3 exercita finish_runtime e prepare_runtime, DC3 cobre a leitura de origem em rebind e reopen com o produtor do registro substituído por dublê. Nenhum desses casos valida o provisionamento completo. Os quatro métodos suplementares read_origin, pending_package, pending_directories e finish_runtime estão registrados separadamente das posições históricas.
+
 ## Texto hexadecimal e consumidores
 
 A gramática textual antes em Foundation passou para Shared em f272f208. Foundation preserva os nomes e a estrutura de UUID. A admissão Android importa a mesma implementação sem depender de Foundation para essa gramática. A validação aceita apenas os bytes ASCII 0–9 e a–f na largura pedida. A decodificação que admite maiúsculas tem contrato diferente. O histórico de hex_digest na posição 306 permanece ligado a f4b92f86.
