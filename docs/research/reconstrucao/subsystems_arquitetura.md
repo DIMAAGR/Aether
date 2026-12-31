@@ -639,3 +639,47 @@ O levantamento de fonte separou o retorno Result dos leitores e o encadeamento d
 - `facades/dispatch.rs:198`
 - `facades/state.rs:32`
 - `facades/tests.rs:672,1378,1529,1956,2386,2626,2741,2765`
+
+## Autoridade, concessão e autorização Binder
+
+A autoridade confirma política, identidade e sentido das transferências em authorization.rs, context.rs e request.rs. window_peers e activity_region_peers coincidem no subconjunto de clientes do SystemServer. Os proprietários divergem em sessões hospedadas, onde a tela pertence ao compositor e a região pertence à atividade admitida. Core e Platforms concordaram com políticas separadas. Os pilotos R249-DOM1 e R249-BOW9 distinguem os pontos de decisão e a composição do módulo.
+
+O Context Mode suplementou o grafo na chamada por matches! de authorize_artd_start e nos receptores dinâmicos de run_endpoint. A destruição de RemoteLease é acionada pelo ciclo de vida. A prontidão da autoridade e a retirada da concessão permanecem sob trava. O predicado de leitura de configuração não substitui a autorização de chaves no provedor. A sessão direta inicia sem herdar captura do ambiente. As observações da transação respeitam a exclusão de carga privada e a confirmação do envio.
+
+Shared reconfirmou 175 pontos de Reader::interface após resolver as duas chamadas de escrita em parênteses. Em 76d5b4c2, 19 dos 175 pontos estão nos intervalos de chamador do grafo e 156 foram recuperados fora desses intervalos.
+
+## Envelope Bundle, posições e valores escalares
+
+O recibo requirements-3d5e9085 confirmou o novo acknowledge_acquired em connection.rs:191:29. A origem de cada uma das três chamadas foi mantida. A fila de wire.rs separa por assinatura os valores de leitura e escrita. O método parcelable do escritor inclui a palavra de tamanho, enquanto sized a exclui. O leitor de resposta nulável recusa substitutos isolados. A serialização de unidades UTF16 já fornecidas em Bundle conserva os valores crus. A ordem de chaves segue String.hashCode em unidades Java, distinta do acumulador de listas iniciado em um.
+
+A análise de Bundle distinguiu leitura estrita de entradas, inspeção de prefixo legível, validação de envelope e valores privados com offsets. PrivateExtras::objects_in recebe uma subfatia já extraída. Reader::objects_in examina o campo anterior em relação à tabela do broker. A reconstrução ordena de forma estável e realoca objetos. A operação de preenchimento retém a precedência e recusa objetos vindos do outro corpo.
+
+Em dabe2e9d a emissão comum de PrivateExtras::write e write_with_objects preserva o início imediatamente após MAGIC e devolve ausência para o corpo vazio. A autorização por nó, as referências retidas, a ordenação e a deduplicação ficam em write_with_objects. O grafo 76d5b4c2 não mostrou consumidores diretos, complementados pelo recibo de chamadas e pela fonte dos clientes do Intent e contas. O controle cobre três prefixos com autorização e recusa, nó nulo, repetição, ordem do callback, corpo vazio, bytes literais e offsets prévios.
+
+Os extratores de WIRE5 e BND1 de AET-249 não importavam Core e KIB em KDXndg3t e JczkL2mb. Com os imports reais, qle3G0UI registrou apenas a ausência da emissão comum. O recibo 1wivdxhg aprovou R241-BND1/2, R249-WIRE4/5 e R249-BOW5. VpPRehHc aprovou R249-BND1 e R249-ACC4. Esses resultados se limitam aos casos executados.
+
+## Transporte de contexto e identidades de participantes
+
+O tipo de entrega e a presença de direitos determinam a ordem de escrita. O contexto segue os descritores quando há arquivo ou par. O filtro de transação combina identidade do emissor, tíquete e limite de profundidade. notify_frames trabalha com entradas já iniciadas enquanto notify_undelivered só alcança chamadas síncronas retiradas da fila. O envio de Message::Dead é a mesma operação de Endpoint::post e não exige outro proprietário. O Context Mode confirmou os dois usos indiretos de TransactionFrame::caller.
+
+A identidade do participante e o principal usado pela política devem continuar distintos do papel observado. A relação por UID e pacote é estável. As categorias de SID preservam a identificação exata da prova visual. O Context Mode confirmou no Core o consumidor adicional neighbors/connection.rs::enter de PeerIdentity::new e a seleção anterior às mutações em participants::supervise e supervise_observed_session.
+
+## Parcel, fila e vida das referências
+
+O codec compartilha with_layout entre emissor vetorial e escritor de quadro completo. A leitura de tamanho usa InvalidData e apaga alocação parcial, enquanto a admissão no emissor usa InvalidInput. A escrita vetorial com avanço parcial não substitui a transferência dos direitos marcada entre corpo e contexto. SharedRegion::fonts é chamada na leitura e na emissão em activity/bind/encode.rs.
+
+Na fila, entrega ordinária, resposta aninhada, sinal de controle e trabalho em um sentido ocupam classes de admissão distintas. O cancelamento deixa a liberação dos objetos para fora da trava. O descarte de Parcel protege bytes privados e o de BufferReference libera a retenção transitória. Os dois drops e os dois métodos de reconhecimento entre Endpoint e Domain foram diferenciados por tipo e posição. A confirmação do nó verifica cookie no Endpoint. A conexão apenas encaminha a operação ao transporte.
+
+## Exportação e resposta de serviços Binder
+
+As 75 origens de `binder/host_service` completam a fila posterior a `HostClient::next`. O GitNexus a8232dc5 informa as chamadas diretas de registro e de lançamento. O Context Mode no original também mostra a invocação por `Service` em `contract.rs::run`, a referência externa de `observe_artd` na prova diferencial M03 e a aquisição persistente por `visual/neighbors/connection::enter`. O método `answer` de closure é a implementação concreta da linha 146, distinta da exigência do trait na linha 104. A observação de artd não executa durante uma consulta ordinária.
+
+### R241-EXP1 e R241-EXP2
+
+Em 26c1596c, `push_stable_binder` conserva o registro do offset e a escolha de contexto. `HostService::add_service` registra o deslocamento após descritor e nome e passa as flags recebidas. Somente as cinco escritas comuns pertencem a `host_service/contract.rs::write_local_binder`. Preservam tipo, flags, nó, cookie igual ao nó e nível de estabilidade. A fonte local de referência `essentials/android/upstream/frameworks-native/libs/binder/Parcel.cpp` nas linhas 217–243 e 309–329 associa o objeto ao nível posterior e identifica a flag de contexto. O cabeçalho `linux/android/binder.h` do NDK 28.2.13676358 define 0x100 e 0x1000. Não se inferem novas flags para o Aether. SurfaceFlinger combina as duas, e o transporte lê o bit de contexto como u32. O Core declara os valores junto aos tipos Binder e a fachada de parcela conserva a visibilidade anterior. Consenso de Core, Shared, Interfaces, Platforms e Subsystems.
+
+O registro com contexto teve impacto crítico de 16 no grafo. No piloto anterior o oráculo de bytes passou e a rota falhou em GQEynnyD. Ampliada a exigência das constantes, bmIlBu4S recusou ambas as provas. LoyrFsO7 passou 2/2 com prefixo não vazio, duas estabilidades, valores de nó 1 e máximo u64 e flags 0, 0x100, 0x1000 e 0x1100. KE9QwX81 passou ACC4, SRV1, DA2, FAC9, PQ3 e TURN1. END1 falhou na compilação pela ausência dos módulos de constantes e de leitura little endian na montagem. Após incluir os módulos originais em `binder_release.py`, duLfpCSt passou END1 sem alterar o oráculo. A leitura AOSP só fundamenta os nomes.
+
+### R241-ATT1 e R241-ATT2
+
+`Parcel::has_reply_objects` responde somente pela presença de offsets, arquivo, região ou tubo na resposta. Os caminhos `launch::call` e `HostService::void_status` tinham o mesmo predicado. As duas rotas liberam o buffer antes de recusar anexos. O lançamento ainda retorna bytes e a chamada void ainda distingue status de indisponibilidade, permissão e cauda. Esta regra não autoriza anexos nem decide o transporte de desenho. GitNexus registrou dois chamadores em call e três em void_status e nenhum método equivalente em Parcel. A fonte confirmou ambos e as implementações de direitos. Os pares concordaram com o proprietário local. GnDRsGx6 recusou as duas novas provas com LA3 verde. AJQeLkia passou ATT1, ATT2 e LA3 com 16 combinações, status negativos, cauda, ordem da liberação e falha ao liberar.

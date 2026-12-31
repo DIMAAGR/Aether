@@ -634,3 +634,47 @@ stdio com `--agent codex` após a indisponibilidade do conector direto.
 O primeiro `ctx_resume` da sessão não tinha histórico. As buscas demoradas
 foram separadas do processamento dos originais. A coordenação centraliza
 sincronização, recibos, validação e publicação.
+
+### Provas focais nas fronteiras do Core
+
+No recibo `a8232dc5`, os 18 métodos de display, sete de app/graphics e
+sete de contracts/graphics conservam o dono. Os 58 de telemetria têm 55
+destinos produtivos e três métodos mantidos apenas para testes. Os
+pareceres individuais ficam em `indices/fase_core.tsv`.
+
+- `R241-UNIT1` em `tests/reconstrucao/core_units.py`, recibo `fGPQJMSV`
+  (1/1), extrai os contratos de `kibibytes`, `mebibytes`,
+  `activation_trace_key` e `at_or_above_app_uid`. Verifica os limites de
+  representação, a chave e a fronteira dos UIDs, incluindo isolados.
+- `R241-GFX1/2` em `tests/reconstrucao/graphics_contract.py`, recibo
+  `KQWy7jOh` (2/2), monta os módulos de gráficos e o ciclo de vida do
+  Zephyr. Cada filho recebe ambiente limpo. As variantes com e sem
+  `rust-window` cobrem a escolha do apresentador e as recusas de backend.
+  Preferência e pressão de memória usam dublês. A prova dispensa janela e GPU.
+- `R241-TEL1` em `tests/reconstrucao/telemetry_surface.py` falhou antes
+  da restrição (`oBOvj7qW`) e passou junto de `R244-COUNT1/2`
+  (`wSJwTJl2`, 3/3). O piloto executa produção e teste. Uma compilação
+  negativa exige E0599 para `Session::loss`, `Producer::timed_result` e
+  `Collector::drain` em produção. O campo privado `drained` e sua
+  inicialização acompanham o último método em `cfg(test)`. Permanecem
+  disponíveis `Batch::write_json`, `Store::consume` e os dois métodos
+  `producer` de Session e Capture, usados em montagens independentes.
+
+### Conferência de diagnostics e system_profile
+
+Os 69 destinos de `activity_shared_review_fase.tsv` coincidem com o
+recibo `a8232dc5`. O cruzamento das relações do GitNexus com as fontes
+pelo Context Mode confirmou os usos por RAII de Rotation e Scratch em
+`quickcore/mod.rs:90,95,137`, as quatro formas de acesso a
+`ProfileCache::get` e `app_snapshot.rs:68,194` chamando
+`system_profile::verify`. Em `system_profile/image.rs:118` o destino é
+`app_info::settings_provider`. A chamada produtiva ao método do perfil
+vem de `quickcore/settings.rs:75`. A linha 29 desse arquivo também
+encaminha `core_defaults` a `timed_result`.
+
+A conferência dos pilotos separou o que é extraído dos dublês.
+`R247-AP2` substitui `check_library_config`, `platform_rules` e
+`visit_reviewed_manifests`. `R247-AP3` e `R246-SP4` substituem `verify`.
+O controle nativo `rejects_wrong_grant` chama o verificador real.
+`R249-P2` substitui `load_platform_rules`. Esta conferência de vínculos
+não executou novamente os testes históricos.

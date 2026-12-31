@@ -1,5 +1,16 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+### Segunda onda · de 3d5e9085 a bc78d287
+
+- Métodos. A contagem em jqNhfpQi é de decisões (4.262/6.930). Não comprova segunda revisão individual concluída. O parecer de Shared e a fonte corrigiram os vínculos de check_current pela closure de verify_pending_app e de InstalledCode em commit, prepare, installed_state e VisualRequest.
+- Custo computacional. Sem benchmark e sem inferência de ganho em RAM, inicialização ou paralelismo. Preservada a ordem dos descritores herdados de installd.
+- Duplicação. 5f7f7ee1 extrai installd_command com ambiente limpo, raiz, stdin nulo e Binder antes de data. Lease::initial_data e ReservedLaunch::installd conservam suas opções. 26c1596c reúne seis conversões de NotFound em ausência em read_optional_record. Bytes vazios, limites e interpretação ficam nos consumidores. Binder reúne write_body em dabe2e9d e o predicado de objetos em bc78d287.
+- Core. a8232dc5 transfere image, store, blob, blob_parts, stored_blob, SYSTEM, PRODUCT e PINS de package_cache para core/app/activity/profile_inputs.rs. A seleção de caminhos pertence à composição do perfil. Aprovação de bytes continua com o consumidor. Evita aprofundar referências cruzadas entre app_snapshot e system_profile.
+- QGK. Sem novo registro, serviço ou política de admissão. Não há progresso adicional demonstrado nessa dimensão.
+- Consumidores. Dez arquivos usam entradas do perfil incluindo system_profile, app_snapshot, system_fonts, instalação visual, Binder managed e recuperação. Em 8942f071 visual_request chama private_files::same_version diretamente (12 referências de produção e uma de teste). Componentes, documentos, idiomas, janela, pending e installation_identity usam a leitura opcional. O grafo s28N3XRR omite referências qualificadas e uma aresta de installd_command, conferidas na fonte.
+- Instrumentação. Session::loss, Producer::timed_result e Collector::drain restritos a teste com o campo auxiliar. A prova nativa de telemetry não mede cobertura de execução global.
+- Validação. [Diário](../../progress/engineering-log.md) com pilotos e testes focais. Os digests históricos permanecem fixos, com normalização de referências movidas. A suíte integrada, a M00 e as medições de desempenho aguardam a fase apropriada.
+
 ## 30/12 · Sessão, processos e abertura de diretórios
 
 **Cobertura individual.** Após fb718e96, 556 das 985 origens do grupo Core têm decisão. Há 76 criações separadas. As posições 101–195 cobrem publicação, processos, perfis, APEX e adaptador. Duas linhas da fila de 454 posições referenciam coordenadas posteriores à origem. As posições 324 e 325 de visual/mod.rs correspondem a deref 88:8 e list_apps 154:8 em revisoes.tsv. A fila original está preservada. Restam 415 origens sob core e 14 na raiz do grupo. A contagem expressa decisões e não aprovação.
