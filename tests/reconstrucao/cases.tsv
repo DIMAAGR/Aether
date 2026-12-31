@@ -1822,3 +1822,5 @@ R241-ATTR1	python	tests.reconstrucao.manifest_attributes.ManifestAttributes.test
 R241-ATTR2	python	tests.reconstrucao.manifest_attributes.ManifestAttributes.test_authenticator	-
 R241-GFX1	python	tests.reconstrucao.graphics_contract.GraphicsContract.test_default_presenter	-
 R241-GFX2	python	tests.reconstrucao.graphics_contract.GraphicsContract.test_rust_presenter	-
+R241-BND1	python	tests.reconstrucao.wire_objects.WireObjects.test_frame	-
+R241-BND2	python	tests.reconstrucao.wire_objects.WireObjects.test_frame_owner	-

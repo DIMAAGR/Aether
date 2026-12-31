@@ -1,7 +1,8 @@
 """AET-249. Keep Bundle validation, object lifetimes and byte costs distinct."""
 import unittest
 
-from .selecao import ROOT, pilot
+from .constant_modules import pilot
+from .selecao import ROOT
 from .wire_text import HARNESS
 
 
@@ -47,7 +48,7 @@ def check(main, *, choice=False, unique=False):
         assert bundle.count(marker) == 1
         bundle = bundle.replace(marker,
             "entries.iter().any(|(k, _)| {crate::VISITS.fetch_add(1,crate::Relaxed); *k == key})")
-    pilot(meter + limit + '\n'
+    pilot(meter + "use crate::core::constants::units::KIB;\n" + limit + '\n'
           + f'#[path="{directory}/wire.rs"] mod wire;\n'
           + f'#[path="{directory}/kept.rs"] mod kept;\n'
           + '#[allow(unfulfilled_lint_expectations)] mod bundle {\n' + bundle

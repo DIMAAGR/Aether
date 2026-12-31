@@ -389,11 +389,19 @@ impl PrivateExtras {
     }
 
     pub(crate) fn write(&self, writer: &mut Writer) {
+        let _ = self.write_body(writer);
+    }
+
+    /// A nonempty Bundle has object offsets relative to the first byte after MAGIC.
+    fn write_body(&self, writer: &mut Writer) -> Option<u64> {
         writer.i32(self.body.len() as i32);
-        if !self.body.is_empty() {
-            writer.i32(MAGIC);
-            writer.bytes.extend_from_slice(&self.body);
+        if self.body.is_empty() {
+            return None;
         }
+        writer.i32(MAGIC);
+        let start = writer.bytes.len() as u64;
+        writer.bytes.extend_from_slice(&self.body);
+        Some(start)
     }
 
     pub(crate) fn write_with_objects(
@@ -402,11 +410,7 @@ impl PrivateExtras {
         objects: &mut Vec<u64>,
         allow_node: impl Fn(u64) -> bool,
     ) {
-        writer.i32(self.body.len() as i32);
-        if !self.body.is_empty() {
-            writer.i32(MAGIC);
-            let start = writer.bytes.len() as u64;
-            writer.bytes.extend_from_slice(&self.body);
+        if let Some(start) = self.write_body(writer) {
             let kept = self.kept.iter().flat_map(|kept| kept.offsets.iter());
             let mut passed: Vec<u64> = (self.local_binders.iter())
                 .filter(|(_, node)| *node == 0 || allow_node(*node))

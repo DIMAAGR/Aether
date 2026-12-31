@@ -1,7 +1,8 @@
 """AET-249. Real PrivateExtras, broker positions and Kept lifetime in isolation."""
 import unittest
 
-from .selecao import ROOT, pilot
+from .constant_modules import pilot
+from .selecao import ROOT
 from .wire_text import HARNESS
 
 
@@ -15,7 +16,8 @@ def objects(main):
     limit = next(line for line in parcel if "const MAX_PARCEL:" in line)
     # Use the allocation meter from WIRE1–3, with the real codec instrumented
     # only at the point where each position of the broker's table is visited.
-    pilot(HARNESS.split("const VALUES:")[0] + limit + '\nmod wire {\n' + wire + '\n}\n'
+    pilot(HARNESS.split("const VALUES:")[0] + "use crate::core::constants::units::KIB;\n"
+          + limit + '\nmod wire {\n' + wire + '\n}\n'
           + f'#[path="{directory}/kept.rs"] mod kept;\n'
           + f'#[allow(unfulfilled_lint_expectations)] #[path="{directory}/bundle/mod.rs"] mod bundle;\n'
           + FIXTURE + main)
@@ -62,6 +64,45 @@ fn send(extras:&PrivateExtras, allow:impl Fn(u64)->bool, original:&[u8]) -> Vec<
 
 
 class WireObjects(unittest.TestCase):
+    def test_frame(self):
+        objects(r"""
+fn main() {
+    let bytes = frame(&[(LOCAL,13,13), (LOCAL,0,0), (LOCAL,7,7)]);
+    let (extras,_,_) = read(&bytes,&[64,40,16,16]);
+    for prefix in [0,4,12] {
+        for allow in [false,true] {
+            let mut plain = Writer {bytes: vec![42;prefix]};
+            let mut listed = Writer {bytes: plain.bytes.clone()};
+            let mut positions = vec![1];
+            let visits = std::cell::RefCell::new(Vec::new());
+            extras.write(&mut plain);
+            extras.write_with_objects(&mut listed,&mut positions,|node| {
+                visits.borrow_mut().push(node);
+                allow
+            });
+            assert_eq!(&plain.bytes[..prefix],vec![42;prefix]);
+            assert_eq!(&plain.bytes[prefix..],&bytes[4..bytes.len()-4]);
+            assert_eq!(plain.bytes,listed.bytes);
+            assert_eq!(visits.into_inner(),[7,13,13]);
+            let base=prefix as u64;
+            let want=if allow {vec![1,base+12,base+36,base+60]} else {vec![1,base+36]};
+            assert_eq!(positions,want);
+            let empty=PrivateExtras::default();
+            empty.write(&mut plain);
+            empty.write_with_objects(&mut listed,&mut positions,|_|panic!());
+            assert_eq!(plain.bytes,listed.bytes);
+            assert_eq!(&listed.bytes[prefix+bytes.len()-8..],&[0;4]);
+            assert_eq!(positions,want);
+        }
+    }
+}
+""")
+
+    def test_frame_owner(self):
+        code = (ROOT / "src/subsystems/android/binder/bundle/objects.rs").read_text()
+        self.assertEqual(code.count("self.write_body(writer)"), 2)
+        self.assertEqual(code.count("writer.i32(MAGIC)"), 1)
+
     def test_scan(self):
         objects(r"""
 fn main() {
