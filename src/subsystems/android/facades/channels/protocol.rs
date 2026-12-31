@@ -9,12 +9,12 @@ pub(super) fn illegal(reason: &str) -> Refusal {
     Refusal::Exception(EX_ILLEGAL_ARGUMENT, reason.into())
 }
 
-/// A string after the byte that tells whether it is there.
+/// A string after the 32-bit flag that tells whether it is there.
 fn marked(request: &mut Reader<'_>) -> io::Result<Option<String>> {
-    match request.i32()? {
-        0 => Ok(None),
-        1 => request.string().map(Some),
-        _ => Err(invalid()),
+    if request.strict_bool()? {
+        request.string().map(Some)
+    } else {
+        Ok(None)
     }
 }
 

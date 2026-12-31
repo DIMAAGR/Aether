@@ -52,6 +52,50 @@ fn main() {
 }
 """)
 
+    def test_marked(self):
+        channels = (ANDROID / "facades/channels/protocol.rs").read_text()
+        marked = function(channels, "marked")
+        pilot(f"""
+use std::io;
+use crate::core::constants::android::binder::TYPE_FD;
+#[path="{ANDROID}/binder/wire.rs"] mod wire;
+use wire::{{Reader, Writer}};
+{function(channels, "invalid")}
+{marked}
+""" + r"""
+fn original(r: &mut Reader<'_>) -> io::Result<Option<String>> {
+    match r.i32()? {
+        0 => Ok(None),
+        1 => r.string().map(Some),
+        _ => Err(io::ErrorKind::InvalidData.into()),
+    }
+}
+fn main() {
+    for flag in [i32::MIN, -1, 0, 1, 2, i32::MAX] {
+        for value in [None, Some(""), Some("a😀")] {
+            let mut w = Writer::default();
+            w.i32(99).i32(flag);
+            if flag != 0 { w.nullable_string(value); }
+            w.i32(37);
+            for end in 4..=w.bytes.len() {
+                let mut actual = Reader::new(&w.bytes[..end]);
+                let mut expected = Reader::new(&w.bytes[..end]);
+                actual.i32().unwrap();
+                expected.i32().unwrap();
+                let result = marked(&mut actual).map_err(|e| e.kind());
+                assert_eq!(result, original(&mut expected).map_err(|e| e.kind()));
+                assert_eq!(actual.position(), expected.position());
+                if end == w.bytes.len() && matches!(flag, 0 | 1) && result.is_ok() {
+                    assert_eq!(result.unwrap().as_deref(), if flag == 0 { None } else { value });
+                    assert_eq!(actual.i32().unwrap(), 37);
+                }
+            }
+        }
+    }
+}
+""")
+        self.assertEqual(marked.count("request.strict_bool()?"), 1)
+
     def test_routes(self):
         for leaf, count in [
             ("facades/notification", 13), ("facades/alarm", 3),
