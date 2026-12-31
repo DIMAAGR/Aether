@@ -173,7 +173,7 @@ pub(super) fn create<'a>(
 ) -> io::Result<()> {
     snapshot::create(logs, snapshot::Role::App)?;
     let parent = File::open(logs)?;
-    let session = private_files::open_directory(&parent, b"session")?;
+    let session = snapshot::open_session_at(&parent)?;
     let out = private_files::open_directory(&parent, b"app-session")?;
     source(&out, profile_paths::ICU_DATA)?;
     let mut manifest = String::new();

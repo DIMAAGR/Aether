@@ -112,7 +112,7 @@ pub(super) fn with_product<T>(
     let result = (|| {
         snapshot::create(work, snapshot::Role::System)?;
         if manifest.has_requested_java_libraries() {
-            let session = package_cache::directory(&work.join("session"))?;
+            let session = private_files::open_directory_nofollow(&work.join("session"))?;
             system_profile::check_library_config(&session)?;
         }
         let properties = boot_files::install_properties(work)?;

@@ -137,7 +137,7 @@ fn resolve_optional_libraries_with_names(
 fn library_rules() -> io::Result<crate::android::package::system_config::Collector> {
     use crate::android::package::system_config::Partition;
     let snapshot =
-        package_cache::directory(&super::essentials().join("android/property-snapshot"))?;
+        private_files::open_directory_nofollow(&super::essentials().join("android/property-snapshot"))?;
     check_library_config(&snapshot)?;
     packages().ok_or(BAD)?;
     let mut rules = platform_rules(false)?;

@@ -47,7 +47,7 @@ fn probe_settings_files(
 
 impl Binding {
     pub(super) fn checked(self, path: &Path) -> io::Result<File> {
-        let root = package_cache::directory(path)?;
+        let root = private_files::open_directory_nofollow(path)?;
         if key(&root)? != self.root
             || key(&private_files::open_directory(&root, b"data")?)? != self.data
         {

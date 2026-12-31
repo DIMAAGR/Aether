@@ -34,9 +34,9 @@ static TREES: AtomicUsize = AtomicUsize::new(0);
 static XML: AtomicUsize = AtomicUsize::new(0);
 static MODE: AtomicUsize = AtomicUsize::new(0);
 struct File(String);
-mod package_cache {
+mod private_files {
     use super::*;
-    pub fn directory(_: &Path) -> io::Result<File> { Ok(File(String::new())) }
+    pub fn open_directory_nofollow(_: &Path) -> io::Result<File> { Ok(File(String::new())) }
 }
 mod files {
     use super::*;
@@ -145,7 +145,7 @@ mod android {pub mod package {
         }
     }
 }}
-mod package_cache {pub fn directory(_: &std::path::Path)->std::io::Result<()> {Ok(())}}
+mod private_files {pub fn open_directory_nofollow(_: &std::path::Path)->std::io::Result<()> {Ok(())}}
 mod role_apex {
     use super::*;
     pub fn documents(_: &std::path::Path,dir:&str)->io::Result<Vec<String>> {
@@ -237,10 +237,10 @@ mod package_cache {
     pub fn store()->std::io::Result<()>{Ok(())}
     pub fn blob(digest:&str)->String{format!("/{}/{digest}",&digest[..2])}
     pub const PINS:&str="system.apk sy";
-    pub fn directory(_: &std::path::Path)->std::io::Result<()>{Ok(())}
 }
 mod private_files {
     use super::*;
+    pub fn open_directory_nofollow(_: &std::path::Path)->std::io::Result<()>{Ok(())}
 """ + function(private, "same_version") + r"""
 }
 mod regime {pub fn clock_millis(_:i64,_:i64)->std::io::Result<i64>{Ok(5)}}

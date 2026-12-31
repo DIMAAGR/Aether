@@ -2,7 +2,9 @@
 import re
 import unittest
 
+from .path_open import directory_reader
 from .selecao import ROOT, function, pilot
+from .constant_modules import pilot as profile_pilot
 
 ACTIVITY = ROOT / "src/core/app/activity"
 PROFILE = ACTIVITY / "system_profile"
@@ -157,11 +159,14 @@ fn main(){
         self.assertNotIn('store/sha256"))', text)
         self.assertEqual(len(re.findall(r'format!\("/\{\}/\{\w+\}"', text)), 0)
         cache = product(ACTIVITY / "package_cache/mod.rs")
-        names = ["directory", "image", "store", "blob"]
-        pilot(r"""
+        names = ["image", "store", "blob_parts", "blob"]
+        profile_pilot(r"""
 use std::{fs::{self,File},io::{self,Read},os::unix::fs::OpenOptionsExt,path::Path};
 mod libc {pub const O_DIRECTORY:i32=0x100000;pub const O_NOFOLLOW:i32=0x100;}
 mod platforms {pub mod runtime {pub fn root()->std::path::PathBuf{std::env::current_dir().unwrap()}}}
+mod private_files {use super::*;
+""" + directory_reader() + r"""
+}
 """ + "\n".join(function(cache, n) for n in names).replace("pub(super) ", "") + r"""
 fn main(){
     let digest="ab".repeat(32);

@@ -253,7 +253,7 @@ pub(super) fn prepare(
         if *phase == Phase::Prepare {
             command.arg("--prepare-user");
             if hosted {
-                let volume = package_cache::directory(store)?;
+                let volume = private_files::open_directory_nofollow(store)?;
                 let (record, setup) = catalog::Entry::preparation(&volume, digest)?;
                 setup_grant = Some(std::sync::Arc::new(setup));
                 let fd: std::os::fd::OwnedFd = record.into();

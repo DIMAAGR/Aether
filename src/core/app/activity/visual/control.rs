@@ -13,7 +13,7 @@ pub fn open_or_show(
     let app = selected.0;
     let shown = || -> io::Result<bool> {
         let dir = installed(app)?;
-        match package_cache::directory(&dir) {
+        match private_files::open_directory_nofollow(&dir) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
             other => session_control::ask(&other?, Request::Show),
         }
@@ -68,7 +68,7 @@ pub fn stop(target: &str, environment: Option<&str>) -> io::Result<()> {
         }
     };
     let closed = || io::Error::new(io::ErrorKind::NotConnected, "o aplicativo não está aberto");
-    let directory = package_cache::directory(&dir).map_err(|_| closed())?;
+    let directory = private_files::open_directory_nofollow(&dir).map_err(|_| closed())?;
     if !session_control::ask(&directory, Request::Close)?
         && !session_control::end_background(&directory)?
     {
@@ -80,7 +80,7 @@ pub fn stop(target: &str, environment: Option<&str>) -> io::Result<()> {
 /// Ends the session that another app opened without a window. The one that
 /// takes its place serves the same apps.
 pub(super) fn end_background(dir: &Path) -> io::Result<bool> {
-    let directory = match package_cache::directory(dir) {
+    let directory = match private_files::open_directory_nofollow(dir) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
         other => other?,
     };
@@ -98,7 +98,7 @@ fn wait_closed(dir: &Path, asked: &File) -> io::Result<()> {
     // The caller keeps `asked` open, so its inode cannot be recycled.
     let asked = asked.metadata()?;
     let current = || -> io::Result<File> {
-        let named = package_cache::directory(dir)?;
+        let named = private_files::open_directory_nofollow(dir)?;
         if !private_files::same_directory(&asked, &named.metadata()?) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,

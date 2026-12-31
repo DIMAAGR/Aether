@@ -29,6 +29,14 @@ class PackageRecords(unittest.TestCase):
         found = [m for code in sources for m in METHOD.finditer(code)]
         for method, digest in revised.items():
             (body,) = [m[2] for m in found if m[3] == method]
+            if name == "signature" and method == "verifier":
+                # Require the new call and compare everything else to the original digest.
+                opened = "crate::platforms::private_files::open_directory_nofollow(&scratch.0)?"
+                self.assertEqual(body.count(opened), 1)
+                body = body.replace(opened, """File::options()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(&scratch.0)?""", 1)
             self.assertEqual(sha256(body.encode()).hexdigest(), digest, method)
         bodies = sorted(m[2] for m in found if m[3] not in revised)
         self.assertEqual(len(bodies), count)

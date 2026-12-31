@@ -154,7 +154,7 @@ impl Cursors {
             _ => {}
         }
         let mut request = Reader::with_objects(call.parcel, call.objects);
-        if !request.descriptor().is_ok_and(|name| name == DESCRIPTOR) {
+        if request.interface(DESCRIPTOR).is_err() {
             return refuse_cursor(call.code);
         }
         match call.code {

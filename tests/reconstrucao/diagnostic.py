@@ -2,7 +2,7 @@
 import sys
 import unittest
 
-from .path_open import path_reader
+from .path_open import directory_reader, path_reader
 from .selecao import ROOT, pilot
 
 
@@ -45,6 +45,7 @@ use std::{fs::{self, File}, io::{self, Read, Write, Seek}, path::Path,
            os::unix::fs::MetadataExt, process::{Command, Stdio}};
 mod private_files {
     use super::*;
+""" + directory_reader() + r"""
     pub struct Held;
     impl Held { pub fn exclusive(_: File) -> io::Result<Self> { unreachable!() } }
     pub fn entries(_: &File) -> io::Result<Vec<(Vec<u8>, bool)>> { unreachable!() }

@@ -104,8 +104,8 @@ pub(super) fn check_build(
 }
 
 pub(super) fn verify(logs: &Path, app: AdmittedApp) -> io::Result<()> {
-    let mut dir = package_cache::directory(logs)?;
-    for part in [b"session".as_slice(), b"data", b"system"] {
+    let mut dir = snapshot::open_session(logs)?;
+    for part in [b"data".as_slice(), b"system"] {
         dir = private_files::open_directory(&dir, part)?;
     }
     let file = private_files::open(&dir, b"packages.list", true, false, false)?;

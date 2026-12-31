@@ -27,7 +27,7 @@ fn append_property_path<'a>(paths: &'a mut String, name: &str) -> &'a str {
 }
 
 fn build_properties(root: &File, manifest: &mut File) -> io::Result<()> {
-    let framework = package_cache::directory(
+    let framework = private_files::open_directory_nofollow(
         &crate::platforms::runtime::root().join("essentials/assets/assets-clock"),
     )?;
     let mut path = String::with_capacity(
@@ -238,7 +238,7 @@ fn publish_inventory(
 pub(super) fn install_properties(
     logs: &Path,
 ) -> io::Result<crate::android::properties::PropertyReader> {
-    let root = package_cache::session(logs)?;
+    let root = snapshot::open_session(logs)?;
     let mut manifest =
         files::open_for_append(&root, session_files::MANIFEST_NAME.as_bytes(), true)?;
     build_properties(&root, &mut manifest)?;
@@ -246,7 +246,7 @@ pub(super) fn install_properties(
 }
 
 pub(super) fn direct(logs: &Path) -> io::Result<()> {
-    let root = package_cache::session(logs)?;
+    let root = snapshot::open_session(logs)?;
     let mut manifest =
         files::open_for_append(&root, session_files::MANIFEST_NAME.as_bytes(), true)?;
     build_properties(&root, &mut manifest)?;
@@ -299,7 +299,7 @@ fn managed_framework() -> io::Result<String> {
 }
 
 pub(super) fn stage(logs: &Path, phase: &Phase) -> io::Result<File> {
-    let root = package_cache::session(logs)?;
+    let root = snapshot::open_session(logs)?;
     let mut manifest =
         files::open_for_append(&root, session_files::MANIFEST_NAME.as_bytes(), true)?;
     properties(&root, &mut manifest, !matches!(phase, Phase::Install))?;

@@ -1,13 +1,14 @@
 """AET-241. Count preview passes and mutate private logs before publication."""
 import unittest
 
+from .path_open import directory_reader
 from .selecao import ROOT, function
 from .constant_modules import pilot
 
 SOURCE = ROOT / "src/core/app/activity/startup/mod.rs"
 RECEIPT = SOURCE.with_name("receipt.rs")
 HOST = ROOT / "src/platforms/macos/private_files"
-CACHE = ROOT / "src/core/app/activity/package_cache/mod.rs"
+IDENTITY = ROOT / "src/core/foundation/identity.rs"
 
 COMMON = r"""
 use std::{fs::{self, File}, io::{self, Read}, path::Path, sync::OnceLock,
@@ -113,12 +114,13 @@ def source_reader(body):
     files = (HOST / "mod.rs").read_text() + (HOST / "directory.rs").read_text()
     methods = text[text.index("    pub(super) fn collect("):text.index("    fn finish(")]
     host = "".join(function(files, name) for name in (
-        "same_directory", "same_version", "validate_component", "component", "open", "open_with"
+        "same_directory", "same_version", "validate_component", "component", "open", "open_with", "open_component"
     ))
     pilot(COMMON + HOST_TYPES + function(text, "invalid")
           + function(RECEIPT.read_text(), "parse").replace("pub(super) fn parse(", "fn production_parse(")
-          + "mod private_files {use super::*; use std::{ffi::CString,os::fd::{AsRawFd,FromRawFd}};"
-          + host + "} mod package_cache {use super::*;" + function(CACHE.read_text(), "directory")
+          + function(IDENTITY.read_text(), "matches_decimal")
+          + "mod private_files {use super::*; use std::{ffi::{CStr,CString},os::fd::{AsRawFd,FromRawFd}};"
+          + host + directory_reader()
           + "} impl Record {" + methods.replace("pub(super) fn", "fn") + "}" + body)
 
 
@@ -127,7 +129,8 @@ class StartupReader(unittest.TestCase):
         source = SOURCE.read_text()
         parser = (function(RECEIPT.read_text(), "parse").removeprefix("pub(super) ")
                   .replace("preview: &str", "preview: &Probe<'_>"))
-        pilot(COMMON + function(source, "invalid") + PASS + parser)
+        pilot(COMMON + function(source, "invalid") + PASS
+              + function(IDENTITY.read_text(), "matches_decimal") + parser)
 
     def test_private_inputs(self):
         source_reader(r"""

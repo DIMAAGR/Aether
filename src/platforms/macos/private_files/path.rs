@@ -11,3 +11,14 @@ pub(crate) fn open_read_nofollow_nonblock(path: impl AsRef<std::path::Path>) -> 
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)
 }
+
+/// Open an existing directory for reading. Parent components resolve normally,
+/// but the final component must itself be a directory. Callers check ownership.
+pub(crate) fn open_directory_nofollow(path: impl AsRef<std::path::Path>) -> io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    File::options()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(path)
+}

@@ -7,6 +7,7 @@ import os
 import re
 import unittest
 
+from .path_open import directory_reader
 from .selecao import ROOT, function, pilot
 from .session_close import source as fifo_source
 
@@ -58,19 +59,18 @@ def source():
     if "fn open_component(" not in text:
         tree += "\n" + function(directory, "open_component")
     tree += "\n" + function(front, "is_private_directory")
+    tree += "\n" + directory_reader()
     text = text.replace("\n}\nmod fd_events", "\n" + tree + "\nuse super::memory;\n"
                         + held.replace("super::memory", "memory") + "\n}\nmod fd_events", 1)
     control = (ACTIVITY / "visual/control.rs").read_text()
     closing = control[control.index("/// Asks the open session"):]
     closing = closing.replace("std::time::Instant::now()", "now()").replace("std::thread::sleep(", "pause(")
-    cache = (ACTIVITY / "package_cache/mod.rs").read_text()
     session = text[text.index("const NAME:"):]
     text = text[:text.index("const NAME:")] + (
         "mod session_control { use super::*;\n" + session + "\n}\nuse session_control::{Request};\n")
     text = text.replace("use std::{ffi", "use std::os::unix::fs::OpenOptionsExt;\nuse std::{ffi", 1)
     return (text + "mod memory { pub mod file { use super::super::*;" + locks + unlock + "}}\n"
             + "mod platforms { pub(crate) use super::memory; }\n"
-            + "mod package_cache { use super::*;\n" + function(cache, "directory") + "\n}\n"
             + "use private_files::Held as Reservation;\n" + room() + DOUBLES
             + "mod control { use super::*;\n" + closing + "\n}\nuse control::{stop, end_background};\n")
 

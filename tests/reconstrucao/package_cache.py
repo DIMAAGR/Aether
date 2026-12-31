@@ -87,7 +87,9 @@ struct Package {
 }
 struct Pending{packages:Vec<Package>,manifest:Metadata,content:Vec<u8>,deferred:Vec<u8>,snapshot:File}
 use std::path::Path;
-fn session(_: &Path)->io::Result<File>{mark("session"); Ok(File(4))}
+mod snapshot {use super::*;
+    pub fn open_session(_: &Path)->io::Result<File>{mark("session"); Ok(File(4))}
+}
 fn matches(_:&File,_:&str,_:&str,_:SystemTime)->io::Result<bool>{Ok(true)}
 fn optional(result:io::Result<bool>)->io::Result<bool>{result}
 fn same_version(a:&Metadata,b:&Metadata)->io::Result<()>{assert_eq!(a,b);Ok(())}

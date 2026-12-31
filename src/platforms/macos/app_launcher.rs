@@ -8,7 +8,7 @@ use std::{
     io::{self, ErrorKind},
     os::unix::{
         ffi::OsStringExt,
-        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+        fs::{DirBuilderExt, MetadataExt, PermissionsExt},
     },
     path::{Path, PathBuf},
 };
@@ -199,11 +199,7 @@ fn ours(bundle: &File, markers: &[String; 2]) -> io::Result<bool> {
 }
 
 fn folder(applications: &Path) -> io::Result<Option<File>> {
-    match File::options()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-        .open(applications)
-    {
+    match private_files::open_directory_nofollow(applications) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         other => other.map(Some),
     }
@@ -292,10 +288,7 @@ pub(crate) fn publish(
         Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
         result => result?,
     }
-    let parent = File::options()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-        .open(applications)?;
+    let parent = private_files::open_directory_nofollow(applications)?;
     let meta = parent.metadata()?;
     // SAFETY: geteuid takes no arguments and transfers no ownership.
     if meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o022 != 0 {

@@ -42,7 +42,7 @@ impl Shared {
     /// Bring `other` here, and stay until its bridge ends.
     pub(super) fn call(&self, other: &Known) -> io::Result<()> {
         let directory =
-            package_cache::directory(&runtime(&other.package)?.ok_or(io::ErrorKind::NotFound)?)?;
+            private_files::open_directory_nofollow(&runtime(&other.package)?.ok_or(io::ErrorKind::NotFound)?)?;
         let limit = Instant::now() + OPENING;
         let (mut child, mut ended) = (None, 0);
         let streams = loop {

@@ -26,7 +26,6 @@ use crate::android::package::settings;
 use crate::linux::verity::IntegrityEnvironment;
 use std::{
     fs::FileTimes,
-    os::unix::fs::OpenOptionsExt,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -38,16 +37,9 @@ const INVALID: io::ErrorKind = io::ErrorKind::InvalidData;
 
 const LIMIT: u64 = MIB;
 
-pub(super) fn directory(path: &Path) -> io::Result<File> {
-    File::options()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-        .open(path)
-}
-
 /// A partition of the reviewed platform image, by the digest of its product.
 pub(super) fn image(name: &str) -> io::Result<File> {
-    directory(
+    private_files::open_directory_nofollow(
         &crate::platforms::runtime::root()
             .join(profile_paths::AOSP_PROFILE)
             .join(name),
@@ -57,7 +49,7 @@ pub(super) fn image(name: &str) -> io::Result<File> {
 /// The Store, where each object is named by its own SHA-256. The name proves
 /// nothing: every reader still compares the bytes with its pin.
 pub(super) fn store() -> io::Result<File> {
-    directory(&crate::platforms::runtime::root().join(profile_paths::SHA256_STORE))
+    private_files::open_directory_nofollow(&crate::platforms::runtime::root().join(profile_paths::SHA256_STORE))
 }
 
 // Callers supply a pinned or already validated SHA-256 hex digest.
@@ -255,11 +247,6 @@ pub(super) struct Pending {
     packages: Vec<Package>,
 }
 
-/// Open the system snapshot relative to the pinned log directory.
-pub(super) fn session(logs: &Path) -> io::Result<File> {
-    private_files::open_directory(&directory(logs)?, b"session")
-}
-
 fn optional<T: Default>(result: io::Result<T>) -> io::Result<T> {
     match result {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(T::default()),
@@ -350,7 +337,7 @@ enum FrameworkCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt, symlink};
 
     #[test]
     fn cold_recovery_is_only_for_authenticated_restrictions_backup() -> io::Result<()> {
@@ -372,10 +359,10 @@ mod tests {
             for dir in [&root, &root.join("anchor"), &root.join("objects")] {
                 fs::DirBuilder::new().mode(0o700).create(dir)?;
             }
-            let volume = directory(&root)?;
+            let volume = private_files::open_directory_nofollow(&root)?;
             let mut store = IntegrityEnvironment::create(
-                directory(&root.join("anchor"))?,
-                directory(&root.join("objects"))?,
+                private_files::open_directory_nofollow(&root.join("anchor"))?,
+                private_files::open_directory_nofollow(&root.join("objects"))?,
             )?;
             let owner = store.identity();
             let [
@@ -486,7 +473,7 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("essentials/references/counter-recovery/volume");
         assert_eq!(root.canonicalize()?, root);
-        let volume = directory(&root)?;
+        let volume = private_files::open_directory_nofollow(&root)?;
         crate::platforms::memory::file::lock_exclusive(volume.as_fd())?;
         let owner = identity(&volume)?;
         let before = fs::read(root.join("anchor/head"))?;
@@ -536,7 +523,7 @@ mod tests {
             File::open(source.parent().unwrap())?.set_modified(old)?;
             let cache = root.join("cache");
             fs::DirBuilder::new().mode(0o700).create(&cache)?;
-            let cache = directory(&cache)?;
+            let cache = private_files::open_directory_nofollow(&cache)?;
             private_files::publish(&cache, b"entry", b"cached", false)?;
             let pins = format!(
                 "system/app/base.apk {} entry {}",
@@ -682,7 +669,7 @@ mod tests {
             let root =
                 std::env::temp_dir().join(format!("projection-{:x}", u128::from_ne_bytes(id)));
             fs::DirBuilder::new().mode(0o700).create(&root)?;
-            let volume = directory(&root)?;
+            let volume = private_files::open_directory_nofollow(&root)?;
             private_files::publish(&volume, b"identity", &id, false)?;
             let manifest = root.join("session/manifest.txt");
             let source = root.join("system/app/base.apk");
@@ -806,7 +793,7 @@ mod tests {
         process::entropy(&mut id)?;
         let root = std::env::temp_dir().join(format!("cache-swap-{:x}", u128::from_ne_bytes(id)));
         fs::DirBuilder::new().mode(0o700).create(&root)?;
-        let dir = directory(&root)?;
+        let dir = private_files::open_directory_nofollow(&root)?;
         let path = root.join("entry");
         fs::write(&path, b"one")?;
         let old = path.metadata()?;
@@ -825,7 +812,7 @@ mod tests {
         process::entropy(&mut id)?;
         let root = std::env::temp_dir().join(format!("cache-gen-{:x}", u128::from_ne_bytes(id)));
         fs::DirBuilder::new().mode(0o700).create(&root)?;
-        let volume = directory(&root)?;
+        let volume = private_files::open_directory_nofollow(&root)?;
         private_files::publish(&volume, b"identity", &id, false)?;
         fs::create_dir(root.join("session"))?;
         fs::write(root.join("session/manifest.txt"), b"fixture\n")?;
@@ -859,7 +846,7 @@ mod tests {
         process::entropy(&mut id)?;
         let root = std::env::temp_dir().join(format!("cache-{:x}", u128::from_ne_bytes(id)));
         fs::DirBuilder::new().mode(0o700).create(&root)?;
-        let dir = directory(&root)?;
+        let dir = private_files::open_directory_nofollow(&root)?;
         let path = root.join("entry");
         let mut file = File::options()
             .write(true)

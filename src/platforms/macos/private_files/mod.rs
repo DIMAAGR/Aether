@@ -5,7 +5,7 @@ mod path;
 
 pub(crate) use allocation::*;
 pub(crate) use directory::*;
-pub(crate) use path::open_read_nofollow_nonblock;
+pub(crate) use path::{open_directory_nofollow, open_read_nofollow_nonblock};
 
 use std::{
     ffi::{CStr, CString},
@@ -190,6 +190,55 @@ mod tests {
     };
 
     #[test]
+    fn directory_path_requires_directory_without_following_final_link() -> io::Result<()> {
+        use std::os::unix::fs::symlink;
+
+        let mut nonce = [0; 8];
+        super::super::process::entropy(&mut nonce)?;
+        let root = std::env::temp_dir().join(format!(
+            "aether-open-directory-{:016x}",
+            u64::from_ne_bytes(nonce)
+        ));
+        fs::DirBuilder::new().mode(0o700).create(&root)?;
+        fs::create_dir(root.join("dir"))?;
+        fs::write(root.join("file"), b"not a directory")?;
+        symlink("dir", root.join("link"))?;
+        fs::create_dir(root.join("dir/nested"))?;
+        let file = open_directory_nofollow(root.join("dir"))?;
+        assert!(file.metadata()?.is_dir());
+        assert!(
+            open_directory_nofollow(root.join("link/nested"))?
+                .metadata()?
+                .is_dir()
+        );
+        assert!(open_directory_nofollow(root.join("link")).is_err());
+        assert_eq!(
+            open_directory_nofollow(root.join("file"))
+                .unwrap_err()
+                .raw_os_error(),
+            Some(libc::ENOTDIR)
+        );
+        assert_eq!(
+            open_directory_nofollow(root.join("missing"))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::NotFound
+        );
+        // SAFETY: the descriptor is live and both fcntl operations only read flags.
+        let (status, flags) = unsafe {
+            (
+                libc::fcntl(file.as_raw_fd(), libc::F_GETFL),
+                libc::fcntl(file.as_raw_fd(), libc::F_GETFD),
+            )
+        };
+        assert!(status >= 0 && flags >= 0);
+        assert_eq!(status & libc::O_ACCMODE, libc::O_RDONLY);
+        assert_eq!(status & libc::O_NONBLOCK, 0);
+        assert_ne!(flags & libc::FD_CLOEXEC, 0);
+        fs::remove_dir_all(root)
+    }
+
+    #[test]
     fn private_directory_requires_owner_only_and_directory_type() -> io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
 
@@ -242,10 +291,8 @@ mod tests {
 
         let mut nonce = [0; 8];
         super::super::process::entropy(&mut nonce)?;
-        let root = std::env::temp_dir().join(format!(
-            "aether-path-{:016x}",
-            u64::from_ne_bytes(nonce)
-        ));
+        let root =
+            std::env::temp_dir().join(format!("aether-path-{:016x}", u64::from_ne_bytes(nonce)));
         fs::DirBuilder::new().mode(0o700).create(&root)?;
         let path = root.join("input");
         fs::write(&path, b"fixture")?;

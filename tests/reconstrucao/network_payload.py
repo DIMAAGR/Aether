@@ -5,7 +5,7 @@ from .facade_owners import network_source
 
 from .account_choice import counter, part
 from .jobs_broadcasts import ANDROID, base
-from .selecao import pilot
+from .constant_modules import pilot
 
 
 def exercise(body):
@@ -21,6 +21,7 @@ def exercise(body):
 
 
 FIXTURE = r"""
+use crate::android::binder::refusal::note;
 use std::{cell::RefCell, collections::BTreeMap,net::IpAddr,os::fd::{AsFd,BorrowedFd}};
 static CAPABILITIES:AtomicUsize=AtomicUsize::new(0);
 static LINK_PROPERTIES:AtomicUsize=AtomicUsize::new(0);

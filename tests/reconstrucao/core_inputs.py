@@ -29,6 +29,41 @@ def fifo(directory):
 
 
 class CoreInputs(unittest.TestCase):
+    def test_session_roots(self):
+        source = (ACTIVITY / "snapshot.rs").read_text()
+        child = function(source, "open_session_at")
+        root = function(source, "open_session")
+        self.assertNotIn("fn session(", (ACTIVITY / "package_cache/mod.rs").read_text())
+        for path, count in (("boot_files.rs", 3), ("system_profile/staging.rs", 1),
+                            ("package_cache/product.rs", 3), ("package_list.rs", 1)):
+            self.assertEqual((ACTIVITY / path).read_text().count("snapshot::open_session(logs)"), count, path)
+        for path in ("app_snapshot.rs", "role_apex.rs"):
+            self.assertIn("snapshot::open_session_at(&parent)", (ACTIVITY / path).read_text())
+        pilot(r"""
+use std::{io, path::Path};
+type File = u8;
+mod private_files {
+    use super::*;
+    pub fn open_directory_nofollow(path: &Path) -> io::Result<File> {
+        if path == Path::new("logs") { Ok(7) } else { Err(io::ErrorKind::NotFound.into()) }
+    }
+    pub fn open_directory(parent: &File, name: &[u8]) -> io::Result<File> {
+        assert_eq!(name, b"session");
+        if *parent == 7 { Ok(9) } else { Err(io::ErrorKind::PermissionDenied.into()) }
+    }
+}
+mod snapshot {
+    use super::*;
+""" + child + "\n" + root + r"""
+}
+fn main() {
+    assert_eq!(snapshot::open_session(Path::new("logs")).unwrap(), 9);
+    assert_eq!(snapshot::open_session_at(&7).unwrap(), 9);
+    assert_eq!(snapshot::open_session_at(&8).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(snapshot::open_session(Path::new("absent")).unwrap_err().kind(), io::ErrorKind::NotFound);
+}
+""")
+
     def test_package_rows(self):
         text = (ACTIVITY / "package_list.rs").read_text()
         body = text[text.index("const LIMIT:"):text.index("pub(super) fn verify(")]

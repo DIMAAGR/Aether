@@ -90,7 +90,7 @@ fn pending_directories(directory: &File) -> io::Result<Vec<(Vec<u8>, bool)>> {
 /// sessions, no resolution through the launch catalog, and no Android boot.
 pub fn list_pending_apps() -> io::Result<Vec<PendingApp>> {
     let root = laboratory();
-    let directory = match package_cache::directory(&root) {
+    let directory = match private_files::open_directory_nofollow(&root) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         directory => directory?,
     };
@@ -140,7 +140,7 @@ pub fn verify_pending_app(package: &str) -> io::Result<PendingApp> {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let root = laboratory();
-    let workspace_dir = package_cache::directory(&root)?;
+    let workspace_dir = private_files::open_directory_nofollow(&root)?;
     let name = format!("{INSTALLED_PREFIX}{package}");
     let named = private_files::open_directory(&workspace_dir, name.as_bytes())?;
     let dir = root.join(name);
@@ -243,7 +243,7 @@ pub(super) fn install(bytes: &[u8]) -> io::Result<bool> {
     admission_check::install_profile(&report)?;
     let app = PendingApp::from_inventory(&report.inventory)?;
     let root = laboratory();
-    let workspace_dir = package_cache::directory(&root)?;
+    let workspace_dir = private_files::open_directory_nofollow(&root)?;
     let name = format!("{INSTALLED_PREFIX}{}", app.package);
     if private_files::entry_exists(&workspace_dir, name.as_bytes())? {
         return Err(io::ErrorKind::AlreadyExists.into());
@@ -395,7 +395,7 @@ mod tests {
         ));
         fs::DirBuilder::new().mode(0o700).create(&path)?;
         let result = (|| {
-            let root = package_cache::directory(&path)?;
+            let root = private_files::open_directory_nofollow(&path)?;
             private_files::make_directory(&root, b"staging")?;
             private_files::make_directory(&root, b"unrelated")?;
             let pinned = private_files::open_directory(&root, b"staging")?;
@@ -442,7 +442,7 @@ mod tests {
         ));
         fs::DirBuilder::new().mode(0o700).create(&path)?;
         let result = (|| {
-            let parent = package_cache::directory(&path)?;
+            let parent = private_files::open_directory_nofollow(&path)?;
             let lease = volume::Lease::acquire(&parent, true)?;
             let store = path.join("volume");
             let user_path = store.join("data/system/users/0");

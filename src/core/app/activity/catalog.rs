@@ -113,7 +113,7 @@ fn same_record(stored: &[u8], expected: &str) -> bool {
 
 /// Whether the launcher record of `dir` is for this code.
 pub(super) fn names(dir: &Path, app: AdmittedApp) -> io::Result<bool> {
-    let (record, _) = private_files::read_object(&package_cache::directory(dir)?, NAME, 512)?;
+    let (record, _) = private_files::read_object(&private_files::open_directory_nofollow(dir)?, NAME, 512)?;
     let digest = record.split(|byte| *byte == b' ').nth(4);
     Ok(digest == Some(app.digest().as_bytes()))
 }

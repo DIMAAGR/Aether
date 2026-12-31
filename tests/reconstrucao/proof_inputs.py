@@ -218,10 +218,6 @@ mod fs {
         if ZONED.load(SeqCst) {Ok("/zoneinfo/UTC".into())} else {Err(NotFound.into())}
     }
 }
-mod package_cache {
-    use super::*;
-    pub fn directory(_:&Path)->io::Result<u8>{assert!(ZONED.load(SeqCst));Ok(1)}
-}
 mod app_snapshot {
     use super::*;
     pub fn source(root:&u8,p:&str)->io::Result<io::Cursor<Vec<u8>>>{
@@ -231,6 +227,7 @@ mod app_snapshot {
 }
 mod private_files {
     use super::*;
+    pub fn open_directory_nofollow(_:&Path)->io::Result<u8>{assert!(ZONED.load(SeqCst));Ok(1)}
     pub fn open_directory(dir:&u8,n:&[u8])->io::Result<u8>{
         assert_eq!(*dir,1);assert_eq!(n,b"app-session");Ok(2)
     }

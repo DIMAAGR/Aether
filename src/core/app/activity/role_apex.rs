@@ -115,7 +115,7 @@ fn visit_files(
     base: &Path,
     mut visit: impl FnMut(&str, &mut Payload<'_>, &str, &str) -> io::Result<()>,
 ) -> io::Result<()> {
-    let store = package_cache::directory(&base.join("apex"))?;
+    let store = private_files::open_directory_nofollow(&base.join("apex"))?;
     let mut rows = LOCK.lines().skip(2);
     for module in MODULES {
         let [id, _, hash, _, _] = module_record(rows.next().ok_or(BAD)?, module)?;
@@ -289,9 +289,9 @@ pub(super) fn stage(logs: &Path) -> io::Result<app_snapshot::Projection> {
     };
     check()?;
     let base = checkout.join("target/store/apex");
-    let store = package_cache::directory(&base)?;
-    let parent = package_cache::directory(logs)?;
-    let session = files::open_directory(&parent, b"session")?;
+    let store = private_files::open_directory_nofollow(&base)?;
+    let parent = private_files::open_directory_nofollow(logs)?;
+    let session = snapshot::open_session_at(&parent)?;
     let apex = files::open_directory(&session, b"apex")?;
     let (tsv, xml) = inventory();
     let mut text = String::new();

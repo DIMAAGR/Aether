@@ -35,7 +35,7 @@ struct Call<'a>{code:u32,node:u64,parcel:&'a i32,objects:()}
 struct Reader(i32);
 impl Reader{
     fn with_objects(p:&i32,_:())->Self{Self(*p)}
-    fn descriptor(&self)->Result<&str,()>{Ok(DESCRIPTOR)}
+    fn interface(&mut self,name:&str)->Result<(),()>{assert_eq!(name,DESCRIPTOR);Ok(())}
     fn i32(&mut self)->Result<i32,()>{Ok(self.0)}
 }
 struct Parcel(Vec<u8>);

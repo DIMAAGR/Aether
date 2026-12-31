@@ -56,7 +56,7 @@ pub(super) fn managed(home: &Path, leaf: &[u8], create: bool) -> io::Result<File
 }
 
 fn managed_pair(home: &Path, leaf: &[u8], create: bool) -> io::Result<(File, File)> {
-    let mut parent = package_cache::directory(home)?;
+    let mut parent = private_files::open_directory_nofollow(home)?;
     let owner = parent.metadata()?.uid();
     for name in APPLICATION_SUPPORT.split('/') {
         parent = managed_entry(&parent, name.as_bytes(), create, owner)?;
@@ -188,10 +188,7 @@ pub(in super::super) fn locate(parent: &File, name: &str) -> io::Result<File> {
         .and_then(|s| s.parse().ok())
         .ok_or(ErrorKind::InvalidData)?;
     let place = parent.metadata()?;
-    let dir = File::options()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-        .open(format!("/.vol/{}/{inode}", place.dev()))
+    let dir = private_files::open_directory_nofollow(format!("/.vol/{}/{inode}", place.dev()))
         .map_err(|e| match e.kind() {
             ErrorKind::NotFound => absent(),
             _ => e,
@@ -313,7 +310,7 @@ pub(in super::super) fn path_of(package: &str) -> io::Result<PathBuf> {
 pub(in super::super) fn from_path(request: &Path) -> io::Result<AdmittedApp> {
     // Strip trailing separators so O_NOFOLLOW applies to the last component.
     let normalized: PathBuf = request.components().collect();
-    let requested = package_cache::directory(&normalized)?;
+    let requested = private_files::open_directory_nofollow(&normalized)?;
     // Finder may have renamed the folder. The manifest only says which
     // installation to compare it with.
     let (bytes, _) = files::read_object(&requested, MANIFEST_NAME.as_bytes(), MANIFEST_LIMIT)

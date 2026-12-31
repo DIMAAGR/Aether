@@ -70,9 +70,9 @@ impl File {
         Ok(Metadata(uid,mode))
     }
 }
-mod package_cache {
+mod private_files {
     use super::*;
-    pub fn directory(path:&Path)->io::Result<File> {
+    pub fn open_directory_nofollow(path:&Path)->io::Result<File> {
         LOG.with_borrow_mut(|v|v.push(format!("path:{}",path.display())));
         Ok(File(path.file_name().unwrap().to_str().unwrap().into()))
     }

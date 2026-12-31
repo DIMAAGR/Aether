@@ -40,7 +40,7 @@ pub(in super::super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<V
     let system = system_image()?;
     let product = package_cache::image(package_cache::PRODUCT)?;
     let store = package_cache::store()?;
-    let out = package_cache::session(logs)?;
+    let out = snapshot::open_session(logs)?;
     let mut text = String::new();
     source(&out, session_files::MANIFEST_PATH)?.read_to_string(&mut text)?;
     let stat = geometry(&text, profile_paths::BASE_LIBRARY)?;

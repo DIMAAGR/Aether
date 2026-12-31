@@ -36,10 +36,7 @@ impl Scratch {
     fn cleanup(&self) -> io::Result<()> {
         match fs::remove_dir_all(&self.root) {
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-                let dir = File::options()
-                    .read(true)
-                    .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-                    .open(&self.root)?;
+                let dir = private_files::open_directory_nofollow(&self.root)?;
                 prepare_removal(&dir, &dir.metadata()?)?;
                 fs::remove_dir_all(&self.root)
             }
@@ -121,10 +118,7 @@ impl Scratch {
             root,
             _owner: None,
         };
-        let directory = File::options()
-            .read(true)
-            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-            .open(&scratch.root)?;
+        let directory = private_files::open_directory_nofollow(&scratch.root)?;
         scratch._owner = Some(private_files::Held::exclusive(directory)?);
         let stderr = File::options()
             .append(true)

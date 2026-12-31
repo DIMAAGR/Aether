@@ -666,6 +666,7 @@ R241-TP2	python	tests.reconstrucao.thread_pointer.ThreadPointer.test_segment_pag
 R241-HC1	python	tests.reconstrucao.host_context.HostContext.test_tls_inventory	-
 R241-HC2	python	tests.reconstrucao.host_context.HostContext.test_service_inventory	-
 R241-CI1	python	tests.reconstrucao.core_inputs.CoreInputs.test_package_rows	-
+R241-CIROOT1	python	tests.reconstrucao.core_inputs.CoreInputs.test_session_roots	-
 R241-CI2	python	tests.reconstrucao.core_inputs.CoreInputs.test_memory	-
 R241-CI2B	python	tests.reconstrucao.core_inputs.CoreInputs.test_startup_decimal	-
 R241-ZIP6	python	tests.reconstrucao.android_signing_file.AndroidSigningFile.test_directory_and_signing_contracts	-
@@ -1780,6 +1781,7 @@ R241-APKDATA1	python	tests.reconstrucao.apk_data_label.ApkDataLabel.test_label	-
 R241-AREA1	python	tests.reconstrucao.boot_files.BootFiles.test_mutable_property_paths	-
 R241-DIRUID1	python	tests.reconstrucao.private_objects.PrivateObjects.test_private_directory_owner	-
 R241-PATHOPEN1	python	tests.reconstrucao.path_open.PathOpen.test_routes	-
+R241-PATHOPEN2	python	tests.reconstrucao.path_open.PathOpen.test_directory_routes	-
 R247-CPJ5	python	tests.reconstrucao.component_projection.ComponentProjection.test_package_name_segments	-
 R247-CPJ6	python	tests.reconstrucao.component_projection.ComponentProjection.test_service_names	-
 R241-WORD1	python	tests.reconstrucao.interface_words.InterfaceWords.test_rejected_clauses	-
@@ -1808,3 +1810,7 @@ R241-EXT3	python	tests.reconstrucao.external_binding.ExternalBinding.test_worker
 R241-DCLK1	python	tests.reconstrucao.display_clock.DisplayClock.test_errors	-
 R241-BH1	python	tests.reconstrucao.binder_handle.BinderHandle.test_references	-
 R241-BH2	python	tests.reconstrucao.binder_handle.BinderHandle.test_projection	-
+R241-CUR1	python	tests.reconstrucao.cursor_interface.CursorInterface.test_dispatch	-
+R241-CUR2	python	tests.reconstrucao.cursor_interface.CursorInterface.test_route	-
+R241-QD1	python	tests.reconstrucao.quickcore_defaults.QuickcoreDefaults.test_helper	-
+R241-QD2	python	tests.reconstrucao.quickcore_defaults.QuickcoreDefaults.test_binding	-

@@ -156,10 +156,10 @@ mod platforms {pub mod runtime {
 }}
 mod package_cache {
     pub const PRODUCT:&str="android";
-    pub fn directory(_: &std::path::Path)->std::io::Result<()>{Ok(())}
     pub fn image(_: &str)->std::io::Result<()>{Ok(())}
 }
 mod private_files {
+    pub fn open_directory_nofollow(_: &std::path::Path)->std::io::Result<()>{Ok(())}
     use super::*;
     pub fn same_version(a:&Metadata,b:&Metadata)->io::Result<()>{
         if a.0!=b.0 {return Err(BAD.into());} Ok(())

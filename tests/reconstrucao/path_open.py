@@ -31,7 +31,39 @@ def path_reader():
             + function(OWNER.read_text(), NAME) + "\n}}\n")
 
 
+def directory_reader():
+    """Production function only. Enclosing module provides File, io and libc."""
+    return function(OWNER.read_text(), "open_directory_nofollow")
+
+
 class PathOpen(unittest.TestCase):
+    def test_directory_routes(self):
+        activity = ROOT / "src/core/app/activity"
+        cache = (activity / "package_cache/mod.rs").read_text()
+        self.assertIsNone(re.search(r"\bfn\s+directory\s*\(", cache))
+        for path in (ROOT / "src/core").rglob("*.rs"):
+            with self.subTest(path=path):
+                self.assertIsNone(re.search(r"\bpackage_cache::directory\b", path.read_text()))
+        for path, names in [
+            (activity / "snapshot.rs", ("create",)),
+            (activity / "diagnostics/retention.rs", ("cleanup", "new")),
+            (activity / "visual/container/location.rs", ("locate",)),
+            (ROOT / "src/subsystems/android/package/signature/verifier.rs", ("verifier",)),
+            (ROOT / "src/platforms/macos/app_launcher.rs", ("folder", "publish")),
+        ]:
+            source = path.read_text()
+            for name in names:
+                with self.subTest(path=path, name=name):
+                    match = re.search(
+                        rf"^([ \t]*)(?:pub(?:\([^)]*\))? )?fn {name}\b(.*?)^\1}}",
+                        source, re.M | re.S,
+                    )
+                    self.assertIsNotNone(match)
+                    body = match[2]
+                    self.assertIn("open_directory_nofollow(", body)
+                    self.assertNotIn("libc::O_DIRECTORY", body)
+        self.assertRegex(directory_reader(), r"\.read\(true\)")
+
     def test_routes(self):
         duplicated = re.compile(
             r"(?:File::options|OpenOptions::new)\(\)\s*\.read\(true\)\s*"

@@ -57,7 +57,7 @@ impl Pending {
         deferred: Vec<u8>,
         original: File,
     ) -> io::Result<Self> {
-        let snapshot = session(logs)?;
+        let snapshot = snapshot::open_session(logs)?;
         let manifest = original.metadata()?;
         if !manifest.is_file() || manifest.nlink() != 1 || manifest.len() > LIMIT {
             return Err(INVALID.into());
@@ -66,7 +66,7 @@ impl Pending {
         // Check both the open file after the read and its directory entry.
         same_version(&manifest, &original.metadata()?)?;
         unchanged(&snapshot, session_files::MANIFEST_NAME, &manifest)?;
-        let root = directory(system)?;
+        let root = private_files::open_directory_nofollow(system)?;
         let mut packages = Vec::new();
         for row in pins.lines() {
             let mut fields = row.split_ascii_whitespace();
@@ -106,7 +106,7 @@ impl Pending {
     }
 
     pub(super) fn check(&self, logs: &Path) -> io::Result<()> {
-        let current = session(logs)?;
+        let current = snapshot::open_session(logs)?;
         same_version(&self.snapshot.metadata()?, &current.metadata()?)?;
         let named = app_snapshot::source(&current, session_files::MANIFEST_PATH)?;
         check_manifest("package manifest", &self.manifest, &self.content, &named)?;
@@ -117,7 +117,7 @@ impl Pending {
             &self.content,
             &self.original,
         )?;
-        let root = directory(&self.system)?;
+        let root = private_files::open_directory_nofollow(&self.system)?;
         for p in &self.packages {
             let (origin, name) = app_snapshot::relative(&root, &p.guest, false)?;
             same_version(&p.origin, &origin.metadata()?)?;
@@ -222,7 +222,7 @@ impl Pending {
             &manifest,
             true,
         )?;
-        let current = session(logs)?;
+        let current = snapshot::open_session(logs)?;
         same_version(&self.snapshot.metadata()?, &current.metadata()?)?;
         let published = app_snapshot::source(&current, session_files::MANIFEST_PATH)?;
         if published.metadata()?.ino() != inode {

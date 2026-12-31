@@ -7,7 +7,7 @@ use crate::core::app::policy::{self, Mode, Operation, Origin, Place, Signature};
 use crate::platforms::session_control::{self, Request, SessionControl};
 use crate::platforms::stages::{self, timed_result};
 use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -121,7 +121,7 @@ impl Room {
                         .parent()
                         .ok_or(io::ErrorKind::InvalidInput)?
                         .join("data");
-                    let parent = package_cache::directory(&path)?;
+                    let parent = private_files::open_directory_nofollow(&path)?;
                     let lease = volume::Lease::acquire(&parent, false)?;
                     (lease, Some(parent), path.join("volume"))
                 }

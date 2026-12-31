@@ -4,7 +4,7 @@ use crate::core::app::apk_input::digest_open_apk;
 use crate::core::constants::android::storage as storage_paths;
 
 pub(super) fn reserve(dir: &Path) -> io::Result<Reservation> {
-    hold(package_cache::directory(dir)?)
+    hold(private_files::open_directory_nofollow(dir)?)
 }
 
 /// Reserves a directory that the caller already opened and identified.

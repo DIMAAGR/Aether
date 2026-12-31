@@ -66,6 +66,22 @@ class PackageAdmission(unittest.TestCase):
         return next(m[2] for m in METHOD.finditer(self.owner(path)) if m[3] == name)
 
     def before_literal_moves(self, unit, source):
+        if unit == ("visual", "selection"):
+            # PATHOPEN1 checks the host helper and the single read_bounded call.
+            call = "crate::platforms::private_files::open_read_nofollow_nonblock(path)?"
+            self.assertEqual(source.count(call), 1)
+            source = source.replace(call, """File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?""")
+        if unit in (("visual", "provision"), ("visual", "recovery")):
+            self.assertEqual(source.count("private_files::open_directory_nofollow("), 1)
+            source = source.replace("private_files::open_directory_nofollow(", "package_cache::directory(")
+        if unit == ("package_cache", "product"):
+            self.assertEqual(source.count("snapshot::open_session(logs)"), 3)
+            self.assertEqual(source.count("private_files::open_directory_nofollow("), 2)
+            source = source.replace("snapshot::open_session(logs)", "session(logs)")
+            source = source.replace("private_files::open_directory_nofollow(", "directory(")
         if unit == ("package_cache", "records"):
             # Keep both original reads in the historical digest. test_state_reads
             # exercises the current shared body and error order through all callers.
@@ -289,12 +305,38 @@ class PackageAdmission(unittest.TestCase):
     };
     let prepared = layout::prepared_ce(&data)?;""")
 
+    def cache_history(self, content, tests):
+        # Preserve the original 41-body digest across PATHOPEN2, CIROOT1 and PC1.
+        route = "private_files::open_directory_nofollow("
+        self.assertEqual((content.count(route), tests.count(route)), (2, 9))
+        tests = tests.replace(route, "directory(").replace(
+            "DirBuilderExt, OpenOptionsExt, PermissionsExt", "DirBuilderExt, PermissionsExt")
+        content = content.replace(route, "directory(")
+        host = ROOT / "src/platforms/macos/private_files/path.rs"
+        opening = self.method(host, "open_directory_nofollow").replace(
+            "fn open_directory_nofollow(path: impl AsRef<std::path::Path>)", "fn directory(path: &Path)"
+        ).replace("    use std::os::unix::fs::OpenOptionsExt;\n\n", "")
+        snapshot = CORE / "snapshot.rs"
+        root = self.method(snapshot, "open_session")
+        child = self.method(snapshot, "open_session_at")
+        self.assertEqual(root.splitlines()[1].strip(), "open_session_at(&" + route + "logs)?)")
+        session = child.replace("fn open_session_at(parent: &File)", "fn session(logs: &Path)").replace(
+            'open_directory(parent, b"session")', 'open_directory(&directory(logs)?, b"session")')
+        current = "        if !private_files::is_private_directory(&child.metadata()?) {"
+        self.assertEqual(content.count(current), 1)
+        content = content.replace(current, """        let m = child.metadata()?;
+        // SAFETY: geteuid takes no arguments and transfers no ownership.
+        if m.mode() & 0o7777 != 0o700 || m.uid() != unsafe { libc::geteuid() } {""")
+        return "\n".join((content, opening, session)), tests
+
     def split(self, root, owners, count, digest, tail_hash, block=None, revised=(), relocated=()):
         self.assertFalse(root.with_suffix(".rs").exists())
         front = self.owner(root / "mod.rs")
         marker = "#[test]\nfn aliases_are" if root.name == "visual" else "#[cfg(test)]\nmod tests {"
         content, sep, tests = front.partition(marker)
         self.assertTrue(sep)
+        if root.name == "package_cache":
+            content, tests = self.cache_history(content, tests)
         if root.name == "installd":
             content, tests = self.daemon_history(content, tests)
         if root.name == "app_data":
@@ -646,6 +688,8 @@ fn main(){
             for name in group:
                 body = self.method(CORE / f"visual/{unit}.rs", name)
                 if name == "create":
+                    self.assertEqual(body.count("private_files::open_directory_nofollow(&root)"), 1)
+                    body = body.replace("private_files::open_directory_nofollow(&root)", "package_cache::directory(&root)")
                     self.assertEqual(body.count("opening, Some(&root), &dir"), 1)
                     body = body.replace("opening, Some(&root), &dir", "opening, true, &dir")
                 bodies.append(body)
@@ -703,7 +747,7 @@ fn launch_request(_: &str,_:Option<(u8,())>,_:Environment,_:(),_:Window,_:(),_:(
 static COUNT:AtomicUsize=AtomicUsize::new(0);
 fn selection_with_data(_: &str)->io::Result<Option<(u8,())>>{Ok(Some((1,())))}
 fn installed(_:u8)->io::Result<u8>{Ok(2)}
-mod package_cache {pub fn directory(p:&u8)->std::io::Result<u8>{Ok(*p)}}
+mod private_files {pub fn open_directory_nofollow(p:&u8)->std::io::Result<u8>{Ok(*p)}}
 mod session_control{use super::*;pub fn ask(_: &u8,_:Request)->io::Result<bool>{Ok(true)}}
 fn end_background(_: &u8)->io::Result<bool>{panic!()}
 fn launch_in(_: &str,_:Environment,_:bool,_:u16,_:(),_:())->io::Result<bool>{

@@ -35,7 +35,10 @@ mod bridge {
     pub use activity::Regime;
     pub mod activity {
         use super::*;
-        mod private_files { pub(super) use super::Held; }
+mod private_files {
+    pub(super) use super::Held;
+    pub fn open_directory_nofollow(_: &())->std::io::Result<()>{Ok(())}
+}
         #[derive(Clone,Copy,Debug,PartialEq)]
         @MODES@
         #[derive(Clone,Copy,PartialEq)]
@@ -51,7 +54,6 @@ mod bridge {
         type Mode=();
         enum Request{Show}
         fn installed(_:App)->io::Result<()>{Ok(())}
-        mod package_cache {pub fn directory(_: &())->std::io::Result<()>{Ok(())}}
         mod session_control {
             use super::*;
             pub fn ask(_: &(),_:Request)->io::Result<bool>{Ok(FAULT.get()=="show")}

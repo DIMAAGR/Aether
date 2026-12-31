@@ -74,7 +74,7 @@ impl Record {
         // Both writers have retired. The managed preview inherits the host
         // umask, so requiring the direct broker's exact 0600 would reject it.
         use crate::core::constants::logs::PREVIEW_STDOUT as PREVIEW;
-        let dir = package_cache::directory(logs)?;
+        let dir = private_files::open_directory_nofollow(logs)?;
         let owner = dir.metadata()?;
         let read = |name: &str| -> io::Result<(String, fs::Metadata)> {
             // openat with O_NOFOLLOW and O_NONBLOCK also makes a substituted

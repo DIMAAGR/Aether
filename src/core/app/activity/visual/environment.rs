@@ -75,7 +75,7 @@ fn root(create: bool) -> io::Result<(File, PathBuf)> {
 /// What this user declared for automation and tools. The file belongs to the
 /// person who uses the Mac: no session and no app can reach it.
 pub(super) fn declaration() -> io::Result<policy::Declaration> {
-    match package_cache::directory(&container::home()?.join(APPLICATION_SUPPORT)) {
+    match private_files::open_directory_nofollow(&container::home()?.join(APPLICATION_SUPPORT)) {
         Ok(directory) => policy::Declaration::read(&directory),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(policy::Declaration::default()),
         Err(e) => Err(e),
@@ -229,7 +229,7 @@ pub fn reset_environment(name: &str) -> io::Result<()> {
 /// Deletes what sessions that were killed left in the workspace. Its result
 /// never decides the session that asked for it.
 pub(super) fn recover(workspace: &Path) {
-    if let Err(e) = package_cache::directory(workspace).and_then(|root| leftovers(&root, SETTLING))
+    if let Err(e) = private_files::open_directory_nofollow(workspace).and_then(|root| leftovers(&root, SETTLING))
     {
         eprintln!("Restos de uma sessão interrompida não foram apagados ({e})");
     }

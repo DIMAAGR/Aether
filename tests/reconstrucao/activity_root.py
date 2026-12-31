@@ -157,9 +157,11 @@ mod catalog{
         pub fn preparation(volume:&File,_:&str)->io::Result<(File,u8)>{Ok((volume.try_clone()?,9))}
     }
 }
+mod private_files {use super::*;
+    pub fn open_directory_nofollow(path:&Path)->io::Result<File>{File::open(path)}
+}
 mod package_cache {
     use super::*;
-    pub fn directory(path:&Path)->io::Result<File>{File::open(path)}
     pub struct Pending;
     impl Pending{
         pub fn new(_:&Path,defer:bool,_:())->io::Result<Self>{assert!(defer);Ok(Self)}

@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 
+from .path_open import directory_reader, path_reader
 from .selecao import ROOT
 
 
@@ -15,9 +16,24 @@ extern crate self as libc;
 pub const O_NOFOLLOW: i32 = 0x100;
 pub const O_NONBLOCK: i32 = 4;
 pub const O_DIRECTORY: i32 = 0x100000;
+mod reader {
+""" + path_reader() + r"""
+    pub use self::platforms::private_files;
+}
 mod platforms {
+    pub use crate::reader::private_files;
     pub mod runtime {
         pub fn root() -> std::path::PathBuf { unreachable!() }
+    }
+}
+mod shared { pub mod codecs {
+    #[path = """ + f'"{ROOT / "src/shared/codecs/utf8.rs"}"' + r"""] pub mod utf8;
+}}
+mod core {
+    #[path = """ + f'"{ROOT / "src/core/constants"}"' + r"""] pub mod constants {
+        pub mod environment;
+        pub mod logs;
+        pub mod units;
     }
 }
 use std::{fs::{self, File}, io::{self, Read, Write}, path::Path,
@@ -27,6 +43,7 @@ use std::{fs::{self, File}, io::{self, Read, Write}, path::Path,
 // suite rotation may run in this pilot.
 mod private_files {
     use super::*;
+""" + directory_reader() + r"""
     pub struct Held(File);
     impl Held { pub fn exclusive(dir: File) -> io::Result<Self> { Ok(Self(dir)) } }
     pub fn entries(_: &File) -> io::Result<Vec<(Vec<u8>, bool)>> { unreachable!() }

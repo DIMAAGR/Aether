@@ -160,11 +160,9 @@ mod package_cache {
     pub const SYSTEM:&str="sys";
     pub const PRODUCT:&str="prod";
     pub const PINS:&str="system/app/p.apk cd";
-    pub fn directory(path:&Path)->io::Result<File>{Ok(path.to_string_lossy().into_owned())}
-    pub fn session(logs:&Path)->io::Result<File>{private_files::open_directory(&directory(logs)?,b"session")}
     // The Store and the image moved to the owner of their directories.
-    pub fn image(name:&str)->io::Result<File>{directory(Path::new(name))}
-    pub fn store()->io::Result<File>{directory(Path::new("store"))}
+    pub fn image(name:&str)->io::Result<File>{private_files::open_directory_nofollow(Path::new(name))}
+    pub fn store()->io::Result<File>{private_files::open_directory_nofollow(Path::new("store"))}
     pub fn blob(digest:&str)->String{format!("/{}/{digest}",&digest[..2])}
 }
 fn system_image()->io::Result<File>{package_cache::image(package_cache::SYSTEM)}
@@ -219,7 +217,12 @@ impl Write for Manifest{
     }
     fn flush(&mut self)->io::Result<()>{Ok(())}
 }
+mod snapshot {
+    use super::*;
+    pub fn open_session(logs:&Path)->io::Result<File>{private_files::open_directory(&private_files::open_directory_nofollow(logs)?,b"session")}
+}
 mod private_files{
+    pub fn open_directory_nofollow(path:&Path)->io::Result<File>{Ok(path.to_string_lossy().into_owned())}
     use super::*;
     pub fn open_directory(_:&File,_:&[u8])->io::Result<File>{Ok("out".into())}
     pub fn open_for_append(_:&File,_:&[u8],_:bool)->io::Result<Manifest>{Ok(Manifest)}

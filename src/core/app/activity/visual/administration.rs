@@ -136,7 +136,7 @@ pub(super) fn occupied(name: &str) -> io::Result<crate::android::activity::autho
 }
 
 fn listening_at(place: &Path) -> io::Result<bool> {
-    match package_cache::directory(place) {
+    match private_files::open_directory_nofollow(place) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
         other => session_control::listening(&other?),
     }

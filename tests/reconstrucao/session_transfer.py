@@ -307,9 +307,11 @@ mod catalog{
  pub fn preparation(_:&File,_:&str)->io::Result<(File,package_cache::Setup)>{step("prepare")?;Ok((File::open("profile")?,package_cache::Setup))}
  pub fn send(self,_:&mut UnixStream)->io::Result<()>{step("send")}
  }}
+mod private_files {use super::*;
+ pub fn open_directory_nofollow(p:&Path)->io::Result<File>{File::open(p)}
+}
 mod package_cache{
  use super::*;pub struct Pending;pub struct Setup;
- pub fn directory(p:&Path)->io::Result<File>{File::open(p)}
  impl Pending{pub fn new(_:&Path,_:(),_:())->io::Result<Self>{step("pending")?;Ok(Self)}}
 }
 mod app_snapshot{pub struct Projection;}

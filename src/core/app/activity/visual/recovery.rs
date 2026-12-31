@@ -9,7 +9,7 @@ pub(super) fn create(app: AdmittedApp, bytes: Vec<u8>, opening: Opening<'_>) -> 
     let reservation = Rc::new(reserve(&dir)?);
     let result = create_admitted(app, bytes, opening, Some(&root), &dir, &reservation);
     private_files::remove_tree(
-        &package_cache::directory(&root)?,
+        &private_files::open_directory_nofollow(&root)?,
         dir.file_name().unwrap().as_encoded_bytes(),
         &reservation.0,
     )?;

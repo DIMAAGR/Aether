@@ -268,7 +268,7 @@ fn selection_with_data(target:&str)->io::Result<Option<Selected>>{
 fn selection(target:&str)->io::Result<Option<u8>>{selection_with_data(target).map(|o|o.map(|(a,_)|a))}
 """ + TIMING + r"""
 fn installed(_:u8)->io::Result<u8>{Ok(1)}
-mod package_cache {pub fn directory(_: &u8)->std::io::Result<u8>{Ok(1)}}
+mod private_files {pub fn open_directory_nofollow(_: &u8)->std::io::Result<u8>{Ok(1)}}
 mod session_control {use super::*;pub fn ask(_: &u8,_:Request)->io::Result<bool>{Ok(SHOWN.get())}}
 fn end_background(_: &u8)->io::Result<bool>{Ok(true)}
 fn launch_installed(target:&str,selected:Option<Selected>)->io::Result<bool>{

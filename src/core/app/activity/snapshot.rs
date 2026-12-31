@@ -5,7 +5,17 @@ use crate::core::constants::session as session_files;
 use crate::core::constants::units::KIB;
 
 use super::*;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::DirBuilderExt;
+
+/// Open the system snapshot under the original log directory.
+pub(super) fn open_session(logs: &Path) -> io::Result<File> {
+    open_session_at(&private_files::open_directory_nofollow(logs)?)
+}
+
+/// Keep the caller's pinned parent across sibling operations.
+pub(super) fn open_session_at(parent: &File) -> io::Result<File> {
+    private_files::open_directory(parent, b"session")
+}
 
 const SIZE: u64 = 128 * KIB;
 const READY: &[u8] = b"u:object_r:servicemanager_prop:s0";
@@ -50,7 +60,7 @@ pub(super) fn set_time_zone(logs: &Path) -> io::Result<()> {
         );
         return Ok(());
     };
-    let root = private_files::open_directory(&package_cache::directory(logs)?, b"app-session")?;
+    let root = private_files::open_directory(&private_files::open_directory_nofollow(logs)?, b"app-session")?;
     let dir = areas(&root)?;
     let area = read_area(&dir, ZONE.as_bytes())?;
     let area = crate::android::properties::with_property(&area, "persist.sys.timezone", &zone)?;
@@ -97,7 +107,7 @@ pub(super) unsafe fn visual_readiness(
     logs: &Path,
 ) -> io::Result<crate::android::properties::Readiness> {
     use crate::android::properties::Readiness;
-    let root = package_cache::session(logs)?;
+    let root = open_session(logs)?;
     let dir = areas(&root)?;
     let context = private_files::open(&dir, READY, true, true, false)?;
     let serial = private_files::open(&dir, SERIAL, true, true, false)?;
@@ -120,10 +130,7 @@ pub(super) fn create(logs: &Path, role: Role) -> io::Result<()> {
     }
     let base = super::essentials();
     let artifacts = File::open(base.join("properties/property-areas"))?;
-    let parent = File::options()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
-        .open(logs)?;
+    let parent = private_files::open_directory_nofollow(logs)?;
     let name: &[u8] = match role {
         Role::System => b"session",
         Role::Installer => b"installer-session",
@@ -159,7 +166,7 @@ pub(super) fn create(logs: &Path, role: Role) -> io::Result<()> {
         }
     }
     if role != Role::System {
-        let current = areas(&private_files::open_directory(&parent, b"session")?)?;
+        let current = areas(&open_session_at(&parent)?)?;
         for name in [READY, SERIAL] {
             let bytes = read_area(&current, name)?;
             let mut file = private_files::open(&target, name, false, true, false)?;
@@ -193,15 +200,15 @@ mod tests {
             fs::create_dir(&logs)?;
             let system = logs.join("session");
             fs::create_dir(logs.join("app-session"))?;
-            assert!(package_cache::session(&logs).is_err());
+            assert!(open_session(&logs).is_err());
             fs::create_dir(&system)?;
-            let pinned = package_cache::session(&logs)?;
+            let pinned = open_session(&logs)?;
             symlink(&logs, root.join("alias"))?;
-            assert!(package_cache::session(&root.join("alias")).is_err());
+            assert!(open_session(&root.join("alias")).is_err());
             let original = logs.join("original");
             fs::rename(&system, &original)?;
             symlink("app-session", &system)?;
-            assert!(package_cache::session(&logs).is_err());
+            assert!(open_session(&logs).is_err());
             assert_eq!(pinned.metadata()?.ino(), fs::metadata(original)?.ino());
             fs::remove_dir_all(root)
         }

@@ -85,10 +85,7 @@ fn verifier() -> io::Result<(VerifierDirectory, Command)> {
         .join(format!("aether-apksig-{:032x}", u128::from_ne_bytes(nonce)));
     fs::DirBuilder::new().mode(0o700).create(&path)?;
     let scratch = VerifierDirectory(path);
-    let dir = File::options()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-        .open(&scratch.0)?;
+    let dir = crate::platforms::private_files::open_directory_nofollow(&scratch.0)?;
     crate::platforms::private_files::publish(&dir, b"apksigner.jar", &jar, false)?;
     crate::platforms::private_files::publish(
         &dir,

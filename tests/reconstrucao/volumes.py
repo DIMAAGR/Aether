@@ -300,14 +300,11 @@ impl File {
 }
 struct Reservation(File);
 fn reserve(_: &Path)->io::Result<Reservation>{Ok(Reservation(File(1)))}
-mod package_cache{
-    use super::*;
-    pub fn directory(path:&Path)->io::Result<File>{
-        assert_eq!(path, Path::new("app/data")); Ok(File(2))
-    }
-}
 mod private_files{
     use super::*;
+    pub fn open_directory_nofollow(path:&Path)->io::Result<File>{
+        assert_eq!(path, Path::new("app/data")); Ok(File(2))
+    }
 """ + creation_helpers() + r"""
     pub fn make_directory(_:&File,_:&[u8])->io::Result<()>{panic!("must not create")}
     pub fn open_directory(parent:&File,name:&[u8])->io::Result<File>{
