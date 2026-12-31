@@ -465,6 +465,8 @@ R249-AUTH1	python	tests.reconstrucao.account_authority.AccountAuthority.test_res
 R249-AUTH2	python	tests.reconstrucao.account_authority.AccountAuthority.test_news	-
 R249-AUTH3	python	tests.reconstrucao.account_authority.AccountAuthority.test_result	-
 R241-WA1	python	tests.reconstrucao.window_actions.WindowActions.test_sheet_owner	-
+R241-WSET1	python	tests.reconstrucao.window_actions.WindowActions.test_production_settings_entry	-
+R241-WP1	python	tests.reconstrucao.web_piece.WebPiece.test_wire	-
 R241-WA2	python	tests.reconstrucao.window_actions.WindowActions.test_notice_work	-
 R241-SR1	python	tests.reconstrucao.startup_reader.StartupReader.test_preview_pass	-
 R241-SR2	python	tests.reconstrucao.startup_reader.StartupReader.test_private_inputs	-

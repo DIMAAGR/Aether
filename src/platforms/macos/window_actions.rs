@@ -345,7 +345,7 @@ impl WindowActions {
         self.request_sheet(Sheet::Account, 17, &text)
     }
 
-    /// Open the page of this installed app in Aether Settings.
+    #[cfg(test)]
     pub(crate) fn open_settings(&mut self, package: &str) -> io::Result<bool> {
         self.open_settings_for(package, None)
     }

@@ -78,8 +78,8 @@ impl Piece {
         let Some(head) = bytes.first_chunk::<HEAD>() else {
             return Ok(None);
         };
-        let word =
-            |at: usize| u32::from_le_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]);
+        use crate::shared::codecs::binary::little_endian::u32_at;
+        let word = |at| u32_at(head, at);
         let (kind, more, size) = (word(0), word(12), word(16) as usize);
         if !FROM_PAGE.contains(&kind) || kind == GONE || more > 1 || size > PIECE {
             return Err(io::ErrorKind::InvalidData.into());

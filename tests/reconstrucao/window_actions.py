@@ -19,6 +19,16 @@ mod actions {
 
 
 class WindowActions(unittest.TestCase):
+    def test_production_settings_entry(self):
+        pilot(actions() + r"""
+// An inherent method would shadow this trait and change the return type.
+trait TestOnlyProbe { fn open_settings(&mut self, _: &str) {} }
+impl TestOnlyProbe for WindowActions {}
+fn main() {
+    let _: fn(&mut WindowActions, &str) = WindowActions::open_settings;
+}
+""")
+
     def test_sheet_owner(self):
         pilot(actions() + r"""
 use std::{io,os::{fd::AsRawFd,unix::{ffi::OsStrExt,net::{UnixDatagram,UnixStream}}},
@@ -29,7 +39,7 @@ fn show(actions:&mut WindowActions,kind:u8)->io::Result<bool> {
         8=>actions.choose_document(Panel::Open(&["text/plain".into()])),
         9=>actions.choose_document(Panel::Save("text/plain","demo")),
         11=>actions.ask_permission(Kept::WhileOpen,"demo","read",false),
-        12=>actions.open_settings("app"),
+        12=>actions.open_settings_for("app",None),
         17=>actions.choose_account("demo",&["one".into()]),
         _=>unreachable!()
     }
@@ -52,12 +62,12 @@ fn main()->io::Result<()> {
     assert!(!a.choose_account("app",&[])?);
     assert!(!a.choose_account("app",&["a\nb".into()])?);
     assert!(!a.choose_document(Panel::Open(&[]))?);
-    assert!(!a.open_settings(&"x".repeat(4096))?);
-    assert!(!a.open_settings("a\0b")?);
+    assert!(!a.open_settings_for(&"x".repeat(4096),None)?);
+    assert!(!a.open_settings_for("a\0b",None)?);
     let (frames,_writer)=UnixStream::pair()?;
     let opened=Arc::new(std::sync::atomic::AtomicBool::new(false));
     a.opens_later(Later{pictures:frames,opened:opened.clone()});
-    assert!(!a.open_settings("app")?);
+    assert!(!a.open_settings_for("app",None)?);
     assert!(a.pending().is_none());
     quiet(&w);
     opened.store(true,std::sync::atomic::Ordering::SeqCst);
@@ -66,7 +76,7 @@ fn main()->io::Result<()> {
     assert!(a.pending().is_none());
     received(&w,12);
     w.send(&[1])?;
-    assert!(a.open_settings("app")?);
+    assert!(a.open_settings_for("app",None)?);
     received(&w,12);
     let invalid=Path::new(std::ffi::OsStr::from_bytes(&[255]));
     assert_eq!(a.view_file(invalid,"demo",false).unwrap_err().kind(),io::ErrorKind::InvalidInput);
@@ -75,7 +85,7 @@ fn main()->io::Result<()> {
     w.send(&[1,1])?;
     assert_eq!(a.close().unwrap_err().kind(),io::ErrorKind::InvalidData);
     received(&w,6);
-    assert!(a.pending().is_none() && !a.open_settings("app")?);
+    assert!(a.pending().is_none() && !a.open_settings_for("app",None)?);
     let (mut b,peer)=WindowActions::pair()?;
     peer.send(&[1,0])?;
     assert_eq!(show(&mut b,17).unwrap_err().kind(),io::ErrorKind::InvalidData);
@@ -101,9 +111,9 @@ fn main()->io::Result<()> {
             quiet(&w);
             if a.pending().is_none() {lost+=1;continue}
             assert_eq!(a.pending().unwrap().as_raw_fd(),fd);
-            assert!(!a.open_settings("a\0b")?);
+            assert!(!a.open_settings_for("a\0b",None)?);
             assert!(!a.choose_document(Panel::Open(&[]))?);
-            assert!(!a.open_settings(&"x".repeat(4096))?);
+            assert!(!a.open_settings_for(&"x".repeat(4096),None)?);
             assert!(!a.toast("ignored",false)?);
             assert_eq!(a.pending().unwrap().as_raw_fd(),fd);
             quiet(&w);

@@ -118,6 +118,8 @@ class PrivateChannels(unittest.TestCase):
 """)
 
     def test_pages(self):
+        from .linux_words import WORDS
+
         source = production(ANDROID / "web/mod.rs").replace("pub(crate) mod provider;", "")
         polls = """pub mod fd_events{
     pub struct Interest<'a>{pub fd:std::os::fd::BorrowedFd<'a>,pub read:bool,pub write:bool}
@@ -125,7 +127,7 @@ class PrivateChannels(unittest.TestCase):
     pub fn poll_one(_:Interest<'_>,_:Option<std::time::Duration>)->std::io::Result<Ready>{unreachable!()}
 }
 """
-        pilot(host().replace("mod platforms {", "mod platforms {" + polls, 1) + HARNESS + "mod web {\n" + source + r"""
+        pilot(WORDS + host().replace("mod platforms {", "mod platforms {" + polls, 1) + HARNESS + "mod web {\n" + source + r"""
 use crate::harness::*;
 pub fn run(){
     let (own,window)=pair();
