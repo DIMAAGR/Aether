@@ -1,14 +1,13 @@
 //! First successful dispatch of each visual launch transaction. Observations
 //! carry no parcel fields and grant no authority to the worker.
 use super::{FixturePrincipal, parcel::Endpoint, wire::Reader};
-use crate::core::constants::units::NANOS_PER_SECOND;
 use crate::{
     android::activity::{
         authority::{ATTACH_APPLICATION, FINISH_ATTACH_APPLICATION},
         bind::BIND_APPLICATION,
         transaction::SCHEDULE_TRANSACTION,
     },
-    platforms::process::{Clock, clock_time},
+    platforms::process::{Clock, clock_ns},
 };
 use std::{fs::File, io::Write, sync::Once};
 
@@ -64,12 +63,12 @@ impl Startup {
             return None;
         }
         Reader::new(bytes).interface(descriptor).ok()?;
-        let (s, ns) = clock_time(Clock::UptimeRaw).ok()?;
+        let time = clock_ns(Clock::UptimeRaw).ok()?;
         Some(Mark {
             startup: self,
             pid,
             index,
-            time: s * NANOS_PER_SECOND as i64 + ns,
+            time,
         })
     }
 }

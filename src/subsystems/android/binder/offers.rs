@@ -4,8 +4,6 @@ use super::{FixturePrincipal, Parcel, parcel::Endpoint, wire::Reader};
 use crate::core::constants::android::binder::TYPE_BINDER;
 use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
 use crate::core::constants::environment as env_keys;
-#[cfg(feature = "keystore")]
-use crate::core::constants::units::NANOS_PER_SECOND;
 use std::{io::Write, os::unix::net::UnixStream, sync::Mutex};
 
 pub(super) struct Offer {
@@ -94,9 +92,8 @@ pub(super) struct PackageOffers {
 fn sample(enabled: bool) -> Option<i64> {
     #[cfg(feature = "keystore")]
     if enabled {
-        use crate::platforms::process::{Clock, clock_time};
-        let (s, ns) = clock_time(Clock::UptimeRaw).ok()?;
-        return s.checked_mul(NANOS_PER_SECOND as i64)?.checked_add(ns);
+        use crate::platforms::process::{Clock, clock_ns};
+        return clock_ns(Clock::UptimeRaw).ok();
     }
     let _ = enabled;
     None

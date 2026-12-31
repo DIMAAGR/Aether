@@ -197,3 +197,4 @@ tests/reconstrucao/host_load_average.py	AET-241	Coleta completa da carga média 
 tests/reconstrucao/linux_sysinfo.py	AET-241	Layout Linux sysinfo e erros sem escrita parcial
 tests/reconstrucao/procfs_gzip.py	AET-241	Enquadramento gzip de procfs e delegação do CRC32 compartilhado
 tools/profile/openings.py	AET-244	Leitura e comparação de aberturas perfiladas
+tests/reconstrucao/binder_uptime.py	AET-241	Relógio opcional de ofertas e marcas de inicialização Binder
