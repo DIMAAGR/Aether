@@ -2,6 +2,8 @@
 import unittest
 
 from .allocations import FRESH_COUNTER
+from .constant_modules import UNIT_CONTRACT
+from .linux_words import WORDS
 from .selecao import ROOT, function, pilot
 
 
@@ -36,7 +38,9 @@ def check(body, adapt=lambda source: source):
     writer = "\n".join(function(codec, name) for name in (
         "payload_len", "write_body", "write_payload", "parcel_kind", "write_parcel", "with_layout", "write_parts", "encode_parcel"
     ) if f"fn {name}" in codec)
-    pilot(adapt(counter + r'''
+    pilot(adapt(counter + WORDS + "mod core {" + UNIT_CONTRACT + "}\n" + r'''
+use crate::core::constants::units::KIB;
+use shared::codecs::binary::little_endian::{u32_at, u64_at};
 use std::{cell::RefCell,io::{self,Read,Write},os::{fd::AsFd,unix::net::UnixStream}};
 static GROW:AtomicUsize=AtomicUsize::new(0);
 static WIPED:AtomicUsize=AtomicUsize::new(0);

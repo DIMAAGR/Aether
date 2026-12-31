@@ -1,5 +1,6 @@
 //! Hold one channel lock through the frame, rights and reply.
 use super::*;
+use crate::shared::codecs::binary::little_endian::{u32_at, u64_at};
 
 // Both policy operations return just the status byte. Other is a complete
 // refusal here, so exchange_with_file can keep the channel open.
@@ -290,8 +291,8 @@ impl RemoteContext {
                 let mut bytes = [0; 18];
                 channel.read_exact(&mut bytes)?;
                 return Ok(Some(Delivery::Node {
-                    binder: u64::from_le_bytes(bytes[2..10].try_into().unwrap()),
-                    cookie: u64::from_le_bytes(bytes[10..].try_into().unwrap()),
+                    binder: u64_at(&bytes, 2),
+                    cookie: u64_at(&bytes, 10),
                     acquire: bytes[0],
                     release: bytes[1],
                 }));
@@ -314,19 +315,15 @@ impl RemoteContext {
             }
             let mut metadata = [0; 32];
             channel.read_exact(&mut metadata)?;
-            let word =
-                |i| u32::from_le_bytes(metadata[i..i + 4].try_into().expect("metadado Binder"));
-            let long =
-                |i| u64::from_le_bytes(metadata[i..i + 8].try_into().expect("endereço Binder"));
             Ok(Some(Delivery::Parcel(ReceivedParcel {
-                binder: long(0),
-                cookie: long(8),
-                code: word(16),
-                pid: word(20),
-                uid: word(24),
-                flags: word(28),
+                binder: u64_at(&metadata, 0),
+                cookie: u64_at(&metadata, 8),
+                code: u32_at(&metadata, 16),
+                pid: u32_at(&metadata, 20),
+                uid: u32_at(&metadata, 24),
+                flags: u32_at(&metadata, 28),
                 reply: kind == 9,
-                parcel: parcel::read_parcel(channel, word(28))?,
+                parcel: parcel::read_parcel(channel, u32_at(&metadata, 28))?,
                 security_context: parcel::read_payload(channel)?,
             })))
         })
@@ -405,10 +402,7 @@ impl RemoteContext {
             0 => {
                 let mut data = [0; 8];
                 channel.read_exact(&mut data)?;
-                Ok((
-                    u32::from_le_bytes(data[..4].try_into().unwrap()),
-                    u32::from_le_bytes(data[4..].try_into().unwrap()),
-                ))
+                Ok((u32_at(&data, 0), u32_at(&data, 4)))
             }
             2 => Err(io::ErrorKind::PermissionDenied.into()),
             5 => Err(io::ErrorKind::InvalidInput.into()),

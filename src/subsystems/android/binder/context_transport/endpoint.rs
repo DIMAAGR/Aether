@@ -1,5 +1,6 @@
 //! A participant can lose its connection before or after the broker commits a call.
 use super::*;
+use crate::shared::codecs::binary::little_endian::{u32_at, u64_at};
 
 pub(super) fn serve(
     authority: &Authority,
@@ -369,9 +370,9 @@ fn run_endpoint(
                     let mut data = [0; 20];
                     channel.read_exact(&mut data)?;
                     let node = ContextNode {
-                        flags: u32::from_le_bytes(data[..4].try_into().expect("flags do nó")),
-                        binder: u64::from_le_bytes(data[4..12].try_into().expect("endereço do nó")),
-                        cookie: u64::from_le_bytes(data[12..].try_into().expect("cookie do nó")),
+                        flags: u32_at(&data, 0),
+                        binder: u64_at(&data, 4),
+                        cookie: u64_at(&data, 12),
                     };
                     match authority.install_context(node, identity, Some(endpoint)) {
                         Ok(owned) => {
@@ -434,9 +435,9 @@ fn run_endpoint(
                 CALL | REPLY => {
                     let mut numbers = [0; 12];
                     channel.read_exact(&mut numbers)?;
-                    let handle = u32::from_le_bytes(numbers[..4].try_into().unwrap());
-                    let code = u32::from_le_bytes(numbers[4..8].try_into().unwrap());
-                    let flags = u32::from_le_bytes(numbers[8..].try_into().unwrap());
+                    let handle = u32_at(&numbers, 0);
+                    let code = u32_at(&numbers, 4);
+                    let flags = u32_at(&numbers, 8);
                     let parcel = parcel::read_parcel(&channel, flags)?;
                     let transactions = stacks.entry(tid).or_default();
                     let outcome = if !parcel::valid_transaction_flags(flags, opcode[0] == REPLY) {
@@ -634,8 +635,8 @@ fn run_endpoint(
                     match bytes[0] {
                         super::WEAK | super::STRONG => endpoint
                             .acknowledge(
-                                u64::from_le_bytes(bytes[1..9].try_into().unwrap()),
-                                u64::from_le_bytes(bytes[9..].try_into().unwrap()),
+                                u64_at(&bytes, 1),
+                                u64_at(&bytes, 9),
                                 bytes[0],
                             )
                             .map_or_else(policy_error, |()| 0),
@@ -645,7 +646,7 @@ fn run_endpoint(
                 RETIRE_NODE => {
                     let mut data = [0; 9];
                     channel.read_exact(&mut data)?;
-                    let binder = u64::from_le_bytes(data[1..].try_into().unwrap());
+                    let binder = u64_at(&data, 1);
                     // A guest process ends its nodes by dying, as on Linux.
                     if !matches!(identity, FixturePrincipal::OtherApp(_)) {
                         2
@@ -676,7 +677,7 @@ fn run_endpoint(
                 CHANGE_REFERENCE => {
                     let mut data = [0; 5];
                     channel.read_exact(&mut data)?;
-                    let handle = u32::from_le_bytes(data[1..].try_into().unwrap());
+                    let handle = u32_at(&data, 1);
                     endpoint
                         .change_reference(handle, data[0])
                         .map_or_else(policy_error, |()| 0)
@@ -684,8 +685,8 @@ fn run_endpoint(
                 DEATH_WATCH => {
                     let mut data = [0; 13];
                     channel.read_exact(&mut data)?;
-                    let handle = u32::from_le_bytes(data[1..5].try_into().unwrap());
-                    let cookie = u64::from_le_bytes(data[5..].try_into().unwrap());
+                    let handle = u32_at(&data, 1);
+                    let cookie = u64_at(&data, 5);
                     match data[0] {
                         1 => endpoint.watch_death(handle, cookie),
                         2 => endpoint.update_watch(Some(handle), cookie),
