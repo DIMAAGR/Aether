@@ -122,15 +122,8 @@ impl Lease {
         let data = self.data(store)?;
         let (policy, channel) = binder_policy::installation(logs)?;
         let (client, server) = UnixStream::pair()?;
-        let mut command = crate::platforms::process::sealed(std::env::current_exe()?);
-        command
-            .env_clear()
-            .current_dir(crate::platforms::runtime::root())
-            .args(["__hosted", "installd"])
-            .stdin(Stdio::null());
-        process::inherit_adapter_endpoint(&mut command, channel);
-        let fd = process::inherit_private_fd(&mut command, data.into());
-        command.arg(fd.to_string()).arg("--fresh-data");
+        let mut command = app_worker::installd_command(channel, data)?;
+        command.arg("--fresh-data");
         process::inherit_adapter_endpoint(&mut command, server);
         let worker = app_worker::start_service(command, logs, "install-data")?;
         let pairs = crate::android::installd::request_data(client, self.binding.data, requests)?;

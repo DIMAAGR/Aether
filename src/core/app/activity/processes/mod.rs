@@ -200,3 +200,43 @@ impl Worker {
         }
     }
 }
+
+/// Both invocations pass Binder and the leased data directory before any
+/// mode-specific arguments. The caller owns admission and the reply channel.
+pub(in crate::core::app::activity) fn installd_command(
+    endpoint: UnixStream,
+    data: File,
+) -> io::Result<Command> {
+    let mut command = crate::platforms::process::sealed(std::env::current_exe()?);
+    command
+        .env_clear()
+        .current_dir(crate::platforms::runtime::root())
+        .args(["__hosted", "installd"])
+        .stdin(Stdio::null());
+    process::inherit_adapter_endpoint(&mut command, endpoint);
+    let fd = process::inherit_private_fd(&mut command, data.into());
+    command.arg(fd.to_string());
+    Ok(command)
+}
+
+#[test]
+fn installd_prefix_preserves_endpoint_then_data_before_mode() -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+
+    let (endpoint, _peer) = UnixStream::pair()?;
+    let data = File::open(".")?;
+    let binder_fd = endpoint.as_raw_fd().to_string();
+    let data_fd = data.as_raw_fd().to_string();
+    let command = installd_command(endpoint, data)?;
+    assert_eq!(command.get_program(), std::env::current_exe()?.as_os_str());
+    assert_eq!(
+        command.get_current_dir(),
+        Some(crate::platforms::runtime::root())
+    );
+    assert!(
+        command
+            .get_args()
+            .eq(["__hosted", "installd", &binder_fd, &data_fd])
+    );
+    Ok(())
+}

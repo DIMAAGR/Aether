@@ -41,7 +41,7 @@ use std::os::{
 mod processes;
 pub(super) use processes::{
     DirectLaunch, InitialActivity, ManagedWorker, OpeningChannels, SharedStorage, VisualProfile,
-    hosted_base, start_service,
+    hosted_base, installd_command, start_service,
 };
 #[cfg(test)]
 use processes::{PreparedWorker, Worker, killed, test_profile as profile};

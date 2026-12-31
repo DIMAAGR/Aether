@@ -206,16 +206,8 @@ impl ReservedLaunch<'_> {
         launch
             .code
             .verify_dispatch_target(store, &launch.lease.root, &launch.owner)?;
-        let mut command = crate::platforms::process::sealed(std::env::current_exe()?);
+        let mut command = installd_command(client, data)?;
         command
-            .env_clear()
-            .current_dir(crate::platforms::runtime::root())
-            .args(["__hosted", "installd"])
-            .stdin(Stdio::null());
-        process::inherit_adapter_endpoint(&mut command, client);
-        let fd = process::inherit_private_fd(&mut command, data.into());
-        command
-            .arg(fd.to_string())
             .arg(crate::android::installd::session_contexts())
             .args(["--reopen", "--installed-receipt"]);
         process::inherit_adapter_endpoint(&mut command, self.receipt.issue()?);
