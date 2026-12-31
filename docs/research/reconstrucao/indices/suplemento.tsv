@@ -224,3 +224,5 @@ src/subsystems/android/binder/observation.rs	AET-241	Regra de descritores de pla
 tests/reconstrucao/binder_inbox.py	AET-241	Admissão, cancelamento por destino e retenção de mensagens de controle na fila Binder
 tests/reconstrucao/package_readers.py	AET-241	Conversão de erro de leitura de APK e escolha de strings simples e compostas de recursos
 tests/reconstrucao/queued_release.py	AET-241	Ordem de devolução dos quadros ocultos e em encerramento, confirmações e falha em cada envio
+src/core/contracts/presentation.rs	AET-241	Contrato de controle da janela compartilhado entre compositor e apresentador Rust
+tests/reconstrucao/presentation_control.py	AET-241	Formato de 13 bytes, identidade do produtor, ações, dimensões e ordem de apresentação

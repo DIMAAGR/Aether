@@ -44,7 +44,7 @@ pub(super) fn observe(
         ));
     }
     let mut deadline = Some(start + startup);
-    let mut packet = [0; 13];
+    let mut packet = [0; PACKET_SIZE];
     let mut used = 0;
     let mut presented = false;
     loop {
@@ -140,7 +140,7 @@ pub(super) fn observe(
                 // The first receipt necessarily follows the worker release byte.
                 fd_events::set_nonblocking(worker.as_fd(), true)?;
             }
-            Control::Resize => {}
+            Control::Resize(_) => {}
             Control::Close => return Ok(()),
         }
         // One write smaller than PIPE_BUF. Never block presenter withdrawal.

@@ -14,17 +14,17 @@ mod pacing;
 mod panel;
 mod receipts;
 
-use control::{admission, covered, next_serial, resize, resize_packet, unseen};
+use crate::platforms::{memory::file::readonly_shm, unix_rights};
+use control::{admission, covered, next_serial, resize, unseen};
 #[cfg(test)]
 use coordinator::base_format;
 use events::{gesture, keyboard, wheel};
+use input::{Event, Keys};
 use metrics::{answer, now, shape, show, show_whole};
 pub(super) use metrics::{readable, stats, timing};
+pub(super) use panel::Panel;
 use receipts::{discard_producer, drain_offer, read};
 pub(super) use receipts::{release, release_id};
-use crate::platforms::{memory::file::readonly_shm, unix_rights};
-use input::{Event, Keys};
-pub(super) use panel::Panel;
 use scene_wire::drawing::Frame;
 use std::{
     collections::VecDeque,

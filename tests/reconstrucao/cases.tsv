@@ -1852,3 +1852,4 @@ R241-PKR1	python	tests.reconstrucao.package_readers.PackageReaders.test_read_err
 R241-PKR2	python	tests.reconstrucao.package_readers.PackageReaders.test_strings	-
 R241-SCHK1	python	tests.reconstrucao.service_frames.ServiceFrames.test_checkpoint_messages	-
 R241-RET1	python	tests.reconstrucao.queued_release.QueuedRelease.test_release	-
+R241-PRCT1	python	tests.reconstrucao.presentation_control.PresentationControl.test_packets	-

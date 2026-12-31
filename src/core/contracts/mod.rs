@@ -7,6 +7,7 @@ pub mod graphics;
 pub(crate) mod install_receipt;
 #[cfg(feature = "keystore")]
 pub(super) mod launch;
+pub(crate) mod presentation;
 pub(crate) mod profile_storage;
 pub(super) mod supervision;
 #[cfg(feature = "telemetry")]

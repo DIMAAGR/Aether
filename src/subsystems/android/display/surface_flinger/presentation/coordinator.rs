@@ -1,6 +1,7 @@
 //! Order the visible layer, modal panel, callbacks and input on one turn.
 use super::*;
 use crate::core::constants::android::memory::SHM_ALIGNMENT;
+use crate::core::contracts::presentation::Control;
 
 // CPU Canvas RGBA is premultiplied. Over the hosted display's black
 // wallpaper the output RGB is exactly the stored RGB. This does not apply
@@ -98,9 +99,7 @@ impl SurfaceFlinger<'_> {
             let queue = self.pending.get_mut(&id).ok_or(io::ErrorKind::NotFound)?;
             let producer = (queue.previous.ok_or(io::ErrorKind::InvalidData)?.0 >> 32) as u32;
             if queue.closing {
-                let mut close = [0u8; 13];
-                close[0] = 9;
-                close[1..5].copy_from_slice(&producer.to_be_bytes());
+                let close = Control::Close.packet(producer);
                 events
                     .as_mut()
                     .ok_or(io::ErrorKind::NotConnected)?
@@ -461,9 +460,7 @@ impl SurfaceFlinger<'_> {
                         "surfaceflinger: startup_first_frame total_us={total_us} wait_app_us={wait_app_us} sf_own_us={sf_own_us} wait_presenter_us={wait_presenter_us}"
                     );
                 }
-                let mut visible = [0u8; 13];
-                visible[0] = 7;
-                visible[1..5].copy_from_slice(&producer.to_be_bytes());
+                let visible = Control::Presented.packet(producer);
                 input.write_all(&visible)?;
                 self.announced = true;
             }
@@ -489,9 +486,7 @@ impl SurfaceFlinger<'_> {
             })?;
         }
         if queue.ready_to_finish() {
-            let mut close = [0u8; 13];
-            close[0] = 9;
-            close[1..5].copy_from_slice(&producer.to_be_bytes());
+            let close = Control::Close.packet(producer);
             events
                 .as_mut()
                 .ok_or(io::ErrorKind::NotConnected)?
@@ -517,7 +512,7 @@ impl SurfaceFlinger<'_> {
             && !self.panel.modal()
             && let Some(input) = events
         {
-            input.write_all(&resize_packet(producer, extent))?;
+            input.write_all(&Control::Resize(extent).packet(producer))?;
             queue.requested = Some(extent);
             eprintln!("surfaceflinger: resize producer={producer} extent={extent:?}");
         }

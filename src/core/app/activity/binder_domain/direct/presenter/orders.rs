@@ -1,19 +1,16 @@
 //! Frame complete launcher requests before relaying them to the window.
 use super::*;
 
-pub(super) fn control(packet: &[u8; 13], pid: u32, presented: bool) -> io::Result<Control> {
-    if pid == 0 || packet[1..5] != pid.to_be_bytes() {
-        return Err(io::ErrorKind::PermissionDenied.into());
-    }
-    let empty = packet[5..] == [0; 8];
-    match packet[0] {
-        7 if !presented && empty => Ok(Control::Presented),
-        // The compositor already bounds both dimensions by this producer's
-        // complete extent. No second display profile in the controller.
-        8 if presented && packet[5..9] != [0; 4] && packet[9..] != [0; 4] => Ok(Control::Resize),
-        // The compositor also ends a window that nobody could see.
-        9 if empty => Ok(Control::Close),
-        _ => Err(io::ErrorKind::InvalidData.into()),
+pub(super) fn control(
+    packet: &[u8; PACKET_SIZE],
+    pid: u32,
+    presented: bool,
+) -> io::Result<Control> {
+    match Control::decode(packet, pid)? {
+        Control::Presented if presented => Err(io::ErrorKind::InvalidData.into()),
+        Control::Resize(_) if !presented => Err(io::ErrorKind::InvalidData.into()),
+        // Closing before the window becomes visible is valid.
+        event => Ok(event),
     }
 }
 

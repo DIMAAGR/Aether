@@ -14,6 +14,7 @@ use window::{ViewProc, observe};
 
 use super::*;
 use crate::android::activity::authority::CHANGED;
+use crate::core::contracts::presentation::{Control, PACKET_SIZE};
 use crate::platforms::session_control::{Request, SessionControl};
 #[cfg(feature = "counter-audit")]
 use std::os::unix::fs::DirBuilderExt;
@@ -24,13 +25,6 @@ use std::{
     },
     time::Instant,
 };
-
-#[derive(PartialEq, Debug)]
-enum Control {
-    Presented,
-    Resize,
-    Close,
-}
 
 /// What the window is asked to do, by the tools of this user, by a signal or
 /// by the launcher that opened the session. The window reads one pipe: a byte

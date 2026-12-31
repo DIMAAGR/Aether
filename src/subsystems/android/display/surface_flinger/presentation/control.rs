@@ -1,8 +1,13 @@
 //! Window admission, authorized extents and retirement of producer state.
 use super::*;
+use crate::core::contracts::presentation::{Control, PACKET_SIZE};
 
 // A resize stays inside the app's whole extent, as the scene admitted it.
-pub(super) fn resize(message: i64, producer: u32, full: [i32; 2]) -> Option<([i32; 2], [u8; 13])> {
+pub(super) fn resize(
+    message: i64,
+    producer: u32,
+    full: [i32; 2],
+) -> Option<([i32; 2], [u8; PACKET_SIZE])> {
     let bits = message as u64;
     let w = (bits & 65535) as i32;
     let h = ((bits >> 16) & 65535) as i32;
@@ -13,16 +18,7 @@ pub(super) fn resize(message: i64, producer: u32, full: [i32; 2]) -> Option<([i3
     {
         return None;
     }
-    Some(([w, h], resize_packet(producer, [w, h])))
-}
-
-pub(super) fn resize_packet(producer: u32, [w, h]: [i32; 2]) -> [u8; 13] {
-    let mut packet = [0; 13];
-    packet[0] = 8;
-    packet[1..5].copy_from_slice(&producer.to_be_bytes());
-    packet[5..9].copy_from_slice(&w.to_be_bytes());
-    packet[9..].copy_from_slice(&h.to_be_bytes());
-    packet
+    Some(([w, h], Control::Resize([w, h]).packet(producer)))
 }
 
 /// After a close request, Metal dropped the offer because its window is
