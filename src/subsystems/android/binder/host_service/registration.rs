@@ -25,7 +25,12 @@ impl HostService {
         stability: Stability,
     ) -> io::Result<Self> {
         use crate::core::constants::android::binder::FLAT_BINDER_FLAG_TXN_SECURITY_CTX;
-        Self::register_with_flags(domain, name, stability, FLAT_BINDER_FLAG_TXN_SECURITY_CTX as i32)
+        Self::register_with_flags(
+            domain,
+            name,
+            stability,
+            FLAT_BINDER_FLAG_TXN_SECURITY_CTX as i32,
+        )
     }
 
     fn register_with_flags(
@@ -207,22 +212,12 @@ impl HostService {
 
     /// Keep the binder of a call past its end, and learn of its death.
     pub(crate) fn watch(&self, handle: u32, cookie: u64) -> io::Result<()> {
-        self.domain().change_reference(handle, RETAIN)?;
-        let watching = self.domain().death_notification(true, Some(handle), cookie);
-        if watching.is_err() {
-            self.domain().change_reference(handle, RELEASE)?;
-        }
-        watching
+        self.domain().retain_and_watch(handle, cookie)
     }
 
     /// Let go of a watched binder. `died` is whether its death arrived.
     pub(crate) fn forget(&self, handle: u32, cookie: u64, died: bool) -> io::Result<()> {
-        if died {
-            self.domain().death_notification(false, None, cookie)?;
-        }
-        self.domain()
-            .death_notification(false, Some(handle), cookie)?;
-        self.domain().change_reference(handle, RELEASE)
+        self.domain().unwatch_and_release(handle, cookie, died)
     }
 
     /// Call a watched binder without waiting for it.

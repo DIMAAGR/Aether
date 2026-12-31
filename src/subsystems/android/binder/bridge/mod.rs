@@ -61,8 +61,6 @@ pub(crate) const STREAMS: usize = 2 * PAIRS + 1;
 
 const ACCEPTS_FDS: u32 = 0x100;
 use crate::core::constants::android::binder::OBJECT_SIZE as OBJECT;
-use crate::core::constants::android::binder::RELEASE;
-use crate::core::constants::android::binder::RETAIN;
 use crate::core::constants::android::interfaces::CONTENT_PROVIDER as PROVIDER;
 const DEAD_OBJECT: i32 = -32;
 
@@ -156,5 +154,7 @@ pub(crate) fn offer(domain: &Domain, service: u32, interface: &str, code: u32) -
 
 #[cfg(test)]
 use super::WEAK;
+#[cfg(test)]
+use crate::core::constants::android::binder::{RELEASE, RETAIN};
 #[cfg(test)]
 mod tests;

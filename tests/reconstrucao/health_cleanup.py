@@ -22,19 +22,24 @@ def remote():
     binder = BASE / "binder/host_service"
     owner = (binder / "registration.rs").read_text()
     start = owner.index("    pub(crate) fn watch(")
+    domain = (BASE / "binder/domain/connection.rs").read_text()
+    pair = domain[domain.index("    pub(in super::super) fn retain_and_watch("):
+                  domain.index("    pub(crate) fn transport_looper_entered(")]
     constants = "use crate::core::constants::android::binder::{RETAIN, RELEASE};"
     return (health_cost.instrument(False) + health_cost.HARNESS.split("struct Clients;")[0]
             + IDLE + service[service.index("impl Peers for HostService"):service.index("struct Health<")]
             + constants + r"""
 #[derive(Default)]
 struct HostService {
-    fault:char, retained:Cell<bool>, watched:Cell<bool>, order:RefCell<String>,
+    fault:char, cookie:Option<u64>, retained:Cell<bool>, watched:Cell<bool>, order:RefCell<String>,
     duplicates:Cell<usize>
 }
 impl HostService {
     fn domain(&self)->&Self { self }
     fn record(&self, step:char)->io::Result<()> {
         self.order.borrow_mut().push(step);
+        if self.fault == 'b' && step == 'w' { return Err(io::ErrorKind::InvalidData.into()); }
+        if self.fault == 'b' && step == 'l' { return Err(io::ErrorKind::BrokenPipe.into()); }
         if step == self.fault { return Err(io::ErrorKind::NotConnected.into()); }
         Ok(())
     }
@@ -47,7 +52,7 @@ impl HostService {
         Ok(())
     }
     fn death_notification(&self,set:bool,h:Option<u32>,cookie:u64)->io::Result<()> {
-        assert_eq!(cookie,7);
+        assert_eq!(cookie,self.cookie.unwrap_or(7));
         // The repeated died() below injects a second notification without
         // another broker delivery. No second ACK can consume the same death.
         if !set && h.is_none() && self.order.borrow().contains('a') {
@@ -70,6 +75,7 @@ impl HostService {
         self.record('n')
     }
 """ + owner[start:owner.index("    /// Call a watched", start)]
+            + pair.replace("pub(in super::super) ", "")
             + "}\n")
 
 
@@ -180,6 +186,61 @@ fn main() {
 """)
 
     def test_forget(self):
+        bridge = BASE / "binder/bridge"
+        lifecycle = (bridge / "lifecycle.rs").read_text()
+        methods = lifecycle[lifecycle.index("    pub(super) fn unpin("):lifecycle.rindex("}")]
+        limit = next(line for line in (bridge / "mod.rs").read_text().splitlines()
+                     if line.startswith("const MAX_PINS:"))
+        pilot(remote() + limit + r"""
+mod pair {
+    use super::{HostService, MAX_PINS};
+    use std::{collections::BTreeMap, io::{self, ErrorKind}};
+    #[derive(Default)]
+    struct Table { pinned:BTreeMap<u32,u32> }
+    struct Bridge { domain:HostService }
+    impl Bridge {
+""" + methods + r"""
+    }
+    pub fn check() {
+        let mut table=Table::default();
+        let failed=Bridge { domain:HostService { fault:'w', ..Default::default() } };
+        assert_eq!(failed.pin(&mut table,7).unwrap_err().kind(),ErrorKind::NotConnected);
+        assert!(table.pinned.is_empty());
+        assert_eq!(failed.domain.order.borrow().as_str(),"rwl");
+        let bridge=Bridge { domain:HostService::default() };
+        bridge.pin(&mut table,7).unwrap();
+        bridge.pin(&mut table,7).unwrap();
+        assert_eq!(table.pinned[&7],2);
+        assert_eq!(bridge.domain.order.borrow().as_str(),"rw");
+        table.pinned.insert(7,u32::MAX);
+        assert_eq!(bridge.pin(&mut table,7).unwrap_err().kind(),ErrorKind::WouldBlock);
+        assert_eq!(table.pinned[&7],u32::MAX);
+        table.pinned.remove(&7);
+        bridge.unpin(7,true).unwrap();
+        assert_eq!(bridge.domain.order.borrow().as_str(),"rwaul");
+        table.pinned.extend((10..10+MAX_PINS as u32).map(|h|(h,1)));
+        assert_eq!(bridge.pin(&mut table,7).unwrap_err().kind(),ErrorKind::WouldBlock);
+        assert_eq!(bridge.domain.order.borrow().as_str(),"rwaul");
+    }
+}
+fn main() {
+    pair::check();
+    for cookie in [0, 1u64 << 40, u64::MAX] {
+        let peer = HostService { cookie:Some(cookie), ..Default::default() };
+        peer.watch(7,cookie).unwrap();
+        peer.forget(7,cookie,true).unwrap();
+        assert_eq!(peer.order.borrow().as_str(),"rwaul");
+        let failed = HostService { fault:'b', cookie:Some(cookie), ..Default::default() };
+        assert_eq!(failed.watch(7,cookie).unwrap_err().kind(),io::ErrorKind::BrokenPipe);
+        assert_eq!(failed.order.borrow().as_str(),"rwl");
+    }
+}
+""")
+        for path in ("bridge/lifecycle.rs", "host_service/registration.rs"):
+            source = (BASE / "binder" / path).read_text()
+            self.assertIn(".retain_and_watch(", source)
+            self.assertIn(".unwatch_and_release(", source)
+            self.assertNotIn(".death_notification(", source)
         pilot(remote() + r"""
 fn main() {
     for (fault,died,order,retained,watched) in [

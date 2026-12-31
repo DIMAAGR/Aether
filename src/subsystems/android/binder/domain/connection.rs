@@ -174,7 +174,8 @@ impl Domain {
         flags: u32,
         parcel: &Parcel,
     ) -> std::io::Result<()> {
-        self.connected()?.submit_parcel(tid, reply, handle, code, flags, parcel)
+        self.connected()?
+            .submit_parcel(tid, reply, handle, code, flags, parcel)
     }
 
     pub(crate) fn thread_exit(&self, tid: i64) -> std::io::Result<()> {
@@ -237,7 +238,37 @@ impl Domain {
         handle: Option<u32>,
         cookie: u64,
     ) -> std::io::Result<()> {
-        self.connected()?.death_notification(request, handle, cookie)
+        self.connected()?
+            .death_notification(request, handle, cookie)
+    }
+
+    /// Hold the reference until its death subscription is cleared.
+    pub(in super::super) fn retain_and_watch(
+        &self,
+        handle: u32,
+        cookie: u64,
+    ) -> std::io::Result<()> {
+        use crate::core::constants::android::binder::{RELEASE, RETAIN};
+        self.change_reference(handle, RETAIN)?;
+        let watching = self.death_notification(true, Some(handle), cookie);
+        if watching.is_err() {
+            self.change_reference(handle, RELEASE)?;
+        }
+        watching
+    }
+
+    pub(in super::super) fn unwatch_and_release(
+        &self,
+        handle: u32,
+        cookie: u64,
+        died: bool,
+    ) -> std::io::Result<()> {
+        use crate::core::constants::android::binder::RELEASE;
+        if died {
+            self.death_notification(false, None, cookie)?;
+        }
+        self.death_notification(false, Some(handle), cookie)?;
+        self.change_reference(handle, RELEASE)
     }
 
     pub(crate) fn transport_looper_entered(&self) -> std::io::Result<()> {
@@ -253,7 +284,8 @@ impl Domain {
         slot: u32,
         nodes_only: bool,
     ) -> std::io::Result<Option<Delivery>> {
-        self.connected()?.receive_parcel(tid, slot, nodes_only, false)
+        self.connected()?
+            .receive_parcel(tid, slot, nodes_only, false)
     }
 
     /// Native services with no independent event source sleep until the

@@ -123,13 +123,8 @@ impl Bridge {
     }
 
     pub(super) fn unpin(&self, handle: u32, died: bool) -> io::Result<()> {
-        let cookie = u64::from(handle);
-        if died {
-            self.domain.death_notification(false, None, cookie)?;
-        }
         self.domain
-            .death_notification(false, Some(handle), cookie)?;
-        self.domain.change_reference(handle, RELEASE)
+            .unwatch_and_release(handle, u64::from(handle), died)
     }
 
     pub(super) fn pin(&self, table: &mut Table, handle: u32) -> io::Result<()> {
@@ -141,12 +136,7 @@ impl Bridge {
             let reason = format!("the other app holds {MAX_PINS} objects");
             return Err(io::Error::new(ErrorKind::WouldBlock, reason));
         }
-        self.domain.change_reference(handle, RETAIN)?;
-        let watched = (self.domain).death_notification(true, Some(handle), u64::from(handle));
-        if watched.is_err() {
-            self.domain.change_reference(handle, RELEASE)?;
-            return watched;
-        }
+        self.domain.retain_and_watch(handle, u64::from(handle))?;
         table.pinned.insert(handle, 1);
         Ok(())
     }
