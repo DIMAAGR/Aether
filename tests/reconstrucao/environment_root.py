@@ -2,6 +2,7 @@
 import unittest
 
 from .allocations import FRESH_COUNTER
+from .constant_modules import CORE
 from .container_source import BASE, container_source
 from .private_directory import creation_helpers
 from .selecao import function, pilot
@@ -48,7 +49,9 @@ fn main() {
                  "managed_entry")
         methods = "\n".join(function(location, n) for n in names
                             if n != "home" and f"fn {n}(" in location)
-        pilot(r'''
+        place, = (line for line in env.splitlines() if line.startswith("const PLACE:"))
+        pilot(CORE + place + r'''
+use crate::core::constants::paths::APPLICATION_SUPPORT;
 use std::{io::{self, ErrorKind},path::{Path,PathBuf},cell::{RefCell,Cell}};
 struct File(String);
 struct Metadata(u32,u32);
@@ -93,7 +96,6 @@ mod container {
     pub fn home()->io::Result<PathBuf> {Ok(PathBuf::from("/home"))}
 ''' + methods + r'''
 }
-const PLACE:&[u8]=b"Environments";
 ''' + function(env, "child") + "\n" + function(env, "root") + r'''
 fn main() {
     for (fault,expected) in [("owner",ErrorKind::PermissionDenied),
