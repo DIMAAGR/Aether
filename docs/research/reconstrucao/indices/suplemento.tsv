@@ -106,6 +106,7 @@ src/core/contracts/completion.rs	AET-249	Confirmações de lançamento e resulta
 tests/reconstrucao/completion_contract.py	AET-241	Precedência de falha, confirmação e fronteira de conclusão
 tests/reconstrucao/verify_apk_owner.py	AET-241	Fonte Java única no Android Package e invalidação do inventário de entradas
 tests/reconstrucao/android_capture.py	AET-241	Leitura independente das duas capturas e comparação de 234 mensagens
+tests/reconstrucao/property_info_read.py	AET-241	Ordem de descarte, teto de leitura e erros de property_info
 src/core/foundation/synchronization.rs	AET-248	Transferência única de recursos por geração de lançamento
 src/core/services/configuration/activity.rs	AET-248	Leitura única dos caminhos do perfil de Activity para cinco consumidores
 src/core/services/concurrency/mod.rs	AET-248	Coleta de tarefas de escopo e recuperação após lançamento parcial

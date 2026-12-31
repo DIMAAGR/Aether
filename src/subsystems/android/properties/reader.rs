@@ -2,7 +2,7 @@
 use super::{AREA_SIZE, VALUE_CAPACITY, info::PropertyInfo, word};
 use std::{
     fs::File,
-    io::{self, Read},
+    io,
     os::unix::fs::FileExt,
     path::PathBuf,
 };
@@ -16,14 +16,9 @@ pub(crate) struct PropertyReader {
 
 impl PropertyReader {
     pub(crate) fn open(root: PathBuf) -> io::Result<Self> {
-        let mut bytes = Vec::new();
-        super::service::open(&root, "property_info", false)?
-            .take(super::PROPERTY_INFO_LIMIT)
-            .read_to_end(&mut bytes)?;
-        Ok(Self {
-            root,
-            info: PropertyInfo::new(bytes)?,
-        })
+        let file = super::service::open(&root, "property_info", false)?;
+        let info = super::service::read_info(file)?;
+        Ok(Self { root, info })
     }
 
     /// The SELinux context of a property.

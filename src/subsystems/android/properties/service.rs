@@ -42,15 +42,19 @@ struct Contexts {
     areas: BTreeMap<String, Area>,
 }
 
+pub(super) fn read_info(input: impl Read) -> io::Result<PropertyInfo> {
+    let mut bytes = Vec::new();
+    input
+        .take(super::PROPERTY_INFO_LIMIT)
+        .read_to_end(&mut bytes)?;
+    PropertyInfo::new(bytes)
+}
+
 impl SessionAreas {
     pub(crate) fn open(root: PathBuf) -> io::Result<Self> {
         let mut file = open(&root, "property_info", false)?;
-        let mut bytes = Vec::new();
-        Read::by_ref(&mut file)
-            .take(super::PROPERTY_INFO_LIMIT)
-            .read_to_end(&mut bytes)?;
         Ok(Self {
-            info: PropertyInfo::new(bytes)?,
+            info: read_info(&mut file)?,
             contexts: Contexts {
                 root,
                 areas: BTreeMap::new(),
