@@ -24,7 +24,6 @@ def block(text, start):
 
 def run(body):
     parent, code = sources()
-    host = (ROOT / "src/platforms/macos/private_files/mod.rs").read_text()
     names = ["installed_directory", "installed_file", "verify_apk", "verified_splits",
              "verified_package", "revalidate_setup", "revalidate_code", "checked_package_path"]
     code = code.replace("pub(in super::super) ", "").replace("pub(super) ", "")
@@ -41,8 +40,7 @@ def run(body):
     keys = (constants / "environment/session.rs").read_text().splitlines()
     fd = next(line for line in keys if "const HOST_INSTALLED_CODE_FD:" in line)
     fixture += f"\nmod env_keys {{ {fd} }}\n"
-    pilot(fixture + "\nmod package_cache {use std::io;" + function(host, "same_version")
-          + "}\n" + DOUBLES + definitions + "\n" + body)
+    pilot(fixture + "\n" + DOUBLES + definitions + "\n" + body)
 
 
 DOUBLES = r"""
@@ -106,7 +104,15 @@ class VisualCode(unittest.TestCase):
         assignment = 'private_files::set_attribute(&pin.installed, INODE, b"changed")?'
         wrapped = '                        "late_apk" => {\n' + " " * 28 + assignment + "\n" + " " * 24 + "}"
         inline = parent[frozen:].replace(wrapped, '                        "late_apk" => ' + assignment + ',')
+        call = "private_files::same_version(&refreshed, &file.metadata()?)"
+        self.assertEqual(inline.count(call), 1)
+        inline = inline.replace(call, call.replace("private_files::", "package_cache::"))
         self.assertEqual(sha256(inline.encode()).hexdigest(), INLINE)
+        self.assertNotIn("package_cache::same_version", code)
+        self.assertEqual(code.count("fn direct_roots("), 1)
+        self.assertIn("#[cfg(test)]\n    pub(in super::super) fn direct_roots(", code)
+        self.assertNotIn("pub(super) use private_files::same_version",
+                         (MODULE.parent / "package_cache/mod.rs").read_text())
         self.assertIn("mod dispatch;", parent)
         self.assertIn("mod code;", parent)
         for name in ["InstalledCode", "VerifiedPackage"]:

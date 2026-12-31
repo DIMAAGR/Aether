@@ -144,7 +144,7 @@ pub(in super::super) fn verify_apk(
     if !sha256_matches(file, meta.len()..=meta.len(), digest)? {
         return Err(DENIED.into());
     }
-    package_cache::same_version(&meta, &file.metadata()?)?;
+    private_files::same_version(&meta, &file.metadata()?)?;
     Ok(meta)
 }
 
@@ -216,9 +216,9 @@ impl VerifiedPackage {
     /// descriptors. The caller has already checked the named code path and
     /// stopped package state for the current acquisition.
     pub(in super::super) fn check_current(&self, current: &Self) -> io::Result<()> {
-        package_cache::same_version(&self.version, &current.version)?;
-        package_cache::same_version(&self.version, &self.installed.metadata()?)?;
-        package_cache::same_version(&current.version, &current.installed.metadata()?)
+        private_files::same_version(&self.version, &current.version)?;
+        private_files::same_version(&self.version, &self.installed.metadata()?)?;
+        private_files::same_version(&current.version, &current.installed.metadata()?)
     }
 }
 
@@ -229,8 +229,8 @@ fn checked_package_path(
     version: &fs::Metadata,
 ) -> io::Result<()> {
     let named = app_snapshot::source(volume, &format!("{code_path}/base.apk"))?;
-    package_cache::same_version(version, &named.metadata()?)?;
-    package_cache::same_version(version, &installed.metadata()?)
+    private_files::same_version(version, &named.metadata()?)?;
+    private_files::same_version(version, &installed.metadata()?)
 }
 
 fn package_data_inodes(
@@ -281,7 +281,7 @@ pub(super) fn revalidate_code(
     // The first hash consumed the pinned descriptor's cursor. Use an
     // independent reader for this pass, matched before and after the read.
     let named = installed_file(volume, app.package())?;
-    package_cache::same_version(&pinned.metadata()?, &named.metadata()?)?;
+    private_files::same_version(&pinned.metadata()?, &named.metadata()?)?;
     let current = verify_apk(&named, volume, digest)?;
     if before.modified()? != current.modified()?
         || before.len() != current.len()
@@ -289,8 +289,8 @@ pub(super) fn revalidate_code(
     {
         return Err(DENIED.into());
     }
-    package_cache::same_version(&current, &pinned.metadata()?)?;
-    package_cache::same_version(
+    private_files::same_version(&current, &pinned.metadata()?)?;
+    private_files::same_version(
         &current,
         &installed_file(volume, app.package())?.metadata()?,
     )?;
@@ -335,7 +335,7 @@ impl InstalledCode {
         verify_owner(root, volume, owner)?;
         let current = installed_file(volume, self.app.package())?.metadata()?;
         let pinned = self.installed.metadata()?;
-        package_cache::same_version(&self.version, &current)?;
+        private_files::same_version(&self.version, &current)?;
         if pinned.nlink() != 1 || (current.dev(), current.ino()) != (pinned.dev(), pinned.ino()) {
             return Err(DENIED.into());
         }
@@ -344,8 +344,8 @@ impl InstalledCode {
             for (split, (file, version)) in self.app.splits().iter().zip(&self.splits) {
                 let name = split.file();
                 let named = private_files::open(&directory, name.as_bytes(), true, false, false)?;
-                package_cache::same_version(version, &named.metadata()?)?;
-                package_cache::same_version(version, &file.metadata()?)?;
+                private_files::same_version(version, &named.metadata()?)?;
+                private_files::same_version(version, &file.metadata()?)?;
             }
         }
         Ok(())
@@ -360,6 +360,7 @@ impl InstalledCode {
         (self.app.splits().iter().zip(&self.splits)).map(|(split, (file, _))| (split.file(), file))
     }
 
+    #[cfg(test)]
     pub(in super::super) fn direct_roots(&self, volume: &File) -> io::Result<(u64, u64)> {
         self.data_inodes(volume, &self.version)
     }

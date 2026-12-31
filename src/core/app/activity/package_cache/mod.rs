@@ -162,7 +162,7 @@ fn unchanged(cache: &File, name: &str, before: &fs::Metadata) -> io::Result<()> 
     same_version(before, &after)
 }
 
-pub(super) use private_files::same_version;
+use private_files::same_version;
 
 // Pin the version that proved this was a regular file. Pending::check
 // reopens the name and rejects replacement before publication.

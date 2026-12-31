@@ -313,7 +313,7 @@ mod tests {
                 if fault == "metadata" {
                     let refreshed = result?;
                     private_files::set_attribute(file, INODE, b"changed")?;
-                    assert!(package_cache::same_version(&refreshed, &file.metadata()?).is_err());
+                    assert!(private_files::same_version(&refreshed, &file.metadata()?).is_err());
                 } else {
                     assert!(result.is_err(), "{fault}");
                 }
