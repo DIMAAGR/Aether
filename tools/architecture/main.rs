@@ -130,6 +130,7 @@ fn main() -> ExitCode {
     }
     let inventory = match features.as_slice() {
         [flag] if flag == "--calls" => Some(calls::Mode::Calls),
+        [flag] if flag == "--calls-with-spans" => Some(calls::Mode::WithSpans),
         [flag] if flag == "--macro-arguments" => Some(calls::Mode::Arguments),
         _ => None,
     };

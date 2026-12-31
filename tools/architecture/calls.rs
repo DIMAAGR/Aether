@@ -5,6 +5,7 @@ use crate::metrics::test_only;
 use proc_macro2::{Group, Ident, Span, TokenStream, TokenTree};
 use quote::ToTokens;
 use std::collections::BTreeMap;
+use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{Block, Expr, Signature};
 
@@ -191,13 +192,14 @@ impl Body {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
     Calls,
+    WithSpans,
     Arguments,
 }
 
 impl Mode {
     pub(crate) fn prefix(self) -> &'static str {
         match self {
-            Self::Calls => "call",
+            Self::Calls | Self::WithSpans => "call",
             Self::Arguments => "argument",
         }
     }
@@ -260,6 +262,7 @@ pub(crate) fn arguments(mac: &syn::Macro) -> Option<Vec<Expr>> {
 
 struct Inventory<'a> {
     mode: Mode,
+    spans: bool,
     path: &'a str,
     body: Option<Body>,
     rows: Vec<String>,
@@ -280,6 +283,11 @@ impl Inventory<'_> {
         let outer = self.body.replace(Body::default());
         self.visit_block(body);
         let id = format!("{}\t{}", self.path, position(sig.ident.span()));
+        if self.spans {
+            let start = position(sig.span());
+            let close = position(body.brace_token.span.close());
+            self.rows.push(format!("call-span\t{id}\t{start}\t{close}"));
+        }
         self.body
             .take()
             .unwrap()
@@ -475,7 +483,11 @@ impl<'ast> Visit<'ast> for Inventory<'_> {
 /// No file I/O, expansion, binding resolution or runtime sampling occurs.
 pub(crate) fn report(path: &str, file: &syn::File, mode: Mode) -> Vec<String> {
     let mut scan = Inventory {
-        mode,
+        mode: match mode {
+            Mode::WithSpans => Mode::Calls,
+            other => other,
+        },
+        spans: mode == Mode::WithSpans,
         path,
         body: None,
         rows: vec![],
@@ -488,6 +500,24 @@ pub(crate) fn report(path: &str, file: &syn::File, mode: Mode) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn method_bounds_are_opt_in_and_exclude_the_next_item() {
+        let source = "fn a(){ if true {} } fn b() {\n}\n#[cfg(test)] fn ignored() {}";
+        let file = syn::parse_file(source).unwrap();
+        let rows = super::report("demo.rs", &file, super::Mode::WithSpans);
+        let (bounds, plain): (Vec<_>, Vec<_>) = rows
+            .into_iter()
+            .partition(|row| row.starts_with("call-span\t"));
+        assert_eq!(plain, super::report("demo.rs", &file, super::Mode::Calls));
+        assert_eq!(
+            bounds,
+            [
+                "call-span\tdemo.rs\t1:4\t1:1\t1:20",
+                "call-span\tdemo.rs\t1:25\t1:22\t2:1",
+            ]
+        );
+    }
+
     #[test]
     fn marks_control_flow_and_intervening_operations() {
         let r = rows(

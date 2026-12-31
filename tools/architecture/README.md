@@ -10,6 +10,15 @@ Counts describe submitted decisions, including those awaiting review. Missing ID
 
 ## Incremental requirements
 
+Rebuild the inspector after changing its source with
+`cargo build --offline --locked --manifest-path tools/architecture/Cargo.toml --target-dir tools/architecture/target --bin architecture`.
+The incremental report calls `--calls-with-spans` and requires one validated
+`call-span` per Rust body. Each range runs from the signature through the closing
+brace, with one-based line and column numbers. Historical positions remain in
+the report for reconciliation and never delimit live code. Regular `--calls`
+output retains its original format. Recheck evidence contexts after changing
+the inspector or the requirement rules.
+
 Use [the AET-241 register](requirements.tsv) and [source map](../../docs/research/reconstrucao/requisitos.md). Pick the Git revision immediately before the unit. Keep the checkout stable. Build the existing scanner first. Use a fresh private output directory under target and keep receipts outside version control.
 
 ```sh

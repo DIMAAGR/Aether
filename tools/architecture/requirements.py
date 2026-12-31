@@ -98,7 +98,8 @@ def tags(path, text, method):
         selected.add("runtime")
     if path.startswith("tasks/"):
         selected.add("campaign")
-    if text.count("\n") >= (80 if method else 500):
+    lines = text.count("\n") + int(bool(text) and not text.endswith("\n"))
+    if lines >= (80 if method else 500):
         selected.add("large")
     for tag, pattern in SIGNALS.items():
         if re.search(pattern, path + " " + method + "\n" + text, re.I):
@@ -221,9 +222,10 @@ def methods(root, out, changed, phase_methods=None):
         before = snapshot()
         receipt = out / f"calls-{scope}.stdout"
         with receipt.open("xb") as stdout, receipt.with_suffix(".stderr").open("xb") as stderr:
-            subprocess.run([binary, "--calls"], cwd=src.parent, stdout=stdout, stderr=stderr, check=True)
+            subprocess.run([binary, "--calls-with-spans"], cwd=src.parent,
+                           stdout=stdout, stderr=stderr, check=True)
         with receipt.open(encoding="utf8") as stream:
-            bodies = review.inventory(stream, {p: v[0] for p, v in before.items()})
+            bodies = review.inventory(stream, {p: v[0] for p, v in before.items()}, require_spans=True)
         if before != snapshot():
             raise ValueError("source changed during inventory")
         if folder == "src" and phase_methods is not None:
@@ -236,9 +238,22 @@ def methods(root, out, changed, phase_methods=None):
         for row in review.queue(current, historic, digests):
             path, origin, name, sites, groups, repeats, opaque, loops, waits, status, proof = row
             yield prefix + path, origin, name, dict(sites=sites, groups=groups, repeats=repeats,
-                opaque=opaque, loops=loops, waits=waits, legacy=status, reference=proof)
+                opaque=opaque, loops=loops, waits=waits, legacy=status, reference=proof,
+                span=current[path, origin].span)
         for path, origin in sorted(historic.keys() - current.keys()):
             yield prefix + path, origin, historic[path, origin][0], dict(legacy="relocate")
+
+
+def fragment(lines, span):
+    """Read a syn signature through its closing brace, both positions one-based."""
+    (first, column), (last, close) = span
+    if not (1 <= first <= last <= len(lines) and 1 <= column <= len(lines[first - 1])
+            and 1 <= close <= len(lines[last - 1]) and lines[last - 1][close - 1] == "}"):
+        raise ValueError(f"invalid method span {span}")
+    selected = lines[first - 1:last]
+    selected[-1] = selected[-1][:close]
+    selected[0] = selected[0][column - 1:]
+    return "".join(selected)
 
 
 def report(root, out, base, graph=None, answers=None):
@@ -258,6 +273,7 @@ def report(root, out, base, graph=None, answers=None):
     facts = dict(roots=unexpected(tracked), policy=excess(rules, policy))
     units = {"@tree": assess(checks, {"tree", "campaign"}, facts)}
     version = signature([data, rules, policy, digest(Path(__file__)), digest(Path(review.__file__)),
+                         digest(root / "tools/architecture/calls.rs"),
                          digest(root / "docs/decisions/decisoes.md")])
     dirty, _ = files(root, head)
     paths = sorted(changed)
@@ -284,14 +300,17 @@ def report(root, out, base, graph=None, answers=None):
                     for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
         lines = text.splitlines(keepends=True)
         rows.sort(key=lambda row: int(row[0].split(":")[0]))
-        for i, (point, name, info) in enumerate([("", "", {})] + rows):
+        for point, name, info in [("", "", {})] + rows:
             unit = path if not point else f"{path}:{point}:{name}"
-            fragment = text
-            if point:
+            section = text
+            if info.get("legacy") == "relocate":
+                section = ""
+            elif "span" in info:
+                section = fragment(lines, info["span"])
+            elif point:
                 start = int(point.split(":")[0]) - 1
-                stop = int(rows[i][0].split(":")[0]) - 1 if i < len(rows) else len(lines)
-                fragment = "".join(lines[start:info.get("end", stop)])
-            scopes = tags(path, fragment, name)
+                section = "".join(lines[start:info["end"]])
+            scopes = tags(path, section, name)
             if info.get("waits"):
                 scopes.add("concurrency")
             row = assess(checks, scopes, {})

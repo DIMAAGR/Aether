@@ -16,15 +16,17 @@ class Body:
     opaque: int = 0
     loops: int = 0
     waits: int = 0
+    span: tuple[tuple[int, int], tuple[int, int]] | None = None
 
     def counts(self):
         return self.sites, self.groups, self.occurrences, self.opaque
 
 
-WIDTH = {"call-file": 3, "call-function": 8, "call-edge": 7, "call-opaque": 5, "call-repeat": 7}
+WIDTH = {"call-file": 3, "call-function": 8, "call-edge": 7, "call-opaque": 5,
+         "call-repeat": 7, "call-span": 5}
 
 
-def inventory(lines, sources=None):
+def inventory(lines, sources=None, *, require_spans=False):
     """Repeated groups precede the body row. Keep counters, never expressions."""
     bodies, expected, files = {}, {}, set()
     current = None
@@ -53,6 +55,13 @@ def inventory(lines, sources=None):
                 raise ValueError(f"duplicate body {key}")
             body.name = row[3]
             expected[key] = tuple(map(int, row[4:]))
+        elif kind == "call-span":
+            if body.span or not all(re.fullmatch(r"[1-9]\d*:[1-9]\d*", p) for p in (origin, *row[3:])):
+                raise ValueError(f"invalid span {key}")
+            point, start, close = (tuple(map(int, p.split(":"))) for p in (origin, *row[3:]))
+            if not start <= point < close:
+                raise ValueError(f"invalid bounds {key}")
+            body.span = start, close
         elif kind == "call-edge":
             body.sites += 1
             markers = row[-1].split(",")
@@ -69,6 +78,8 @@ def inventory(lines, sources=None):
     if not files or (sources is not None and files != sources.keys()):
         raise ValueError("incomplete source inventory")
     for key, body in bodies.items():
+        if require_spans and body.span is None:
+            raise ValueError(f"missing span {key}")
         if expected.get(key) != body.counts() or body.occurrences > body.sites:
             raise ValueError(f"incomplete body {key}")
     return bodies

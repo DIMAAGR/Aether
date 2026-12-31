@@ -1,8 +1,10 @@
 """Focused checks for the incremental path, independent of runtime builds."""
 import hashlib
+import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from tools.architecture import requirements as req
 
@@ -104,6 +106,59 @@ class Requirements(unittest.TestCase):
     def test_policy_file(self):
         self.assertEqual(req.excess(Path("RULES.md").read_text(),
                                     Path("tools/architecture/policy.tsv").read_text()), [])
+
+    def test_historical_position_does_not_split_current_method(self):
+        project = Path(req.__file__).resolve().parents[2]
+        for name in (req.CATALOG, "RULES.md", "tools/architecture/policy.tsv",
+                     "docs/decisions/decisoes.md"):
+            dest = self.root / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes((project / name).read_bytes())
+        (self.root / self.source).write_text(
+            "fn run() {\n    worker.join();\n}\nfn other() {\n    trace();\n}\n"
+            "#[cfg(test)] fn fixture() { worker.join(); }\n"
+        )
+        rows = [
+            (self.source, "1:4", "run", {"span": ((1, 1), (3, 1))}),
+            (self.source, "2:4", "run", {"legacy": "relocate"}),
+            (self.source, "4:4", "other", {"span": ((4, 1), (6, 1))}),
+            (self.source, "5:4", "old", {"legacy": "relocate"}),
+        ]
+        def generate(out):
+            with patch.object(req, "git", return_value=self.catalog), \
+                 patch.object(req, "files", return_value=({self.source}, {self.source})), \
+                 patch.object(req, "methods", return_value=rows), \
+                 patch.object(req.phases, "report", return_value={"ready": False}):
+                req.report(self.root, out, "baseline")
+            return json.loads((out / "requirements.json").read_text())
+
+        report = generate(self.root / "report")
+        units = report["units"]
+        run = units[self.source + ":1:4:run"]["applicable"]
+        self.assertIn("C01", run)
+        self.assertNotIn("A17", run)
+        self.assertIn("A17", units[self.source + ":4:4:other"]["applicable"])
+        self.assertNotIn("C01", units[self.source + ":4:4:other"]["applicable"])
+        self.assertEqual(report["summary"]["relocations"], 2)
+        self.assertEqual(report["summary"]["methods_in_scope"], 2)
+        self.assertNotIn("C01", units[self.source + ":2:4:run"]["applicable"])
+        (self.root / "tools/architecture/calls.rs").write_text("// changed inspector")
+        changed = generate(self.root / "again")
+        self.assertNotEqual(units[self.source]["context"], changed["units"][self.source]["context"])
+
+    def test_spans_are_checked_before_use(self):
+        self.assertNotIn("large", req.tags(self.source, "x\n" * 78 + "}", "run"))
+        self.assertIn("large", req.tags(self.source, "x\n" * 79 + "}", "run"))
+        rows = ["call-file\tdemo.rs\t20", "call-function\tdemo.rs\t1:4\ta\t0\t0\t0\t0"]
+        span = "call-span\tdemo.rs\t1:4\t1:1\t1:8"
+        self.assertEqual(req.review.inventory(rows + [span], require_spans=True)
+                         ["demo.rs", "1:4"].span, ((1, 1), (1, 8)))
+        for extra in ([], [span, span], [span.replace("1:8", "1:2")]):
+            with self.assertRaises(ValueError):
+                req.review.inventory(rows + extra, require_spans=True)
+        self.assertEqual(req.fragment(["fn a(){} fn b(){}"], ((1, 1), (1, 8))), "fn a(){}")
+        with self.assertRaises(ValueError):
+            req.fragment(["fn a(){}"], ((1, 1), (1, 9)))
 
     def test_relocation_is_not_a_method(self):
         checks = req.catalog(self.catalog, self.catalog)
