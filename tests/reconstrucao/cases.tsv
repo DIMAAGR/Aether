@@ -1166,6 +1166,7 @@ R249-BOW3	python	tests.reconstrucao.binder_owners.BinderOwners.test_bridge	-
 R249-BOW4	python	tests.reconstrucao.binder_owners.BinderOwners.test_closing	-
 R249-BOW5	python	tests.reconstrucao.binder_owners.BinderOwners.test_bundle	-
 R249-BOW6	python	tests.reconstrucao.binder_owners.BinderOwners.test_images	-
+R241-CHAR1	python	tests.reconstrucao.binder_owners.BinderOwners.test_character_sequence	-
 R249-BOW7	python	tests.reconstrucao.binder_owners.BinderOwners.test_parcel	-
 R249-BOW8	python	tests.reconstrucao.binder_owners.BinderOwners.test_rights	-
 R249-BOW9	python	tests.reconstrucao.binder_owners.BinderOwners.test_domain	-

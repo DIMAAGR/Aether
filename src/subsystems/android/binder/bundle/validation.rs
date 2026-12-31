@@ -24,15 +24,23 @@ pub(super) fn parcelables(list: &[u8]) -> Option<Vec<&[u8]>> {
 
 /// `TextUtils.writeToParcel` without spans.
 pub(crate) fn text(reader: &mut Reader<'_>) -> io::Result<Option<String>> {
-    let kind = reader.i32()?;
-    if !matches!(kind, 0 | 1) {
-        return Err(invalid());
-    }
+    read_char_sequence(reader, std::convert::identity)
+}
+
+// The preview keeps the text even when it cannot skip the spans that follow.
+// Strict callers receive a value only after the terminator has been validated.
+fn read_char_sequence<T>(
+    reader: &mut Reader<'_>,
+    receive: impl FnOnce(Option<String>) -> T,
+) -> io::Result<T> {
+    let plain = reader.strict_bool()?;
     let value = reader.string8()?;
-    if kind == 0 && value.is_some() && reader.i32()? != 0 {
+    let has_span_list = !plain && value.is_some();
+    let result = receive(value);
+    if has_span_list && reader.i32()? != 0 {
         return Err(ErrorKind::Unsupported.into());
     }
-    Ok(value)
+    Ok(result)
 }
 
 /// Bound the outer Java Bundle without instantiating its entries. Callers
@@ -75,17 +83,9 @@ pub(crate) fn legible(data: &[u8]) -> Vec<(String, String)> {
                 0
             }
             VAL_CHARSEQUENCE => {
-                let kind = body.i32()?;
-                if !matches!(kind, 0 | 1) {
-                    return Err(invalid());
-                }
-                let text = body.string8()?;
-                let written = text.is_some();
-                texts.extend(text.map(|text| (key, text)));
-                // The spans of a styled text have no length.
-                if kind == 0 && written && body.i32()? != 0 {
-                    return Err(ErrorKind::Unsupported.into());
-                }
+                read_char_sequence(&mut body, |text| {
+                    texts.extend(text.map(|text| (key, text)));
+                })?;
                 0
             }
             // Integer, short, float, boolean, byte and char.

@@ -140,6 +140,46 @@ fn main(){
     }
 }
 ''')
+    def test_character_sequence(self):
+        from .wire_objects import objects
+        objects(r'''
+fn main() {
+    use std::io::ErrorKind::{InvalidData, Unsupported};
+    for (kind, end, failure) in [
+        (0, Some(0), None), (1, None, None), (0, Some(2), Some(Unsupported)),
+        (0, None, Some(InvalidData)), (2, None, Some(InvalidData)),
+    ] {
+        let mut w = wire::Writer::default();
+        w.i32(1).string("key").i32(10);
+        let start = w.bytes.len();
+        w.i32(kind).string8(Some("á"));
+        if let Some(marker) = end { w.i32(marker); }
+        let mut r = wire::Reader::new(&w.bytes[start..]);
+        let read = bundle::text(&mut r);
+        if let Some(error) = failure {
+            assert_eq!(read.unwrap_err().kind(), error);
+        } else {
+            assert_eq!(read.unwrap().as_deref(), Some("á"));
+        }
+        let visible = bundle::legible(&w.bytes);
+        if kind == 2 {
+            assert!(visible.is_empty());
+            assert_eq!(r.position(), 4);
+        } else {
+            assert_eq!(visible, [("key".to_owned(), "á".to_owned())]);
+            assert!(r.is_empty());
+        }
+    }
+    let mut w = wire::Writer::default();
+    w.i32(0).string8(None).i32(7);
+    let mut reader = wire::Reader::new(&w.bytes);
+    assert_eq!(bundle::text(&mut reader).unwrap(), None);
+    assert_eq!(reader.i32().unwrap(), 7);
+}
+''')
+        validation = (BINDER / "bundle/validation.rs").read_text()
+        self.assertEqual(validation.count("read_char_sequence("), 2)
+
     def test_images(self):
         self.unit("bundle", "images")
         from .wire_objects import objects
