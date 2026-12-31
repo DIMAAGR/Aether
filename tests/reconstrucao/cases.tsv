@@ -1846,3 +1846,4 @@ R241-NSTR2	python	tests.reconstrucao.nullable_text.NullableText.test_routes	-
 R241-BOOL1	python	tests.reconstrucao.strict_bool.StrictBool.test_cursor	-
 R241-BOOL2	python	tests.reconstrucao.strict_bool.StrictBool.test_routes	-
 R241-MRK1	python	tests.reconstrucao.strict_bool.StrictBool.test_marked	-
+R241-LAY1	python	tests.reconstrucao.strict_bool.StrictBool.test_layout_params	-

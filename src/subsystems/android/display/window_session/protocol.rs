@@ -39,10 +39,10 @@ pub(super) fn client(request: &mut Reader<'_>) -> Result<u32, Refusal> {
 }
 
 pub(super) fn layout_params(request: &mut Reader<'_>) -> Result<Option<LayoutParams>, Refusal> {
-    match request.i32().map_err(malformed)? {
-        0 => Ok(None),
-        1 => LayoutParams::read(request).map(Some).map_err(malformed),
-        _ => Err(malformed(io::ErrorKind::InvalidData.into())),
+    if request.strict_bool().map_err(malformed)? {
+        LayoutParams::read(request).map(Some).map_err(malformed)
+    } else {
+        Ok(None)
     }
 }
 

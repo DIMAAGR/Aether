@@ -96,6 +96,64 @@ fn main() {
 """)
         self.assertEqual(marked.count("request.strict_bool()?"), 1)
 
+    def test_layout_params(self):
+        session = (ANDROID / "display/window_session/protocol.rs").read_text()
+        read = function(session, "layout_params")
+        pilot(f"""
+use std::io;
+use crate::core::constants::android::binder::TYPE_FD;
+use crate::core::constants::android::parcel::{{EX_BAD_PARCELABLE, EX_UNSUPPORTED_OPERATION}};
+#[path="{ANDROID}/binder/wire.rs"] mod wire;
+use wire::Reader;
+mod session {{
+use super::*;
+{function(session, "refused")}
+{function(session, "malformed")}
+{read}
+}}
+""" + r"""
+#[derive(Debug, PartialEq)]
+struct Refusal { exception: i32, reason: String }
+#[derive(Debug, PartialEq)]
+struct LayoutParams(i32);
+impl LayoutParams {
+    fn read(reader: &mut Reader<'_>) -> io::Result<Self> {
+        match reader.i32()? {
+            -7 => Err(io::ErrorKind::Unsupported.into()),
+            -2 => Err(io::ErrorKind::InvalidData.into()),
+            value => Ok(Self(value)),
+        }
+    }
+}
+fn main() {
+    for flag in [i32::MIN, -1, 0, 1, 2, i32::MAX] {
+        for payload in [37i32, -2, -7] {
+            let bytes = [99i32.to_le_bytes(), flag.to_le_bytes(), payload.to_le_bytes()].concat();
+            for end in 4..=bytes.len() {
+                let mut reader = Reader::new(&bytes[..end]);
+                assert_eq!(reader.i32().unwrap(), 99);
+                let result = session::layout_params(&mut reader);
+                let complete = end == 12 && flag == 1;
+                let unsupported = complete && payload == -7;
+                if end >= 8 && flag == 0 {
+                    assert_eq!(result, Ok(None));
+                } else if complete && payload == 37 {
+                    assert_eq!(result, Ok(Some(LayoutParams(37))));
+                } else {
+                    let reason = if unsupported { "unsupported parcel content" } else { "malformed request" };
+                    assert_eq!(result.unwrap_err(), Refusal {
+                        exception: if unsupported { -7 } else { -2 }, reason: reason.into(),
+                    });
+                }
+                assert_eq!(reader.position(), if complete { 12 } else if end >= 8 { 8 } else { 4 });
+                if end == 12 && flag != 1 { assert_eq!(reader.i32().unwrap(), payload); }
+            }
+        }
+    }
+}
+""")
+        self.assertEqual(read.count("request.strict_bool().map_err(malformed)?"), 1)
+
     def test_routes(self):
         for leaf, count in [
             ("facades/notification", 13), ("facades/alarm", 3),
