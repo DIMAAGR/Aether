@@ -22,8 +22,7 @@ pub(super) struct Session {
 
 fn private(dir: File) -> io::Result<File> {
     let meta = dir.metadata()?;
-    // SAFETY: geteuid has no arguments and transfers no ownership.
-    if !meta.is_dir() || meta.mode() & 0o7777 != 0o700 || meta.uid() != unsafe { libc::geteuid() } {
+    if !private_files::is_private_directory(&meta) {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     Ok(dir)

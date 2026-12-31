@@ -55,6 +55,9 @@ def source():
                         "pub const LOCK_NB: i32 = 4; pub const LOCK_UN: i32 = 8;\npub const O_RDWR", 1)
     tree = "\n".join(function(directory, n) for n in
                      ("path_of", "open_directory", "directory_at", "make_directory", "same_directory"))
+    if "fn open_component(" not in text:
+        tree += "\n" + function(directory, "open_component")
+    tree += "\n" + function(front, "is_private_directory")
     text = text.replace("\n}\nmod fd_events", "\n" + tree + "\nuse super::memory;\n"
                         + held.replace("super::memory", "memory") + "\n}\nmod fd_events", 1)
     control = (ACTIVITY / "visual/control.rs").read_text()
@@ -78,7 +81,9 @@ use std::{cell::{Cell,RefCell},path::{Path,PathBuf},rc::Rc,time::Duration,fs};
 fn selection(_:&str)->io::Result<Option<App>>{Ok(Some(App))}
 fn installed(_:App)->io::Result<PathBuf>{Ok("app/runtime".into())}
 fn read_source(_:&Path)->io::Result<Vec<u8>>{panic!()}
-fn admitted(_:&[u8])->io::Result<App>{panic!()}
+// These stop requests must never enter the APK admission path.
+fn sha256_hex(_:&[u8])->String{panic!()}
+fn admitted(_:&[u8],_:&str)->io::Result<App>{panic!()}
 mod environment { use super::*;
     pub struct Area{pub path:PathBuf}
     impl Area{pub fn open(name:&str,_:App,_:bool)->io::Result<Self>{Ok(Self{path:name.into()})}}

@@ -4,7 +4,6 @@ use crate::platforms::{key_wrapping as crypto, private_files as files, process};
 use std::{
     fs::File,
     io::{self, ErrorKind},
-    os::unix::fs::MetadataExt,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -28,9 +27,7 @@ pub(super) struct Store {
 impl Store {
     pub fn open(directory: File, identity: [u8; 16], provision: bool) -> io::Result<Self> {
         let meta = directory.metadata()?;
-        // SAFETY: geteuid takes no arguments and borrows no memory.
-        let uid = unsafe { libc::geteuid() };
-        if !meta.is_dir() || meta.uid() != uid || meta.mode() & 0o7777 != 0o700 {
+        if !files::is_private_directory(&meta) {
             return Err(ErrorKind::PermissionDenied.into());
         }
         if provision {

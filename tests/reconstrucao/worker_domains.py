@@ -61,12 +61,16 @@ fn main() {
     def test_settings(self):
         source = (ACTIVITY / "volume.rs").read_text()
         keys = source[source.index("fn key("):source.index("impl Binding")]
+        host_files = (ROOT / "src/platforms/macos/private_files/mod.rs").read_text()
+        check = function(host_files, "is_private_directory").replace("std::fs::Metadata", "Metadata")
+        settings = SETTINGS.replace("mod private_files{\n use super::*;",
+                                    "mod private_files{\n use super::*;\n" + check)
         method = source[source.index("    pub(super) fn native_fresh_settings("):
                         source.index("    /// Only the admitted session")]
         pilot("mod allocations {\n" + ALLOC + """
 pub fn count()->usize { ALLOCS.load(SeqCst) }
 }
-""" + SETTINGS + keys.replace("std::fs::Metadata", "Metadata")
+""" + settings + keys.replace("std::fs::Metadata", "Metadata")
               + "impl Lease {\n" + method + "}\n}")
 
 

@@ -19,8 +19,7 @@ fn key(file: &File) -> io::Result<(u64, u64)> {
 }
 
 fn checked_key(m: &std::fs::Metadata) -> io::Result<(u64, u64)> {
-    // SAFETY: geteuid takes no arguments and transfers no ownership.
-    if !m.is_dir() || m.mode() & 0o7777 != 0o700 || m.uid() != unsafe { libc::geteuid() } {
+    if !private_files::is_private_directory(m) {
         return Err(DENIED.into());
     }
     Ok((m.dev(), m.ino()))

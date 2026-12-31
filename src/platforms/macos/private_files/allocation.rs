@@ -160,9 +160,7 @@ fn write_attribute(file: &File, name: &CStr, value: &[u8], options: libc::c_int)
 /// supplies a private directory. No writable handle survives publication.
 pub(crate) fn readonly_snapshot(dir: &File, bytes: &[u8]) -> io::Result<File> {
     use std::{io::Write, os::unix::fs::MetadataExt};
-    let meta = dir.metadata()?;
-    // SAFETY: geteuid takes no arguments and transfers no ownership.
-    if !meta.is_dir() || meta.mode() & 0o7777 != 0o700 || meta.uid() != unsafe { libc::geteuid() } {
+    if !super::is_private_directory(&dir.metadata()?) {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     let mut nonce = [0; 16];

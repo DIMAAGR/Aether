@@ -203,6 +203,37 @@ fn main() -> io::Result<()> {
 
 
 class PrivateObjects(unittest.TestCase):
+    def test_private_directory_owner(self):
+        source = (ROOT / "src/platforms/macos/private_files/mod.rs").read_text()
+        pilot(function(source, "is_private_directory") + r"""
+use std::{fs, io, os::unix::fs::{MetadataExt, PermissionsExt}};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+mod libc {
+    use super::*;
+    pub static UID: AtomicU32 = AtomicU32::new(0);
+    pub static CALLS: AtomicU32 = AtomicU32::new(0);
+    pub unsafe fn geteuid() -> u32 {
+        CALLS.fetch_add(1, Relaxed);
+        UID.load(Relaxed)
+    }
+}
+fn main() -> io::Result<()> {
+    fs::create_dir("owned")?;
+    let dir = fs::File::open("owned")?;
+    dir.set_permissions(fs::Permissions::from_mode(0o700))?;
+    let meta = dir.metadata()?;
+    libc::UID.store(meta.uid() ^ 1, Relaxed);
+    assert!(!is_private_directory(&meta));
+    libc::UID.store(meta.uid(), Relaxed);
+    assert!(is_private_directory(&meta));
+    assert_eq!(libc::CALLS.load(Relaxed), 2);
+    dir.set_permissions(fs::Permissions::from_mode(0o710))?;
+    assert!(!is_private_directory(&dir.metadata()?));
+    assert_eq!(libc::CALLS.load(Relaxed), 2);
+    fs::remove_dir("owned")
+}
+""")
+
     def test_clone_allocations(self):
         root = ROOT / "src/platforms/macos/private_files"
         source = (root / "directory.rs").read_text()
@@ -212,9 +243,11 @@ class PrivateObjects(unittest.TestCase):
         allocation = (root / "allocation.rs").read_text()
         clone = function(allocation, "readonly_clone")
         snapshot = function(allocation, "readonly_snapshot")
+        private = function((root / "mod.rs").read_text(), "is_private_directory")
         pilot(COMMON.split("mod libc {")[0] + ALLOCATOR + CLONE
               + "mod directory { use super::*;\n" + code + "\n}\nuse directory::*;\n" + clone
-              + "\nmod private_files { pub mod allocation { use crate::*;\n" + snapshot + "\n} }")
+              + "\nmod private_files { use crate::libc;\n" + private
+              + "\npub mod allocation { use crate::*;\n" + snapshot + "\n} }")
 
     def test_entry_allocations(self):
         source = (ROOT / "src/platforms/macos/private_files/directory.rs").read_text().replace("pub(super) fn component(", "fn component(")

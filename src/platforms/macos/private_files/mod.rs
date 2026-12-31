@@ -172,6 +172,14 @@ fn read_attribute(size: isize, mut value: Vec<u8>) -> io::Result<Option<Vec<u8>>
     }
 }
 
+/// Checks one metadata sample from an open directory. Callers retain the
+/// descriptor and decide how a rejected owner, type or mode is reported.
+pub(crate) fn is_private_directory(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: geteuid takes no arguments and transfers no ownership.
+    meta.is_dir() && meta.mode() & 0o7777 == 0o700 && meta.uid() == unsafe { libc::geteuid() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,6 +188,31 @@ mod tests {
         io::Read,
         os::unix::fs::{DirBuilderExt, MetadataExt},
     };
+
+    #[test]
+    fn private_directory_requires_owner_only_and_directory_type() -> io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let mut nonce = [0; 8];
+        super::super::process::entropy(&mut nonce)?;
+        let root = std::env::temp_dir().join(format!(
+            "aether-directory-{:016x}",
+            u64::from_ne_bytes(nonce)
+        ));
+        fs::DirBuilder::new().mode(0o700).create(&root)?;
+        let directory = File::open(&root)?;
+        let file = File::create_new(root.join("input"))?;
+        file.set_permissions(fs::Permissions::from_mode(0o700))?;
+        assert!(!is_private_directory(&file.metadata()?));
+        for mode in [0o710, 0o701, 0o1700, 0o500, 0o700] {
+            directory.set_permissions(fs::Permissions::from_mode(mode))?;
+            let meta = directory.metadata()?;
+            assert_eq!(meta.mode() & 0o7777, mode);
+            assert_eq!(is_private_directory(&meta), mode == 0o700);
+        }
+        fs::remove_file(root.join("input"))?;
+        fs::remove_dir(root)
+    }
 
     #[test]
     fn snapshot_retains_verified_bytes_with_no_link_or_writer() {
