@@ -174,14 +174,6 @@ pub(crate) fn verify_file_with_digest(
 /// A verified legacy JAR can only be stored. It has no Android signing
 /// identity in this product and cannot become a VerifiedSignature.
 #[cfg(feature = "keystore")]
-pub(crate) fn verify_for_storage(
-    bytes: &[u8],
-) -> Result<Option<VerifiedSignature>, SignatureError> {
-    let digest = sha256_hex(bytes);
-    verify_for_storage_with_digest(bytes, &digest)
-}
-
-#[cfg(feature = "keystore")]
 pub(crate) fn verify_for_storage_with_digest(
     bytes: &[u8],
     digest: &str,

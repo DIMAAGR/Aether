@@ -123,13 +123,13 @@ class PackageRecords(unittest.TestCase):
         self.assertIn("#[cfg(test)]\npub(super) fn compare_signing", front)
 
     def test_signature(self):
-        # 27 original d4638b9f bodies, DIR4 and the shared admission predicate.
+        # e14fcdaa's 24 unchanged bodies minus only the unused verify_for_storage.
         front = self.split("signature", {
             "signers": ("from", "installed", "same", "allow", "may_update", "shares", "serves"),
             "verifier": ("who", "verifier", "drop", "diagnose_file", "verify_snapshot_cached",
                          "verify_bytes", "parse_verified"),
             "cache": ("cache_dir", "open_cache_dir", "format_cache_entry", "read_cached", "write_cached"),
-        }, 24, "e59c70b9a2e75e0339e6b88b51254cb284e9c29e5b56b7d66b2cc2127ad427fc",
+        }, 23, "f864203690b58c172c446e788564e4faf5101fb2193db7d703cdd6385a636374",
            "0ac83bb483faee7a505eeff7c520f3ebe023a2fd36ad70ce029e5ee8d3d44f45",
            revised={
                "open_cache_dir": "5c04ffc07ec5aeb607f1dd9a6cf9d98202e99812cb63f006b5043a662a1016c1",
@@ -180,8 +180,21 @@ fn main(){
         self.assertEqual(java, ROOT / "src/subsystems/android/package/signature/VerifyApk.java")
         self.assertEqual(sha256(java.read_bytes()).hexdigest(),
                          "fb7ef8cd54f707e4ab60c35608e754a9e9ebe2665dc83c9232d2fbb6b98fd3c7")
-        for name in ("verify_file_with_digest", "verify_for_storage", "verify_for_storage_with_digest"):
+        for name in ("verify_file_with_digest", "verify_for_storage_with_digest"):
             self.assertIn('#[cfg(feature = "keystore")]\npub(crate) fn ' + name + '(', code)
+        facade = self.owner("signature/mod.rs")
+        for source in (code, facade):
+            self.assertNotRegex(source, r"\bverify_for_storage\b")
+        self.assertIn('#[cfg(feature = "keystore")]\npub(crate) use verifier::'
+                      '{verify_file_with_digest, verify_for_storage_with_digest};', facade)
+        for path, args in (
+            ("core/app/activity/visual/container/approval.rs", "&bytes, &inventory.sha256"),
+            ("core/app/activity/visual/launch.rs", "bytes, digest"),
+            ("subsystems/android/activity/authority/package_installer/staging.rs", "bytes, digest"),
+        ):
+            source = (ROOT / "src" / path).read_text()
+            self.assertEqual(source.count(f"signature::verify_for_storage_with_digest({args})"), 1, path)
+            self.assertNotRegex(source, r"\bverify_for_storage\b")
         cache = self.owner("signature/cache.rs")
         for guard in ("test", "not(test)"):
             self.assertIn("#[cfg(" + guard + ")]\n", cache)

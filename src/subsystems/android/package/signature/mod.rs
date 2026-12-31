@@ -17,9 +17,7 @@ pub(crate) use verifier::verify_bytes_with_digest;
 use verifier::verify_snapshot_cached;
 pub use verifier::{diagnose_file, verify_bytes};
 #[cfg(feature = "keystore")]
-pub(crate) use verifier::{
-    verify_file_with_digest, verify_for_storage, verify_for_storage_with_digest,
-};
+pub(crate) use verifier::{verify_file_with_digest, verify_for_storage_with_digest};
 
 use super::MAX_APK_SIZE;
 use crate::shared::algorithms::digest::sha256_hex;
