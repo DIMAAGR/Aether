@@ -61,8 +61,10 @@ fn main(){
     def test_base_fixture(self):
         location = (BASE / "location.rs").read_text()
         facade = FACADE.read_text()
-        self.assertIn("#[cfg(test)]\npub(super) fn base(", location)
-        self.assertIn("#[cfg(test)]\nuse location::base;", facade)
+        inventory = (BASE / "inventory.rs").read_text()
+        self.assertNotIn("#[cfg(test)]\npub(super) fn base(", location)
+        self.assertNotIn("#[cfg(test)]\nuse location::base;", facade)
+        self.assertIn("use location::base;", facade)
         self.assertEqual(location.count("fn base("), 1)
         production, fixtures = facade.split("#[cfg(test)]\nmod tests {", 1)
         self.assertNotIn("base(", production)
@@ -77,7 +79,28 @@ mod location {
     }
 ''' + function(location, "base") + r'''
 }
+use location::{base, Manifest};
+use std::{fs::File, io};
+#[derive(Clone, Copy)]
+struct AdmittedApp(bool);
+impl AdmittedApp {
+    fn package(self) -> bool { self.0 }
+}
+fn with_receipt<T>(ok: bool, read: impl FnOnce(&File, &Manifest) -> io::Result<T>)
+    -> io::Result<((), T)> {
+    Ok(((), read(&File::open(".")?, &Manifest(ok))?))
+}
+fn validate_admitted(_: &Manifest, app: AdmittedApp) -> io::Result<()> {
+    if app.0 { Ok(()) } else { Err(io::ErrorKind::PermissionDenied.into()) }
+}
+''' + function(inventory, "read_admitted") + "\n" + function(
+            inventory.replace("pub(in super::super) fn admitted_bytes(", "fn admitted_bytes("),
+            "admitted_bytes",
+        ) + r'''
 fn main() -> std::io::Result<()> {
+    assert_eq!(admitted_bytes(AdmittedApp(true))?, b"apk");
+    assert_eq!(admitted_bytes(AdmittedApp(false)).unwrap_err().kind(),
+               io::ErrorKind::PermissionDenied);
     let dir = std::fs::File::open(".")?;
     assert_eq!(location::base(&dir, &location::Manifest(true))?, b"apk");
     assert_eq!(location::base(&dir, &location::Manifest(false)).unwrap_err().kind(),

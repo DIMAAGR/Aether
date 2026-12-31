@@ -165,7 +165,6 @@ fn base_with_digest(dir: &File, manifest: &Manifest) -> io::Result<(Vec<u8>, Str
 }
 
 /// The active base APK, with the digest the manifest promises.
-#[cfg(test)]
 pub(super) fn base(dir: &File, manifest: &Manifest) -> io::Result<Vec<u8>> {
     base_with_digest(dir, manifest).map(|(bytes, _)| bytes)
 }

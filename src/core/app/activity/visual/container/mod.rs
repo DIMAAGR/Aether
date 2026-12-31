@@ -39,7 +39,6 @@ pub(super) use location::checked_receipt;
 pub use location::has_app;
 #[cfg(feature = "telemetry")]
 pub(super) use location::profile_target;
-#[cfg(test)]
 use location::base;
 #[cfg(feature = "bundled-runtime")]
 pub(in crate::core::app::activity) use location::sessions;
