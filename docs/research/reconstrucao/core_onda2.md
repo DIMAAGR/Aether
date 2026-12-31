@@ -1,5 +1,11 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Texto hexadecimal e consumidores
+
+A gramática textual antes em Foundation passou para Shared em f272f208. Foundation preserva os nomes e a estrutura de UUID. A admissão Android importa a mesma implementação sem depender de Foundation para essa gramática. A validação aceita apenas os bytes ASCII 0–9 e a–f na largura pedida. A decodificação que admite maiúsculas tem contrato diferente. O histórico de hex_digest na posição 306 permanece ligado a f4b92f86.
+
+Os três recortes falharam antes da transferência (YBCUgwrx, mWtc8nOq e aKwSMV5y). Piloto comum mDpLgoUn, 18 testes do Core em 5gpXy0wP, dez Android aprovados em In4jAbbA e controle restante aprovado na repetição 4Dj5vRXb após incluir as dependências reais de identity e selinux no piloto. O relatório de migração 1fHdRexa não encontrou os dois pilotos novos antes de entrarem no índice Git. A repetição 263v5Lil passou. A prova integrada continua pendente.
+
 ## Identidade de instalação
 
 Na reconciliação 300–318, a posição 306 corresponde à migração histórica f4b92f86 para foundation/identity.rs. O método de comparação da assinatura é utilizado por new, verify_pending_app e install. verify_receipt chama check_installed. A leitura privada de origem que rebind e reopen compartilham ainda requer registro suplementar. Os três casos llMMuqNw discriminam origem, geração, proprietário, metadados de assinatura e compatibilidade de recibos legados. Não exercitam individualmente os 19 métodos.

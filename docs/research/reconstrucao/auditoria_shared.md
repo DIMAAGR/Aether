@@ -249,6 +249,59 @@ Os deltas d140a2ce e ffc19410 acrescentaram 22 expressões em dez métodos. Cont
 
 Os dois métodos que acessam larguras diferentes são `linux/binder/ioctl.rs::ioctl` e `linux/network_config.rs::control`. A conferência na fonte permanece válida para os arquivos observados. O campo `pending_consumers` reserva as relações até confrontá-las com o grafo atualizado.
 
+## Dezenove decisões de identidade de instalação
+
+Em [installation_identity.rs](../../../src/core/app/activity/visual/installation_identity.rs), o cruzamento com GitNexus exigiu conferir na fonte os receptores homônimos, os usos por nome qualificado e a função local aninhada. Seguem as decisões do recorte 300–318.
+
+| Declaração | Consumidor e decisão |
+| --- | --- |
+| identity 26 | `verify_receipt` em pending.rs 72 e `install` em 288 e 300 recebem a projeção emprestada do pacote. A aresta de `check_volume` no grafo confundiu o método com a [função livre](../../../src/core/app/activity/mod.rs#L44) que recebe um diretório. |
+| from_inventory 37 | `verify_receipt`, `verify_pending_app` e `install` usam a construção sem exceção de signatário. |
+| from_inventory_for 43 | `from_inventory` e `external::bind` fornecem a política de signatário e os dados da versão e do SDK. |
+| check 66 | `new` e `parse` usam a validação sem exceção. |
+| check_for 70 | `check` e `from_inventory_for` combinam os limites de pacote, launcher, versão, SDK, nomes reservados e digest. |
+| filename 83 | `read_source_copy` em pending.rs 15 e `install` em 275 usam o mesmo nome para ler e publicar a cópia APK do pacote. |
+| hex_digest 88 histórico | Em `f4b92f86^`, comprimento de 64 bytes e alfabeto 0–9 e a–f. [hex](../../../src/core/foundation/identity.rs#L22) chama `hex_text` com 64 desde a consolidação f4b92f86. Os três usos do alias são `check_for`, `new` e `parse`. A dependência da reexportação Android é uma questão separada de política. |
+| launcher_record 110 | `publish`, `rebind` e `reopen` exigem o mesmo vínculo de dono, inode e digest. |
+| publish 125 | [create_admitted](../../../src/core/app/activity/visual/recovery.rs#L212) publica sem substituir. A chamada de `rebind` em 156 é a `private_files::publish`. O nome do consumidor no registro foi encaminhado para correção. |
+| keep 132 | `prepare_runtime` em recovery.rs 158 tolera somente a ausência na transferência. |
+| rebind 141 | `restore_runtime` em recovery.rs 111 preserva ausência, aceita igualdade e verifica o prefixo antes de substituir. |
+| volume_prefix 150 | A função aninhada de `rebind` separa pelo último espaço, preservando a parte do volume. |
+| reopen 168 | `open_with_preverified` em reservation.rs 128 exige igualdade integral quando há registro. Tanto aqui quanto em `rebind`, `read_origin` limita a leitura a 160 bytes. |
+| check_volume 183 | `launcher_record` e `native_fresh_settings` confrontam identidade e inode. |
+| new 203 | [install](../../../src/core/app/activity/visual/pending.rs#L304) exige um signatário, candidato válido e inode não nulo. |
+| check_signature 227 | `new` 223, `verify_pending_app` 165 e `install` 309 recusam promoção de legado e confrontam digest, signatário e esquema. A coluna de consumidores foi corrigida em b4679770. |
+| check_installed 254 | `verify_receipt` em pending.rs 71 verifica aplicativo, dono, inode e signatário. A comparação de esquema é condicional à origem nativa. |
+| record 273 | `install` 305 publica a forma canônica que `parse` volta a produzir para confronto. |
+| parse 302 | `verify_receipt` 48 distingue AETP1 com 11 campos e AETP2 com 14. Rejeita campos excedentes, inode zero e qualquer diferença na reserialização. |
+
+O recibo `llMMuqNw` do binário já compilado registra três aprovações e 1.596 testes filtrados. Os controles exercitam a mesma geração de aplicativo autenticado, diferenças de dono, código, perfil ou certificado, e preservação de recibo legado. A conferência não atribui a esses três casos execução de todas as operações de recuperação do launcher.
+
+## Doze criações de Platforms e Interfaces
+
+O cruzamento de GitNexus com os originais e os pais dos commits confirmou os consumidores registrados. Uma divergência de origem em `entries_matching` foi encaminhada ao dono. Os doze registros consultados estavam sem ID de prova na coluna `tests`.
+
+- Em [private_files/directory.rs](../../../src/platforms/macos/private_files/directory.rs), `entry_exists` (183, 2b67a380) traduz somente ausência em falso. `make_directory_if_missing` (321) admite AlreadyExists e `ensure_directory` (330) reabre o diretório mesmo nesse ramo. Ambos surgiram em ffc90edf.
+- `visit_staged` (409) seleciona diretórios, procura posse exclusiva e ignora concorrência ou desaparecimento antes da visita. `entries_matching` (456) filtra entradas e o `drop` local (462) fecha o fluxo. Os três aparecem em f2d5629c. A revisão 24a9303c amplia a visibilidade de `entries_matching` para o crate.
+- `open_component` (56), `remove_component` (72) e `unlinked_reader` (81) aparecem em fb786bdd. Os dois primeiros servem também `open_with` e `remove`. O último valida o componente, guarda o resultado da abertura, exige a remoção do nome e só então devolve o resultado para `readonly_clone` ou `readonly_snapshot`.
+- Em [completion/mod.rs](../../../src/interfaces/cli/completion/mod.rs#L91), `open_profile` e `rewrite_profile` (f6258dee) atendem `uninstall` e `update_profile`. A edição exige arquivo regular e compara a versão com a do caminho antes de escrever caso o conteúdo mude. A conferência não exclui gravação concorrente posterior.
+- [with_fixed_words](../../../src/interfaces/cli/natural/parser/mod.rs#L77), de d17e3660, atende sete parsers de comandos. Acima de cinco argumentos o parser recebe uma fatia vazia. Preservar a distinção entre esse comportamento e processar os cinco primeiros argumentos.
+
+Em 22a80261 [Piece::decode](../../../src/subsystems/android/web/mod.rs#L77) passou a ler cinco palavras de 32 bits nos deslocamentos 0, 4, 8, 12 e 16 depois de obter o cabeçalho completo. A chamada de `Pages::receive` foi confirmada no grafo. A nova relação de `decode` com `u32_at` está pendente de reindexação. O caso `R241-WP1` registrou vermelho `ofVKJinK` e verde `ZsKdi9Dl` com três testes aprovados.
+
+## Representação hexadecimal
+
+[hex_text e hex](../../../src/shared/algorithms/digest.rs#L101) surgiram em Foundation em f4b92f86 depois da fila original. A comparação dos dois corpos com a versão anterior à transferência confirmou igualdade textual. Há uma criação suplementar por destino em Shared. As três origens históricas continuam nos respectivos registros de consolidação de Core e Subsystems. [phases.py](../../../tools/architecture/phases.py#L97) permite uma criação com múltiplas consolidações e exclui criações da contagem de decisões históricas.
+
+**Fronteira.** A [política](../../../tools/architecture/policy.tsv) permite a Foundation e ao Android importar Shared. A reexportação Android anterior importava Foundation fora dessa lista. As duas fachadas preservam os nomes. Manter UUID na Foundation conserva a gramática de segmentos. No próprio Shared, `parse_digest_hex` aceita maiúsculas, converte para bytes e depende de configuração de compilação. Sua interface e o processamento de assinaturas permanecem inalterados. Os três donos e o coordenador concordaram com a separação. Platforms confirmou que nonce e UUID do host permitem maiúsculas.
+
+**Alcance.** Em 649fecb6 o impacto GitNexus até três níveis foi baixo para cada predicado. Para `hex_text` retornou dois consumidores diretos e 15 atingidos. Para `hex`, três diretos e dez atingidos, com oito chamadas descartadas na indexação. O resultado combinado de `detect_changes` abrangeu 26 arquivos e um fluxo de Binder. A verificação dos alvos novos depende do grafo atualizado. A leitura das importações e chamadas encontrou os seguintes pares efetivos.
+
+- `hex_text` recebe chamadas de `hex`, `uuid_text` e [manifest::list](../../../src/subsystems/environment/manifest.rs#L332), este com largura 32.
+- `hex` atende três métodos de identidade em Core, dois de admissão Android, dois de manifesto e sete pelo [alias hex_digest](../../../src/subsystems/android/package/signature/mod.rs#L26). Há 14 métodos, incluindo `parse_verified` uma única vez apesar das três chamadas.
+
+**Prova.** [R241-HEX1](../../../tests/reconstrucao/shared_hex.py) extrai os dois corpos reais sem carregar dependências do algoritmo de digest. Vermelho `212502.YBCUgwrx` por ausência de `hex_text` no destino, verde `212637.mDpLgoUn` com um teste aprovado. O piloto confere limites de largura, vazio, letras maiúsculas, sinais, espaço, quebra de linha, byte nulo e caracteres não ASCII de mesmo comprimento total em bytes. Dez pilotos de Foundation dependiam de extração ou inclusão do módulo anterior, distribuídos entre os responsáveis de Core e Subsystems.
+
 ## Continuidade
 
 Em uma leitura de posições locais foram confrontados 468 registros de Subsystems, 164 de Interfaces e 170 de Platforms. Cada posição apontava para o nome indicado no arquivo e coluna registrados. É uma conferência de localização. A revisão semântica desta unidade limita-se às decisões descritas acima. Cada fila evolui separadamente. Conferir a revisão e o recibo incremental antes de resolver os impedimentos ou aceitar novas migrações.

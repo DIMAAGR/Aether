@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**AET-241 · [Shared readers and canonical text](../research/reconstrucao/core_onda2.md#texto-hexadecimal-e-consumidores).** Web and Settings entry tests passed (ZsKdi9Dl, X0BKkE2i). FIONREAD passed on pipes, sockets and an error control (SnPHCKJt). Binder passed two cases in nbroWkvd and four corrected harness cases in Bh76Hm2W. The shared text pilot, 18 Core tests and 11 Android cases passed (mDpLgoUn, 5gpXy0wP, In4jAbbA and 4Dj5vRXb). Case registration, migration and consumer checks passed (HLTXzM4d, 263v5Lil, IfRnbqLX). No full Cargo rerun after these migrations.
+
 **AET-241 · [Installation identity](../research/reconstrucao/core_onda2.md#identidade-de-instalação).** Three tests passed (llMMuqNw) using the existing MEKb9Edu binary. No rebuild, measurement or full suite. Incremental report 3f4aae7a counted 2,500 decisions, 20 creations and 4,428 missing origins before the next reconciliation.
 
 **AET-241 · [Host load and Linux layout](../../tasks/241-reconstrucao-core.md).** 677e7656 moved host sampling into Darwin process support. HLOAD1 and SYSINFO1 failed before migration (JtGfI2kB, rMxLkoXx), then passed (xDOP9mWr, HfqukF97). The main native run passed eight tests (MEKb9Edu), with child runs reported separately. Both descriptor placement pilots passed (LnefiCDT). Case inspection passed (YudtyrO1). No benchmark or integrated validation.

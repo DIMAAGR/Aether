@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241 · [Gramática de texto](../docs/research/reconstrucao/core_onda2.md#texto-hexadecimal-e-consumidores). Core e Android reutilizam Shared. Consumidores indiretos aguardam reconciliação do grafo.
+
 AET-241 · [Identidade até 318](../docs/research/reconstrucao/core_onda2.md#identidade-de-instalação). Três provas focais aprovadas. Reconciliar destinos e manter as pendências dos consumidores.
 
 AET-241 · [Amostra de carga do host](../docs/research/reconstrucao/interfaces_continuo.md). Coleta em Platforms e layout em Linux. TDD focal concluído, validação integrada pendente.

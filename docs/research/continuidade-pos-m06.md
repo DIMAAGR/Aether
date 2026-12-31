@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241 · [Leituras e validação de texto](reconstrucao/core_onda2.md#texto-hexadecimal-e-consumidores). Pendentes atualização do grafo, reconciliação dos consumidores e revisão a partir de 319. O piloto de instalação não mede abertura completa.
+
 AET-241 · [Identidade 300–318](reconstrucao/core_onda2.md#identidade-de-instalação). Retomar na posição 319. A reconciliação histórica não substitui validação direta. Reindexação de LW2 e LW3 pendente para conferir chamadas a Shared.
 
 AET-241 · [Amostra de carga](reconstrucao/interfaces_continuo.md). Publicado 677e7656. Conferir a identidade de instalação a partir de 300. Pressão de swap na última compilação. Evitar sobrepor builds, inventário integral e reindexação do grafo.

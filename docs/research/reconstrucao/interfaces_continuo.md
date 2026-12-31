@@ -17,7 +17,7 @@ método com [revisoes.tsv](indices/revisoes.tsv), sem somar revisitas.
 | Caminho | Originais | Mesma posição | Outras revisões registradas | Pareceres da onda | Pareceres fora da onda |
 |---|---:|---:|---:|---:|---:|
 | src/interfaces | 139 | 103 | 26 | 138 | 26 |
-| src/platforms | 722 | 686 | 159 | 718 | 158 |
+| src/platforms | 722 | 686 | 159 | 719 | 159 |
 
 Os 861 originais têm referência histórica. Dos 72 deslocados, 64 têm nome
 único no arquivo. Em `macos/iosurface_hub/mod.rs` os dois conjuntos de
@@ -36,7 +36,7 @@ entradas fora de `src/interfaces`, sob coordenação geral.
 | cli/natural | 22 | 21 |
 | cli/natural/parser | 27 | 27 |
 | cli/profile | 1 | 1 |
-| platforms/macos | 275 | 274 |
+| platforms/macos | 275 | 275 |
 | macos/app_launcher | 1 | 1 |
 | macos/iosurface_hub | 35 | 35 |
 | macos/memory | 73 | 73 |
@@ -66,7 +66,21 @@ para essas quatro filas.
 
 ## Fronteiras examinadas
 
-**Reconciliação das filas de origem.** O cruzamento com `revisoes.tsv` e a segunda onda descompactada com verificação de SHA resultou em 164 registros de Interfaces e 877 de Platforms. Cada destino foi conferido pelo nome e pela posição na fonte. Em Platforms, 873 decisões mantêm o método, três alteram a interface de capacidade Unix e uma criação de leitura da carga fica fora da tabela de origem. Faltam a regra de origem de pacote na CLI, os três leitores do catálogo de ART e as duas posições de FIONREAD. Esta contagem não inclui toda a fila de métodos suplementares nem os projetos de interface externos.
+**Reconciliação das filas de origem.** A tabela separa a segunda onda de outros registros anteriores de `revisoes.tsv`. Incluindo as criações, o TSV de Interfaces tem 167 decisões e o de Platforms tem 888. Em Platforms são 872 permanências, dez criações, quatro reescritas, uma transferência e uma retirada de produção. Todos os destinos presentes foram conferidos na fonte. A única posição sem destino saiu exclusivamente da produção. Faltam a regra de origem de pacote na CLI e os três leitores do catálogo de ART. Os projetos de interface externos têm contagem separada.
+
+### Suplementares anteriores
+
+O recibo `241-migration.IH2ZUnMu/requirements-3f4aae7a/calls-core.stdout` já contém `process::load_average` e a chamada em `sysinfo:35:44`. Antes das mudanças de Settings e FIONREAD, o cruzamento com o recibo mostrou doze posições de produção sem origem nos TSV históricos. As linhas `create` registram as criações anteriores, com revisão de origem, sem atribuí-las a esta passagem.
+
+- `cli/completion/mod.rs` em f6258dee mantém `open_profile` e `rewrite_profile` na edição do perfil da CLI. A conferência de identidade por metadados não bloqueia edição concorrente posterior. Em `cli/natural/parser/mod.rs`, d17e3660 introduziu `with_fixed_words` para normalizar a gramática fixa.
+- `macos/private_files/directory.rs` em fb786bdd reúne `open_component`, `remove_component` e `unlinked_reader` na operação relativa a um descritor. A falha de limpeza tem precedência. `entry_exists` em 2b67a380 distingue ausência e erro. `make_directory_if_missing` e `ensure_directory` em ffc90edf distinguem criação e abertura efetiva.
+- `visit_staged`, `entries_matching` e a guarda local de `closedir` vieram de f2d5629c. Shared identificou que 24a9303c mudou apenas a visibilidade de `entries_matching`. A origem foi corrigida após conferência por histórico de introdução. O bloqueio exclusivo acompanha cada visita e o fluxo de enumeração é fechado inclusive no desenrolamento.
+
+### Settings sem motivo
+
+Em 22a80261, `macos/window_actions.rs:349` passou a compilar `open_settings` apenas nos testes. A função era interna ao crate. O grafo não listou chamadas. A conferência dos arquivos Rust, scripts e adaptadores encontrou quatro usos nos testes da própria janela, um em `android/activity/authority/tests.rs:3128` e oito em `tests/reconstrucao/window_actions.py`. Os dois primeiros grupos mantêm a fachada. O piloto já extraía a implementação de produção e agora exercita diretamente `open_settings_for` com a mesma carga e motivo ausente. A instalação usa a forma com motivo. Houve concordância de Core, Shared e Subsystems.
+
+`R241-WSET1` falhou em `211728.4DgvGrl1` (1, E0308) pela presença de um método inerente em produção. Em `211751.X0BKkE2i`, `test_production_settings_entry` e `test_sheet_owner` passaram (0, dois casos), sem remover as verificações do piloto. A consulta ao log após contenção SQLite confirmou o resultado sem repetir o teste. Em `tools/architecture/calls.rs:367`, o scanner omite métodos de implementação condicionados a teste. Por isso a decisão remove somente do escopo produtivo. A reversão consiste em retirar a condicional e restaurar as chamadas originais no piloto.
 
 **Retorno do serviço de propriedades.** `macos/unix_stream.rs:237` acumula até quatro bytes e usa prazo absoluto de dois segundos para aguardar o descritor em caso de WouldBlock. Fechamento retorna a quantidade parcial. A interpretação do código e a recusa de resposta incompleta ficam em `subsystems/linux/sockets/mod.rs:366` e os controles de referência em `subsystems/android/properties/service.rs:619,662`. Subsystems e Shared concordaram em preservar a operação de transporte. Shared propôs parametrizar largura e prazo se estes passarem a expressar política do protocolo convidado. Não se infere aceitação do resultado pelo mero preenchimento do buffer.
 
@@ -94,9 +108,13 @@ Core, Shared e Subsystems concordaram em transferir o cálculo da capacidade Uni
 
 Prova focal `R241-PBUF1`, `tests.reconstrucao.packet_cost.PacketCost.test_configured_capacity`, com a implementação real de PacketStream e o transporte simulado do piloto. Recibo `run-20261230-205943.vFHlakk9` saiu com 1 por E0308 entre inteiro e ausência. `run-20261230-210031.tg3SNb2o` saiu com 0 e um caso aprovado, incluindo configuração inicial ausente, recepção sem operação física, mínimo físico de 4100, erro injetado sem publicação, liberação da trava e teto de 425984. A recusa de `file` para o diretório externo dos recibos foi tratada por `ctx_execute` no piloto com leitura dirigida de `stderr.log`. Subsystems confirmou o par Linux `R241-PKT1` no recibo `210102.51LwTwHa`. Não houve prova integrada de kernel neste recorte.
 
-**Contagem disponível.** Duas posições aguardam a consolidação da chamada Darwin `ioctl(FIONREAD)` em `fd_events`. São `platforms/macos/fd_events.rs#106:15#pipe_has_data` de `revisoes.tsv` e `platforms/macos/inet.rs#327:15#available` da segunda onda. O primeiro converte um inteiro em `count > 0` para `eventhub_wake::{attach,before_wait}` e `window_actions::is_open`. O segundo entrega a contagem bruta para `linux/descriptors/io::available` e `unix_stream::shutdown`. GitNexus encontrou o trio e a chamada de desligamento. A inspeção qualificada acrescentou o consumidor Linux. São os dois usos de `libc::FIONREAD` em `src`.
+### FIONREAD
 
-Core, Shared e Subsystems concordam com a extração apenas do acesso ao descritor emprestado e ao inteiro de saída. Shared conferiu a diferença entre `== -1` em `pipe_has_data` e `< 0` em `inet::check`. Ambos colhem `last_os_error` na falha. A proposta preserva a projeção booleana e a contagem, sem compartilhar a política de sockets ou alterar `check`. Antes da migração, provar a semântica de falha de ioctl e cobrir pipe e par de sockets vazios, preenchidos, após drenagem e fechamento do par, erro, preservação de O_NONBLOCK e ausência de ciclos. O retorno zero sozinho não distingue EOF de ausência temporária.
+As duas posições que usavam `ioctl(FIONREAD)` eram `platforms/macos/fd_events.rs#106:15#pipe_has_data` de `revisoes.tsv` e `platforms/macos/inet.rs#327:15#available` da segunda onda. A primeira converte um inteiro em `count > 0` para `eventhub_wake::{attach,before_wait}` e `window_actions::is_open`. A segunda entrega a contagem bruta para `linux/descriptors/io::available` e `unix_stream::shutdown`. GitNexus encontrou o trio e a chamada de desligamento. A inspeção qualificada acrescentou o consumidor Linux.
+
+Core, Shared e Subsystems concordaram em consolidar apenas o acesso ao descritor emprestado e ao inteiro de saída. Shared conferiu a diferença entre `== -1` em `pipe_has_data` e `< 0` em `inet::check`. A única chamada agora está em `fd_events.rs:111`. A operação recolhe `last_os_error` na falha de ioctl, preserva a contagem e a projeção booleana e mantém a reexportação de `available` por `inet`. A direção já existia para `set_socket_option`. A reversão restaura a leitura em cada arquivo. O retorno zero sozinho não distingue EOF de ausência temporária.
+
+`R241-FION1` em `tests.reconstrucao.descriptor_available.DescriptorAvailable.test_available` falhou em `212113.fPQpFAIc` (1, ausência da primitiva em fd_events) e passou em `212135.SnPHCKJt` (0, um teste). O piloto com rustc extraiu as duas funções e a reexportação. Em pipe e par Unix reais, verificou contagens 0, 3, 2, 2 e 0, fechamento com dados pendentes, EOF e preservação de O_NONBLOCK. Na fila kqueue, ioctl retornou exatamente -1 e ambas as formas devolveram o mesmo errno da chamada direta. O grafo anterior também atribuiu a mudança à função vizinha `set_socket_option`, que não mudou.
 
 **Perfil de alocação.** As 35 posições de `macos/alloc_profile` vêm de `revisoes.tsv` fora da segunda onda. A seleção do alocador em `main.rs` depende de `alloc-profile` e a ativação depende do ambiente. As tabelas e os formatadores pré-alocados evitam recursão no alocador. Em `hash_frames`, a entrada são endereços de largura `usize` e zero fica reservado, com substituição por um. A referência independente de janela em `window/tests.rs:337` trata bytes. Em `subsystems/android/package/contents.rs:16`, a constante `RULES` encadeia resumos calculados sobre bytes durante a compilação. Core, Shared e Subsystems concordam em preservar os três contratos locais.
 
@@ -281,6 +299,14 @@ python3 -m unittest tests.reconstrucao.cli_distribution.CliDistribution.test_lau
   compartilhada, sem confundir alinhamento convidado com `page_size` do host.
 
 ## Continuidade
+
+### Interfaces externas
+
+O [registro externo](indices/interfaces_externas.tsv) usa caminhos completos a partir de `interfaces/`, separados das contagens de `src`. O recibo `241-migration.IH2ZUnMu/requirements-3f4aae7a` contém 147 métodos de Settings, 425 de Admin e 382 de Studio em `calls-{settings,admin,studio}.stdout`. Os índices anteriores são `settings.tsv`, `revisoes_admin.tsv` e `revisoes_studio.tsv`. Mantive a identidade anterior por arquivo e método, conferindo posições e ordem dos homônimos. As origens históricas somam 146, 415 e 382, respectivamente. Os callbacks de macros de AppKit, os programas Swift e o empacotamento exigem conferência além desse denominador. Os campos de teste indicam o controle relacionado e não uma nova execução.
+
+**Settings.** O registro cobre as 147 posições Rust, inclusive `model/mod.rs:168`, onde `asked` identifica categorias presentes a partir dos nomes pedidos. A fila de trabalho em `window/mod.rs:1236` executa os comandos e devolve respostas à thread da janela. A coleta de consumidores no GitNexus foi confrontada com `calls-settings.stdout`, inclusive os callbacks do bloco de implementação Objective-C em `window/mod.rs:155–315` ausentes da contagem ordinária. `model::link` mantém o limite de 230, exige ponto e inicial alfabética ASCII e só cria uma página. O nome de admissão Android também pode começar por sublinhado, portanto um predicado comum ampliaria a entrada da navegação.
+
+A seleção de permissões em `model/mod.rs:503,522,533` mostra divergências, escolhe os nomes de primeiro plano na concessão mista e avisa sobre revogação. O pedido chega por `window::record` e `cli.rs:173` a `src/interfaces/cli/permissions.rs:146`, que interpreta a ação e exige ao menos um nome. O Core reinspeciona o inventário com o resumo do container em `visual/permission_choices.rs:139`, recusa nome não pedido e atualiza o conjunto de uma vez. Subsystems confirmou a política por SDK em `android/permissions/requests.rs:106–143` e a aplicação por nome em `apply:292`. Core, Shared e Subsystems concordaram em conservar a seleção de grupo e o alerta como apresentação. A aplicação efetiva não depende da tela.
 
 Continuar nas posições sem parecer das filas acima, distinguindo decisões
 anteriores de custo, dependência e ciclo de vida. A regra de dependências
