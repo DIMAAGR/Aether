@@ -1827,5 +1827,7 @@ R241-GFX2	python	tests.reconstrucao.graphics_contract.GraphicsContract.test_rust
 R241-BND1	python	tests.reconstrucao.wire_objects.WireObjects.test_frame	-
 R241-BND2	python	tests.reconstrucao.wire_objects.WireObjects.test_frame_owner	-
 R241-TEL1	python	tests.reconstrucao.telemetry_surface.TelemetrySurface.test_modes	-
+R241-VRES1	python	tests.reconstrucao.visual_reservation.VisualReservation.test_default	-
+R241-VRES2	python	tests.reconstrucao.visual_reservation.VisualReservation.test_telemetry	-
 R241-EXP1	python	tests.reconstrucao.binder_export.BinderExport.test_encoding	-
 R241-EXP2	python	tests.reconstrucao.binder_export.BinderExport.test_routes	-
