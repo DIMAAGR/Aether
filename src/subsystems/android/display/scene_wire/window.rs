@@ -279,6 +279,7 @@ pub(super) fn input_sink(
     })
 }
 
+#[cfg(test)]
 pub(super) fn null_binder(w: &mut Writer) {
     // Focus and window reports share the Binder writer's null object layout.
     w.null_binder();
@@ -293,7 +294,7 @@ pub(in super::super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, win
     if let Some(c) = channel {
         w.handle(offsets, c.handles[0]);
     } else {
-        null_binder(w);
+        w.null_binder();
     }
     w.i64(if channel.is_some() { 5_000_000_000 } else { 0 })
         .i32(window.layer.sequence())
@@ -395,7 +396,7 @@ pub(in super::super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, win
         w.bytes[start..start + 4].copy_from_slice(&length.to_le_bytes());
     } else {
         w.i32(48);
-        null_binder(w);
+        w.null_binder();
         w.string("").i64(0);
     }
     w.i32(20).i32(1);
@@ -403,7 +404,7 @@ pub(in super::super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, win
         w.i32(edge);
     }
     w.i32(i32::from(matches!(sink.endpoint, Endpoint::Consumer)));
-    null_binder(w); // RequestedLayerState clears the resolved crop reference.
+    w.null_binder(); // RequestedLayerState clears the resolved crop reference.
     if let Some(c) = channel {
         w.handle(offsets, c.handles[2]);
     } else if let Endpoint::Passive { handles, .. } = &sink.endpoint
@@ -411,9 +412,9 @@ pub(in super::super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, win
     {
         w.handle(offsets, handles[1]);
     } else {
-        null_binder(w);
+        w.null_binder();
     }
-    null_binder(w);
+    w.null_binder();
     w.i32(i32::from(window.can_occlude));
 }
 

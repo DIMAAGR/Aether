@@ -1816,3 +1816,4 @@ R241-QD1	python	tests.reconstrucao.quickcore_defaults.QuickcoreDefaults.test_hel
 R241-QD2	python	tests.reconstrucao.quickcore_defaults.QuickcoreDefaults.test_binding	-
 R241-BACK1	python	tests.reconstrucao.binder_acquire.BinderAcquire.test_routes	-
 R241-BACK2	python	tests.reconstrucao.binder_acquire.BinderAcquire.test_order	-
+R241-DS5	python	tests.reconstrucao.display_scene.DisplayScene.test_null_routes	-

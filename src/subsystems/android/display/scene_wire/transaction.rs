@@ -8,7 +8,7 @@ impl Focus {
         w.interface("android.os.IInputFlinger").parcelable(|w| {
             match self.token {
                 Some(token) => w.handle(&mut offsets, token),
-                None => null_binder(w),
+                None => w.null_binder(),
             }
             w.string(&self.name).i64(self.timestamp).i32(0);
         });

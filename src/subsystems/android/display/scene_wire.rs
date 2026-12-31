@@ -25,9 +25,9 @@ use transaction::fixed_schedule;
 pub(super) use transaction::transaction;
 use values::{blob, empty, float, invalid, no_binder, related, surface, unsupported};
 #[cfg(test)]
-use window::visual_flags;
+use window::{null_binder, visual_flags};
 pub(super) use window::write_window;
-use window::{input_sink, null_binder};
+use window::input_sink;
 
 #[cfg(test)]
 use layer::{rate_preferences, read_completion};

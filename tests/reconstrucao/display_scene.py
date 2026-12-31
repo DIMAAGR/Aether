@@ -109,6 +109,13 @@ fn window(layer:LayerId,base:LayerId,crop:LayerId)->InputWindow {
     InputWindow{inverse_scale:1.,layer,can_occlude:false,hidden:false,alpha:1.,region:[0,0,640,480],
         sink:InputSink{uid:20,endpoint:Endpoint::Channel(channel),name:"window".into(),pid:11,config:0,scale:1.}}
 }
+pub(super) fn consumer()->InputWindow {
+    let mut scene=Scene::default();
+    let id=add(&mut scene,None,CONTAINER);
+    let mut value=window(id,id,id);
+    value.sink.endpoint=Endpoint::Consumer;
+    value
+}
 '''
 
 
@@ -275,7 +282,7 @@ pub fn run(){
     let mut w=Writer::default();
     w.i32(17);
     NULLS.store(0,Relaxed);
-    null_binder(&mut w);
+    w.null_binder();
     let mut expected=17i32.to_le_bytes().to_vec();
     expected.extend_from_slice(&0x73622a85i32.to_le_bytes());
     expected.extend([0;24]);
@@ -286,3 +293,29 @@ pub fn run(){
     assert_eq!(NULLS.load(Relaxed),1);
 }
 ''', wire=True)
+
+    def test_null_routes(self):
+        exercise(r'''
+pub fn run(){
+    use crate::{NULLS,Relaxed};
+    NULLS.store(0,Relaxed);
+    Focus{token:None,name:String::new(),timestamp:17}.parcel();
+    assert_eq!(NULLS.load(Relaxed),1);
+    Focus{token:Some(7),name:String::new(),timestamp:19}.parcel();
+    assert_eq!(NULLS.load(Relaxed),1);
+    let mut w=Writer::default();
+    let mut offsets=Vec::new();
+    NULLS.store(0,Relaxed);
+    write_window(&mut w,&mut offsets,&crate::scene::consumer());
+    assert_eq!(NULLS.load(Relaxed),5);
+    assert!(offsets.is_empty());
+    let mut null=0x73622a85i32.to_le_bytes().to_vec();
+    null.extend([0;24]);
+    assert_eq!(w.bytes.windows(28).filter(|s| *s==null.as_slice()).count(),5);
+}
+''', wire=True)
+        root = DISPLAY / "scene_wire"
+        window = (root / "window.rs").read_text()
+        self.assertIn("#[cfg(test)]\npub(super) fn null_binder(", window)
+        self.assertNotIn("null_binder(w)", window.split("fn write_window(", 1)[1])
+        self.assertIn("None => w.null_binder()", (root / "transaction.rs").read_text())
