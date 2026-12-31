@@ -191,10 +191,7 @@ fn directory_boot(store: &Path, binding: volume::Binding, snapshot: &Path) -> io
         if !entry.file_type()?.is_file() {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let mut file = File::options()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(entry.path())?;
+        let mut file = crate::platforms::private_files::open_read_nofollow_nonblock(entry.path())?;
         if file_contains(&mut file, b"ro.crypto.type\0", &mut buf)? {
             return Err(io::ErrorKind::PermissionDenied.into());
         }

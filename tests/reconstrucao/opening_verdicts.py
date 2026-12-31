@@ -4,6 +4,7 @@ import unittest
 
 from .selecao import ROOT, function, pilot
 from .worker_commands import production
+from .path_open import path_reader
 
 ACTIVITY = ROOT / "src/core/app/activity"
 DIRECT = ACTIVITY / "binder_domain/direct"
@@ -77,7 +78,7 @@ fn main(){
         """Each thread joined inside the opening continues the stage that started it."""
         angle = (DIRECT / "angle.rs").read_text()
         checks = cut(angle, "    std::thread::scope(|scope| {", "    })?;")
-        pilot(STAGES + r"""
+        pilot(path_reader() + STAGES + r"""
 use std::{fs::{self,File},io::{self,Read},os::unix::fs::OpenOptionsExt};
 mod libc{pub const O_NOFOLLOW:i32=0x100;pub const O_NONBLOCK:i32=4;}
 mod private_files{pub fn same_version(_:&std::fs::Metadata,_:&std::fs::Metadata)->std::io::Result<()>{Ok(())}}

@@ -9,7 +9,6 @@ use std::{
     fs::{File, Metadata},
     io::{self, Read, Seek},
     ops::RangeInclusive,
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     sync::atomic::{AtomicUsize, Ordering},
 };
@@ -69,10 +68,7 @@ impl Artifact {
 
     /// Open without reading. Only for a publication that checks the content before any use.
     pub fn open_unread(path: &Path) -> io::Result<File> {
-        let file = File::options()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)?;
+        let file = crate::platforms::private_files::open_read_nofollow_nonblock(path)?;
         let version = file.metadata()?;
         finish(path, file, &version)
     }
@@ -84,10 +80,7 @@ impl Artifact {
         pins: &[&str],
         sizes: RangeInclusive<u64>,
     ) -> io::Result<File> {
-        let mut file = File::options()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)?;
+        let mut file = crate::platforms::private_files::open_read_nofollow_nonblock(path)?;
         let version = file.metadata()?;
         let len = version.len();
         if !version.is_file() || !sizes.contains(&len) || pins.is_empty() {

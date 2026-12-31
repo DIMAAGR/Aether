@@ -45,10 +45,7 @@ impl Persistent {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
-        let file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(root.join(FILE));
+        let file = crate::platforms::private_files::open_read_nofollow_nonblock(root.join(FILE));
         let mut bytes = Vec::new();
         match file {
             Ok(file) if file.metadata()?.is_file() => {

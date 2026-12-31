@@ -2,6 +2,7 @@
 import sys
 import unittest
 
+from .path_open import path_reader
 from .selecao import ROOT, pilot
 
 
@@ -10,6 +11,9 @@ MODULE = ROOT / "src/core/app/activity/diagnostics"
 
 def exercise(body):
     path = MODULE / "mod.rs" if MODULE.is_dir() else MODULE.with_suffix(".rs")
+    # The standalone pilot does not enable keystore, which gates logs in mod.rs.
+    constants = ROOT / "src/core/constants"
+    utf8 = ROOT / "src/shared/codecs/utf8.rs"
     # Scratch and Rotation are linked but not exercised. Their host adapters
     # must never be reached. Keep the real Darwin open flags for log readers.
     pilot(r"""
@@ -17,12 +21,26 @@ extern crate self as libc;
 pub const O_NOFOLLOW: i32 = 0x100;
 pub const O_NONBLOCK: i32 = 4;
 pub const O_DIRECTORY: i32 = 0x100000;
+mod reader {
+""" + path_reader() + r"""
+    pub use self::platforms::private_files;
+}
 mod platforms {
+    pub use crate::reader::private_files;
     pub mod runtime {
         pub fn root() -> std::path::PathBuf { unreachable!() }
     }
 }
-mod core { pub mod app { pub mod activity {
+mod shared { pub mod codecs {
+    #[path = """ + f'"{utf8}"' + r"""] pub mod utf8;
+}}
+mod core {
+#[path = """ + f'"{constants}"' + r"""] pub mod constants {
+    pub mod environment;
+    pub mod logs;
+    pub mod units;
+}
+pub mod app { pub mod activity {
 use std::{fs::{self, File}, io::{self, Read, Write, Seek}, path::Path,
            os::unix::fs::MetadataExt, process::{Command, Stdio}};
 mod private_files {

@@ -58,10 +58,7 @@ fn verifier() -> io::Result<(VerifierDirectory, Command)> {
             "Android SDK deve usar um caminho absoluto",
         ));
     }
-    let input = File::options()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(jar)
+    let input = crate::platforms::private_files::open_read_nofollow_nonblock(jar)
         .map_err(|error| {
             let origin = if cfg!(feature = "bundled-runtime") {
                 "da instalação do Aether. Reinstale o Aether"
@@ -117,10 +114,7 @@ fn verifier() -> io::Result<(VerifierDirectory, Command)> {
 pub fn diagnose_file(path: &Path) -> io::Result<SignatureStatus> {
     // Keep the existing SDK validation before inspecting the input file.
     let (_scratch, mut command) = verifier()?;
-    let input = File::options()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
+    let input = crate::platforms::private_files::open_read_nofollow_nonblock(path)?;
     let meta = input.metadata()?;
     if !meta.is_file() || meta.len() > MAX_APK_SIZE {
         return Ok(SignatureStatus::Rejected);

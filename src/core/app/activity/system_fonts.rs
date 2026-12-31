@@ -9,7 +9,6 @@ use crate::{platforms::memory::file, shared::algorithms::digest::sha256_hex};
 use std::{
     fs::File,
     io::{self, Read},
-    os::unix::fs::OpenOptionsExt,
     path::Path,
     sync::Arc,
 };
@@ -26,10 +25,7 @@ pub(super) fn map() -> io::Result<(Arc<File>, u64)> {
 
 fn share(path: &Path, digest: &str, size: u64) -> io::Result<(Arc<File>, u64)> {
     // Reject a substituted pipe before the app's bind waits for a writer.
-    let input = File::options()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
+    let input = crate::platforms::private_files::open_read_nofollow_nonblock(path)?;
     if !input.metadata()?.is_file() {
         return Err(io::ErrorKind::InvalidData.into());
     }

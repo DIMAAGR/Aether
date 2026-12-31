@@ -1,6 +1,5 @@
 use std::fs::File;
 use std::io::{Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use super::RunnerError;
@@ -16,10 +15,7 @@ pub(super) fn read_provider(
         RunnerError::Dependency(format!("{name}: origem sem diretório de bibliotecas"))
     })?;
     let path = dir.join(name);
-    let file = File::options()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(&path)
+    let file = crate::platforms::private_files::open_read_nofollow_nonblock(&path)
         .map_err(|e| RunnerError::Dependency(format!("DT_NEEDED {name}: {e}")))?;
     let metadata = file.metadata().map_err(RunnerError::Read)?;
     if !metadata.is_file() {

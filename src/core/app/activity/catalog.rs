@@ -253,14 +253,10 @@ impl Entry {
     /// the published copy once, require its pinned digest and manifest, and
     /// hand the same record as setup to the adapter. It grants no worker.
     pub(super) fn installation(client: &Path, digest: &str) -> io::Result<UnixStream> {
-        use std::os::unix::fs::OpenOptionsExt;
 
         const LIMIT: u64 = 16 * MIB;
         let app = AdmittedApp::from_digest(digest).ok_or(DENIED)?;
-        let file = File::options()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(client)?;
+        let file = crate::platforms::private_files::open_read_nofollow_nonblock(client)?;
         let meta = file.metadata()?;
         if !meta.is_file() || meta.len() > LIMIT {
             return Err(DENIED.into());

@@ -28,10 +28,7 @@ fn worker_stream(logs: &Path, name: &str) -> io::Result<File> {
 // Callers pass fixed worker names or one DirEntry::file_name component.
 // Keep the metadata of the validated descriptor for retention's tail offset.
 fn checked_stream(logs: &Path, name: impl AsRef<Path>) -> io::Result<(File, fs::Metadata)> {
-    let file = File::options()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(logs.join(name))?;
+    let file = crate::platforms::private_files::open_read_nofollow_nonblock(logs.join(name))?;
     let metadata = file.metadata()?;
     if !metadata.is_file() {
         return Err(io::ErrorKind::InvalidData.into());

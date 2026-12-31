@@ -63,16 +63,12 @@ pub(super) fn digest_open_apk(
 
 #[cfg(feature = "keystore")]
 pub(super) fn diagnostic_digest(path: &Path, limit: u64) -> std::io::Result<String> {
-    use std::os::unix::fs::OpenOptionsExt;
 
     let before = path.symlink_metadata()?;
     if !before.is_file() || before.len() > limit {
         return Err(std::io::ErrorKind::InvalidInput.into());
     }
-    let file = File::options()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
+    let file = crate::platforms::private_files::open_read_nofollow_nonblock(path)?;
     files::same_version(&before, &file.metadata()?)?;
     digest_open_apk(&file, &before, limit)
 }

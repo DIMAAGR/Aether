@@ -6,7 +6,7 @@ use crate::platforms::unix_stream;
 use crate::subsystems::zephyr::GraphicsSession;
 use std::ffi::OsString;
 use std::os::fd::AsRawFd;
-use std::os::unix::{ffi::OsStringExt, fs::OpenOptionsExt};
+use std::os::unix::ffi::OsStringExt;
 
 const LIBRARIES: [(&str, &str); 2] = [
     (
@@ -92,10 +92,7 @@ pub(super) fn acquire(
                 scope.spawn(move || {
                     link.run(move || -> io::Result<()> {
                         let path = angle.join(name);
-                        let file = File::options()
-                            .read(true)
-                            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                            .open(&path)?;
+                        let file = crate::platforms::private_files::open_read_nofollow_nonblock(&path)?;
                         let before = file.metadata()?;
                         if !before.is_file() || !sha256_matches(file, 1..=before.len(), hash)? {
                             return Err(io::Error::new(

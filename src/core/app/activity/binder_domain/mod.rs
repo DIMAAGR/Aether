@@ -55,10 +55,7 @@ pub(super) fn log(logs: &Path, name: &str) -> io::Result<File> {
 }
 
 fn log_reader(logs: &Path, name: &str, output: &File) -> io::Result<File> {
-    let file = File::options()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(logs.join(name))?;
+    let file = crate::platforms::private_files::open_read_nofollow_nonblock(logs.join(name))?;
     let (a, b) = (file.metadata()?, output.metadata()?);
     if !a.is_file() || (a.dev(), a.ino()) != (b.dev(), b.ino()) {
         return Err(io::ErrorKind::PermissionDenied.into());

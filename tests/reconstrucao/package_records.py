@@ -129,13 +129,14 @@ class PackageRecords(unittest.TestCase):
             "verifier": ("who", "verifier", "drop", "diagnose_file", "verify_snapshot_cached",
                          "verify_bytes", "parse_verified"),
             "cache": ("cache_dir", "open_cache_dir", "format_cache_entry", "read_cached", "write_cached"),
-        }, 25, "9975e92d9cc8997738ae1e2db4e7d10ccef15cee28ac0810e5e3d57929b0a8c0",
+        }, 24, "e59c70b9a2e75e0339e6b88b51254cb284e9c29e5b56b7d66b2cc2127ad427fc",
            "0ac83bb483faee7a505eeff7c520f3ebe023a2fd36ad70ce029e5ee8d3d44f45",
            revised={
                "open_cache_dir": "5c04ffc07ec5aeb607f1dd9a6cf9d98202e99812cb63f006b5043a662a1016c1",
                "creation_is_explicit_and_private": "68ce8d7e130d1a939eab68604f9b40e1908f46a7b3bd2642a9c18e30cea0befc",
-               # Only the include path changed. test_paths pins the embedded source.
-               "verifier": "22591a76b48ce007ef5ef1926d3285f286dc5ef1902fafb684f99eb2e472823a",
+               # Both reads now use the host path opener. test_paths pins the Java source.
+               "verifier": "9a566823f1759ded7a0e88ac67089bfbccf614fc33c22837a59ae31cde1bcf29",
+               "diagnose_file": "277fd4529c435f9a8ba44150674743ec01c8850f86970cfbbd3c0d8dd509f3fe",
                "verify_file_with_digest": "f4f376647fd674cebd78c3ea77a50637b6abc8f8f33c5c4a387d8d5073457934",
            })
         self.assertIn("use crate::subsystems::android::admission::hex as hex_digest;", front)

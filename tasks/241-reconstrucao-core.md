@@ -1,5 +1,9 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+## Abertura de leitura por caminho
+
+Core 397–398. R241-PATH1 enumera os dez consumidores de Core e quatro de Subsystems com as mesmas opções de abertura por caminho. Platforms fornece a operação nativa de leitura sem seguir o último link e sem bloquear a abertura. Preservar a resolução de componentes intermediários, o descritor, erros brutos e as validações particulares. Não substituir openat, escrita ou append. Verificar link final, arquivo ausente, modo do descritor, consumidores, pilotos que extraem código e impressões de origem. Reverter primitiva e consumidores juntos em caso de divergência. Sem novo ajuste de Settings ou mudança de contrato Android.
+
 ## Corte e13ff5cc
 
 [Segunda onda até 355](../docs/research/reconstrucao/core_onda2.md). c8cb1933 centraliza a leitura limitada de APK, 7fbee14a conclui a migração dos seis consumidores de confirmação e agregação, b694217c remove a dependência do verificador na CLI e e13ff5cc remove o adaptador LMKD sem uso. [Resultados e limites](../docs/progress/engineering-log.md). Continuar reconciliação por origem e revisão independente.

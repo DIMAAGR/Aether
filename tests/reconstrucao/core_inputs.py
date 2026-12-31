@@ -4,6 +4,7 @@ import unittest
 
 from .allocations import FRESH_COUNTER
 from .shared_hex import hex_module
+from .path_open import path_reader
 from .selecao import ROOT, function
 from .constant_modules import pilot
 
@@ -112,7 +113,8 @@ fn main() -> std::io::Result<()> {
 
     def test_fonts(self):
         text = (ACTIVITY / "system_fonts.rs").read_text()
-        pilot("use crate::core::constants::android::memory::SHM_ALIGNMENT;\n" + FIFO + FONTS + function(text, "share"), fifo)
+        pilot(path_reader() + "use crate::core::constants::android::memory::SHM_ALIGNMENT;\n"
+              + FIFO + FONTS + function(text, "share"), fifo)
 
 
 PACKAGE = r"""

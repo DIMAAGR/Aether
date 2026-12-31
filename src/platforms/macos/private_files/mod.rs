@@ -1,9 +1,11 @@
-//! Native operations on one component relative to an already open private directory.
+//! Native file operations by path or by component relative to a private directory.
 mod allocation;
 mod directory;
+mod path;
 
 pub(crate) use allocation::*;
 pub(crate) use directory::*;
+pub(crate) use path::open_read_nofollow_nonblock;
 
 use std::{
     ffi::{CStr, CString},
@@ -199,5 +201,41 @@ mod tests {
         file.read_to_end(&mut bytes).unwrap();
         assert_eq!(bytes, b"signed fixture");
         fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn path_open_preserves_read_flags_and_rejects_final_symlinks() -> io::Result<()> {
+        use std::os::unix::fs::symlink;
+
+        let mut nonce = [0; 8];
+        super::super::process::entropy(&mut nonce)?;
+        let root = std::env::temp_dir().join(format!(
+            "aether-path-{:016x}",
+            u64::from_ne_bytes(nonce)
+        ));
+        fs::DirBuilder::new().mode(0o700).create(&root)?;
+        let path = root.join("input");
+        fs::write(&path, b"fixture")?;
+        symlink("input", root.join("link"))?;
+        let mut file = open_read_nofollow_nonblock(&path)?;
+        // SAFETY: file owns the live descriptor. Neither query takes a third argument.
+        let (flags, descriptor) = unsafe {
+            (
+                libc::fcntl(file.as_raw_fd(), libc::F_GETFL),
+                libc::fcntl(file.as_raw_fd(), libc::F_GETFD),
+            )
+        };
+        assert!(flags >= 0 && descriptor >= 0);
+        assert_eq!(flags & libc::O_ACCMODE, libc::O_RDONLY);
+        assert_ne!(flags & libc::O_NONBLOCK, 0);
+        assert_ne!(descriptor & libc::FD_CLOEXEC, 0);
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        assert_eq!(bytes, b"fixture");
+        for (name, errno) in [("link", libc::ELOOP), ("missing", libc::ENOENT)] {
+            let error = open_read_nofollow_nonblock(root.join(name)).unwrap_err();
+            assert_eq!(error.raw_os_error(), Some(errno));
+        }
+        fs::remove_dir_all(root)
     }
 }

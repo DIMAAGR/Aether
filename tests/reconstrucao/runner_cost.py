@@ -1,7 +1,7 @@
 """Exercise admission only up to the ELF parse, with no FFI or guest execution."""
-import os
 import unittest
 
+from .path_open import path_reader
 from .selecao import ROOT, function, pilot
 from .wire_text import HARNESS
 
@@ -85,8 +85,7 @@ fn main(){
 
     def test_provider(self):
         source = (EXEC / "runner/input.rs").read_text().replace(".metadata()", ".metered()")
-        pilot(f"mod libc {{pub const O_NOFOLLOW:i32={os.O_NOFOLLOW}; "
-              f"pub const O_NONBLOCK:i32={os.O_NONBLOCK};}}" + r'''
+        pilot(path_reader() + r'''
 use std::{io, path::Path,fs::{self,File},sync::atomic::{AtomicUsize, Ordering::Relaxed}};
 #[derive(Debug)] enum RunnerError{Read(io::Error), Dependency(String), TooLarge(u64)}
 mod shared {pub mod algorithms {pub mod digest {pub fn sha256_hex(_: &[u8])->String{"hash".into()}}}}
@@ -103,7 +102,7 @@ impl Count for File{
     }
 }
 mod input {
-    use super::{Count,libc};
+    use super::Count;
 ''' + source + r'''
 }
 fn main(){

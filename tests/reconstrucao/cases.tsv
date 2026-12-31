@@ -1768,6 +1768,7 @@ R241-CMP2	python	tests.reconstrucao.completion_contract.CompletionContract.test_
 R241-JAVA1	python	tests.reconstrucao.verify_apk_owner.VerifyApkOwner.test_single_android_source	-
 R241-JAVA2	python	tests.reconstrucao.verify_apk_owner.VerifyApkOwner.test_inventory_rejects_changed_inputs	-
 R241-CAPTURE1	python	tests.reconstrucao.android_capture.AndroidCapture.test_fields	-
+R241-PATH1	python	tests.reconstrucao.path_open.PathOpen.test_routes	-
 R247-CPJ5	python	tests.reconstrucao.component_projection.ComponentProjection.test_package_name_segments	-
 R247-CPJ6	python	tests.reconstrucao.component_projection.ComponentProjection.test_service_names	-
 R241-WORD1	python	tests.reconstrucao.interface_words.InterfaceWords.test_rejected_clauses	-
