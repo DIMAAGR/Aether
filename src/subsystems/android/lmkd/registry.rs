@@ -1,7 +1,7 @@
 //! The processes lmkd knows, the order it would end them in, and how many it
 //! ended. Ported from `lmkd.cpp`.
 use crate::android::binder::refusal::note;
-use crate::platforms::process_identity::{ProcessIdentity, Usage};
+use crate::platforms::process_identity::Usage;
 use std::{
     collections::{BTreeMap, btree_map::Entry},
     io,
@@ -19,20 +19,6 @@ pub(super) trait Process {
     fn usage(&self) -> io::Result<Usage>;
     fn kill(&self) -> io::Result<()>;
     fn is_alive(&self) -> bool;
-}
-
-impl Process for ProcessIdentity {
-    fn usage(&self) -> io::Result<Usage> {
-        self.usage()
-    }
-
-    fn kill(&self) -> io::Result<()> {
-        self.kill()
-    }
-
-    fn is_alive(&self) -> bool {
-        self.is_alive()
-    }
 }
 
 struct Record<P> {

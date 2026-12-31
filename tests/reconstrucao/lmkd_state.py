@@ -2,6 +2,7 @@
 import unittest
 
 from .account_choice import counter, part
+from .lmkd_split import diagnostics
 from .selecao import ROOT, pilot
 from .wire_text import HARNESS
 
@@ -125,9 +126,8 @@ pub fn run(){
 """)
 
     def test_registry(self):
-        src=source("registry").replace("{ProcessIdentity, Usage}", "Usage")
-        src=src[:src.index("impl Process for ProcessIdentity")] + src[src.index("struct Record<P>"):]
-        pilot(METER + USAGE + "mod registry {\n" + src + r"""
+        src=source("registry")
+        pilot(METER + USAGE + diagnostics() + "mod registry {\n" + src + r"""
 use crate::{AtomicUsize,Relaxed};
 static LIVES:AtomicUsize=AtomicUsize::new(0);
 struct Fake(bool);

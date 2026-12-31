@@ -2,9 +2,16 @@
 import re
 import unittest
 
-from .selecao import ROOT, pilot
+from .constant_modules import pilot
+from .selecao import ROOT, function
 
 BASE = ROOT / "src/subsystems/android/lmkd"
+
+
+def diagnostics():
+    note = function((BASE.parent / "binder/refusal.rs").read_text(), "note")
+    return ("mod android {pub mod binder {pub mod refusal {use std::{fmt,io::Write as _};\n"
+            + note + "\n}}}\nuse android::binder::refusal::note;\n")
 
 
 def source(name):
@@ -25,7 +32,7 @@ def isolated(case):
     ])
     identity = "".join(method("pressure", name) + "\n" for name in ("usage", "kill", "is_alive"))
     pressure = method("pressure", "pressure") + "\n" + method("pressure", "level")
-    pilot(r"""
+    pilot(diagnostics() + r"""
 use std::{io,sync::{Arc,Mutex,MutexGuard,atomic::{AtomicBool,AtomicUsize,Ordering::SeqCst}}};
 mod subsystems {pub mod guest_abi {
 """ + page + r"""
