@@ -1,6 +1,7 @@
 """Independent parcel encoder for the six Shell requests, with isolated replies."""
 import struct
 import unittest
+from textwrap import dedent
 
 from .allocations import FRESH_COUNTER
 from .selecao import ROOT, function
@@ -8,6 +9,12 @@ from .constant_modules import pilot
 
 BINDER = ROOT / "src/subsystems/android/binder"
 HERE = BINDER / "host_service/launch"
+
+
+def reply_method():
+    rights = (BINDER / "parcel/rights.rs").read_text()
+    return function(dedent(rights.split("impl Parcel {", 1)[1].split("\n}", 1)[0])
+                    .replace("pub(in super::super) ", ""), "has_reply_objects")
 
 
 def ints(*values):
@@ -141,6 +148,9 @@ mod info {
 const SLOT:u32=1;
 struct Parcel{bytes:Vec<u8>,offsets:Vec<u64>,file:Option<()>,region:Option<()>,tube:Option<()>}
 impl Parcel{fn new(bytes:Vec<u8>,offsets:Vec<u64>)->Self{Self{bytes,offsets,file:None,region:None,tube:None}}}
+impl Parcel {
+""" + reply_method() + r"""
+}
 struct HeldHandle<'a>(&'a u32);
 impl HeldHandle<'_>{fn handle(&self)->u32{*self.0}}
 struct Domain(u8);

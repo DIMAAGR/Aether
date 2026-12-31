@@ -23,6 +23,13 @@ impl Parcel {
         }
     }
 
+    pub(in super::super) fn has_reply_objects(&self) -> bool {
+        !self.offsets.is_empty()
+            || self.file.is_some()
+            || self.region.is_some()
+            || self.tube.is_some()
+    }
+
     pub(crate) fn bit_tube(pair: [File; 2]) -> Self {
         // binder::Status::ok(), non-null Parcelable, then two binder_fd_object.
         let mut bytes = vec![0; 8 + 2 * OBJECT_SIZE];

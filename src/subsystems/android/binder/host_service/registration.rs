@@ -80,11 +80,7 @@ impl HostService {
     }
 
     pub(super) fn void_status(reply: &Parcel) -> io::Result<()> {
-        if !reply.offsets.is_empty()
-            || reply.file.is_some()
-            || reply.region.is_some()
-            || reply.tube.is_some()
-        {
+        if reply.has_reply_objects() {
             return Err(ErrorKind::InvalidData.into());
         }
         let mut reader = Reader::new(&reply.bytes);

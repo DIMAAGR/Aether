@@ -47,11 +47,7 @@ fn call(
         &Parcel::new(request.bytes, vec![]),
     )?;
     client.domain().free_buffer(SLOT)?;
-    if !reply.offsets.is_empty()
-        || reply.file.is_some()
-        || reply.region.is_some()
-        || reply.tube.is_some()
-    {
+    if reply.has_reply_objects() {
         return Err(BAD.into());
     }
     let _ = writeln!(

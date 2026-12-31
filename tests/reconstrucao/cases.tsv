@@ -1831,3 +1831,5 @@ R241-VRES1	python	tests.reconstrucao.visual_reservation.VisualReservation.test_d
 R241-VRES2	python	tests.reconstrucao.visual_reservation.VisualReservation.test_telemetry	-
 R241-EXP1	python	tests.reconstrucao.binder_export.BinderExport.test_encoding	-
 R241-EXP2	python	tests.reconstrucao.binder_export.BinderExport.test_routes	-
+R241-ATT1	python	tests.reconstrucao.reply_objects.ReplyObjects.test_status	-
+R241-ATT2	python	tests.reconstrucao.reply_objects.ReplyObjects.test_routes	-
