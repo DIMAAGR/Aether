@@ -26,7 +26,7 @@ fn named(bundle: &str) -> io::Result<Vec<(String, String)>> {
         let der = decode(text).ok_or(io::ErrorKind::InvalidData)?;
         let subject = subject(&der).ok_or(io::ErrorKind::InvalidData)?;
         let digest = legacy_digest::md5(subject)?;
-        let hash = u32::from_le_bytes(digest[..4].try_into().expect("sixteen bytes"));
+        let hash = crate::shared::codecs::binary::little_endian::u32_at(&digest, 0);
         let hash = format!("{hash:08x}");
         let index = used.entry(hash.clone()).or_default();
         roots.push((format!("{hash}.{index}"), format!("{BEGIN}{text}{END}\n")));

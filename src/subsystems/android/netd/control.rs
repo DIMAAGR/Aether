@@ -126,9 +126,10 @@ impl Request {
     }
 
     pub(crate) fn decode(bytes: [u8; FRAME]) -> io::Result<Self> {
-        let g = u64::from_le_bytes(bytes[1..9].try_into().unwrap());
-        let v = u32::from_le_bytes(bytes[9..13].try_into().unwrap());
-        let rules = u32::from_le_bytes(bytes[13..].try_into().unwrap());
+        use crate::shared::codecs::binary::little_endian::{u32_at, u64_at};
+        let g = u64_at(&bytes, 1);
+        let v = u32_at(&bytes, 9);
+        let rules = u32_at(&bytes, 13);
         if !matches!(bytes[0], 11 | 16 | 18 | 19) && rules != 0 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -157,14 +158,8 @@ impl Request {
             (25, 1.., _) => Ok(Self::MarkForeground(g, v)),
             (26, 1.., _) => Ok(Self::ClearForeground(g, v)),
             (17, 1.., 0) => Ok(Self::FirstCookie(g)),
-            (18, 1.., _) => Ok(Self::NextCookie(
-                g,
-                u64::from_le_bytes(bytes[9..].try_into().unwrap()),
-            )),
-            (19, 1.., _) => Ok(Self::CookieTag(
-                g,
-                u64::from_le_bytes(bytes[9..].try_into().unwrap()),
-            )),
+            (18, 1.., _) => Ok(Self::NextCookie(g, u64_at(&bytes, 9))),
+            (19, 1.., _) => Ok(Self::CookieTag(g, u64_at(&bytes, 9))),
             _ => Err(io::ErrorKind::InvalidInput.into()),
         }
     }

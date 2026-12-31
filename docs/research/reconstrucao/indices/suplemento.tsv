@@ -171,6 +171,7 @@ tests/reconstrucao/descriptor_placement.py	AET-241	Posição de descritores e as
 tests/reconstrucao/binder_fields.py	AET-241	Campos de quadros de transporte Binder
 src/platforms/macos/trust_store.rs	AET-241	Leitura do bundle de raízes fornecido pelo macOS
 tests/reconstrucao/host_trust_store.py	AET-241	Origem fixa do bundle do hospedeiro
+tests/reconstrucao/netd_fields.py	AET-241	Quadros de controle e índices de nomes das raízes Android
 tests/reconstrucao/android_roots.py	AET-241	Entrega das raízes ao Android sem escrita em erro
 tests/reconstrucao/shared_hex.py	AET-241	Representação hexadecimal minúscula de largura exata
 tests/reconstrucao/descriptor_available.py	AET-241	Contagem legível em pipes e sockets Darwin
