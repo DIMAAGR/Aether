@@ -2,7 +2,8 @@
 import unittest
 
 from .account_choice import counter, part
-from .selecao import ROOT, pilot
+from .constant_modules import pilot
+from .selecao import ROOT, function
 from .wire_text import HARNESS
 
 
@@ -107,7 +108,8 @@ def area(case):
     add = add.replace('#[cfg(any(test, feature = "keystore"))]', "")
     reader = part(source("reader"), "fn value(", "\n#[cfg(test)]")
     reader = reader.replace("fn read_value(", "pub(super) fn read_value(")
-    pilot(METER + MODEL + owner + "mod area_add{\n" + add + "}\n"
+    pilot(METER + MODEL + "use crate::core::constants::units::KIB;\n"
+          + owner + "mod area_add{\n" + add + "}\n"
           + "mod reader{use super::*;\n" + reader.replace("fn value(", "pub(super) fn value(") + "}\n" + case)
 
 
@@ -212,7 +214,9 @@ fn main(){
 
     def test_persistent(self):
         blob = source("persistent")
-        pilot(METER + part(blob, "use std::{", "    pub(super) fn open(")
+        note = function((BASE.parent / "binder/refusal.rs").read_text(), "note")
+        pilot(METER + "use std::fmt; use crate::core::constants::units::MIB;\n"
+              + note + "\n" + part(blob, "use std::{", "    pub(super) fn open(")
               .replace("pub(super)", "pub") + part(blob, "    pub(super) fn boot_records", "\n#[cfg(test)]")
               .replace("pub(super)", "pub") + r"""
 fn main(){

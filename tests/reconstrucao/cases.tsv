@@ -1771,6 +1771,7 @@ R241-CAPTURE1	python	tests.reconstrucao.android_capture.AndroidCapture.test_fiel
 R241-PINFO1	python	tests.reconstrucao.property_info_read.PropertyInfoRead.test_read	-
 R241-PDOUBLE1	python	tests.reconstrucao.property_double.PropertyDouble.test_policy	-
 R241-ICD1	python	tests.reconstrucao.install_magic.InstallMagic.test_header	-
+R241-AREA1	python	tests.reconstrucao.boot_files.BootFiles.test_mutable_property_paths	-
 R241-PATH1	python	tests.reconstrucao.path_open.PathOpen.test_routes	-
 R247-CPJ5	python	tests.reconstrucao.component_projection.ComponentProjection.test_package_name_segments	-
 R247-CPJ6	python	tests.reconstrucao.component_projection.ComponentProjection.test_service_names	-

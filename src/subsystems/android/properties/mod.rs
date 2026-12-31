@@ -37,6 +37,9 @@ const VALUE_CAPACITY: usize = 92;
 const NODE_SIZE: usize = 20;
 const DIRTY_BACKUP: usize = HEADER_SIZE + NODE_SIZE;
 const GLOBAL_SERIAL: usize = 4;
+const AREA_MAGIC: u32 = 0x504f5250;
+const AREA_VERSION: u32 = 0xfc6ed0ab;
+const INITIAL_USED: usize = NODE_SIZE + VALUE_CAPACITY;
 
 fn invalid() -> io::Error {
     io::Error::new(
@@ -51,12 +54,25 @@ fn word(bytes: &[u8], offset: usize) -> Option<u32> {
     ))
 }
 
+/// A new Bionic area accounts for the root node and dirty backup in its
+/// used byte count. The initial serial and all remaining bytes are zero.
+pub(crate) fn empty_area() -> Vec<u8> {
+    let mut area = vec![0; AREA_SIZE];
+    for (slot, value) in area
+        .chunks_exact_mut(4)
+        .zip([INITIAL_USED as u32, 0, AREA_MAGIC, AREA_VERSION])
+    {
+        slot.copy_from_slice(&value.to_le_bytes());
+    }
+    area
+}
+
 fn data(bytes: &[u8]) -> Option<&[u8]> {
-    if word(bytes, 8)? != 0x504f5250 || word(bytes, 12)? != 0xfc6ed0ab {
+    if word(bytes, 8)? != AREA_MAGIC || word(bytes, 12)? != AREA_VERSION {
         return None;
     }
     let used = word(bytes, 0)? as usize;
-    if used < NODE_SIZE + VALUE_CAPACITY {
+    if used < INITIAL_USED {
         return None;
     }
     bytes.get(HEADER_SIZE..HEADER_SIZE.checked_add(used)?)

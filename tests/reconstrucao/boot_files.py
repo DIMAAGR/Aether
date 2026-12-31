@@ -23,10 +23,15 @@ fn allocations<T>(run: impl FnOnce() -> T) -> (T, usize) {
 class BootFiles(unittest.TestCase):
     def test_mutable_property_paths(self):
         source = (APP / "boot_files.rs").read_text()
-        helpers = source[source.index("fn empty_area("):source.index("fn build_properties(")]
-        pilot(ALLOCATOR + COMMON + helpers + function(source, "properties") + r"""
+        owner = (ROOT / "src/subsystems/android/properties/mod.rs").read_text()
+        self.assertEqual(source.count("fn empty_area("), 0)
+        self.assertIn("use crate::android::properties::empty_area;", source)
+        constants = owner[owner.index("const AREA_SIZE:"):owner.index("fn invalid(")]
+        area = constants + function(owner, "empty_area")
+        helpers = source[source.index("const PROPERTY_PREFIX:"):source.index("fn build_properties(")]
+        pilot(ALLOCATOR + COMMON + area + helpers + function(source, "properties") + r"""
 use std::io::Write;
-const KIB: usize = 1024;
+use crate::core::constants::units::KIB;
 type File = Vec<u8>;
 fn build_properties(_: &File, _: &mut File) -> io::Result<()> { Ok(()) }
 fn sha256_hex(_: &[u8]) -> &'static str { "digest" }
@@ -41,7 +46,11 @@ fn source(root: &File, path: &str) -> io::Result<Area> {
 }
 fn create(root: &File, path: &str, bytes: &[u8]) -> io::Result<()> {
     if path == "/mutable-properties.txt" { assert_eq!(bytes, root); }
-    else { assert_eq!(bytes.len(), 131072); }
+        else {
+            assert_eq!(bytes.len(), 131072);
+            assert_eq!(&bytes[..16], &[112,0,0,0,0,0,0,0,0x50,0x52,0x4f,0x50,0xab,0xd0,0x6e,0xfc]);
+            assert!(bytes[16..].iter().all(|b| *b == 0));
+        }
     Ok(())
 }
 fn main() {

@@ -1,10 +1,10 @@
 //! Per-boot files for the signed hosted profile. Installation never exposes
 //! the graphics HAL and provisioning has no preview surface.
 use super::*;
+use crate::android::properties::empty_area;
 use crate::core::constants::android::storage as storage_paths;
 use crate::core::constants::profile as profile_paths;
 use crate::core::constants::session as session_files;
-use crate::core::constants::units::KIB;
 use app_snapshot::{relative, source};
 use private_files as files;
 use std::collections::BTreeSet;
@@ -13,18 +13,6 @@ const BAD: io::ErrorKind = io::ErrorKind::InvalidData;
 fn create(root: &File, path: &str, bytes: &[u8]) -> io::Result<()> {
     let (dir, name) = relative(root, path, true)?;
     files::open(&dir, name.as_bytes(), false, true, true)?.write_all(bytes)
-}
-
-fn empty_area() -> Vec<u8> {
-    let mut area = vec![0; 128 * KIB as usize];
-    // Bionic prop_area header, root node and dirty backup.
-    for (slot, value) in area
-        .chunks_exact_mut(4)
-        .zip([112u32, 0, 0x504f5250, 0xfc6ed0ab])
-    {
-        slot.copy_from_slice(&value.to_le_bytes());
-    }
-    area
 }
 
 const PROPERTY_PREFIX: &str = "/dev/__properties__/u:object_r:";
