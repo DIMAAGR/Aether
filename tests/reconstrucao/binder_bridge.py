@@ -197,8 +197,27 @@ fn main(){
     assert_eq!(send(&mut Parcel{offsets:vec![u64::MAX],..Default::default()}).err().unwrap().kind(),ErrorKind::InvalidData);
     assert_eq!(count,0,"parcel copies");
     assert_eq!(table,frame.offsets.as_ptr());
+    for (node,expected) in [
+        (ROOT_NODE,None), (FIRST_NODE-1,None), (FIRST_NODE,Some(0u64)),
+        (FIRST_NODE+u64::from(u32::MAX),Some(u64::from(u32::MAX))),
+        (FIRST_NODE+(1u64<<32),None), (u64::MAX,None),
+    ] {
+        let mut bytes=vec![0;24];
+        bytes[..4].copy_from_slice(&TYPE_BINDER.to_le_bytes());
+        bytes[8..16].copy_from_slice(&node.to_le_bytes());
+        let result=send(&mut Parcel{bytes,offsets:vec![0],..Default::default()});
+        match expected {
+            None=>assert_eq!(result.err().unwrap().kind(),ErrorKind::PermissionDenied),
+            Some(handle)=>{
+                let frame=result.unwrap();
+                assert_eq!(frame.bytes[8..16],handle.to_le_bytes());
+                assert_eq!(frame.bytes[16..],[0;8]);
+            }
+        }
+    }
 }
 """)
+        self.assertEqual(source.count("node_handle("), 5)
 
     def test_shutdown(self):
         for real in [False, True]:

@@ -41,6 +41,12 @@ use std::{
 /// The node that stands for the root of the other side.
 pub(crate) const ROOT_NODE: u64 = 1;
 const FIRST_NODE: u64 = 1 << 40;
+
+/// ROOT_NODE is outside this range. Callers decide how to handle it.
+fn node_handle(node: u64) -> Option<u32> {
+    u32::try_from(node.checked_sub(FIRST_NODE)?).ok()
+}
+
 /// The root of the receiving side, where a reference is expected.
 const ROOT: u32 = 0;
 /// Pairs that start in each direction.

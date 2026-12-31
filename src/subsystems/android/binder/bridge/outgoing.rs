@@ -48,9 +48,7 @@ impl Bridge {
                 }
                 // An object of the other side goes home.
                 TYPE_BINDER => {
-                    let handle = (node.checked_sub(FIRST_NODE))
-                        .and_then(|handle| u32::try_from(handle).ok())
-                        .ok_or(ErrorKind::PermissionDenied)?;
+                    let handle = node_handle(node).ok_or(ErrorKind::PermissionDenied)?;
                     object[..4].copy_from_slice(&TYPE_HANDLE.to_le_bytes());
                     object[8..16].copy_from_slice(&u64::from(handle).to_le_bytes());
                     object[16..].fill(0);
@@ -94,9 +92,7 @@ impl Bridge {
                     }
                 }
                 TYPE_BINDER => {
-                    let node = (value.checked_sub(FIRST_NODE))
-                        .and_then(|node| u32::try_from(node).ok())
-                        .ok_or(ErrorKind::InvalidData)?;
+                    let node = node_handle(value).ok_or(ErrorKind::InvalidData)?;
                     nodes.push(node);
                 }
                 _ => return Err(ErrorKind::InvalidData.into()),
@@ -169,9 +165,7 @@ impl Bridge {
                 self.close();
                 return Err(ErrorKind::NotConnected.into());
             }
-        } else if let Some(node) =
-            (binder.checked_sub(FIRST_NODE)).and_then(|node| u32::try_from(node).ok())
-        {
+        } else if let Some(node) = node_handle(binder) {
             self.retire(&mut self.table(), node)?;
         }
         Ok(())
@@ -248,7 +242,7 @@ impl Bridge {
         let target = if call.binder == ROOT_NODE {
             Some(ROOT)
         } else {
-            (call.binder.checked_sub(FIRST_NODE)).and_then(|node| u32::try_from(node).ok())
+            node_handle(call.binder)
         };
         let (code, size) = (call.code, call.parcel.bytes.len());
         let frame = target
