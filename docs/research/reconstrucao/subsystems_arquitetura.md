@@ -1271,3 +1271,21 @@ Interfaces confrontou as origens das criações e os destinos históricos de cla
 ## Conferência do recibo 30722d0e
 
 O novo inventário confirma node_handle em bridge/mod.rs#46:4. Os destinos binder/parcel/inbox.rs#5:8#destination_expired e #10:8#is_control e binder/parcel/codec.rs#56:25#read_offsets e #69:25#encode_offsets tinham somente a pendência de parecer no relatório 30722d0e. A confirmação de Interfaces para a fila e a revisão independente de Subsystems para os dois auxiliares de tabela, descritas acima, encerram essa pendência específica.
+
+## Apresentação e devolução de quadros
+
+As 77 decisões de presentation separam retirada, fechamento e cobertura, a escolha dos destinatários da entrada, a contabilização de crédito e a confirmação das ofertas. Em a1a50d36, release_hidden e release_queued chamam return_frame no mesmo ponto em que enviavam a devolução e notificavam commit e conclusão. Cada caminho retém a sua transição de estado, os registros e a retirada da cobrança. Gq5roI3O comprovou a matriz anterior e recusou a ausência das duas chamadas. rrPyQQOy passou RET1, POW1 e POW2. RET1 usa os dois métodos originais e substitutos para os formatos dos callbacks. Verifica sequência, combinações de presença, encerramento no primeiro erro, fila restante, guarda de recibo e devolução única da imagem anterior. GitNexus mostrou discard como consumidor de release_hidden, sem vínculos para release_queued. Os demais foram identificados na fonte, incluindo present_next:487.
+
+Em 2986ac6a, HostService::watch e forget preservam o cookie do chamador e Bridge::pin e unpin convertem o identificador de referência. Domain::retain_and_watch conserva a precedência de erro ao desfazer a retenção e unwatch_and_release mantém o reconhecimento da morte antes de cancelar a observação. Health continua tratando o aviso tardio separadamente. O coordenador registrou wDodftwC, a falha de montagem rCIrCOQ0, a correção XzwMKBbc com onze controles e 8Tv3DXe7 com HREL2 reforçado para limite e caminhos reais da ponte. As associações de teste estrutural em installd e authority não demonstram execução dos métodos substituídos por dublês.
+
+## Revisão das novas referências
+
+O recibo 2986ac6a confirma a inclusão dos dois métodos de Domain e de return_frame. O deslocamento de acknowledge_acquired para 192:29 atualiza a identidade da criação. Em installd, APKDATA1 é um controle do insumo de layout. A lógica de identity e reopen tem IPT1 e prepare tem IR2. O dublê de Directory::create em ILD2 não cobre a criação de diretório do armazenamento. O exercício de boot_records vem de PRP5. O teste da política de energia que chega a power_request é power_command_accepts_only_init_shutdown_and_reboot_values.
+
+## Painel, recibos, submissão e sincronização
+
+O registro reúne 85 decisões sobre as fases do painel e da fila, o encaminhamento das transações, os pulsos de sincronização e a autoridade da janela. O recibo lógico de apresentação difere do aviso de leitura do buffer. read e message conservam os controles de serial e a leitura parcial. O relógio de fase e prazo de vsync usa u64. A versão assinada clock_ns restringiria o intervalo e por isso não foi aplicada. Os dois destruidores de subscriptions liberam respectivamente a reserva da conexão e o sentido de escrita da ponta de eventos. O chamador de entrada continua exigindo a dupla de foco e de autoridade do produtor. Os vínculos nativos deste recorte resultam da leitura e aguardam revisão independente.
+
+## Controle de apresentação em b501a114
+
+A origem de resize_packet passou a Control::packet em core/contracts/presentation.rs#14:19. A mesma trama de 13 bytes big endian cobre anúncio, redimensionamento e fechamento. Os emissores de presentation/control.rs:21 e presentation/coordinator.rs:102,463,489,515 conservam a ordem das verificações e escritas. O receptor Rust em presenter/window.rs::observe trata leitura parcial, tempo e estado. Event::packet conserva o protocolo remoto de entrada. A fachada de presentation.rs perdeu somente a importação antiga. O piloto PRCT1 começou em aCU52nKL, o coordenador informou Xid8cLMb, GdKmLxgW, cseWwVsZ e a validação nativa de 32 casos em woatjPmG. A consulta ao grafo mostrou resize como consumidor antigo de resize_packet. A chamada adicional de present_next foi confirmada pelo Context Mode.
