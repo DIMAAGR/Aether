@@ -2,6 +2,18 @@
 use super::*;
 
 impl Message {
+    fn destination_expired(&self) -> bool {
+        self.destination()
+            .is_some_and(|route| route.strong_count() == 0)
+    }
+
+    fn is_control(&self) -> bool {
+        matches!(
+            self,
+            Self::Death(_) | Self::DeathCleared(_) | Self::NodeWork(..)
+        )
+    }
+
     pub(super) fn destination(&self) -> Option<&Weak<()>> {
         match self {
             Self::Reply { destination, .. } | Self::Dead(_, destination) => Some(destination),
@@ -16,14 +28,8 @@ impl Inbox {
     /// reply or a call that somebody waits for.
     fn admits(&self, message: &Message) -> bool {
         let oneway = |item: &&Incoming| item.flags & ONE_WAY != 0;
-        let control = |item: &Message| {
-            matches!(
-                item,
-                Message::Death(_) | Message::DeathCleared(_) | Message::NodeWork(_, _)
-            )
-        };
         let nested = match message {
-            _ if control(message) => return true,
+            _ if message.is_control() => return true,
             Message::Call(call) if oneway(&call) => {
                 let size = |parcel: &Parcel| parcel.bytes.len() + 8 * parcel.offsets.len();
                 let (mut count, mut files, mut bytes) = (1, 0, size(&call.parcel));
@@ -47,7 +53,9 @@ impl Inbox {
         let waiting = self
             .messages
             .iter()
-            .filter(|item| !control(item) && !matches!(item, Message::Call(call) if oneway(&call)))
+            .filter(|item| {
+                !item.is_control() && !matches!(item, Message::Call(call) if oneway(&call))
+            })
             .count();
         waiting < if nested { 24 } else { 8 }
     }
@@ -62,10 +70,7 @@ impl Endpoint {
         let mut cancelled = Vec::new();
         let mut retained = VecDeque::new();
         while let Some(message) = inbox.messages.pop_front() {
-            if message
-                .destination()
-                .is_some_and(|route| route.strong_count() == 0)
-            {
+            if message.destination_expired() {
                 cancelled.push(message);
             } else {
                 retained.push_back(message);
@@ -98,10 +103,7 @@ impl Endpoint {
         if !inbox.alive {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
-        if message
-            .destination()
-            .is_some_and(|route| route.strong_count() == 0)
-        {
+        if message.destination_expired() {
             if matches!(message, Message::Reply { .. } | Message::Dead(..)) {
                 // A thread can exit while the reply's objects are being translated.
                 // Consume the completed reply; no later thread can receive it.
@@ -181,12 +183,7 @@ impl Endpoint {
             self.changed.notify_all();
         } else {
             // Releasing the context lease does not disconnect the exporting process.
-            (inbox.messages, drained) = drained.into_iter().partition(|message| {
-                matches!(
-                    message,
-                    Message::NodeWork(..) | Message::Death(_) | Message::DeathCleared(_)
-                )
-            });
+            (inbox.messages, drained) = drained.into_iter().partition(Message::is_control);
         }
         if !was_empty
             && inbox.messages.is_empty()
