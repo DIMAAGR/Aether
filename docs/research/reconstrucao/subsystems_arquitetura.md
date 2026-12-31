@@ -423,3 +423,219 @@ Em fb718e96 os seis usos de produção antes encaminhados por window::null_binde
 Em d762221c as funções const attr de app_info e authenticator convergiram no construtor privado de core/constants/android/manifest.rs:10. O Context Mode comparou os pares de nome e ID de d762221c^ com o arquivo atual. Todos os 81 e os seis pares, respectivamente, estão presentes. O homônimo de icon/mod.rs consulta valores existentes por empréstimo e tem 11 usos na fonte, sem arestas no grafo. A conferência é estática.
 
 O coordenador publicou a confirmação de referências da ponte em ca858333 e informou 12 nativos verdes em wdbFFtp0.
+
+## Conexão do domínio Binder
+
+Foram conferidos os 39 contratos de connection.rs ainda na fila. A composição local mantém a autoridade e o principal. A conexão remota mantém o canal associado ao participante autorizado. Uma função connected compartilhada por 18 métodos já concentra a recusa NotConnected. node_counts exige PermissionDenied, enquanto thread_exit e free_buffer locais aceitam sem RPC. Conservar essas decisões distintas evita que uma operação local adquira um canal por engano.
+
+O grafo de 76d5b4c2 mostrou as relações internas de access_vector, permits e connected. A comparação com as chamadas de 76d5b4c2-r2 recuperou os consumidores em rede, Linux, ponte, serviços nativos e memória. Foram separados os métodos homônimos dos proprietários remotos e os de Authority. receive_native faz polling ou aguarda fora da trava, repete EINTR e rejeita qualquer byte efetivamente lido. receive_or_wait entrega a espera ao Linux. O mesmo formato de mensagem não constitui política única de espera. R249-BDC6 cobre a fronteira do proprietário remoto e R249-BOW9 a organização. A referência aos pilotos não acrescenta execuções.
+
+## Atributos e consumidores homônimos de Binder
+
+R241-ATTR1/2 passaram em zF5V18V1. O piloto de app_info verifica 79 declarações importadas e duas referências diretas (required e persistentWhenFeatureAvailable). O de authenticator cobre seis atributos. Os hashes vieram dos pares ordenados de nome XML e ID em d762221c^ e os controles também comparam os valores da estrutura compilada.
+
+A lista abaixo discrimina chamadas diretas relativas a `src/subsystems/android` em fb718e96. Inclui testes e macros. Shared reconciliou as 53 relações dos cinco destinos no grafo 76d5b4c2, anteriores à substituição dos seis usos indiretos de null_binder. As contagens de pontos de chamada divergem das arestas por causa das referências repetidas pelo mesmo consumidor e da cobertura incompleta do grafo. O recibo 76d5b4c2-r2 exclui parte das fixtures.
+
+O levantamento de fonte separou o retorno Result dos leitores e o encadeamento de escrita depois de balancear os argumentos. Excluiu o handle de objetos retidos e o binder de camada, papel ou superfície. Para interface, entre 527 usos, 175 consomem o resultado do leitor e 352 escrevem. Em particular, a expressão de facades/tests.rs:1742 usa unwrap no argumento do escritor. Em display/display_manager/callbacks.rs:41 a expressão entre parênteses continua escrevendo i32.
+
+### Reader::interface (175)
+- `activity/authority/accounts/discovery.rs:73`
+- `activity/authority/accounts/session.rs:239`
+- `activity/authority/broadcasts/delivery.rs:164`
+- `activity/authority/broadcasts/filters.rs:142`
+- `activity/authority/companions/members.rs:137`
+- `activity/authority/cursor.rs:157`
+- `activity/authority/documents/permissions.rs:152`
+- `activity/authority/documents/protocol.rs:44`
+- `activity/authority/grants/prompt.rs:140,169`
+- `activity/authority/jobs/execution.rs:78`
+- `activity/authority/jobs/protocol.rs:149`
+- `activity/authority/language.rs:37`
+- `activity/authority/media/cursor.rs:92`
+- `activity/authority/neighbors/identity.rs:112,126`
+- `activity/authority/neighbors/links.rs:254`
+- `activity/authority/neighbors/providers/dispatch.rs:12`
+- `activity/authority/neighbors/tests.rs:296`
+- `activity/authority/neighbors/tests/accounts.rs:165,212,338,930,934,1085,1140,1289,1388,1413`
+- `activity/authority/neighbors/tests/screens.rs:78,125,389`
+- `activity/authority/package_installer.rs:559`
+- `activity/authority/package_installer/installer.rs:62`
+- `activity/authority/pages.rs:49,51,162,234`
+- `activity/authority/processes.rs:75`
+- `activity/authority/provider.rs:169`
+- `activity/authority/requests.rs:79,110,154,170,184,204,210,216,238,244,250,257,281`
+- `activity/authority/services/dispatch.rs:12`
+- `activity/authority/shared_files/acquisition.rs:71`
+- `activity/authority/storage.rs:54`
+- `activity/authority/storage_stats.rs:68`
+- `activity/authority/tests.rs:2126,2230,2307,2412,2616,4266,4386,4426,4473,4698,5649,5899`
+- `activity/authority/transport.rs:393,612,622,633,651`
+- `activity/authority/ui_mode.rs:42`
+- `activity/bind/tests.rs:12`
+- `activity/transaction/mod.rs:153`
+- `audio/dose.rs:20,73`
+- `audio/events.rs:32,37`
+- `audio/identity.rs:133`
+- `audio/parameters.rs:27,88`
+- `audio/player.rs:56`
+- `audio/protocol.rs:38`
+- `binder/bridge/mod.rs:112`
+- `binder/domain/authorization.rs:219,281,297,303,401`
+- `binder/domain/request.rs:162,188`
+- `binder/first_use.rs:138`
+- `binder/host_service/mod.rs:210`
+- `binder/offers.rs:41`
+- `binder/startup.rs:65`
+- `binder/wire.rs:457,513`
+- `display/display_manager/projection.rs:99`
+- `display/display_manager/tests.rs:314`
+- `display/scene_wire.rs:165,1212`
+- `display/scene_wire/app_layers.rs:386,420`
+- `display/scene_wire/drawing.rs:789`
+- `display/surface_flinger/dispatch.rs:34,161`
+- `display/surface_flinger/mod.rs:179,205`
+- `display/surface_flinger/submission.rs:113,250,292,454,527,613`
+- `display/window_manager/dispatch.rs:36,106`
+- `display/window_manager/publication.rs:75`
+- `display/window_manager/window_id.rs:49,91`
+- `display/window_parcels/tests.rs:58,121,238,254,268`
+- `display/window_session/protocol.rs:109`
+- `display/window_session/tests.rs:981,1008,1096,2716`
+- `facades/app_ops.rs:234`
+- `facades/audio/tests.rs:27`
+- `facades/connectivity/mod.rs:338`
+- `facades/content.rs:54,118`
+- `facades/discovery.rs:178`
+- `facades/dispatch.rs:20,275,280,287`
+- `facades/media_session/protocol.rs:98`
+- `facades/media_session/tests.rs:121,144`
+- `facades/state.rs:9,329`
+- `facades/tests.rs:1423,1485,1489,1497`
+- `gatekeeper.rs:31`
+- `graphics_allocator.rs:219`
+- `health/mod.rs:222,377`
+- `installd/protocol.rs:101`
+- `keystore/import.rs:63`
+- `keystore/mod.rs:80,101,132`
+- `keystore/operation.rs:27,105`
+- `netd/mod.rs:134,149,170,184`
+- `netd/permissions.rs:40`
+- `netd/resolver.rs:53`
+- `package/authority/mod.rs:293`
+- `package/authority/others.rs:56`
+- `package/authority/state.rs:67`
+- `permissions/tests.rs:61`
+- `settings/request.rs:76`
+- `storaged.rs:38`
+- `vold/endpoint.rs:63`
+### Reader::handle (84)
+- `activity/authority/accounts/discovery.rs:75`
+- `activity/authority/attach.rs:7`
+- `activity/authority/broadcasts/delivery.rs:166`
+- `activity/authority/broadcasts/filters.rs:150,159`
+- `activity/authority/companions/members.rs:146`
+- `activity/authority/handoff/request.rs:195`
+- `activity/authority/handoff/task.rs:504`
+- `activity/authority/neighbors/accounts.rs:63`
+- `activity/authority/neighbors/changes.rs:30`
+- `activity/authority/neighbors/links.rs:276,298,329`
+- `activity/authority/neighbors/providers/acquisition.rs:195,267`
+- `activity/authority/neighbors/screens.rs:294`
+- `activity/authority/neighbors/tests.rs:297`
+- `activity/authority/package_installer/installer.rs:208,229`
+- `activity/authority/pages.rs:139`
+- `activity/authority/provider.rs:175`
+- `activity/authority/providers.rs:21,41,72,116`
+- `activity/authority/senders.rs:240`
+- `activity/authority/services/dispatch.rs:66,84,160`
+- `activity/authority/tests.rs:4272,4387,4427,4474`
+- `audio/dose.rs:22`
+- `audio/protocol.rs:60`
+- `binder/bridge/tests.rs:38,161`
+- `binder/context_transport/mod.rs:979`
+- `binder/context_transport/tests.rs:49`
+- `binder/host_service/artd.rs:37,100`
+- `binder/offers.rs:56`
+- `binder/wire.rs:249,478,485`
+- `display/scene_wire.rs:944,1046`
+- `display/scene_wire/app_layers.rs:133,345`
+- `display/scene_wire/drawing.rs:93,101,175,192,305,374,504`
+- `display/scene_wire/layer.rs:48`
+- `display/scene_wire/window.rs:79,132,199`
+- `display/surface_flinger/dispatch.rs:186,324,368`
+- `display/window_manager/dispatch.rs:38,79`
+- `display/window_manager/publication.rs:76,146`
+- `display/window_manager/window_id.rs:50,100`
+- `display/window_session/tests.rs:982,1009,1097,2717`
+- `facades/media_session/playback.rs:268`
+- `facades/media_session/protocol.rs:132`
+- `facades/state.rs:252,284`
+- `facades/tests.rs:1486,1490`
+- `facades/toast.rs:106`
+- `health/mod.rs:228,254`
+- `netd/mod.rs:171`
+- `vold/endpoint.rs:103`
+### Reader::binder (13)
+- `activity/bind/tests.rs:173`
+- `binder/wire.rs:208,243`
+- `display/window_parcels/layout.rs:81,82`
+- `display/window_parcels/response.rs:172,204`
+- `display/window_parcels/tests.rs:59,122,239,255,269`
+- `display/window_session/protocol.rs:35`
+### Reader::nullable_local_binder (46)
+- `activity/authority/handoff/finish.rs:72,139,318,554`
+- `activity/authority/handoff/request.rs:244,361`
+- `activity/authority/handoff/task.rs:411`
+- `activity/authority/neighbors/providers/dispatch.rs:99`
+- `activity/authority/neighbors/tests/accounts.rs:215,1416`
+- `activity/authority/neighbors/tests/screens.rs:128,391`
+- `activity/authority/package_installer.rs:787,808`
+- `activity/authority/requests.rs:49`
+- `activity/authority/senders.rs:78,202,217,246,247`
+- `activity/authority/services/dispatch.rs:59,187`
+- `activity/authority/tests.rs:564,566,3688,5903`
+- `binder/bridge/tests.rs:47`
+- `binder/host_service/artd.rs:39`
+- `binder/host_service/mod.rs:212`
+- `binder/wire.rs:252`
+- `display/scene_wire/display.rs:20,23`
+- `display/scene_wire/drawing.rs:287`
+- `display/scene_wire/layer.rs:161`
+- `display/scene_wire/values.rs:42,51,63`
+- `display/surface_flinger/dispatch.rs:42`
+- `display/surface_flinger/mod.rs:217`
+- `display/surface_flinger/query.rs:138`
+- `display/window_manager/tests.rs:537`
+- `facades/alarm.rs:185`
+- `facades/media_session/playback.rs:180`
+- `facades/notification.rs:102`
+- `facades/tests.rs:724,2759`
+### Writer::null_binder (61)
+- `activity/authority/companions/providers.rs:15,17,26,27`
+- `activity/authority/documents/protocol.rs:48`
+- `activity/authority/documents/tests.rs:83,141,142`
+- `activity/authority/media/cursor.rs:96`
+- `activity/authority/media/tests.rs:337,338`
+- `activity/authority/neighbors/providers/acquisition.rs:253,298`
+- `activity/authority/neighbors/tests.rs:215,611,850`
+- `activity/authority/package_installer.rs:1568`
+- `activity/authority/requests.rs:104`
+- `activity/authority/services/binding.rs:46`
+- `activity/authority/services/dispatch.rs:151`
+- `activity/authority/shared_files/acquisition.rs:57,63`
+- `activity/authority/shared_files/tests.rs:50`
+- `activity/authority/tests.rs:1507,3673,4351,4379,4527,4623,4666,4683,4685,5616`
+- `activity/bind/encode.rs:77,78`
+- `activity/bind/tests.rs:30`
+- `binder/host_service/launch/mod.rs:95,111`
+- `binder/host_service/launch/tests.rs:144`
+- `display/scene_wire/drawing.rs:650`
+- `display/scene_wire/transaction.rs:11`
+- `display/scene_wire/window.rs:285,297,399,407,415,417`
+- `display/window_manager/window_id.rs:56`
+- `facades/audio/tests.rs:65`
+- `facades/connectivity/callbacks.rs:416`
+- `facades/connectivity/mod.rs:193`
+- `facades/dispatch.rs:198`
+- `facades/state.rs:32`
+- `facades/tests.rs:672,1378,1529,1956,2386,2626,2741,2765`

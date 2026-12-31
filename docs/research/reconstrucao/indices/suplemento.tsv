@@ -206,3 +206,5 @@ tests/reconstrucao/cursor_interface.py	AET-241	Equivalência de consumo e recusa
 tests/reconstrucao/quickcore_defaults.py	AET-241	Leitura vinculada de padrões QuickCore, recuperação serial e precedência de falhas
 tests/reconstrucao/binder_acquire.py	AET-241	Ordem das confirmações de referência fraca e forte e propagação da primeira falha
 tests/reconstrucao/core_units.py	AET-241	Unidades de armazenamento, limite inferior de UID por usuário e chave de observação
+tests/reconstrucao/manifest_attributes.py	AET-241	Pares de nome e ID anteriores à migração dos atributos de aplicativo e autenticador
+tests/reconstrucao/graphics_contract.py	AET-241	Seleção do apresentador, ciclo de vida e retenção gráfica com pressão e preferência controladas

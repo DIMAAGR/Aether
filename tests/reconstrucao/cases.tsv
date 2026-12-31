@@ -1818,3 +1818,7 @@ R241-BACK1	python	tests.reconstrucao.binder_acquire.BinderAcquire.test_routes	-
 R241-BACK2	python	tests.reconstrucao.binder_acquire.BinderAcquire.test_order	-
 R241-DS5	python	tests.reconstrucao.display_scene.DisplayScene.test_null_routes	-
 R241-UNIT1	python	tests.reconstrucao.core_units.CoreUnits.test_contract_values	-
+R241-ATTR1	python	tests.reconstrucao.manifest_attributes.ManifestAttributes.test_app	-
+R241-ATTR2	python	tests.reconstrucao.manifest_attributes.ManifestAttributes.test_authenticator	-
+R241-GFX1	python	tests.reconstrucao.graphics_contract.GraphicsContract.test_default_presenter	-
+R241-GFX2	python	tests.reconstrucao.graphics_contract.GraphicsContract.test_rust_presenter	-
