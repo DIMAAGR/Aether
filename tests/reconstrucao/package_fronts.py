@@ -36,10 +36,49 @@ class PackageFronts(unittest.TestCase):
         # A body revised after the move is named and has a case of its own.
         found = [m for text in sources for m in METHOD.finditer(text)]
         self.assertTrue(set(revised) <= {m[3] for m in found})
-        bodies = sorted(m[2] for m in found if m[3] not in revised)
+        # Require each migrated expression before comparing with the 67ed4478
+        # aggregate. SearchIdentity checks the actual values of these constants.
+        changes = {
+            "own_user_only": (
+                "use crate::core::constants::android::permission::INTERACT_ACROSS_USERS as ACROSS;",
+                'const ACROSS: &str = "android.permission.INTERACT_ACROSS_USERS";'),
+            "placed": ("storage_paths::SYSTEM_DATA_DIR.to_owned()", '"/data/system".to_owned()'),
+            "own_searchability": ("!APPLICATION_UIDS.contains(&uid)",
+                                  "!(FIRST_APPLICATION_UID..20_000).contains(&uid)"),
+        } if name == "authority" else {}
+        bodies = []
+        for match in found:
+            body, method = match[2], match[3]
+            if method in revised:
+                continue
+            if method in changes:
+                current, original = changes.pop(method)
+                self.assertEqual(body.count(current), 1, method)
+                body = body.replace(current, original)
+            bodies.append(body)
+        self.assertFalse(changes)
+        bodies.sort()
         self.assertEqual(len(bodies), count)
         self.assertEqual(sha256("\0".join(bodies).encode()).hexdigest(), methods)
-        for text in sources:
+        imports = {
+            "mod": (
+                "identity::{ FUSED_LOCATION_PACKAGE, SETTINGS_PACKAGE, SHELL_PACKAGE, }",
+                "binder::{INTERFACE, PING, UNKNOWN_TRANSACTION}",
+                "parcel::{ EX_BAD_PARCELABLE, EX_ILLEGAL_ARGUMENT, EX_NULL_POINTER, EX_SECURITY, EX_UNSUPPORTED_OPERATION, }",
+                "interfaces::PACKAGE_MANAGER as DESCRIPTOR",
+                "permission::REQUEST_INSTALL_PACKAGES",
+                "identity::{APPLICATION_UIDS, FIRST_APPLICATION_UID}",
+                "permission::INTERACT_ACROSS_USERS as ACROSS",
+            ),
+            "projection": ("storage as storage_paths",),
+            "components": ("intent::CATEGORY_DEFAULT as DEFAULT",),
+        } if name == "authority" else {}
+        for unit, text in zip(["mod", *owners], sources, strict=True):
+            text = " ".join(text.split())
+            for binding in imports.get(unit, ()):
+                statement = f"use crate::core::constants::android::{binding};"
+                self.assertEqual(text.count(statement), 1, unit)
+                text = text.replace(statement, "")
             self.assertNotIn("crate::core", text)
             self.assertNotIn("crate::interfaces", text)
         return front
@@ -154,7 +193,8 @@ fn main(){
             "components": ("own_activity", "own_providers", "own_services", "own_activities"),
             "state": ("component_setting", "dispatch"),
         }, 16, "16fc745a40f82263c7bdb4028305a5316c4c75013f2fc1e7e4d467673981f01f",
-           "7d3c57fbcc8695d0cd78738aee73b0e6949196640f22550031e4b5f221adf646",
+           # 086013a8 uses the same TYPE_HANDLE and cee7b064 shares capture readers.
+           "17c7b6a7b98b1864b207da28ee4729795983241de7d7fb9aa3461200e1cbe2f6",
            b"#[cfg(test)]\npub(crate) fn captured_packages",
            revised=(
                "answer", "bound", "declared_provider", "direct_activity", "dispatch", "info",

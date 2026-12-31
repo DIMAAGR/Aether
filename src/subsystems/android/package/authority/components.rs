@@ -19,7 +19,7 @@ impl PackageAuthority {
         class: &str,
     ) -> io::Result<SearchLookup> {
         let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
-        if !(FIRST_APPLICATION_UID..20_000).contains(&uid) {
+        if !APPLICATION_UIDS.contains(&uid) {
             return Err(denied());
         }
         let installed = self.own(uid, package).map_err(|_| denied())?;

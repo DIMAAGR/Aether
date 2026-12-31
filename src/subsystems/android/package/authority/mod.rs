@@ -138,7 +138,7 @@ const GET_RESOLVED_FILTER: i64 = 0x40;
 /// `PackageManager.DONT_KILL_APP`.
 const DONT_KILL_APP: i32 = 1;
 /// `Process.FIRST_APPLICATION_UID`.
-use crate::core::constants::android::identity::FIRST_APPLICATION_UID;
+use crate::core::constants::android::identity::{APPLICATION_UIDS, FIRST_APPLICATION_UID};
 
 // Ordered by package name. The image review checks this projection against
 // every pinned APK. A different installation remains usable without it.
