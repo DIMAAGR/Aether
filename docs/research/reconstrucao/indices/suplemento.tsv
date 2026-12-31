@@ -58,6 +58,7 @@ src/core/app/activity/gate_trace.rs	AET-165	Eventos do supervisor e controles de
 src/core/app/activity/gate_trace/reconstrucao_trace.rs	AET-165	Eventos do supervisor e controles de entrega do trace
 src/core/app/activity/session_broker.rs	AET-165	Composição do broker de sessão autorizada
 src/core/app/activity/user_settings.rs	AET-248	Identidade do diretório e leitura limitada das tabelas de usuário
+src/core/app/activity/profile_inputs.rs	AET-241	Partições e objetos do perfil Android, com os digests e a lista de pacotes antes mantidos em package_cache
 src/core/app/activity/visual/next_profile.rs	AET-245	Reserva de captura de abertura interativa instalada
 src/core/app/activity/visual/profiling.rs	AET-245	Abertura e vínculo da sessão ao pedido de captura
 src/core/app/apk_input.rs	AET-247	Descritor selecionado para diagnóstico e Native Probe
@@ -208,3 +209,4 @@ tests/reconstrucao/binder_acquire.py	AET-241	Ordem das confirmações de referê
 tests/reconstrucao/core_units.py	AET-241	Unidades de armazenamento, limite inferior de UID por usuário e chave de observação
 tests/reconstrucao/manifest_attributes.py	AET-241	Pares de nome e ID anteriores à migração dos atributos de aplicativo e autenticador
 tests/reconstrucao/graphics_contract.py	AET-241	Seleção do apresentador, ciclo de vida e retenção gráfica com pressão e preferência controladas
+tests/reconstrucao/telemetry_surface.py	AET-241	Superfície de telemetria na compilação comum e nos controles de teste

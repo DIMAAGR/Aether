@@ -3,7 +3,7 @@
 //! FontManagerService serializes the map and `bindApplication` hands it to the app, which then
 //! opens a font file only when it draws with it. QuickCore has no FontManagerService, so it
 //! hands out the map the original service made from the same pinned fonts (AET-043).
-use super::package_cache;
+use super::profile_inputs;
 use crate::core::constants::android::memory::SHM_ALIGNMENT;
 use crate::{platforms::memory::file, shared::algorithms::digest::sha256_hex};
 use std::{
@@ -18,7 +18,7 @@ const SIZE: u64 = 554_962;
 
 /// A read-only memory object with the map, and its exact size.
 pub(super) fn map() -> io::Result<(Arc<File>, u64)> {
-    let path = package_cache::stored_blob(DIGEST);
+    let path = profile_inputs::stored_blob(DIGEST);
     share(&path, DIGEST, SIZE)
         .map_err(|error| io::Error::new(error.kind(), format!("system font map: {error}")))
 }

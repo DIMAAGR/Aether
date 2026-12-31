@@ -35,7 +35,7 @@ pub(in super::super) fn permission_source() -> io::Result<&'static PermissionSou
 /// peeking only `AndroidManifest.xml` (no 34 MiB APK heap allocation).
 pub(super) fn platform_manifest() -> io::Result<crate::android::package::Manifest> {
     let (guest, digest) = GRANTS[0];
-    let file = source(&package_cache::image(package_cache::PRODUCT)?, guest)?;
+    let file = source(&profile_inputs::image(profile_inputs::PRODUCT)?, guest)?;
     with_verified_apk(&file, digest, crate::android::package::platform_manifest_from_file)
 }
 
@@ -72,7 +72,7 @@ const IMAGE_TIME: i64 = 1_230_768_000_000;
 
 fn platform_apk() -> io::Result<Vec<u8>> {
     let (guest, digest) = GRANTS[0];
-    let file = source(&package_cache::image(package_cache::PRODUCT)?, guest)?;
+    let file = source(&profile_inputs::image(profile_inputs::PRODUCT)?, guest)?;
     let len = file.metadata()?.len();
     if len > MAX {
         return Err(BAD.into());
@@ -90,7 +90,7 @@ fn platform_apk() -> io::Result<Vec<u8>> {
 /// Their extraction is recorded in AET-169 G12.4b and G10.3f.
 pub(in super::super) fn core_defaults() -> io::Result<crate::android::settings::core_settings::Defaults> {
     const FRAMEWORK: &str = "f3a7bca4fadf18b9454d004f7aec9dea9a44cb197e61df80ed545a97e87b107c";
-    let jar = source(&package_cache::store()?, &package_cache::blob(FRAMEWORK))?;
+    let jar = source(&profile_inputs::store()?, &profile_inputs::blob(FRAMEWORK))?;
     verify(&jar, FRAMEWORK)?;
     Ok(crate::android::settings::core_settings::image_defaults())
 }
@@ -100,7 +100,7 @@ pub(in super::super) fn settings_provider(
     timestamp: i64,
 ) -> io::Result<crate::android::package::parcel_info::ProviderInfo> {
     use crate::android::package::app_info::{self, SETTINGS_APK};
-    let mut pins = package_cache::PINS.lines().filter_map(|row| {
+    let mut pins = profile_inputs::PINS.lines().filter_map(|row| {
         let mut fields = row.split_ascii_whitespace();
         (fields.next()? == SETTINGS_APK.trim_start_matches('/')).then(|| fields.next())
     });

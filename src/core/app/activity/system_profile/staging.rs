@@ -38,8 +38,8 @@ fn clone_verified(
 
 pub(in super::super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<Vec<u8>> {
     let system = system_image()?;
-    let product = package_cache::image(package_cache::PRODUCT)?;
-    let store = package_cache::store()?;
+    let product = profile_inputs::image(profile_inputs::PRODUCT)?;
+    let store = profile_inputs::store()?;
     let out = snapshot::open_session(logs)?;
     let mut text = String::new();
     source(&out, session_files::MANIFEST_PATH)?.read_to_string(&mut text)?;
@@ -66,7 +66,7 @@ pub(in super::super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<V
         let (parent, name) = relative(&out, guest, true)?;
         if !defer {
             let file = if stored {
-                source(&store, &package_cache::blob(digest))?
+                source(&store, &profile_inputs::blob(digest))?
             } else {
                 source(&system, guest)?
             };
@@ -86,7 +86,7 @@ pub(in super::super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<V
         let output: &mut dyn Write = if defer { &mut deferred } else { &mut manifest };
         writeln!(output, "file {guest} {digest} 0 0 0644\nfs {guest} {stat}")
     };
-    for row in package_cache::PINS.lines() {
+    for row in profile_inputs::PINS.lines() {
         let mut fields = row.split_ascii_whitespace();
         publish(
             &format!("/{}", fields.next().ok_or(BAD)?),
@@ -109,7 +109,7 @@ pub(in super::super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<V
     // each XML 1000:1000 0644, labelled system_file by the APEX contexts.
     for (index, (guest, digest)) in art_rows.into_iter().enumerate() {
         let (parent, name) = relative(&out, &guest, true)?;
-        let file = source(&store, &package_cache::blob(digest))?;
+        let file = source(&store, &profile_inputs::blob(digest))?;
         let copy = clone_verified(&file, &parent, &name, &out, &guest, digest)?;
         copy.set_permissions(fs::Permissions::from_mode(0o644))?;
         if index == 0 {

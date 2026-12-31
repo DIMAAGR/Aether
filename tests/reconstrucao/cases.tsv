@@ -1824,3 +1824,4 @@ R241-GFX1	python	tests.reconstrucao.graphics_contract.GraphicsContract.test_defa
 R241-GFX2	python	tests.reconstrucao.graphics_contract.GraphicsContract.test_rust_presenter	-
 R241-BND1	python	tests.reconstrucao.wire_objects.WireObjects.test_frame	-
 R241-BND2	python	tests.reconstrucao.wire_objects.WireObjects.test_frame_owner	-
+R241-TEL1	python	tests.reconstrucao.telemetry_surface.TelemetrySurface.test_modes	-

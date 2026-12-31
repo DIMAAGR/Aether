@@ -54,10 +54,10 @@ pub(in super::super) fn compat_changes(
     target_sdk: i32,
 ) -> io::Result<crate::android::package::system_config::CompatChanges> {
     let base = crate::platforms::runtime::root().join(profile_paths::STORE);
-    let store = package_cache::store()?;
+    let store = profile_inputs::store()?;
     let mut docs = role_apex::documents(&base, "/etc/compatconfig/")?;
     for (_, digest) in compat_config()? {
-        docs.push(verified_xml(&store, &package_cache::blob(digest), digest)?);
+        docs.push(verified_xml(&store, &profile_inputs::blob(digest), digest)?);
     }
     crate::android::package::system_config::CompatChanges::for_target(
         target_sdk,
@@ -98,7 +98,7 @@ fn load_platform_rules(
 ) -> io::Result<crate::android::package::system_config::Collector> {
     use crate::android::package::system_config::{Collector, Partition};
     let system = system_image()?;
-    let store = package_cache::store()?;
+    let store = profile_inputs::store()?;
     let mut collector = Collector::new(low_ram);
     collector.read(
         &verified_xml(&system, PRIVAPP.0, PRIVAPP.1)?,
@@ -109,7 +109,7 @@ fn load_platform_rules(
             || guest.starts_with("/system/etc/sysconfig/")
         {
             collector.read(
-                &verified_xml(&store, &package_cache::blob(digest), digest)?,
+                &verified_xml(&store, &profile_inputs::blob(digest), digest)?,
                 Partition::Platform,
             )?;
         }

@@ -231,7 +231,7 @@ fn source(_: &(),name:&str)->io::Result<File>{
     File::options().read(true).write(true).open(data)
 }
 mod platforms {pub mod runtime {pub fn root()->std::path::PathBuf{std::path::PathBuf::new()}}}
-mod package_cache {
+mod profile_inputs {
     pub const PRODUCT:&str="android";
     pub fn image(_: &str)->std::io::Result<()>{Ok(())}
     pub fn store()->std::io::Result<()>{Ok(())}

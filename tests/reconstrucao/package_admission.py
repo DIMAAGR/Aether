@@ -78,6 +78,9 @@ class PackageAdmission(unittest.TestCase):
             self.assertEqual(source.count("private_files::open_directory_nofollow("), 1)
             source = source.replace("private_files::open_directory_nofollow(", "package_cache::directory(")
         if unit == ("package_cache", "product"):
+            for name in ("SYSTEM", "PINS"):
+                self.assertEqual(source.count("profile_inputs::" + name), 1)
+                source = source.replace("profile_inputs::" + name, name)
             self.assertEqual(source.count("snapshot::open_session(logs)"), 3)
             self.assertEqual(source.count("private_files::open_directory_nofollow("), 2)
             source = source.replace("snapshot::open_session(logs)", "session(logs)")
@@ -308,10 +311,9 @@ class PackageAdmission(unittest.TestCase):
     def cache_history(self, content, tests):
         # Preserve the original 41-body digest across PATHOPEN2, CIROOT1 and PC1.
         route = "private_files::open_directory_nofollow("
-        self.assertEqual((content.count(route), tests.count(route)), (2, 9))
+        self.assertEqual((content.count(route), tests.count(route)), (0, 9))
         tests = tests.replace(route, "directory(").replace(
             "DirBuilderExt, OpenOptionsExt, PermissionsExt", "DirBuilderExt, PermissionsExt")
-        content = content.replace(route, "directory(")
         host = ROOT / "src/platforms/macos/private_files/path.rs"
         opening = self.method(host, "open_directory_nofollow").replace(
             "fn open_directory_nofollow(path: impl AsRef<std::path::Path>)", "fn directory(path: &Path)"
@@ -508,15 +510,19 @@ fn main(){
            "48d93e1d1475d6337e945c14c65ea8f966e44c38a8b82616bda5d557bf4e86b3",
            (b"#[cfg(test)]\npub(super) fn publish_initial",238,
             "e3e188a5a7313215b87ad83ed4af38aee25b7ba9de18c455cd94482252b5621c"),
-           revised=("blob", "framework_status", "image", "store", "blob_parts", "stored_blob"))
+           revised=("blob", "framework_status", "image", "store", "blob_parts", "stored_blob"),
+           relocated=((CORE / "profile_inputs.rs",
+                       ("image", "store", "blob", "blob_parts", "stored_blob")),))
+        inputs = self.owner(CORE / "profile_inputs.rs")
+        self.assertNotIn("package_cache.lock", front)
         # These two helpers postdate the 41 original bodies. Pin both here.
         for name, expected in (
             ("blob_parts", "accb28597b9f63964aaac7368c43574ef5550c70c82efdf9a0e0554918918846"),
             ("stored_blob", "05ee86b96dc6925abec5bb47e2e56def4a9264331f7ae037ca1299df575c6da3"),
         ):
-            body, = (m[2] for m in METHOD.finditer(front) if m[3] == name)
+            body, = (m[2] for m in METHOD.finditer(inputs) if m[3] == name)
             self.assertEqual(sha256(body.encode()).hexdigest(), expected, name)
-        self.assertIn('include_str!("../package_cache.lock")',front)
+        self.assertIn('include_str!("package_cache.lock")', inputs)
 
     def test_state_reads(self):
         owner = CORE / "package_cache/records.rs"

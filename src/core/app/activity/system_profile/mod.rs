@@ -78,7 +78,7 @@ const LEGACY_HTTP: (&str, &str) = (
 );
 
 fn has_stored_blob(digest: &str) -> bool {
-    package_cache::stored_blob(digest).is_file()
+    profile_inputs::stored_blob(digest).is_file()
 }
 
 // Only the immutable product inventory is shared. The current session
@@ -86,7 +86,7 @@ fn has_stored_blob(digest: &str) -> bool {
 pub(super) fn packages() -> Option<crate::android::package::authority::SystemPackages> {
     use crate::android::package::authority::SystemPackages;
     static PROFILE: std::sync::LazyLock<Option<SystemPackages>> = std::sync::LazyLock::new(|| {
-        let mut pins = String::from(package_cache::PINS);
+        let mut pins = String::from(profile_inputs::PINS);
         pins.push_str(role_apex::LOCK);
         for (guest, digest) in GRANTS.into_iter().chain(STORE) {
             if guest.ends_with(".apk") {
@@ -125,7 +125,7 @@ const SYSTEM_COMPAT: &str = "system/etc/compatconfig/";
 const ART_COMPAT: &str = "apex/com.android.art/etc/compatconfig/";
 
 fn system_image() -> io::Result<File> {
-    package_cache::image(package_cache::SYSTEM)
+    profile_inputs::image(profile_inputs::SYSTEM)
 }
 
 /// Loading a pinned profile can hash every system APK. Publishing a value
@@ -190,10 +190,10 @@ fn visit_pinned_files(
 ) -> io::Result<()> {
     packages().ok_or(BAD)?;
     let base = crate::platforms::runtime::root().join("target");
-    let store = package_cache::store()?;
+    let store = profile_inputs::store()?;
     let system = system_image()?;
-    let product = package_cache::image(package_cache::PRODUCT)?;
-    for row in package_cache::PINS.lines() {
+    let product = profile_inputs::image(profile_inputs::PRODUCT)?;
+    for row in profile_inputs::PINS.lines() {
         let mut fields = row.split_ascii_whitespace();
         let guest = format!("/{}", fields.next().ok_or(BAD)?);
         review(source(&system, &guest)?, fields.next().ok_or(BAD)?, &guest)?;
@@ -205,7 +205,7 @@ fn visit_pinned_files(
     }
     for (guest, pin) in STORE {
         if guest.ends_with(".apk") {
-            review(source(&store, &package_cache::blob(pin))?, pin, guest)?;
+            review(source(&store, &profile_inputs::blob(pin))?, pin, guest)?;
         }
     }
     role_apex::visit_apks(&base.join("store"), review)?;
@@ -675,7 +675,7 @@ mod tests {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("src/core/app/activity/package_cache.lock");
         verify(
             &File::open(&path)?,
-            &sha256_hex(package_cache::PINS.as_bytes()),
+            &sha256_hex(profile_inputs::PINS.as_bytes()),
         )?;
         assert!(verify(&File::open(path)?, GRANTS[0].1).is_err());
         Ok(())

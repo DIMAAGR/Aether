@@ -46,8 +46,8 @@ impl Pending {
     pub(in super::super) fn new(logs: &Path, deferred: Vec<u8>, original: File) -> io::Result<Self> {
         let system = crate::platforms::runtime::root()
             .join(profile_paths::AOSP_PROFILE)
-            .join(SYSTEM);
-        Self::bind(logs, &system, PINS, deferred, original)
+            .join(profile_inputs::SYSTEM);
+        Self::bind(logs, &system, profile_inputs::PINS, deferred, original)
     }
 
     pub(super) fn bind(

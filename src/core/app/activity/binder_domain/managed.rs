@@ -102,7 +102,7 @@ impl Plan {
             .env(
                 "AETHER_TEST_AOSP_PROFILE",
                 root.join(profile_paths::AOSP_PROFILE)
-                    .join(package_cache::PRODUCT),
+                    .join(profile_inputs::PRODUCT),
             )
             .env("AETHER_TEST_NATIVE_SYSTEM_SERVER_JNI", "audio-policy")
             .env(

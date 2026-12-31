@@ -154,7 +154,7 @@ fn verify(_:&File,pin:&str)->io::Result<()>{assert_eq!(pin,"digest");Ok(())}
 mod platforms {pub mod runtime {
     pub fn root()->std::path::PathBuf{std::path::PathBuf::new()}
 }}
-mod package_cache {
+mod profile_inputs {
     pub const PRODUCT:&str="android";
     pub fn image(_: &str)->std::io::Result<()>{Ok(())}
 }

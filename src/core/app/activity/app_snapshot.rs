@@ -182,12 +182,12 @@ pub(super) fn create<'a>(
     let mut app_manifest = String::new();
     source(&out, session_files::MANIFEST_PATH)?.read_to_string(&mut app_manifest)?;
     let system_stat = system_profile::geometry(&app_manifest, profile_paths::BASE_LIBRARY)?;
-    let store = package_cache::store()?;
+    let store = profile_inputs::store()?;
     let mut file =
         private_files::open_for_append(&out, session_files::MANIFEST_NAME.as_bytes(), false)?;
     writeln!(file, "dir /apex/com.android.i18n/etc/icu 0 2000")?;
     for (guest, digest) in system_profile::shared_java_libraries() {
-        let blob = source(&store, &package_cache::blob(digest))?;
+        let blob = source(&store, &profile_inputs::blob(digest))?;
         let (dir, name) = relative(&out, guest, true)?;
         private_files::clone_file(&blob, &dir, name.as_bytes())?;
         let copy = source(&out, guest)?;

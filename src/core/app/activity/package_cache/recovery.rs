@@ -41,7 +41,7 @@ pub(super) fn framework_status(
     cache: &File,
     recovery_code: Option<&visual_request::InstalledCode>,
 ) -> io::Result<FrameworkCache> {
-    let product = image(PRODUCT)?;
+    let product = profile_inputs::image(profile_inputs::PRODUCT)?;
     let (_, _file, version) = apk(&product, "system/framework/framework-res.apk")?;
     let modified = version.modified()?;
     let cached = optional(matches(

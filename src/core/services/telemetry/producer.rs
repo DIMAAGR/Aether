@@ -47,6 +47,7 @@ pub(crate) struct Session {
 pub(crate) struct Collector {
     context: Context,
     receiver: Receiver<Event>,
+    #[cfg(test)]
     drained: Cell<bool>,
     capacity: usize,
     counters: Arc<Counters>,
@@ -132,11 +133,13 @@ impl Session {
                 receiver,
                 capacity,
                 counters,
+                #[cfg(test)]
                 drained: Cell::new(false),
             },
         ))
     }
 
+    #[cfg(test)]
     pub(crate) fn loss(&self) -> Loss {
         self.counters.snapshot()
     }
@@ -240,6 +243,7 @@ impl Producer<'_> {
         self.measure(site, bytes, work, |_| Outcome::Returned)
     }
 
+    #[cfg(test)]
     #[inline]
     pub(crate) fn timed_result<T, E>(
         &self,
@@ -378,6 +382,7 @@ impl Collector {
 
     /// Um lote por chamada, mesmo se os produtores continuarem ativos.
     /// O consumidor deve preservar a ordem dos lotes ao juntá-los.
+    #[cfg(test)]
     pub(crate) fn drain(&self) -> Batch {
         let closed = self.counters.closed.load(Ordering::Acquire);
         let events: Vec<_> = self.pending().collect();

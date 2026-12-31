@@ -158,7 +158,13 @@ fn main(){
         self.assertNotIn('"target/m05-aosp-profile"', text)
         self.assertNotIn('store/sha256"))', text)
         self.assertEqual(len(re.findall(r'format!\("/\{\}/\{\w+\}"', text)), 0)
-        cache = product(ACTIVITY / "package_cache/mod.rs")
+        inputs = ACTIVITY / "profile_inputs.rs"
+        self.assertTrue(inputs.is_file())
+        cache = product(inputs)
+        self.assertNotIn("package_cache::", cache)
+        self.assertNotIn("system_profile::", cache)
+        for source in ACTIVITY.rglob("*.rs"):
+            self.assertNotRegex(product(source), r"\bpackage_cache::(?:image|store|stored_blob|blob|SYSTEM|PRODUCT|PINS)\b")
         names = ["image", "store", "blob_parts", "blob"]
         profile_pilot(r"""
 use std::{fs::{self,File},io::{self,Read},os::unix::fs::OpenOptionsExt,path::Path};

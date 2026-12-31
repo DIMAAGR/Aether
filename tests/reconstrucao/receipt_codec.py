@@ -10,7 +10,7 @@ HARNESS = r'''
 use std::io;
 const DENIED: io::ErrorKind = io::ErrorKind::PermissionDenied;
 const INVALID: io::ErrorKind = io::ErrorKind::InvalidData;
-mod package_cache {
+mod profile_inputs {
     pub const SYSTEM:&str="system";
     pub const PRODUCT:&str="product";
 }

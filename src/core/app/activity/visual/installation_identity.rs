@@ -285,8 +285,8 @@ impl InstallationIdentity {
             self.app.version,
             self.app.target_sdk,
             self.app.launcher,
-            package_cache::SYSTEM,
-            package_cache::PRODUCT,
+            profile_inputs::SYSTEM,
+            profile_inputs::PRODUCT,
         );
         if let SettingsOrigin::NativeFreshR1(scheme) = self.settings {
             use std::fmt::Write;
@@ -338,8 +338,8 @@ impl InstallationIdentity {
         else {
             return Err(INVALID.into());
         };
-        if *system != package_cache::SYSTEM
-            || *product != package_cache::PRODUCT
+        if *system != profile_inputs::SYSTEM
+            || *product != profile_inputs::PRODUCT
             || !hex_digest(signer)
         {
             return Err(DENIED.into());
@@ -410,7 +410,7 @@ mod tests {
             record.replace(" 10009 ", " 10010 "),
             record.replace(" 42 ", " 042 "),
             record.replace(" 42 ", " 0 "),
-            record.replace(package_cache::SYSTEM, &"f".repeat(64)),
+            record.replace(profile_inputs::SYSTEM, &"f".repeat(64)),
             record.trim_end().to_owned(),
         ] {
             assert!(InstallationIdentity::parse(invalid.as_bytes()).is_err());

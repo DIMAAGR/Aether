@@ -120,6 +120,7 @@ pub use gate_trace::traced_health;
 mod install_receipt;
 mod package_cache;
 mod package_list;
+mod profile_inputs;
 mod provision;
 mod user_settings;
 #[cfg(test)]

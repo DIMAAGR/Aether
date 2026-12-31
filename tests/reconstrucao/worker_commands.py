@@ -62,12 +62,12 @@ fn main(){
         profile = (ROOT / "src/core/constants/profile.rs").read_text()
         self.assertIn('const SHA256_STORE: &str = "target/store/sha256";', profile)
         store = r'\([^;]*(?:"target/store/sha256"|profile_paths::SHA256_STORE)'
-        self.assertEqual(owners(r'private_files::open_directory_nofollow' + store), [("package_cache/mod.rs", 1)])
+        self.assertEqual(owners(r'private_files::open_directory_nofollow' + store), [("profile_inputs.rs", 1)])
         self.assertEqual(owners(r'directory' + store), [])
-        self.assertEqual(owners(r"(?i)&(?:digest|pin|hash)\[\.\.2\]"), [("package_cache/mod.rs", 1)])
-        self.assertEqual(owners(r"package_cache::stored_blob\("),
+        self.assertEqual(owners(r"(?i)&(?:digest|pin|hash)\[\.\.2\]"), [("profile_inputs.rs", 1)])
+        self.assertEqual(owners(r"profile_inputs::stored_blob\("),
                          [("system_fonts.rs", 1), ("system_profile/mod.rs", 1)])
-        source = (ACTIVITY / "package_cache/mod.rs").read_text()
+        source = (ACTIVITY / "profile_inputs.rs").read_text()
         body = "\n".join(function(source, name) for name in ("blob_parts", "blob", "stored_blob"))
         pilot(r"""
 mod platforms {

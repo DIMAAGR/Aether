@@ -40,8 +40,12 @@ class SystemSplit(unittest.TestCase):
     def test_layout(self):
         self.assertFalse(OLD.exists())
         facade = (PROFILE / "mod.rs").read_bytes()
-        self.assertEqual(sha256(facade[facade.index(b"#[cfg(test)]\nmod tests {"):]).hexdigest(),
-                         INLINE)
+        tests = facade[facade.index(b"#[cfg(test)]\nmod tests {"):]
+        current = b"&sha256_hex(profile_inputs::PINS.as_bytes()),"
+        self.assertEqual(tests.count(current), 1)
+        # Preserve the original test oracle across the change of pin owner.
+        original = tests.replace(current, b"&sha256_hex(package_cache::PINS.as_bytes()),", 1)
+        self.assertEqual(sha256(original).hexdigest(), INLINE)
         self.assertIn(b'include_str!("../compat_config.lock")', facade)
         self.assertIn("mod system_profile;", (APP / "mod.rs").read_text())
         for module, functions in CONTENTS.items():
@@ -155,7 +159,7 @@ const PRIVAPP:(&str,&str)=("/system/sys","sy");
 const STORE:[(&str,&str);1]=[("/system/framework/lib","ab")];
 const GRANTS:[(&str,&str);0]=[];
 mod platforms {pub mod runtime {pub fn root()->std::path::PathBuf{std::path::PathBuf::new()}}}
-mod package_cache {
+mod profile_inputs {
     use super::*;
     pub const SYSTEM:&str="sys";
     pub const PRODUCT:&str="prod";
@@ -165,7 +169,7 @@ mod package_cache {
     pub fn store()->io::Result<File>{private_files::open_directory_nofollow(Path::new("store"))}
     pub fn blob(digest:&str)->String{format!("/{}/{digest}",&digest[..2])}
 }
-fn system_image()->io::Result<File>{package_cache::image(package_cache::SYSTEM)}
+fn system_image()->io::Result<File>{profile_inputs::image(profile_inputs::SYSTEM)}
 #[derive(Default)]
 struct Trace { steps:Vec<String>, fail:String, manifest:Vec<u8>, guest:String }
 thread_local!{static TRACE:RefCell<Trace>=RefCell::default();}
