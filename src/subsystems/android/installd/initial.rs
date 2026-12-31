@@ -9,6 +9,7 @@ use super::*;
 use std::{collections::BTreeSet, io::ErrorKind::InvalidData, net::Shutdown, time::Duration};
 
 const LIMIT: u64 = 64 * KIB;
+const MAGIC: &[u8; 4] = b"ICD1";
 
 // Darwin can refuse setsockopt after both writers have shut down,
 // even with a complete reply queued. Set deadlines before the first send.
@@ -40,7 +41,7 @@ fn header(volume: (u64, u64), count: usize) -> io::Result<Writer> {
         return Err(InvalidData.into());
     }
     let mut out = Writer::default();
-    out.bytes.extend_from_slice(b"ICD1");
+    out.bytes.extend_from_slice(MAGIC);
     out.i64(volume.0 as i64)
         .i64(volume.1 as i64)
         .i32(count.try_into().map_err(|_| InvalidData)?);
@@ -66,7 +67,7 @@ fn encode(volume: (u64, u64), requests: &[DataRequest]) -> io::Result<Vec<u8>> {
 
 fn decode(bytes: &[u8], volume: (u64, u64)) -> io::Result<Vec<CreateArgs>> {
     let mut input = Reader::new(bytes);
-    if input.take(4)? != b"ICD1" || (input.i64()? as u64, input.i64()? as u64) != volume {
+    if input.take(MAGIC.len())? != MAGIC || (input.i64()? as u64, input.i64()? as u64) != volume {
         return Err(InvalidData.into());
     }
     let mut names = BTreeSet::new();
