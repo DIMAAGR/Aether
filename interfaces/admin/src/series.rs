@@ -44,15 +44,11 @@ pub struct Stats {
     pub spread: f64,
 }
 
-fn middle(sorted: &[f64]) -> f64 {
-    let n = sorted.len();
-    (sorted[(n - 1) / 2] + sorted[n / 2]) / 2.
-}
 pub fn stats(samples: &[f64]) -> Option<Stats> {
     let mut v: Vec<f64> = samples.iter().copied().filter(|x| x.is_finite()).collect();
     let last = *v.last()?;
     v.sort_by(f64::total_cmp);
-    let median = middle(&v);
+    let median = crate::bench::median(&v);
     let mut off: Vec<f64> = v.iter().map(|x| (x - median).abs()).collect();
     off.sort_by(f64::total_cmp);
     Some(Stats {
@@ -62,7 +58,7 @@ pub fn stats(samples: &[f64]) -> Option<Stats> {
         p95: v[(95 * v.len()).div_ceil(100) - 1],
         best: v[0],
         last,
-        spread: middle(&off),
+        spread: crate::bench::median(&off),
     })
 }
 

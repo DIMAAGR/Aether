@@ -317,7 +317,7 @@ fn ordered(values: &[f64]) -> Option<Vec<f64>> {
     (!v.is_empty()).then_some(v)
 }
 
-fn median(v: &[f64]) -> f64 {
+pub(crate) fn median(v: &[f64]) -> f64 {
     (v[(v.len() - 1) / 2] + v[v.len() / 2]) / 2.
 }
 
