@@ -172,8 +172,7 @@ pub(crate) fn verify_file_with_digest(
         ));
     }
     reader.seek(SeekFrom::Start(0))?;
-    let mut bytes = Vec::with_capacity(len as usize);
-    reader.take(MAX_APK_SIZE + 1).read_to_end(&mut bytes)?;
+    let bytes = super::super::read_apk_prefix(reader, len as usize)?;
     verify_snapshot_cached(&bytes, digest, false, cache.as_ref())?
         .ok_or_else(|| SignatureError::Rejected("somente v1, fora do perfil v2/v3".into()))
 }

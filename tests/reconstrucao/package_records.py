@@ -36,8 +36,34 @@ class PackageRecords(unittest.TestCase):
                         for m in found if m[3] not in revised)
         self.assertEqual(len(bodies), count)
         self.assertEqual(sha256("\0".join(bodies).encode()).hexdigest(), methods)
-        for code in sources:
-            self.assertNotIn("crate::core", code)
+        # Only the reviewed imports of constants belong in these package modules.
+        expected = {
+            ("settings", "mod"): ["android::identity::SHELL_PACKAGE"],
+            ("settings", "identity"): ["android::apk::{ARM64_ABI, FRAMEWORK_RES_APK}"],
+            ("settings", "listing"): ["android::storage as storage_paths"],
+            ("settings/initial", "image"): [
+                "android::apk::{ARM64_ABI, FRAMEWORK_RES_APK}",
+                "android::identity::{ FUSED_LOCATION_PACKAGE, SETTINGS_PACKAGE, SHELL_PACKAGE, "
+                "SHELL_SHARED_USER, SYSTEM_SHARED_USER, }",
+                "android::identity::{SHELL_UID, SYSTEM_UID}",
+                "profile as profile_paths",
+            ],
+            ("settings/initial", "libraries"): ["android::apk::ARM64_ABI"],
+            ("settings/initial", "publication"): [
+                "android::identity::{SHELL_SHARED_USER, SYSTEM_SHARED_USER}",
+                "android::identity::{SHELL_UID, SYSTEM_UID}",
+            ],
+            ("settings/signing", "authentication"): ["units::MIB"],
+            ("signature", "mod"): ["units::KIB"],
+            ("signature", "verifier"): ["units::MIB"],
+        }
+        for unit, code in zip(["mod", *members], sources, strict=True):
+            remaining = " ".join(code.split())
+            for item in expected.get((name, unit), []):
+                statement = f"use crate::core::constants::{item};"
+                self.assertEqual(remaining.count(statement), 1, unit)
+                remaining = remaining.replace(statement, "")
+            self.assertNotIn("crate::core", remaining)
         return front
 
     def test_settings(self):
@@ -45,8 +71,13 @@ class PackageRecords(unittest.TestCase):
             "identity": ("framework_time", "core_shell", "from_records", "recorded", "validate_code_path"),
             "listing": ("list", "package_list", "system_row", "system_se_info"),
             "restrictions": ("data_inodes", "state", "time", "user_state", "shell_installed"),
-        }, 19, "d360b9be3aa2f1d2ddfa1e41a533a68ed2e0ff97acb292add70694331bece1a8",
-           "3501642782f3ee1f2d9d7d2127ba7881248c64cca78e942852155f7885880411")
+        }, 16, "b2e3fc818cdbe91b17fd4a26db1caf5b6ab7b959c6ba62bb53266985417ed21a",
+           "3501642782f3ee1f2d9d7d2127ba7881248c64cca78e942852155f7885880411",
+           revised={
+               "framework_time": "0169746a07efe4a6b93bdaed3b45df9289cbf57d3f7320fa3275980256e5a0e1",
+               "from_records": "04ff4843541a6e6be4858014af62dc689673a1a834cda698d4ef3f3bc784e5fb",
+               "system_row": "46c492ba5327d1a2426cb4601c9fe95d4bb6e9b84dce76935527ef134a3aae82",
+           })
         for entry in ("pub(crate) mod initial;", "mod signing;", "pub(crate) fn on_component_use("):
             self.assertIn(entry, front)
 
@@ -56,8 +87,15 @@ class PackageRecords(unittest.TestCase):
             "libraries": ("guest_abi", "select_libraries"),
             "certificates": ("certificate_metadata", "check_external_certificate", "new", "authenticated"),
             "publication": ("files", "updated", "document", "fresh_document"),
-        }, 33, "3152cc741e888073ff324ee803ecb4cf37c12c2c11ad33e14b1562508c316e1d",
-           "3b86b9056bcbf5521eecc48f345a2c9c840aa7dae367186c81447f20d64d2dd8")
+        }, 28, "44b50d54e753b64e265f96877620853d154463b0469d40ad69922fcb719f5f6c",
+           "3b86b9056bcbf5521eecc48f345a2c9c840aa7dae367186c81447f20d64d2dd8",
+           revised={
+               "parse": "47d46fd31c3b62bb91edc7481fc2e0a98cc7083ce075e3d358a94f07d12ef6aa",
+               "image_entry": "f7e2d4051e3e1df56e0ae4beb23f246fd447a28cfaf9e8c444d1d622fb61f8be",
+               "allocate": "3a13b8c61b7b9b1659d16d688f845c2f4dbd510cd1ff33fb03753b744ab28444",
+               "guest_abi": "6f8a09635683a88288cbdf65397624232d7e76716f96cea17df0b0a1d68d258f",
+               "document": "09d44b7b424637e56e529e92c84900aff3967f4161d483abc730c47585b62437",
+           })
         # The standalone tests and comparison helpers predate the split.
         data = front.encode()
         for marker, size, digest in [
@@ -78,8 +116,11 @@ class PackageRecords(unittest.TestCase):
             "authentication": ("info", "check", "admitted", "authenticated", "verified_signing_info_from_file"),
             "metadata": ("take", "field", "metadata", "single", "for_device", "one", "proof_of_rotation"),
             "keys": ("install", "package", "signatures", "certificate", "finish"),
-        }, 25, "c8b8cc9ef3d69e4776d44494eb10c808e73029008628e5d9d501764484be771c",
-           "27a295dc395d7701ba5634281ae9541de2a411155849857fe54e6c22aa64ec40")
+        }, 24, "c969ea73d7bd7e090a0dd9420e61c9d34eb03bbbffb7586af40239192927d6d0",
+           "27a295dc395d7701ba5634281ae9541de2a411155849857fe54e6c22aa64ec40",
+           revised={
+               "verified_signing_info_from_file": "b3718066af5b56965ea978c2d5f3efad31d76d5e23360a549842bf15bd669267",
+           })
         self.assertIn("pub(super) struct Signing", front)
         self.assertIn("pub(super) struct Tables", front)
         self.assertIn("#[cfg(test)]\npub(super) fn compare_signing", front)
@@ -91,13 +132,16 @@ class PackageRecords(unittest.TestCase):
             "verifier": ("who", "verifier", "drop", "diagnose_file", "verify_snapshot_cached",
                          "verify_bytes", "parse_verified"),
             "cache": ("cache_dir", "open_cache_dir", "format_cache_entry", "read_cached", "write_cached"),
-        }, 27, "f135489d30bcb535f830262d25305b02f90e7040bc5d43e9196bd255657d33df",
+        }, 25, "9975e92d9cc8997738ae1e2db4e7d10ccef15cee28ac0810e5e3d57929b0a8c0",
            "0ac83bb483faee7a505eeff7c520f3ebe023a2fd36ad70ce029e5ee8d3d44f45",
            revised={
                "open_cache_dir": "5c04ffc07ec5aeb607f1dd9a6cf9d98202e99812cb63f006b5043a662a1016c1",
                "creation_is_explicit_and_private": "68ce8d7e130d1a939eab68604f9b40e1908f46a7b3bd2642a9c18e30cea0befc",
+               "verifier": "7040278a1f014e238dc117fbeb0882afd43d534c8602503e92dac6a741514064",
+               "verify_file_with_digest": "f4f376647fd674cebd78c3ea77a50637b6abc8f8f33c5c4a387d8d5073457934",
            })
         self.assertIn("use crate::subsystems::android::admission::hex as hex_digest;", front)
+        self.assertIn("const CACHE_ENTRY_LIMIT: usize = 16 * KIB as usize;", front)
         self.assertNotIn("fn hex_digest(", self.owner("signature/verifier.rs"))
 
     def test_restrictions(self):

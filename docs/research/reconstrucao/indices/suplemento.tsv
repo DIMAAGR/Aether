@@ -172,6 +172,8 @@ tests/reconstrucao/binder_fields.py	AET-241	Campos de quadros de transporte Bind
 src/platforms/macos/trust_store.rs	AET-241	Leitura do bundle de raízes fornecido pelo macOS
 tests/reconstrucao/host_trust_store.py	AET-241	Origem fixa do bundle do hospedeiro
 tests/reconstrucao/admin_median.py	AET-241	Mediana da série ordenada no Admin
+tests/reconstrucao/inode_identity.py	AET-241	Identidade dos metadados do convidado
+tests/reconstrucao/apk_prefix.py	AET-241	Leitura limitada de APK com sentinela e ordem de validação
 tests/reconstrucao/netd_fields.py	AET-241	Quadros de controle e índices de nomes das raízes Android
 tests/reconstrucao/android_roots.py	AET-241	Entrega das raízes ao Android sem escrita em erro
 tests/reconstrucao/shared_hex.py	AET-241	Representação hexadecimal minúscula de largura exata

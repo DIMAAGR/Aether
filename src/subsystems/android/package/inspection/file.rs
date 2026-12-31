@@ -25,12 +25,15 @@ pub fn read_file(path: &Path) -> Result<Vec<u8>, ApkError> {
 }
 
 pub(crate) fn read_stream(input: impl Read) -> Result<Vec<u8>, ApkError> {
-    let mut bytes = Vec::new();
-    input
-        .take(MAX_APK_SIZE + 1)
-        .read_to_end(&mut bytes)
-        .map_err(ApkError::read)?;
+    let bytes = read_apk_prefix(input, 0).map_err(ApkError::read)?;
     check_apk_size(bytes.len() as u64)?;
+    Ok(bytes)
+}
+
+/// Retém o byte de excesso para que cada consumidor valide o tamanho na sua etapa.
+pub(crate) fn read_apk_prefix(input: impl Read, capacity: usize) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(capacity);
+    input.take(MAX_APK_SIZE + 1).read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 

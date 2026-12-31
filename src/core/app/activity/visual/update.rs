@@ -76,11 +76,7 @@ fn leave_only(apps: &File, current: &str, package: &str) -> io::Result<()> {
 /// Who signed the code of the volume, and which version it is.
 fn installed(volume: &File, package: &str) -> io::Result<(i64, signature::VerifiedSignature)> {
     let file = visual_request::installed_file(volume, package)?;
-    let mut bytes = Vec::new();
-    io::Read::read_to_end(
-        &mut io::Read::take(file, package::MAX_APK_SIZE + 1),
-        &mut bytes,
-    )?;
+    let bytes = package::read_apk_prefix(file, 0)?;
     let digest = crate::shared::algorithms::digest::sha256_hex(&bytes);
     visual_request::verified_package(volume, package, &digest)?;
     let (apk, signed) = admission_check::split_profile(&bytes, &digest)?;

@@ -477,6 +477,9 @@ R241-HROOT1	python	tests.reconstrucao.host_trust_store.HostTrustStore.test_syste
 R241-ROOT1	python	tests.reconstrucao.android_roots.AndroidRoots.test_delivery	-
 R241-NETD1	python	tests.reconstrucao.netd_fields.NetdFields.test_control	-
 R241-NETD2	python	tests.reconstrucao.netd_fields.NetdFields.test_name	-
+R241-INODE1	python	tests.reconstrucao.inode_identity.InodeIdentity.test_metadata	-
+R241-APKR1	python	tests.reconstrucao.apk_prefix.ApkPrefix.test_read_boundary	-
+R241-APKR2	python	tests.reconstrucao.apk_prefix.ApkPrefix.test_consumer_order	-
 R241-AMED1	python	tests.reconstrucao.admin_median.AdminMedian.test_sorted_sample	-
 R241-WA2	python	tests.reconstrucao.window_actions.WindowActions.test_notice_work	-
 R241-SR1	python	tests.reconstrucao.startup_reader.StartupReader.test_preview_pass	-

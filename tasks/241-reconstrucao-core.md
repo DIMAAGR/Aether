@@ -1,5 +1,9 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+**Plano 346–355.** A inspeção, a verificação em arquivo e a leitura de código instalado consomem no máximo MAX_APK_SIZE + 1. Centralizar essa operação em Android Package. O último byte permite ao chamador detectar excesso. Manter a reserva de memória de cada caminho, a posição atual do descritor, os erros e a ordem das verificações de cache, tamanho, digest e versão. Cobrir entrada vazia, fronteira, excedente, leitura parcial e interrompida, falha depois de dados válidos e ordem dos consumidores. Reverter as três chamadas juntas se o contrato divergir.
+
+[Posições 319–345](../docs/research/reconstrucao/core_onda2.md#abertura-e-provisionamento). Os quatro registros suplementares são independentes das origens. 1fa9db6e e d0f5bc91 reutilizam leitores em netd e Binder. 09d18492 consolidou a mediana interna do Admin. 1dcef85a concentrou RUSAGE_INFO_V4 em Platforms mantendo erro opcional e verificação de identidade nos consumidores. Nenhuma alteração nas políticas de confiança ou autorização.
+
 **Raízes de confiança do sistema.** 03e08705 transfere a leitura fixa do macOS a Platforms. O Android mantém a interpretação e os nomes. O Core continua condicionando a entrega à rede. Falhas de leitura interrompem o caminho antes de abrir o destino. Sem nova fonte ou seleção. R241-ROOT1 e R241-HROOT1 passaram.
 
 [Texto hexadecimal e consumidores](../docs/research/reconstrucao/core_onda2.md#texto-hexadecimal-e-consumidores). 22a80261 migrou Web e restringiu o atalho de Settings aos testes. 33be0a6c consolidou FIONREAD, 8910fc7e migrou leituras Binder e f272f208 manteve a gramática única em Shared. Testes focais registrados no diário.
