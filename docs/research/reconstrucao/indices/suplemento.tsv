@@ -168,6 +168,7 @@ tools/profile/concurrency.py	AET-241	Medição da concorrência de inicializaç�
 tools/profile/observe.c	AET-241	Observação de processos no perfil de inicialização
 tests/reconstrucao/android_support_paths.py	AET-241	Caminhos relativos de contas e microg
 tests/reconstrucao/descriptor_placement.py	AET-241	Posição de descritores e associação a volumes
+tests/reconstrucao/descriptor_available.py	AET-241	Contagem legível em pipes e sockets Darwin
 tests/reconstrucao/web_piece.py	AET-241	Cabeçalho dos fragmentos do canal Web
 tests/reconstrucao/host_load_average.py	AET-241	Coleta completa da carga média no macOS
 tests/reconstrucao/linux_sysinfo.py	AET-241	Layout Linux sysinfo e erros sem escrita parcial

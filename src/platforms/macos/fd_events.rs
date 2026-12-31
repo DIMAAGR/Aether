@@ -104,12 +104,17 @@ pub(crate) fn write_pipe(fd: BorrowedFd<'_>, bytes: &[u8]) -> io::Result<usize> 
 }
 
 pub(crate) fn pipe_has_data(fd: BorrowedFd<'_>) -> io::Result<bool> {
+    Ok(available(fd)? > 0)
+}
+
+/// Number of bytes currently readable on a pipe or socket, including zero at EOF.
+pub(crate) fn available(fd: BorrowedFd<'_>) -> io::Result<i32> {
     let mut count = 0i32;
-    // SAFETY: fd is an open native pipe reader and FIONREAD writes an int.
+    // SAFETY: fd is live and FIONREAD writes one int into count.
     if unsafe { libc::ioctl(fd.as_raw_fd(), libc::FIONREAD, &mut count) } == -1 {
         return Err(io::Error::last_os_error());
     }
-    Ok(count > 0)
+    Ok(count)
 }
 
 /// Every integer option of a socket. The caller names a pair of level and

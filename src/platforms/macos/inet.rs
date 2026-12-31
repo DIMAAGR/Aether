@@ -324,12 +324,7 @@ pub(crate) fn send(fd: BorrowedFd<'_>, bytes: &[u8]) -> io::Result<usize> {
     usize::try_from(count).map_err(|_| io::Error::last_os_error())
 }
 
-pub(crate) fn available(fd: BorrowedFd<'_>) -> io::Result<i32> {
-    let mut count = 0i32;
-    // SAFETY: FIONREAD writes one integer.
-    check(unsafe { libc::ioctl(fd.as_raw_fd(), libc::FIONREAD, &mut count) })?;
-    Ok(count)
-}
+pub(crate) use super::fd_events::available;
 
 /// Also wakes whoever waits for the socket.
 pub(crate) fn shutdown(fd: BorrowedFd<'_>, direction: std::net::Shutdown) -> io::Result<()> {
