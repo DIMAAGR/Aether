@@ -5,6 +5,7 @@ tests/reconstrucao/graphic_buffer_magic.py	AET-241	Verificar o marcador de Graph
 tools/architecture/phases.py	AET-241	Reconciliação de identidades e impedimentos por fase
 tools/architecture/test_phases.py	AET-241	Controles de progresso, evidência e fechamento prematuro
 src/subsystems/android/package/settings/signing/file.rs	AET-241	Interpretação do bloco APK no leitor de arquivos Android
+src/subsystems/android/capture.rs	AET-241	Leitura de campos e bytes de capturas de referência sob cfg(test)
 tests/reconstrucao/android_signing_file.py	AET-241	Contrato entre diretório ZIP e leitura Android
 .agents/skills/gitnexus-cli/SKILL.md	AET-241	Instruções locais de gitnexus-cli
 .agents/skills/gitnexus-debugging/SKILL.md	AET-241	Instruções locais de gitnexus-debugging
@@ -102,6 +103,7 @@ src/core/foundation/identity.rs	AET-247	Texto canônico de identidade para polí
 src/core/contracts/completion.rs	AET-249	Confirmações de lançamento e resultados dos monitores de escopo
 tests/reconstrucao/completion_contract.py	AET-241	Precedência de falha, confirmação e fronteira de conclusão
 tests/reconstrucao/verify_apk_owner.py	AET-241	Fonte Java única no Android Package e invalidação do inventário de entradas
+tests/reconstrucao/android_capture.py	AET-241	Leitura independente das duas capturas e comparação de 234 mensagens
 src/core/foundation/synchronization.rs	AET-248	Transferência única de recursos por geração de lançamento
 src/core/services/configuration/activity.rs	AET-248	Leitura única dos caminhos do perfil de Activity para cinco consumidores
 src/core/services/concurrency/mod.rs	AET-248	Coleta de tarefas de escopo e recuperação após lançamento parcial

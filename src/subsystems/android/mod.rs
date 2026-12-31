@@ -5,6 +5,8 @@ pub mod admission;
 pub mod audio;
 mod binary_xml;
 pub(crate) mod binder;
+#[cfg(test)]
+mod capture;
 pub mod display;
 pub(crate) mod facades;
 pub use facades::accounts;

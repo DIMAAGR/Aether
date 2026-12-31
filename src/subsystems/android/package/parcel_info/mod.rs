@@ -49,10 +49,7 @@ mod tests {
         "/tests/fixtures/quickcore/r1-counter-captures.txt"
     ));
 
-    fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
-        line.split(' ')
-            .find_map(|kv| kv.strip_prefix(key)?.strip_prefix('='))
-    }
+    use crate::subsystems::android::capture::field;
 
     /// Reference replies of the package manager for one transaction code.
     fn replies(code: &str) -> Vec<Vec<u8>> {
