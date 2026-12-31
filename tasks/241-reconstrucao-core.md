@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+**Raízes de confiança do sistema.** 03e08705 transfere a leitura fixa do macOS a Platforms. O Android mantém a interpretação e os nomes. O Core continua condicionando a entrega à rede. Falhas de leitura interrompem o caminho antes de abrir o destino. Sem nova fonte ou seleção. R241-ROOT1 e R241-HROOT1 passaram.
+
 [Texto hexadecimal e consumidores](../docs/research/reconstrucao/core_onda2.md#texto-hexadecimal-e-consumidores). 22a80261 migrou Web e restringiu o atalho de Settings aos testes. 33be0a6c consolidou FIONREAD, 8910fc7e migrou leituras Binder e f272f208 manteve a gramática única em Shared. Testes focais registrados no diário.
 
 [Identidade 300–318](../docs/research/reconstrucao/core_onda2.md#identidade-de-instalação). Conferidos consumidores de check_signature e check_installed. O alias de hex remonta a f4b92f86. Três casos de identidade passaram no binário de MEKb9Edu, recibo llMMuqNw.

@@ -287,7 +287,13 @@ O cruzamento de GitNexus com os originais e os pais dos commits confirmou os con
 - Em [completion/mod.rs](../../../src/interfaces/cli/completion/mod.rs#L91), `open_profile` e `rewrite_profile` (f6258dee) atendem `uninstall` e `update_profile`. A edição exige arquivo regular e compara a versão com a do caminho antes de escrever caso o conteúdo mude. A conferência não exclui gravação concorrente posterior.
 - [with_fixed_words](../../../src/interfaces/cli/natural/parser/mod.rs#L77), de d17e3660, atende sete parsers de comandos. Acima de cinco argumentos o parser recebe uma fatia vazia. Preservar a distinção entre esse comportamento e processar os cinco primeiros argumentos.
 
+## Novas chamadas em Web e Binder
+
 Em 22a80261 [Piece::decode](../../../src/subsystems/android/web/mod.rs#L77) passou a ler cinco palavras de 32 bits nos deslocamentos 0, 4, 8, 12 e 16 depois de obter o cabeçalho completo. A chamada de `Pages::receive` foi confirmada no grafo. A nova relação de `decode` com `u32_at` está pendente de reindexação. O caso `R241-WP1` registrou vermelho `ofVKJinK` e verde `ZsKdi9Dl` com três testes aprovados.
+
+Em 8910fc7e os leitores substituíram 18 expressões de conversão em Binder. A expansão dos dois fechamentos locais resulta em 23 chamadas no código atual. No [cliente](../../../src/subsystems/android/binder/context_transport/client.rs#L294), `receive_parcel` lê quatro valores de 64 bits e cinco de 32, repetindo o campo de flags para a carga. `node_counts` lê dois de 32 bits. No [endpoint](../../../src/subsystems/android/binder/context_transport/endpoint.rs#L373), `run_endpoint` contém seis leituras de cada largura. Os cinco pares de chamador e leitor aguardam confronto com o grafo. No recibo `nbroWkvd` o caso `R241-BF1` passou após o vermelho `6CzGR3Ga`. O conjunto de seis terminou com quatro erros E0425 em KIB no extrator de transporte.
+
+Após a correção do extrator, o recibo `Bh76Hm2W` registra quatro testes aprovados. A abertura do Context Mode por stdio encontrou bloqueio do banco na limpeza do projeto. A mesma consulta pelo servidor MCP já conectado retornou o recibo sem alteração de configuração.
 
 ## Representação hexadecimal
 
@@ -297,10 +303,12 @@ Em 22a80261 [Piece::decode](../../../src/subsystems/android/web/mod.rs#L77) pass
 
 **Alcance.** Em 649fecb6 o impacto GitNexus até três níveis foi baixo para cada predicado. Para `hex_text` retornou dois consumidores diretos e 15 atingidos. Para `hex`, três diretos e dez atingidos, com oito chamadas descartadas na indexação. O resultado combinado de `detect_changes` abrangeu 26 arquivos e um fluxo de Binder. A verificação dos alvos novos depende do grafo atualizado. A leitura das importações e chamadas encontrou os seguintes pares efetivos.
 
-- `hex_text` recebe chamadas de `hex`, `uuid_text` e [manifest::list](../../../src/subsystems/environment/manifest.rs#L332), este com largura 32.
-- `hex` atende três métodos de identidade em Core, dois de admissão Android, dois de manifesto e sete pelo [alias hex_digest](../../../src/subsystems/android/package/signature/mod.rs#L26). Há 14 métodos, incluindo `parse_verified` uma única vez apesar das três chamadas.
+- `hex_text` recebe chamadas de `hex`, `uuid_text` e [manifest::take](../../../src/subsystems/environment/manifest.rs#L332), este com largura 32.
+- `hex` atende três métodos de identidade em Core, dois de admissão Android, dois de manifesto por chamada direta e sete pelo [alias hex_digest](../../../src/subsystems/android/package/signature/mod.rs#L26). Dois outros métodos passam a função como argumento. [configuration::digests](../../../src/core/services/configuration.rs#L131) entrega o predicado a `texts` para signatários e chaves de ferramentas. [manifest::take](../../../src/subsystems/environment/manifest.rs#L349) entrega o predicado a `list` para a linhagem e os signatários. Há 16 consumidores lógicos, incluindo `parse_verified` uma única vez apesar das três chamadas.
 
 **Prova.** [R241-HEX1](../../../tests/reconstrucao/shared_hex.py) extrai os dois corpos reais sem carregar dependências do algoritmo de digest. Vermelho `212502.YBCUgwrx` por ausência de `hex_text` no destino, verde `212637.mDpLgoUn` com um teste aprovado. O piloto confere limites de largura, vazio, letras maiúsculas, sinais, espaço, quebra de linha, byte nulo e caracteres não ASCII de mesmo comprimento total em bytes. Dez pilotos de Foundation dependiam de extração ou inclusão do módulo anterior, distribuídos entre os responsáveis de Core e Subsystems.
+
+Os predicados e suas reexportações foram publicados em f272f208. A localização foi conferida em 101 e 109 de digest.rs. A reconciliação de consumidores permanece aberta para a próxima indexação.
 
 ## Continuidade
 

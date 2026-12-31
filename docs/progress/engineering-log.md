@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**AET-241 · [System roots](../../tasks/241-reconstrucao-core.md).** 03e08705 preserved the fixed macOS source and Android parsing. Host and delivery tests failed before migration (UgbsMJYQ, 6UmR3ye1), then passed (UfVeWW1W, 4G67QicN). The negative control stopped before opening the destination. Inspector, migration and consumer checks passed (Df4Vp0Kt, LOm0aaJU, SHInYCGY). No integrated network run.
+
 **AET-241 · [Shared readers and canonical text](../research/reconstrucao/core_onda2.md#texto-hexadecimal-e-consumidores).** Web and Settings entry tests passed (ZsKdi9Dl, X0BKkE2i). FIONREAD passed on pipes, sockets and an error control (SnPHCKJt). Binder passed two cases in nbroWkvd and four corrected harness cases in Bh76Hm2W. The shared text pilot, 18 Core tests and 11 Android cases passed (mDpLgoUn, 5gpXy0wP, In4jAbbA and 4Dj5vRXb). Case registration, migration and consumer checks passed (HLTXzM4d, 263v5Lil, IfRnbqLX). No full Cargo rerun after these migrations.
 
 **AET-241 · [Installation identity](../research/reconstrucao/core_onda2.md#identidade-de-instalação).** Three tests passed (llMMuqNw) using the existing MEKb9Edu binary. No rebuild, measurement or full suite. Incremental report 3f4aae7a counted 2,500 decisions, 20 creations and 4,428 missing origins before the next reconciliation.

@@ -66,7 +66,13 @@ para essas quatro filas.
 
 ## Fronteiras examinadas
 
-**Reconciliação das filas de origem.** A tabela separa a segunda onda de outros registros anteriores de `revisoes.tsv`. Incluindo as criações, o TSV de Interfaces tem 167 decisões e o de Platforms tem 888. Em Platforms são 872 permanências, dez criações, quatro reescritas, uma transferência e uma retirada de produção. Todos os destinos presentes foram conferidos na fonte. A única posição sem destino saiu exclusivamente da produção. Faltam a regra de origem de pacote na CLI e os três leitores do catálogo de ART. Os projetos de interface externos têm contagem separada.
+**Reconciliação das filas de origem.** A tabela separa a segunda onda de outros registros anteriores de `revisoes.tsv`. Incluindo as criações, o TSV de Interfaces tem 167 decisões e o de Platforms tem 889. Em Platforms são 872 permanências, onze criações, quatro reescritas, uma transferência e uma retirada de produção. A única posição sem destino saiu exclusivamente da produção. Faltam a regra de origem de pacote na CLI e os três leitores do catálogo de ART. Os projetos de interface externos têm contagem separada.
+
+### Certificados do sistema
+
+O novo leitor `platforms/macos/trust_store.rs:3` fica atrás de `keystore` nas duas fachadas e lê unicamente `/etc/ssl/cert.pem`. Core e Subsystems concordaram com a separação da leitura. O grafo anterior apontou `start` em `processes/direct.rs:281` chamando `app_snapshot::add_trusted_roots` em sessões com rede. O Core pede as raízes em `app_snapshot.rs:252` antes de abrir o destino. A interpretação do texto, os nomes de arquivo e os diretórios do convidado permanecem em Android. Nenhum caminho do usuário ou fonte alternativa foi adicionado. Reverter exige restaurar a chamada anterior em `android/netd/certificates.rs` antes de retirar o módulo do host.
+
+`R241-HROOT1` em `tests.reconstrucao.host_trust_store.HostTrustStore.test_system_roots_pem` falhou em `213409.UgbsMJYQ` (1, módulo ausente) e passou em `213434.UfVeWW1W` (0, um caso). Compara resultado ou erro da leitura independente do caminho fixo e não imprime os dados. A fixture Android conserva a própria referência. A primeira inspeção de impacto após a edição ainda atribuiu linhas de declaração a módulos adjacentes, sem reconhecer o novo arquivo.
 
 ### Suplementares anteriores
 
