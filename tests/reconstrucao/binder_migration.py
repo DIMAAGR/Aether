@@ -216,8 +216,8 @@ fn main(){
         service = service.replace("pub(in crate::core)", "pub(crate)")
         service = service.replace("std::thread::ScopedJoinHandle<'scope, io::Result<()>>",
                                   "crate::std::thread::Job")
-        foundation = ROOT / "src/core/foundation/mod.rs"
-        pilot(MONITOR + f'\nmod core {{#[path="{foundation}"] pub mod foundation;'
+        completion = ROOT / "src/core/contracts/completion.rs"
+        pilot(MONITOR + f'\nmod core {{pub mod contracts {{#[path="{completion}"] pub mod completion;}}'
               + "\npub mod services {pub mod concurrency {use crate::io;\n"
               + service + "\n}}}\nimpl Drop for Broker {" + impls + MONITOR_CASES)
 

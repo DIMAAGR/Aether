@@ -164,7 +164,7 @@ impl Capture {
     /// Vínculos remanescentes são revogados e tornam o relatório parcial.
     pub(crate) fn finish(self) -> io::Result<Report> {
         drop(self.session);
-        crate::core::foundation::synchronization::receive_once(
+        crate::core::contracts::completion::receive_once(
             self.result.into_inner().map_err(|_| io::ErrorKind::Other)?,
             DRAIN,
             io::ErrorKind::BrokenPipe,

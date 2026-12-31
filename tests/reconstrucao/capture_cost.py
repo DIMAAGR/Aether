@@ -19,6 +19,7 @@ mod core {
         #[path="@ROOT@/src/core/constants/telemetry/mod.rs"] pub mod telemetry;
     }
  pub mod contracts {
+    #[path="@ROOT@/src/core/contracts/completion.rs"] pub mod completion;
     #[path="@ROOT@/src/core/contracts/telemetry.rs"] pub mod telemetry;
 } }
 mod activation { @MODE@ }

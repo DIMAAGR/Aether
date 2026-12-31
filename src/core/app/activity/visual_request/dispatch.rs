@@ -173,7 +173,7 @@ impl VisualRequest {
             // AMS can ask for a worker while the shell is still returning
             // from Binder. Overlap projection only. Require a successful exit
             // from this generation before publishing the worker.
-            crate::core::foundation::synchronization::receive_once(
+            crate::core::contracts::completion::receive_once(
                 finished.ok_or(DENIED)?,
                 Duration::from_secs(4),
                 io::ErrorKind::BrokenPipe,

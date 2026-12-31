@@ -207,7 +207,7 @@ impl Start {
             .compositor_registered
             .take()
             .ok_or(io::ErrorKind::NotConnected)?;
-        crate::core::foundation::synchronization::receive_once(
+        crate::core::contracts::completion::receive_once(
             ready,
             timeout,
             io::ErrorKind::BrokenPipe,

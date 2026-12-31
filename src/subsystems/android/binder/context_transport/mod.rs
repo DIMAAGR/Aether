@@ -669,7 +669,7 @@ pub(crate) fn supervise_observed(
             .collect();
         // Observe every fixed participant explicitly. Leaving a second panic
         // for thread::scope to propagate would bypass the transport verdict.
-        let mut results = crate::core::foundation::MonitorResults::new(Ok(()));
+        let mut results = crate::core::contracts::completion::MonitorResults::new(Ok(()));
         for worker in workers {
             results.record("worker Binder interrompido", worker.join());
         }

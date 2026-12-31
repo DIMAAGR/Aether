@@ -99,7 +99,8 @@ src/core/contracts/guest_files.rs	AET-246	Identidade e caminhos do contrato de a
 src/core/contracts/launch.rs	AET-247	Enquadramento das mensagens privadas de identidade, instalação e catálogo de lançamento
 src/core/contracts/profile_storage.rs	AET-245	Nomes privados de artefatos de perfil por geração
 src/core/foundation/identity.rs	AET-247	Texto canônico de identidade para política e admissão
-src/core/foundation/monitor_results.rs	AET-249	Política de conclusão dos monitores de escopo
+src/core/contracts/completion.rs	AET-249	Confirmações de lançamento e resultados dos monitores de escopo
+tests/reconstrucao/completion_contract.py	AET-241	Precedência de falha, confirmação e fronteira de conclusão
 src/core/foundation/synchronization.rs	AET-248	Transferência única de recursos por geração de lançamento
 src/core/services/configuration/activity.rs	AET-248	Leitura única dos caminhos do perfil de Activity para cinco consumidores
 src/core/services/concurrency/mod.rs	AET-248	Coleta de tarefas de escopo e recuperação após lançamento parcial

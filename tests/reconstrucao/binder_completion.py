@@ -11,8 +11,8 @@ class BinderCompletion(unittest.TestCase):
         end = source.index("\n    });\n    result?;", start)
         self.assertNotIn("core::services", source)
         self.assertIn("result?;\n    authority.finish_observation()", source)
-        foundation = ROOT / "src/core/foundation/mod.rs"
-        pilot(f'mod core {{#[path="{foundation}"] pub mod foundation;}}\n'
+        completion = ROOT / "src/core/contracts/completion.rs"
+        pilot(f'mod core {{pub mod contracts {{#[path="{completion}"] pub mod completion;}}}}\n'
               + PROBE.replace("JOINS", source[start:end]))
 
 

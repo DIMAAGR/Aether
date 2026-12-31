@@ -37,7 +37,9 @@ class ObservedChild(unittest.TestCase):
     def native(self, case):
         services = ROOT / "src/core/services"
         pilot(f'''mod core {{
-            #[path="{services.parent}/foundation/mod.rs"] pub mod foundation;
+            pub mod contracts {{
+                #[path="{services.parent}/contracts/completion.rs"] pub mod completion;
+            }}
             pub mod services {{
                 #[path="{services}/supervision.rs"] pub mod supervision;
                 #[path="{services}/concurrency/mod.rs"] pub mod concurrency;

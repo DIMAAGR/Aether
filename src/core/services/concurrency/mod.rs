@@ -17,7 +17,7 @@ pub(in crate::core) fn collect_scoped<'scope>(
         ),
     >,
 ) -> io::Result<()> {
-    let mut results = crate::core::foundation::MonitorResults::new(operation);
+    let mut results = crate::core::contracts::completion::MonitorResults::new(operation);
     for (name, monitor) in monitors {
         results.record(name, monitor.join());
     }

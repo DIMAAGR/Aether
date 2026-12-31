@@ -6,7 +6,11 @@ from .selecao import ROOT, function, pilot
 
 SOURCE = ROOT / "src/core/app/activity/visual_request"
 LAUNCH_SLOT = f'''
-mod core {{ pub mod contracts {{ {ACTIVITY_CONTRACT} }} pub mod foundation {{
+mod core {{ pub mod contracts {{
+    {ACTIVITY_CONTRACT}
+    #[path = r#"{ROOT / "src/core/contracts/completion.rs"}"#]
+    pub mod completion;
+}} pub mod foundation {{
     #[path = r#"{ROOT / "src/core/foundation/synchronization.rs"}"#]
     pub mod synchronization;
 }} }}

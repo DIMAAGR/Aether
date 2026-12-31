@@ -1,4 +1,5 @@
 pub(crate) mod activity;
+pub(crate) mod completion;
 pub(super) mod diagnostic_event;
 #[cfg(feature = "keystore")]
 pub(super) mod gate_snapshot;

@@ -50,8 +50,9 @@ fn main() {
         body = body.replace(function(source, "data_id"), IDENTITY)
         contract = CORE / "contracts/install_receipt.rs"
         slot = LAUNCH_SLOT.replace(
-            "mod core {", f'mod core {{ #[path="{CONSTANTS}"] pub mod constants; '
-            f'pub mod contracts {{ #[path="{contract}"] pub mod install_receipt; }}')
+            "mod core {", f'mod core {{ #[path="{CONSTANTS}"] pub mod constants; ', 1)
+        slot = slot.replace("pub mod contracts {",
+                            f'pub mod contracts {{ #[path="{contract}"] pub mod install_receipt;', 1)
         pilot(ALLOC + slot + RECEIPTS + "mod receipt {\n" + body + "\n}")
 
     def test_manifest(self):
