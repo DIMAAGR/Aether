@@ -6,19 +6,18 @@ from .allocations import FRESH_COUNTER
 from .shared_hex import hex_module
 from .selecao import ROOT, function, pilot
 
-IDENTITY = hex_module() + f'''mod core {{ pub mod foundation {{
-    #[path="{ROOT / 'src/core/foundation/identity.rs'}"] pub mod identity;
-}} }}
-'''
-
-
 class BootIdentity(unittest.TestCase):
     def test_region_identifiers(self):
         ashmem = (ROOT / "src/subsystems/linux/ashmem.rs").read_text()
+        foundation = (ROOT / "src/core/foundation/identity.rs").read_text()
+        self.assertNotIn("uuid_text", foundation)
+        self.assertNotIn("hex_text", foundation)
+        self.assertNotIn("core::foundation", ashmem)
         constants = ashmem[ashmem.index("const SETTINGS_BYTES:"):ashmem.index("fn settings_array(")]
         methods = textwrap.dedent(ashmem[ashmem.index("    pub(super) fn profile("):
                                          ashmem.index("    pub(super) fn received_profile(")])
-        pilot(FRESH_COUNTER + IDENTITY + constants + function(ashmem, "settings_array") + r'''
+        pilot(FRESH_COUNTER + hex_module() + constants + function(ashmem, "uuid_text")
+              + "\n" + function(ashmem, "settings_array") + r'''
 use std::{fs::File, sync::Arc};
 struct Region { name: Vec<u8>, size: u64, allowed: u64, memory: Option<Arc<File>> }
 impl Region {
@@ -57,7 +56,8 @@ fn main() {
         grant = function((src / "mod.rs").read_text().replace(
             "pub fn grant_shared_memory", "fn grant_shared_memory"), "grant_shared_memory")
         constants = ashmem[ashmem.index("const DEVICE:"):ashmem.index("// include/uapi")]
-        pilot(FRESH_COUNTER + IDENTITY + "\nmod ashmem {\n" + constants +
+        pilot(FRESH_COUNTER + hex_module() + "\nmod ashmem {\n" + constants +
+              function(ashmem, "uuid_text") + "\n" +
               function(ashmem, "device_path") + "\n}\n" + grant + r'''
 use std::{fs::File, io::{self,ErrorKind::*,Seek}, sync::Mutex};
 const ID: &[u8]=b"01234567-89ab-cdef-0123-456789abcdef";

@@ -42,7 +42,7 @@ pub(super) fn device_path(boot_identifier: &[u8]) -> Option<Vec<u8>> {
     let id = boot_identifier
         .strip_suffix(b"\n")
         .unwrap_or(boot_identifier);
-    crate::core::foundation::identity::uuid_text(id).then(|| [DEVICE, id].concat())
+    uuid_text(id).then(|| [DEVICE, id].concat())
 }
 
 /// fstat of an open device, as the reference answers it.
@@ -68,9 +68,25 @@ fn pages(size: u64) -> u64 {
 const SETTINGS_BYTES: u64 = 1024 * 4;
 fn settings_array(name: &[u8], size: u64) -> bool {
     size == SETTINGS_BYTES
-        && crate::core::foundation::identity::uuid_text(name)
+        && uuid_text(name)
         && name[14] == b'4'
         && matches!(name[19], b'8' | b'9' | b'a' | b'b')
+}
+
+/// Canonical lowercase UUID text. Version and variant depend on the issuer.
+fn uuid_text(value: &[u8]) -> bool {
+    use crate::shared::algorithms::digest::hex_text;
+    if value.len() != 36 {
+        return false;
+    }
+    let Ok(text) = std::str::from_utf8(value) else {
+        return false;
+    };
+    let mut fields = text.split('-');
+    [8, 4, 4, 4, 12]
+        .into_iter()
+        .all(|len| fields.next().is_some_and(|field| hex_text(field, len)))
+        && fields.next().is_none()
 }
 
 pub(super) struct Region(Mutex<State>);
