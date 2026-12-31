@@ -24,7 +24,14 @@ fn write_rect(writer: &mut Writer, rect: &Rect) {
 }
 
 impl Item {
+    #[cfg(test)]
     pub(super) fn class(&self) -> &'static str {
+        self.wire_class()
+            .strip_prefix(PACKAGE)
+            .expect("transaction class must include the framework package")
+    }
+
+    fn wire_class(&self) -> &'static str {
         match self {
             Item::Launch(_) => transaction_class!("LaunchActivityItem"),
             Item::Configuration { .. } => transaction_class!("ConfigurationChangeItem"),
@@ -45,7 +52,7 @@ impl Item {
     }
 
     pub(super) fn write(&self, writer: &mut Writer, offsets: &mut Vec<u64>) {
-        writer.string(self.class());
+        writer.string(self.wire_class());
         match self {
             Item::Launch(launch) => launch.write(writer, offsets),
             Item::Configuration { config, device_id } => {
