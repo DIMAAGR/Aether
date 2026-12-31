@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+[Buffers de pacotes Unix](../docs/research/reconstrucao/interfaces_continuo.md#capacidade-unix) · e64487e5. Linux define o padrão, a duplicação e os mínimos de envio e recepção. Platforms preserva a configuração do transporte físico sob trava e só publica a capacidade após sucesso. INET compartilha o padrão mantendo seu cálculo. R241-PKT1 e PBUF1 aprovados.
+
 **LW3 e abertura do Core.** Shared e Subsystems conferiram 19 acessos adicionais a campos unsigned com limites já verificados, além dos três de LW2. Mantidos campos assinados, máscaras e erros. Dez pilotos de LW3 e quinze testes nativos selecionados passaram. [Reconciliação 293–299](../docs/research/reconstrucao/core_onda2.md#reconciliação-de-abertura) com provas parciais.
 
 **Vetores Linux e Guest ABI.** Após revisão conjunta de Shared e Subsystems, entries usa u64_at nos deslocamentos 0 e 8 e poll usa u16_at em 4 nas linhas de tamanho já verificado. Preservados campos assinados e erros. R241-LW2 e onze pilotos relacionados passaram após corrigir a dependência do piloto LCX5.

@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241 · [Buffers Unix](reconstrucao/interfaces_continuo.md#capacidade-unix) em e64487e5. Resolver no Linux o valor das opções e manter no Darwin a capacidade física. Pendência seguinte na fronteira host de sysinfo.
+
 AET-241 · [Core até 299](reconstrucao/core_onda2.md#reconciliação-de-abertura). Retomar na identidade de instalação, posição 300. Subsystems e Shared conferiram 22 leituras numéricas. O relatório de d140a2ce retomou a coleta após estabilização de iovec.
 
 AET-241 · Leitura de iovec e pollfd migrada para Shared. Prosseguir com a revisão das fatias unsigned já limitadas. O primeiro relatório dc8186ee encontrou iovec.rs em alteração. Repetir em árvore estável.

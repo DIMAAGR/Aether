@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+AET-241 · [Capacidade de sockets](../docs/research/reconstrucao/interfaces_continuo.md#capacidade-unix). Semântica Unix transferida ao Linux com nove pilotos e 27 testes nativos aprovados.
+
 AET-241 · [Core até 299](../docs/research/reconstrucao/core_onda2.md#reconciliação-de-abertura). Cinco criações históricas reconciliadas à parte. 22 leituras Linux e Guest ABI consolidadas em duas entregas.
 
 AET-241 · [Ambientes até 292](../docs/research/reconstrucao/core_onda2.md#ambientes-e-raiz-de-suporte). Core e Android passaram a usar a mesma raiz relativa. Revisão independente em curso.

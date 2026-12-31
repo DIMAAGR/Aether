@@ -17,7 +17,7 @@ método com [revisoes.tsv](indices/revisoes.tsv), sem somar revisitas.
 | Caminho | Originais | Mesma posição | Outras revisões registradas | Pareceres da onda | Pareceres fora da onda |
 |---|---:|---:|---:|---:|---:|
 | src/interfaces | 139 | 103 | 26 | 138 | 26 |
-| src/platforms | 722 | 686 | 159 | 365 | 67 |
+| src/platforms | 722 | 686 | 159 | 535 | 127 |
 
 Os 861 originais têm referência histórica. Dos 72 deslocados, 64 têm nome
 único no arquivo. Em `macos/iosurface_hub/mod.rs` os dois conjuntos de
@@ -36,7 +36,7 @@ entradas fora de `src/interfaces`, sob coordenação geral.
 | cli/natural | 22 | 21 |
 | cli/natural/parser | 27 | 27 |
 | cli/profile | 1 | 1 |
-| platforms/macos | 275 | 5 |
+| platforms/macos | 275 | 91 |
 | macos/app_launcher | 1 | 1 |
 | macos/iosurface_hub | 35 | 35 |
 | macos/memory | 73 | 73 |
@@ -44,7 +44,7 @@ entradas fora de `src/interfaces`, sob coordenação geral.
 | macos/private_files | 49 | 49 |
 | macos/process | 49 | 49 |
 | macos/signals | 25 | 25 |
-| macos/thread_pointer | 87 | 0 |
+| macos/thread_pointer | 87 | 84 |
 | macos/window | 80 | 80 |
 | macos/window/state | 16 | 16 |
 
@@ -65,6 +65,26 @@ do Settings e os pontos de entrada de empacotamento. Nenhum crédito de CLI
 para essas quatro filas.
 
 ## Fronteiras examinadas
+
+### Capacidade Unix
+
+Em `src/platforms/macos/packet_stream.rs`, os registros anteriores de `new` (53:19) estão em `tdd_host_primitives.md`, os de `buffer` (99:19) e `set_buffer` (103:19) em `tdd_packet_cost.md`. O GitNexus em 649fecb6 apontou doze impactos para o construtor e nenhum para os acessores. A fonte confirmou o único leitor e o único configurador em `subsystems/linux/sockets/options.rs`, `get_option` e `set_option`. As chamadas a `new` em Linux (`endpoints.rs:429`, `binder/mod.rs:528,567`), Android (`lmkd/clients.rs:48`, `display/vsync/subscriptions.rs:31`) e as de `pair` (`endpoints.rs:43`, `window_session/creation.rs:277`) conservam a assinatura e a criação física da conexão.
+
+Core, Shared e Subsystems concordaram em transferir o cálculo da capacidade Unix ao Linux. O valor de 212992 também é o padrão INET, mas INET não aplica os mínimos Unix. `new` armazena zero até a primeira configuração e `buffer` expõe ausência ao Linux, evitando transportar política para os consumidores Android. `set_buffer` exige `NonZeroI32`. O mínimo de envio é 2048 e o de recepção é 256 depois do limite e da duplicação no Linux, inclusive para entradas negativas e zero. O mínimo físico de envio de um quadro inteiro permanece em Darwin. A trava cobre a operação nativa e a publicação somente após sucesso. Falha preserva o valor anterior. A reversão precisa restaurar as duas interfaces em conjunto.
+
+Prova focal `R241-PBUF1`, `tests.reconstrucao.packet_cost.PacketCost.test_configured_capacity`, com a implementação real de PacketStream e o transporte simulado do piloto. Recibo `run-20261230-205943.vFHlakk9` saiu com 1 por E0308 entre inteiro e ausência. `run-20261230-210031.tg3SNb2o` saiu com 0 e um caso aprovado, incluindo configuração inicial ausente, recepção sem operação física, mínimo físico de 4100, erro injetado sem publicação, liberação da trava e teto de 425984. A recusa de `file` para o diretório externo dos recibos foi tratada por `ctx_execute` no piloto com leitura dirigida de `stderr.log`. Subsystems confirmou o par Linux `R241-PKT1` no recibo `210102.51LwTwHa`. Não houve prova integrada de kernel neste recorte.
+
+**Contagem disponível.** Duas posições aguardam a consolidação da chamada Darwin `ioctl(FIONREAD)` em `fd_events`. São `platforms/macos/fd_events.rs#106:15#pipe_has_data` de `revisoes.tsv` e `platforms/macos/inet.rs#327:15#available` da segunda onda. O primeiro converte um inteiro em `count > 0` para `eventhub_wake::{attach,before_wait}` e `window_actions::is_open`. O segundo entrega a contagem bruta para `linux/descriptors/io::available` e `unix_stream::shutdown`. GitNexus encontrou o trio e a chamada de desligamento. A inspeção qualificada acrescentou o consumidor Linux. São os dois usos de `libc::FIONREAD` em `src`.
+
+Core, Shared e Subsystems concordam com a extração apenas do acesso ao descritor emprestado e ao inteiro de saída. Shared conferiu a diferença entre `== -1` em `pipe_has_data` e `< 0` em `inet::check`. Ambos colhem `last_os_error` na falha. A proposta preserva a projeção booleana e a contagem, sem compartilhar a política de sockets ou alterar `check`. Antes da migração, provar a semântica de falha de ioctl e cobrir pipe e par de sockets vazios, preenchidos, após drenagem e fechamento do par, erro, preservação de O_NONBLOCK e ausência de ciclos. O retorno zero sozinho não distingue EOF de ausência temporária.
+
+**Perfil de alocação.** As 35 posições de `macos/alloc_profile` vêm de `revisoes.tsv` fora da segunda onda. A seleção do alocador em `main.rs` depende de `alloc-profile` e a ativação depende do ambiente. As tabelas e os formatadores pré-alocados evitam recursão no alocador. Em `hash_frames`, a entrada são endereços de largura `usize` e zero fica reservado, com substituição por um. A referência independente de janela em `window/tests.rs:337` trata bytes. Em `subsystems/android/package/contents.rs:16`, a constante `RULES` encadeia resumos calculados sobre bytes durante a compilação. Core, Shared e Subsystems concordam em preservar os três contratos locais.
+
+**Catálogo de ART.** Ficam pendentes em `macos/thread_pointer/library.rs` os métodos `art_image` (70:4), `art_relro` (84:15) e `inspect_fixed_code` (153:15). O `include_str!` da linha 71 lê `subsystems/linux/arch/aarch64_darwin/art-images.tsv`, transferido ao Linux na fase 9b de `docs/research/architecture-migration.md:30`. Em `tools/architecture/consumers.py:174` a ligação é um insumo de dados. Não há dispensa em `legacy.json`. As linhas 68–69 vinculam a leitura à publicação na rota de sinal. O chamador em `subsystems/linux/memory/syscalls/map.rs:260` informa arquivo, posição e comprimento. A leitura única de `inspect_fixed_code` produz o resumo. O outro caminho, `subsystems/execution/process/mod.rs:38` em `art_file_relro`, dispõe do resumo, mas a política de dependências impede a chamada direta de Execution ao Linux.
+
+Subsystems confirmou referências em `android/runtime/profile.rs:3`, em `tests/differential/{art-high-heap-apex.py:59,extract-media-jni.sh:21,extract-ndk.sh:16,hwui_catalog.rs:6,m03.rs:44,1479}` e em `tests/fixtures/{aosp-profile/audit/run.sh:69,framework-probe/hwui.py:15}`. Houve consenso com Core, Shared e Subsystems para preservar a tabela em Linux. A separação do leitor depende de provar acesso pelos dois chamadores com leitura única, disponibilidade na rota de sinal, identidade SHA dos registros e preservação dos controles RELRO, W^X e de exportação.
+
+**Leituras de inteiros.** Em `iosurface_hub/publication.rs:205`, `parse_tag` recebe 32 bytes, confere a marca e admite falha opcional de conversão. Em `window/packet.rs:169`, `Body::long` depende de preencher o fluxo com prazo. O auxiliar de Shared pressupõe intervalo admitido. Shared e Subsystems consultaram a possibilidade de delegar campos sem sinal de fatias já validadas em Linux e guest_abi. Concordância restrita aos casos que conservem a validação, o retorno de erro e a compilação das provas isoladas.
 
 * `macos/window` cobre 80 originais e 13 revisões do leitor de pacotes.
   O comentário em `window/mod.rs:1–7` ainda dizia que só testes chamavam

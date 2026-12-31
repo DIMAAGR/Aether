@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**AET-241 · [Unix packet capacity](../research/reconstrucao/interfaces_continuo.md#capacidade-unix).** 27 native socket and packet tests passed (kJhYrJLi). Eight Linux pilots passed (51LwTwHa) and one Darwin capacity pilot passed (tg3SNb2o). Consumer and inspector checks passed (x8MJoTvG, 56g8fpFs). The legacy inventory still differs by the same 16 entries (skV8ySy5).
+
 **AET-241 · [Shared Linux field reads](../../tasks/241-reconstrucao-core.md).** LW3 failed before migration (50E6VfSG). Ten pilots passed (gp5DUmqV) and 15 filtered native tests passed across LW2 and LW3 (1mLkbr9v). The inspector passed (NtcqXoS6). Five supplementary Core tests passed (j9jbjcdW). These checks do not cover every syscall.
 
 **AET-241 · [Guest vector fields](../../tasks/241-reconstrucao-core.md).** R241-LW2 failed before delegation (glgiWEzl). Eleven of twelve pilots passed (BIjkHzE3). LCX5 initially failed to compile because the isolated harness lacked the Core byte contract. Including the production module fixed the rerun (N4xjymRg). The case inspector passed (Nr6DPC6w).
