@@ -20,6 +20,7 @@ const ENOTTY: i64 = 25;
 const EPERM: i64 = 1;
 
 pub(in super::super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
+    use crate::shared::codecs::binary::little_endian::{u32_at, u64_at};
     let [fd, request, address, ..] = args;
     let request = request as u32;
     // HIDL can configure its own open file. It must never enter the
@@ -112,7 +113,7 @@ pub(in super::super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
             let Some(domain) = domain else {
                 return Ok(-EPERM);
             };
-            let handle = u32::from_le_bytes(info[..4].try_into().unwrap());
+            let handle = u32_at(&info, 0);
             let (strong, weak) = match domain.node_counts(handle) {
                 Ok(counts) => counts,
                 Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => return Ok(-EPERM),
@@ -137,9 +138,9 @@ pub(in super::super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
                 return Ok(-EACCES);
             };
             let node = ContextNode {
-                flags: u32::from_le_bytes(object[4..8].try_into().expect("flags Binder")),
-                binder: u64::from_le_bytes(object[8..16].try_into().expect("ponteiro Binder")),
-                cookie: u64::from_le_bytes(object[16..].try_into().expect("cookie Binder")),
+                flags: u32_at(&object, 4),
+                binder: u64_at(&object, 8),
+                cookie: u64_at(&object, 16),
             };
             match domain.install_context(node) {
                 Ok(manager) => {

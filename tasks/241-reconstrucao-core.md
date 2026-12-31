@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+**LW3 e abertura do Core.** Shared e Subsystems conferiram 19 acessos adicionais a campos unsigned com limites já verificados, além dos três de LW2. Mantidos campos assinados, máscaras e erros. Dez pilotos de LW3 e quinze testes nativos selecionados passaram. [Reconciliação 293–299](../docs/research/reconstrucao/core_onda2.md#reconciliação-de-abertura) com provas parciais.
+
 **Vetores Linux e Guest ABI.** Após revisão conjunta de Shared e Subsystems, entries usa u64_at nos deslocamentos 0 e 8 e poll usa u16_at em 4 nas linhas de tamanho já verificado. Preservados campos assinados e erros. R241-LW2 e onze pilotos relacionados passaram após corrigir a dependência do piloto LCX5.
 
 [Resultado 278–292](../docs/research/reconstrucao/core_onda2.md#ambientes-e-raiz-de-suporte). 649fecb6 consolidou o prefixo em core/constants/paths.rs. R241-SUP1 e R241-SUP2 verdes, 37 casos nativos no total. Dezesseis divergências históricas do inventário permanecem inalteradas.

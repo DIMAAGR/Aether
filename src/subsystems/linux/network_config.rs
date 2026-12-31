@@ -228,6 +228,7 @@ fn project_absent_ip(object: Object, cmd: u64, ip_available: bool) -> i64 {
 }
 
 pub(super) fn control([cmd, address, size, ..]: [u64; 6]) -> Result<i64, Pending> {
+    use crate::shared::codecs::binary::little_endian::{u32_at, u64_at};
     let domain = FILES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -250,8 +251,8 @@ pub(super) fn control([cmd, address, size, ..]: [u64; 6]) -> Result<i64, Pending
     if attr[used as usize..].iter().any(|&b| b != 0) {
         return Ok(-7);
     }
-    let first = u64::from_le_bytes(attr[..8].try_into().unwrap());
-    let second = u64::from_le_bytes(attr[8..16].try_into().unwrap());
+    let first = u64_at(&attr, 0);
+    let second = u64_at(&attr, 8);
     if cmd == 7 {
         return file_syscalls::with_path(first as usize, -100, |name| {
             let object = match name {
@@ -310,7 +311,7 @@ pub(super) fn control([cmd, address, size, ..]: [u64; 6]) -> Result<i64, Pending
     if first >> 32 != 0 {
         return Ok(-22);
     }
-    let value = u64::from_le_bytes(attr[16..24].try_into().unwrap()) as usize;
+    let value = u64_at(&attr, 16) as usize;
     if !handle.locked.load(Ordering::Acquire) {
         return Ok(-13);
     }
@@ -433,7 +434,7 @@ pub(super) fn control([cmd, address, size, ..]: [u64; 6]) -> Result<i64, Pending
                         Request::SetOwner(
                             g,
                             uid,
-                            u32::from_le_bytes(owner[4..].try_into().unwrap()),
+                            u32_at(&owner, 4),
                         )
                     }
                 }
@@ -494,7 +495,7 @@ pub(super) fn control([cmd, address, size, ..]: [u64; 6]) -> Result<i64, Pending
     if !handle.writable() {
         return Ok(-13);
     }
-    match u64::from_le_bytes(attr[24..32].try_into().unwrap()) {
+    match u64_at(&attr, 24) {
         0 | 2 => {}
         1 => return Ok(-17),
         _ => return Ok(-22),

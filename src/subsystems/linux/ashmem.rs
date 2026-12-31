@@ -254,7 +254,7 @@ impl Region {
         let state = self.state();
         let issued = state.graphics?;
         let blob = prefix.get(prefix.len().checked_sub(88)?..)?;
-        let word = |i: usize| u32::from_le_bytes(blob[i * 4..i * 4 + 4].try_into().unwrap());
+        let word = |i: usize| crate::shared::codecs::binary::little_endian::u32_at(blob, i * 4);
         if word(0) != 80
             || word(1) != 1
             || word(2) != crate::android::graphics_allocator::GRAPHIC_BUFFER_MAGIC

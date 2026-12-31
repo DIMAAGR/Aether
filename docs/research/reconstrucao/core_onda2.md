@@ -1,5 +1,11 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Reconciliação de abertura
+
+Posições 293–299. O grafo confirmou os sete conjuntos de chamadores da revisão anterior. Os contratos de abertura, instalação e vínculo no worker têm evidências de entrada distintas. R247-SNAP1 cobre a leitura estável usada pelo worker. A prova da política completa e dos demais caminhos de admissão segue pendente. Sem alteração funcional nesse conjunto.
+
+Cinco métodos adicionais foram reconciliados com a árvore atual, sem aumentar a contagem de origens. Os pilotos PW5–7, PUB1 e ENV2 passaram em j9jbjcdW. A criação de candidates remonta a f31cfcd3 e a troca da coleção a ed2f8241.
+
 ## Ambientes e raiz de suporte
 
 278–292, `visual/environment.rs`. As duas funções `open` têm contratos diferentes. A administração lê sem criar. `Area::open` mantém a trava do ambiente ao abrir o pacote e compara a identidade do diretório depois da aquisição. `check` verifica o APK antes de reservar o ambiente. A remoção e a recuperação dependem da posse dos volumes. As quinze decisões e os consumidores estão em [fase_core.tsv](indices/fase_core.tsv). O predicado extraído `valid_name` tem limite de 64 bytes e permite sublinhado depois do primeiro byte, diferente da gramática dos perfis de atividade.

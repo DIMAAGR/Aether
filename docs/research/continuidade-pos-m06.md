@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+AET-241 · [Core até 299](reconstrucao/core_onda2.md#reconciliação-de-abertura). Retomar na identidade de instalação, posição 300. Subsystems e Shared conferiram 22 leituras numéricas. O relatório de d140a2ce retomou a coleta após estabilização de iovec.
+
 AET-241 · Leitura de iovec e pollfd migrada para Shared. Prosseguir com a revisão das fatias unsigned já limitadas. O primeiro relatório dc8186ee encontrou iovec.rs em alteração. Repetir em árvore estável.
 
 AET-241 · [Ambientes 278–292](reconstrucao/core_onda2.md#ambientes-e-raiz-de-suporte). Publicado 649fecb6. Retomar em 293 e reconciliar métodos criados nos arquivos já cobertos. O leitor Darwin do catálogo art-images.tsv continua em avaliação com Linux.

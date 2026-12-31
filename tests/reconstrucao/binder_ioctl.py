@@ -2,6 +2,7 @@
 import re
 import unittest
 
+from .linux_words import WORDS
 from .selecao import ROOT, function, pilot
 
 BASE = ROOT / "src/subsystems/linux/binder"
@@ -113,7 +114,7 @@ def exercise(case):
     body = source[source.index("pub(in super::super) fn ioctl("):] if IOCTL.exists() else function(source, "ioctl")
     # The synthetic parent has no Linux grandparent. Preserve the dispatch body.
     body = body.replace("pub(in super::super)", "pub(super)")
-    pilot(FIXTURE + constants + helpers + "\nmod driver {use super::*;\n" + body
+    pilot(WORDS + FIXTURE + constants + helpers + "\nmod driver {use super::*;\n" + body
           + "\n}\nfn main(){\n" + case + "\n}")
 
 

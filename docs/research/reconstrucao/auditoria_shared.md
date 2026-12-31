@@ -143,6 +143,51 @@ As 11 decisões de publicação, seis de remoção e 12 de transação foram com
 
 Os responsáveis concordaram com o uso de `u16_at`, `u32_at` ou `u64_at` quando o chamador já prova a largura e preserva o contrato de falha. Subsystems vai conferir os pilotos de extração antes de propor edições. O retorno opcional de logger::format e a marca em iosurface_hub::parse_tag requerem exame próprio. Não se classificou uma divergência de formato como índice válido.
 
+## Ambiente e revisão da publicação 649fecb6
+
+Os 15 registros de [environment.rs](../../../src/core/app/activity/visual/environment.rs) entre 278 e 292 correspondem às posições e responsabilidades declaradas. A constante relativa em [paths.rs](../../../src/core/constants/paths.rs) preserva a distinção entre o diretório de preferências e a raiz de aplicação por descritor. A escolha de ambiente permanece no Core.
+
+* implied propaga erro de consulta. O modo de automação tem precedência sobre o tipo de ambiente. Os usos confirmados incluem launch.rs 26 e 234 e control.rs 26. O predicado de nome aceita até 64 bytes e exige início alfanumérico minúsculo ou numérico. Hífen e sublinhado podem aparecer depois do primeiro byte.
+* root usa os descritores obtidos com a política de criação do chamador. declaration fornece o padrão só para ausência. child conserva o UID do pai e in_use distingue contenção dos demais erros recebidos.
+* Area::open adquire a trava compartilhada e confere a identidade do diretório reaberto. control.rs 66 pede abertura sem criação e launch.rs 269 com criação. O método check em launch.rs 276 exige o resumo pelo intervalo de comprimento exato e confere a versão do arquivo depois da leitura.
+* hold_app retém os prefixos das três hierarquias de volume durante a operação. A enumeração ordenada recusa nomes inválidos. A outra função open apenas abre para leitura. reset_environment mantém as travas durante a retirada. O caminho de recuperação em launch.rs 98 e 106 só seleciona sobras próprias antigas, trata contenção e desaparecimento e reporta os demais erros sem decidir a abertura.
+
+O recibo `YB3RtLoS` confirma 27 testes aprovados, sem ignorados. A conferência de ambiente verificou a composição pela leitura de fonte e não atribuiu os 27 testes ao mesmo método.
+
+## Revisão da captura de alocações no host
+
+O grafo aponta `intern_stack` como consumidor de `hash_frames` e `stack` e `metadata` como consumidores de `push_hex`. O código de [registros](../../../src/platforms/macos/alloc_profile/records.rs) mistura endereços inteiros e reserva zero como sentinela. O [formatador](../../../src/platforms/macos/alloc_profile/report.rs) usa buffer fixo e representação com prefixo 0x sem zeros à esquerda. Trocar pelo emissor de dois dígitos por byte de Shared alteraria a saída e o armazenamento usado durante a captura. A trava e o reconhecimento de reentrada continuam locais ao alocador. Além de atexit_finish, main.rs 44 chama finish explicitamente. As linhas 151 e 220 de records.rs complementam os usos de uptime_ns que o grafo associou apenas a init e finish.
+
+## Reavaliação da identidade Verity
+
+Na conferência posterior, o registro de `verity/store.rs#44:4#hex` passou a indicar o destino produtivo `shared/algorithms/digest.rs#44:15#append_hex` com o commit `0ff4ee7a`. Essa correção resolve a divergência de localização encontrada no recibo anterior. A fixture permanece fora do inventário produtivo.
+
+O diário local do Context Mode informou bloqueio temporário do banco ao registrar uma chamada. A consulta de histórico foi recuperada pela conexão stdio sem mudança de configuração. O grafo permaneceu disponível. A divergência de localização acima foi observada antes do bloqueio e reconferida depois.
+
+## Despacho de sockets e fronteira de descritores
+
+**Consolidação histórica.** Antes de `f6258dee` o método `endpoint` obtinha o stream Unix sob uma guarda própria de FILES. [route](../../../src/subsystems/linux/sockets/mod.rs#L74) classifica Inet, Packets e Stream e obtém o modo de espera usando a tabela já emprestada. O grafo liga a função a get_option, set_option, get_own_name e look_up. O último atende get_peer_name e as operações de envio, mensagem e recepção. O contrato permanece em Linux. A consulta da tabela e a projeção de erros não são mecanismos genéricos de Shared.
+
+**Delimitação dos testes.** [R251-LKU3 e R251-LKU4](../../../tests/reconstrucao/syscall_lookups.py) exercitam o despacho de RECV, SEND e RECVMSG. Não bastam para afirmar cobertura dos quatro consumidores de nome e opções. [R251-SHD1 e R251-SHD2](../../../tests/reconstrucao/socket_holds.py#L137) incluem os quatro nomes na tabela de funções. R241-LCX4 exercita get_option e R243-S1 confere organização. Encaminhei essa distinção a Subsystems. Identificar a fixture não comprova sua execução após a consolidação.
+
+**Primitiva de disponibilidade.** Na versão anterior à proposta, pipe_has_data em fd_events.rs e available em inet.rs usavam FIONREAD e um inteiro nativo. O primeiro projetava a contagem em um booleano e testava retorno igual a −1. O segundo usava check com retorno negativo. Ambos preservavam o erro do sistema. Propus deixar a leitura de descritor na plataforma e o teste de positividade no consumidor que precisa dele. A quantidade pronta não deve ganhar semântica de encerramento por conta dessa reorganização.
+
+**Capacidade de buffer.** O proprietário da projeção de SO_SNDBUF e SO_RCVBUF de pacotes Unix é Linux. O formato observado em [packet_stream.rs 103](../../../src/platforms/macos/packet_stream.rs#L103) aplicava limite de 212.992, dobro e pisos distintos de envio e recepção. A [opção INET](../../../src/subsystems/linux/sockets/inet/options.rs#L106) usa o mesmo valor padrão e outra expressão para o valor configurado. Não unificar os pisos. A sincronização da atualização, o mínimo do transporte Darwin e a preservação do valor anterior em falha nativa continuam contratos do canal. Parecer enviado aos dois donos, sem antecipar adoção da proposta.
+
+## Cinco criações históricas do Core
+
+A conferência comparou a declaração no commit citado, o pai do commit, a posição atual e os consumidores. Os cinco registros têm correspondentes na fonte. A primeira versão do inventário usava a segunda revisão de candidates como referência de criação. Informei ao coordenador a diferença entre a origem e a reescrita. As duas revisões representam a mesma identidade.
+
+| Posição atual | Origem e contrato | Controle focal existente |
+|---|---|---|
+| [inventory.rs 87](../../../src/core/app/activity/visual/container/inventory.rs#L87) | `f31cfcd3` criou candidates com BTreeMap. `ed2f8241` substituiu a estrutura por ordenação de Vec e deduplicação. installed_now e container_states recebem a pasta canônica antes do índice de realocação. | [R247-PW5 e PW7](../../../tests/reconstrucao/package_watch.py) |
+| inventory.rs 101 | `f31cfcd3` criou candidate_metadata. Ausência e dados inválidos permitem omitir a entrada. Os demais erros continuam visíveis nos três pontos 122, 142 e 167. | R247-PW6 |
+| inventory.rs 108 | `f31cfcd3` criou candidate_directory. A pasta canônica abre pelo descritor do pai e a alternativa passa por locate. O nome do pacote continua sem sufixo na resposta. | R247-PW5 e PW6 |
+| [publication.rs 63](../../../src/core/app/activity/visual/container/publication.rs#L63) | `ff9d3868` introduziu record na linha 62. O escritor único é chamado na atualização e na publicação inicial, linhas 265 e 321. | [R247-PUB1](../../../tests/reconstrucao/publication_record.py) |
+| [environment.rs 47](../../../src/core/app/activity/visual/environment.rs#L47) | `722fc880` introduziu valid_name na linha 46. A função valid transforma a recusa em erro de entrada. A enumeração filtra pelo mesmo predicado sem fabricar diagnósticos. | [R247-ENV2](../../../tests/reconstrucao/environment_root.py) |
+
+O recibo nativo de grupo `YB3RtLoS` não substitui os controles focais da tabela. A revisão confirmou a presença das seleções em cases.tsv e a extração das funções pelos pilotos, sem nova execução.
+
 ## Continuidade
 
 Em uma leitura de posições locais foram confrontados 468 registros de Subsystems, 164 de Interfaces e 170 de Platforms. Cada posição apontava para o nome indicado no arquivo e coluna registrados. É uma conferência de localização. A revisão semântica desta unidade limita-se às decisões descritas acima. Cada fila evolui separadamente. Conferir a revisão e o recibo incremental antes de resolver os impedimentos ou aceitar novas migrações.

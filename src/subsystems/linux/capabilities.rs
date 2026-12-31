@@ -30,7 +30,7 @@ pub(super) fn get(args: [u64; 6], block_suspend: bool) -> Result<i64, Pending> {
     if !space.accessible(header, request.len(), false)? || !copy::read(header, &mut request) {
         return Ok(-EFAULT);
     }
-    let version = u32::from_le_bytes(request[..4].try_into().expect("capability version"));
+    let version = crate::shared::codecs::binary::little_endian::u32_at(&request, 0);
     let length = match version {
         VERSION_1 => 12,
         VERSION_2 | VERSION_3 => 24,

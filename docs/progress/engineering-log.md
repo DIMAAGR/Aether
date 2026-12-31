@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**AET-241 · [Shared Linux field reads](../../tasks/241-reconstrucao-core.md).** LW3 failed before migration (50E6VfSG). Ten pilots passed (gp5DUmqV) and 15 filtered native tests passed across LW2 and LW3 (1mLkbr9v). The inspector passed (NtcqXoS6). Five supplementary Core tests passed (j9jbjcdW). These checks do not cover every syscall.
+
 **AET-241 · [Guest vector fields](../../tasks/241-reconstrucao-core.md).** R241-LW2 failed before delegation (glgiWEzl). Eleven of twelve pilots passed (BIjkHzE3). LCX5 initially failed to compile because the isolated harness lacked the Core byte contract. Including the production module fixed the rerun (N4xjymRg). The case inspector passed (Nr6DPC6w).
 
 **AET-241 · [Application support paths](../research/reconstrucao/core_onda2.md#ambientes-e-raiz-de-suporte).** 649fecb6 passed 27 native tests (YB3RtLoS), ten additional account tests (zK3RIMY8) and the independent Android path pilot (ILepkx6v). The inspector accepted the corrected case name (xkVubuKA). Migration and consumer checks passed (3qUtYwYM, ywJ6YC4F). The legacy inventory still reports the same 16 differences (DJjq8bGL vs PiWTQpg1). Formatting passed for the constants modules (PqF9TNHM). The wider check reported differences in existing files (6Y1sTd4w).

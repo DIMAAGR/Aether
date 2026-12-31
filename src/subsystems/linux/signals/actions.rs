@@ -84,6 +84,7 @@ impl ActionSlot {
 }
 
 pub(in crate::subsystems::linux) fn sigaction(args: [u64; 6]) -> Result<i64, Pending> {
+    use crate::shared::codecs::binary::little_endian::u64_at;
     let [signal, new, old, size, ..] = args;
     if size != 8 || signal == 0 || signal > 64 || (new != 0 && matches!(signal, 9 | 19)) {
         return Ok(-22);
@@ -105,10 +106,10 @@ pub(in crate::subsystems::linux) fn sigaction(args: [u64; 6]) -> Result<i64, Pen
             return Ok(-EFAULT);
         }
         let action = Action {
-            handler: u64::from_le_bytes(data[0..8].try_into().unwrap()),
+            handler: u64_at(&data, 0),
             // Linux usa o bit na consulta de suporte e o limpa no readback.
-            flags: u64::from_le_bytes(data[8..16].try_into().unwrap()) & !SA_UNSUPPORTED,
-            mask: u64::from_le_bytes(data[24..32].try_into().unwrap()) & !UNCATCHABLE,
+            flags: u64_at(&data, 8) & !SA_UNSUPPORTED,
+            mask: u64_at(&data, 24) & !UNCATCHABLE,
         };
         // A guest has no child process (clone answers EAGAIN), so none stops.
         let childless = if signal == SIGCHLD { SA_NOCLDSTOP } else { 0 };
@@ -121,7 +122,7 @@ pub(in crate::subsystems::linux) fn sigaction(args: [u64; 6]) -> Result<i64, Pen
                 "signals: refused sigaction signal={signal} handler={:#x} flags={:#x} restorer={:#x} previous={:#x}/{:#x}",
                 action.handler,
                 action.flags,
-                u64::from_le_bytes(data[16..24].try_into().unwrap()),
+                u64_at(&data, 16),
                 previous.handler,
                 previous.flags
             );

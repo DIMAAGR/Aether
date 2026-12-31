@@ -243,8 +243,8 @@ fn with_unix_name(
 }
 
 pub(super) fn bind_uevent(bound: &std::sync::atomic::AtomicBool, address: [u8; 12]) -> i64 {
-    let [family, port, groups] =
-        [0, 4, 8].map(|i| u32::from_le_bytes(address[i..i + 4].try_into().unwrap()));
+    use crate::shared::codecs::binary::little_endian::u32_at;
+    let [family, port, groups] = [0, 4, 8].map(|i| u32_at(&address, i));
     if family != AF_NETLINK as u32
         || port != crate::platforms::process::pid() as u32
         || groups != u32::MAX

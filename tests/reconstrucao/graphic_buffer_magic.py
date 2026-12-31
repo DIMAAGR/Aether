@@ -2,6 +2,7 @@
 import textwrap
 import unittest
 
+from .linux_words import WORDS
 from .selecao import ROOT, function, pilot
 
 
@@ -21,7 +22,7 @@ class GraphicBufferMagic(unittest.TestCase):
                           "drawing")
         self.assertIn("GRAPHIC_BUFFER_MAGIC", export)
         self.assertIn("GRAPHIC_BUFFER_MAGIC", prefix)
-        pilot("mod android { pub mod graphics_allocator { " + magic + " } }" + r"""
+        pilot(WORDS + "mod android { pub mod graphics_allocator { " + magic + " } }" + r"""
 use android::graphics_allocator::GRAPHIC_BUFFER_MAGIC;
 use std::{io, sync::Arc};
 type File = ();

@@ -17,6 +17,37 @@ def socket_reader(source):
 
 
 class LinuxWords(unittest.TestCase):
+    def test_guest_headers(self):
+        # The offsets are from the guest layouts. Decode independent unaligned
+        # input and compare against Python's integer conversion at each site.
+        fields = {
+            "signals/actions": [("data", 64, i) for i in (0, 8, 16, 24)],
+            "signals/alt_stack": [("encoded", 64, i) for i in (0, 16)],
+            "network_config": [("attr", 64, i) for i in (0, 8, 16, 24)] + [("owner", 32, 4)],
+            "binder/ioctl": [("info", 32, 0), ("object", 32, 4), ("object", 64, 8), ("object", 64, 16)],
+            "capabilities": [("request", 32, 0)],
+            "sockets/inet/messages": [("header", 32, 8)],
+            "sockets/endpoints": [("address", 32, "i")],
+            "ashmem": [("blob", 32, "i * 4")],
+        }
+        raw = bytes(range(128, 217))
+        checks = []
+        for path, layout in fields.items():
+            source = (LINUX / (path + ".rs")).read_text()
+            for name, width, position in layout:
+                ref = "" if name == "blob" else "&"
+                call = f"u{width}_at({ref}{name}, {position})"
+                self.assertIn(call, source, path)
+                indices = {"i": [0, 4, 8], "i * 4": [0, 1, 2, 7, 12, 13, 14]}
+                for index in indices.get(position, [0]):
+                    offset = position if isinstance(position, int) else index * (4 if name == "blob" else 1)
+                    value = int.from_bytes(raw[1 + offset:1 + offset + width // 8], "little")
+                    checks.append(f"{{ let {name} = &raw[1..]; let i = {index}usize; let _ = i;"
+                                  f" assert_eq!({call}, {value}u{width}); }}")
+        pilot(WORDS + "use shared::codecs::binary::little_endian::{u32_at, u64_at};\n"
+              + f"fn main() {{ let raw: [u8; {len(raw)}] = {list(raw)};\n"
+              + "\n".join(checks) + "}")
+
     def test_vector_fields(self):
         vectors = (LINUX.parent / "guest_abi/iovec.rs").read_text()
         events = function((LINUX / "fd_events.rs").read_text(), "poll")

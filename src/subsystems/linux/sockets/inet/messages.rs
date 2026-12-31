@@ -199,9 +199,7 @@ fn message_of(found: &Found, at: usize, flags: u64, receiving: bool) -> Result<i
         &*ranges
     };
     let name = read_u64(&header, 0);
-    let name_len = u64::from(u32::from_le_bytes(
-        header[8..12].try_into().expect("msg_namelen"),
-    ));
+    let name_len = u64::from(crate::shared::codecs::binary::little_endian::u32_at(&header, 8));
     let mut bytes = vec![0; total];
     if !receiving {
         if name != 0

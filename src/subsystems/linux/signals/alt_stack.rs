@@ -21,6 +21,7 @@ thread_local! {
 }
 
 pub(in crate::subsystems::linux) fn sigaltstack(args: [u64; 6]) -> Result<i64, Pending> {
+    use crate::shared::codecs::binary::little_endian::u64_at;
     let [new, old, ..] = args;
     let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     ALT.with(|slot| {
@@ -36,9 +37,9 @@ pub(in crate::subsystems::linux) fn sigaltstack(args: [u64; 6]) -> Result<i64, P
             {
                 return Ok(-EFAULT);
             }
-            let at = u64::from_le_bytes(encoded[0..8].try_into().unwrap()) as usize;
+            let at = u64_at(&encoded, 0) as usize;
             let flags = i32::from_le_bytes(encoded[8..12].try_into().unwrap());
-            let len = u64::from_le_bytes(encoded[16..24].try_into().unwrap()) as usize;
+            let len = u64_at(&encoded, 16) as usize;
             if current.on_stack() {
                 return Ok(-1);
             }
