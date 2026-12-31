@@ -101,6 +101,7 @@ src/core/contracts/profile_storage.rs	AET-245	Nomes privados de artefatos de per
 src/core/foundation/identity.rs	AET-247	Texto canônico de identidade para política e admissão
 src/core/contracts/completion.rs	AET-249	Confirmações de lançamento e resultados dos monitores de escopo
 tests/reconstrucao/completion_contract.py	AET-241	Precedência de falha, confirmação e fronteira de conclusão
+tests/reconstrucao/verify_apk_owner.py	AET-241	Fonte Java única no Android Package e invalidação do inventário de entradas
 src/core/foundation/synchronization.rs	AET-248	Transferência única de recursos por geração de lançamento
 src/core/services/configuration/activity.rs	AET-248	Leitura única dos caminhos do perfil de Activity para cinco consumidores
 src/core/services/concurrency/mod.rs	AET-248	Coleta de tarefas de escopo e recuperação após lançamento parcial

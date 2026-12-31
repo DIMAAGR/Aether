@@ -31,7 +31,7 @@ def checkpoint():
     # Evidence can be reused only for the same static tooling, never as a grant.
     files = [Path(__file__), Path(__file__).with_name("compat_sources.py"),
              TOOLS / "aapt2", TOOLS / "apksigner", TOOLS / "lib/apksigner.jar",
-             ROOT / "target/release/aether", ROOT / "src/interfaces/cli/inspect/VerifyApk.java"]
+             ROOT / "target/release/aether", ROOT / "src/subsystems/android/package/signature/VerifyApk.java"]
     return {file.name: digest(file) for file in files}
 
 

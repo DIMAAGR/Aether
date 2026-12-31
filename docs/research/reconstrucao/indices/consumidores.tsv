@@ -151,7 +151,7 @@ src/subsystems/android/package/dynamic_colors.rs	COLORS	1	include_str	source	src
 src/subsystems/android/package/inspection/inventory.rs	reconstrucao_permissions::verified_bytes_keep_full_checks_and_labels	1	include_str	cfg(test)	tests/fixtures/activity-probe/sha256.lock	frozen	27e8cb33ea25171e2fbd02edab5aee85d3ebbbeec6f6ff2bb5bc892881e4357a
 src/subsystems/android/package/launcher.rs	eligibility	1	path	source	src/subsystems/android/package/launcher/eligibility.rs	mutable	9ebe1e6ec55d6a9c29eb624ba0fd3230ce20d6bed12b8ecd2795f7dfc13607ac
 src/subsystems/android/package/parcel_info/mod.rs	tests::CAPTURES	1	include_str	cfg(test)	tests/fixtures/quickcore/r1-counter-captures.txt	frozen	f7024ce53fc0b783cc3e610f1be6ffa260e9ad24feaff23ccf0b639f7634f03a
-src/subsystems/android/package/signature/verifier.rs	verifier	1	include_bytes	source	src/interfaces/cli/inspect/VerifyApk.java	mutable	fb7ef8cd54f707e4ab60c35608e754a9e9ebe2665dc83c9232d2fbb6b98fd3c7
+src/subsystems/android/package/signature/verifier.rs	verifier	1	include_bytes	source	src/subsystems/android/package/signature/VerifyApk.java	mutable	fb7ef8cd54f707e4ab60c35608e754a9e9ebe2665dc83c9232d2fbb6b98fd3c7
 src/subsystems/android/package/system_config/mod.rs	compat_changes	1	path	source	src/subsystems/android/package/compat_changes.rs	inline	fd53e012d02cc148eccde8467fed7f8bd26dd86ad611002ba886239ace3be683
 src/subsystems/android/permissions/tests.rs	CAPTURES	1	include_str	test-file	tests/fixtures/quickcore/r1-counter-captures.txt	frozen	f7024ce53fc0b783cc3e610f1be6ffa260e9ad24feaff23ccf0b639f7634f03a
 src/subsystems/android/settings/table.rs	GLOBAL_KEYS	1	include_str	source	tests/fixtures/quickcore/r1-settings-global.tsv	frozen	99e18ea2782be56f2752c5c560f8116dffcd2a9004e025460e51da933b631ce9

@@ -25,15 +25,12 @@ class PackageRecords(unittest.TestCase):
             names = {m[3] for m in METHOD.finditer(code)}
             self.assertTrue(set(expected) <= names, (unit, names))
             sources.append(code)
-        # The verifier moved one directory deeper. test_paths checks the actual target.
         revised = revised or {}
         found = [m for code in sources for m in METHOD.finditer(code)]
         for method, digest in revised.items():
             (body,) = [m[2] for m in found if m[3] == method]
             self.assertEqual(sha256(body.encode()).hexdigest(), digest, method)
-        bodies = sorted(m[2].replace("../../../../interfaces/cli/inspect/VerifyApk.java",
-                                     "../../../interfaces/cli/inspect/VerifyApk.java")
-                        for m in found if m[3] not in revised)
+        bodies = sorted(m[2] for m in found if m[3] not in revised)
         self.assertEqual(len(bodies), count)
         self.assertEqual(sha256("\0".join(bodies).encode()).hexdigest(), methods)
         # Only the reviewed imports of constants belong in these package modules.
@@ -137,7 +134,8 @@ class PackageRecords(unittest.TestCase):
            revised={
                "open_cache_dir": "5c04ffc07ec5aeb607f1dd9a6cf9d98202e99812cb63f006b5043a662a1016c1",
                "creation_is_explicit_and_private": "68ce8d7e130d1a939eab68604f9b40e1908f46a7b3bd2642a9c18e30cea0befc",
-               "verifier": "7040278a1f014e238dc117fbeb0882afd43d534c8602503e92dac6a741514064",
+               # Only the include path changed. test_paths pins the embedded source.
+               "verifier": "22591a76b48ce007ef5ef1926d3285f286dc5ef1902fafb684f99eb2e472823a",
                "verify_file_with_digest": "f4f376647fd674cebd78c3ea77a50637b6abc8f8f33c5c4a387d8d5073457934",
            })
         self.assertIn("use crate::subsystems::android::admission::hex as hex_digest;", front)
@@ -175,10 +173,12 @@ fn main(){
 
     def test_paths(self):
         code = self.owner("signature/verifier.rs")
-        edge = "../../../../interfaces/cli/inspect/VerifyApk.java"
+        edge = "VerifyApk.java"
         self.assertEqual(code.count(f'include_bytes!("{edge}")'), 1)
         java = (PACKAGE / "signature" / edge).resolve(strict=True)
-        self.assertEqual(java, ROOT / "src/interfaces/cli/inspect/VerifyApk.java")
+        self.assertEqual(java, ROOT / "src/subsystems/android/package/signature/VerifyApk.java")
+        self.assertEqual(sha256(java.read_bytes()).hexdigest(),
+                         "fb7ef8cd54f707e4ab60c35608e754a9e9ebe2665dc83c9232d2fbb6b98fd3c7")
         for name in ("verify_file_with_digest", "verify_for_storage", "verify_for_storage_with_digest"):
             self.assertIn('#[cfg(feature = "keystore")]\npub(crate) fn ' + name + '(', code)
         cache = self.owner("signature/cache.rs")

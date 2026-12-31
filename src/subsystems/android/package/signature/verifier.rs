@@ -96,7 +96,7 @@ fn verifier() -> io::Result<(VerifierDirectory, Command)> {
     crate::platforms::private_files::publish(
         &dir,
         b"VerifyApk.java",
-        include_bytes!("../../../../interfaces/cli/inspect/VerifyApk.java"),
+        include_bytes!("VerifyApk.java"),
         false,
     )?;
     #[cfg(feature = "bundled-runtime")]
