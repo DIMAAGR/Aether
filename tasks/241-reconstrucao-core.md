@@ -1,5 +1,18 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+**31/12/2026 · Até 0d878ce5.** [Mapa e decisões](../docs/research/reconstrucao/core_onda2.md) · [Recibos](../docs/progress/engineering-log.md) · [Continuidade e perda parcial de evidências avulsas](../docs/research/continuidade-pos-m06.md).
+
+| Dimensão | Evidência parcial |
+|---|---|
+| Revisão individual | Core com 985 origens mapeadas. Subsystems com 3.142 decisões no corte 9b572bd3. Revisão independente ainda em curso. |
+| Custo computacional | Sem comparação medida neste recorte. |
+| Duplicação | Prefixos de interface e exceção, observação, CharSequence e discriminantes estritos reunidos. |
+| Arquitetura do Core | Composição dos caminhos de imagem em profile_inputs, 0286f6c6. |
+| QGK | Nenhuma migração creditada neste recorte. |
+| Consumidores | Pending e Plan usam a resolução de imagem. Binder, notificações e Display compartilham contratos locais conforme o mapa. |
+| Instrumentação | Uma regra comum de seleção dos descritores observáveis. Sem medição de cobertura global. |
+| Validação | Pilotos e testes nativos focais. Baterias, diferencial e M00 pendentes. |
+
 [Inspeção por corpo em f9e76f06](../docs/research/reconstrucao/core_onda2.md) · recálculo de aplicabilidade e revisão independente das evidências. Sem início da fase de otimização.
 
 [686c4970](../docs/research/reconstrucao/core_onda2.md) · clock_millis em foundation, leitor produtivo de APK restaurado e revisão do grupo Core sem lacunas de mapeamento em W9wNHCd6. Aceite e segunda revisão integral permanecem abertos.

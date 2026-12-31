@@ -1,5 +1,11 @@
 # Continuidade do Aether · M07 a M16
 
+**Relatório incremental 0d878ce5.** Grafo k9KrkPpe com 2.035 caminhos e 3.843 pares dirigidos de arquivos. Recibo oKP0RzLv sobre a árvore de trabalho, incluindo o inventário parcial ainda não publicado. Saída 1 com 5.254 decisões sobre 6.930 origens, 161 criações à parte, 1.676 origens ausentes, 1.675 posições atuais sem mapa, 1.526 pendências de revisão e 17 de testes. Conjuntos podem se sobrepor. Dos 39 requisitos, dois comprovados e 37 sem prova. Nenhuma violação determinística no resumo. Não autoriza avançar de fase.
+
+**31/12/2026 · AET-241 em andamento, até 0d878ce5.** Preservar a fila da segunda onda. A fase de arquitetura segue parcial. Subsystems registrou 3.142 decisões em 9b572bd3, incluindo criações. Parecer externo adicional sobre 35 itens de Bundle e três auxiliares de recusa. Os 1.172 vínculos de Linux, Execution, Environment, Guest ABI e Zephyr passaram pela conferência independente após 19 ajustes. Em 1.113 linhas falta atribuição de teste. Próximo passo é confrontar a fila com o relatório incremental atualizado e seguir a revisão do Binder e de Display.
+
+**Incidente de retenção.** Durante a limpeza do incremental de debug, uma chamada a git clean limitada em argumento ao cache atingiu também target/differential. O processo foi interrompido. As dez sessões activity remanescentes perderam arquivos, inclusive na sessão f5927d68. Nenhuma mantém activity-probe.stdout. Oito logs externos mencionam seis IDs, sem cópia integral identificada. Sem snapshots APFS locais ou destino Time Machine configurado. Inventário externo em 241-migration.IH2ZUnMu/retention_0d878ce5.tsv. Tratar essas sessões como incompletas, preservar os remanescentes e não reutilizar saídas ausentes como prova. Não usar git clean em target. Aferir previamente os caminhos reais e isolar qualquer cache futuro das evidências. Nenhuma exclusão versionada detectada. Release e auxiliar de janela encontrados, sem nova prova de lançamento.
+
 RNGUgy7H · `requirements-f9e76f06-answers` preserva 62 referências em 30 métodos e zero rejeições. A02f de load_average saiu na reavaliação. Dois requisitos completos, 37 ainda sem comprovação integral.
 
 ### AET-241 · inspeção por corpo Rust

@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+**AET-241 · 31/12 · em curso.** [Segunda onda](241-reconstrucao-core.md) com migrações em composição, Binder e Display. Parecer independente parcial. Validação focal, sem bateria ou encerramento. [Incidente de retenção das sessões avulsas](../docs/research/continuidade-pos-m06.md).
+
 AET-241 · [f9e76f06](../docs/research/reconstrucao/core_onda2.md) delimita a análise pelo corpo Rust e reabre a verificação das provas. Continuam pendentes 1.981 origens no relatório UPqBIiWU.
 
 AET-241 · [686c4970](../docs/research/reconstrucao/core_onda2.md) com 985 origens classificadas no grupo Core. A fase continua em Subsystems e na comprovação dos requisitos.

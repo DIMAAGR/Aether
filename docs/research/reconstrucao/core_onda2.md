@@ -1,5 +1,11 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+**31/12 · Responsabilidades até 0d878ce5.** Em 0286f6c6, image_path reúne a resolução de três caminhos de imagem na composição de atividade, mantendo a abertura privada sem seguir links. Pending::new do cache de pacotes seleciona SYSTEM e Plan::new de binder_domain/managed seleciona PRODUCT. A raiz continua explícita. O inventário do Core relaciona 985 origens e 79 criações. Criação e revisão individual são contagens distintas.
+
+Em Binder, interface_header centraliza o prefixo de identificação com erros distintos por consumidor. exception_header reduz 24 cadeias a 23 usos em 16 arquivos, preservando os sufixos e as decisões de limpar a saída. Os formatos próprios de installd e Intent permanecem locais. A regra de descrição observável migrou de transaction_count para observation, usada também por ReferenceCapture::parse. Os limites de nomes de serviço e oferta permanecem distintos. Leitura compartilhada de CharSequence preserva a prévia parcial. marked e layout_params adotam strict_bool. VAL_BOOLEAN em Bundle aceita outros inteiros e fica fora dessa conversão.
+
+Essas migrações de protocolo pertencem ao Android. O pedido de looper depende de TID, ioctl, pedido pendente e limite do Binder. Não demonstra demanda por executor geral. Sem avanço atribuído ao QGK, desempenho, paralelismo ou cobertura global de instrumentação.
+
 ### Governança incremental · f9e76f06
 
 - Métodos. A mudança do inspetor corrige a seleção de requisitos. Antes, a próxima posição da fila, inclusive histórica, encerrava o método. A última posição podia absorver testes e comentários. A assinatura e a chave final vêm agora de syn, inclusive para funções na mesma linha. O modo --calls preserva a saída antiga. --calls-with-spans é obrigatório no relatório e rejeita ausência de faixa. Mudanças em calls.rs invalidam o contexto das respostas.
