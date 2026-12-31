@@ -8,7 +8,7 @@ pub(crate) mod artd;
 #[cfg(feature = "keystore")]
 pub(crate) mod launch;
 use super::{
-    Delivery, Domain, Parcel, STRONG, WEAK,
+    Delivery, Domain, Parcel, STRONG,
     parcel::{ACCEPT_FDS, FAILED_TRANSACTION, ONE_WAY},
     wire::{Reader, TYPE_HANDLE, Writer},
 };

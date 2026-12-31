@@ -157,11 +157,7 @@ impl Bridge {
         else {
             return Err(ErrorKind::InvalidData.into());
         };
-        for kind in [WEAK, STRONG] {
-            if acquire & kind != 0 {
-                self.domain.acknowledge(binder, cookie, kind)?;
-            }
-        }
+        self.domain.acknowledge_acquired(binder, cookie, acquire)?;
         // Without an acquisition nobody holds it: either it was let go, or it
         // never got past a call that failed.
         if acquire != 0 {

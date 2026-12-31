@@ -18,7 +18,7 @@ use wire::object;
 mod wire;
 
 use super::{
-    Delivery, Domain, Parcel, STRONG, WEAK,
+    Delivery, Domain, Parcel, STRONG,
     host_service::HostEvent,
     parcel::{
         ACCEPT_FDS, FAILED_TRANSACTION, MAX_OFFSETS, MAX_PARCEL, ONE_WAY, ReceivedParcel,
@@ -142,15 +142,13 @@ pub(crate) fn offer(domain: &Domain, service: u32, interface: &str, code: u32) -
             ..
         } = delivery
         {
-            for kind in [WEAK, STRONG] {
-                if acquire & kind != 0 {
-                    domain.acknowledge(binder, cookie, kind)?;
-                }
-            }
+            domain.acknowledge_acquired(binder, cookie, acquire)?;
         }
     }
     Ok(())
 }
 
+#[cfg(test)]
+use super::WEAK;
 #[cfg(test)]
 mod tests;

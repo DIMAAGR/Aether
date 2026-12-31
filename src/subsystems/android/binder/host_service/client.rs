@@ -175,11 +175,7 @@ impl HostClient {
                 acquire,
                 release,
             }) => {
-                for kind in [WEAK, STRONG] {
-                    if acquire & kind != 0 {
-                        self.domain.acknowledge(binder, cookie, kind)?;
-                    }
-                }
+                self.domain.acknowledge_acquired(binder, cookie, acquire)?;
                 Ok(Some(Delivery::Node {
                     binder,
                     cookie,

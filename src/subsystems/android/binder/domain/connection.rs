@@ -188,6 +188,21 @@ impl Domain {
         self.connected()?.acknowledge(binder, cookie, kind)
     }
 
+    pub(in super::super) fn acknowledge_acquired(
+        &self,
+        binder: u64,
+        cookie: u64,
+        acquire: u8,
+    ) -> std::io::Result<()> {
+        use super::super::{STRONG, WEAK};
+        for kind in [WEAK, STRONG] {
+            if acquire & kind != 0 {
+                self.acknowledge(binder, cookie, kind)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(in super::super) fn disconnect(&self) {
         if let ContextOwner::Remote(remote) = &self.owner {
             remote.disconnect();

@@ -1814,3 +1814,5 @@ R241-CUR1	python	tests.reconstrucao.cursor_interface.CursorInterface.test_dispat
 R241-CUR2	python	tests.reconstrucao.cursor_interface.CursorInterface.test_route	-
 R241-QD1	python	tests.reconstrucao.quickcore_defaults.QuickcoreDefaults.test_helper	-
 R241-QD2	python	tests.reconstrucao.quickcore_defaults.QuickcoreDefaults.test_binding	-
+R241-BACK1	python	tests.reconstrucao.binder_acquire.BinderAcquire.test_routes	-
+R241-BACK2	python	tests.reconstrucao.binder_acquire.BinderAcquire.test_order	-

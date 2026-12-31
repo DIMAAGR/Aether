@@ -204,3 +204,4 @@ tests/reconstrucao/shared_links.py	AET-241	Ligações entre consumidores e primi
 tests/reconstrucao/binder_handle.py	AET-241	Projeção de referências Binder com autenticação, erros e posição após a leitura
 tests/reconstrucao/cursor_interface.py	AET-241	Equivalência de consumo e recusa no despacho de IBulkCursor
 tests/reconstrucao/quickcore_defaults.py	AET-241	Leitura vinculada de padrões QuickCore, recuperação serial e precedência de falhas
+tests/reconstrucao/binder_acquire.py	AET-241	Ordem das confirmações de referência fraca e forte e propagação da primeira falha
