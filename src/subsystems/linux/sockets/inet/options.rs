@@ -1,6 +1,7 @@
 //! Linux IP options and their host equivalents, reused when a socket is adopted.
 use super::super::{
-    SO_DOMAIN, SO_ERROR, SO_LINGER, SO_RCVBUF, SO_SNDBUF, SO_TYPE, SOL_SOCKET, read_u64,
+    DEFAULT_SOCKET_BUFFER, SO_DOMAIN, SO_ERROR, SO_LINGER, SO_RCVBUF, SO_SNDBUF, SO_TYPE, SOL_SOCKET,
+    read_u64,
 };
 use super::{
     EINVAL, EPERM, IPPROTO_TCP, IPPROTO_UDP, Pending, SOCK_DGRAM, SOCK_STREAM, Socket,
@@ -103,7 +104,9 @@ pub(in crate::subsystems::linux::sockets) fn get_option(
             -result as i32
         }
         // Linux reports twice what was asked, to count its own structures.
-        (SOL_SOCKET, SO_SNDBUF | SO_RCVBUF) => kept.map_or(212_992, |v| v.saturating_mul(2)),
+        (SOL_SOCKET, SO_SNDBUF | SO_RCVBUF) => {
+            kept.map_or(DEFAULT_SOCKET_BUFFER, |v| v.saturating_mul(2))
+        }
         (0, 2) | (41, 16) => kept.unwrap_or(64),
         (0, 33 | 34 | 49) | (41, 18 | 19 | 29) => kept.unwrap_or(1),
         other if known(socket.stream, other) => kept.unwrap_or(0),

@@ -6,6 +6,7 @@ use super::{fd_events, unix_stream::Connected};
 use std::{
     fs::File,
     io,
+    num::NonZeroI32,
     os::{
         fd::{AsFd, BorrowedFd},
         unix::net::UnixStream,
@@ -55,8 +56,8 @@ impl PacketStream {
             stream: Connected::new(stream)?,
             sending: Mutex::new(()),
             receiving: Mutex::new(Vec::new()),
-            send_buffer: AtomicI32::new(212_992),
-            receive_buffer: AtomicI32::new(212_992),
+            send_buffer: AtomicI32::new(0),
+            receive_buffer: AtomicI32::new(0),
             pair: None,
         })
     }
@@ -96,18 +97,14 @@ impl PacketStream {
         self.stream.shutdown(direction)
     }
 
-    pub(crate) fn buffer(&self, send: bool) -> i32 {
-        self.buffer_setting(send).load(Relaxed)
+    /// Zero means no capacity has been configured on this endpoint.
+    pub(crate) fn buffer(&self, send: bool) -> Option<i32> {
+        NonZeroI32::new(self.buffer_setting(send).load(Relaxed)).map(NonZeroI32::get)
     }
 
-    pub(crate) fn set_buffer(&self, send: bool, requested: i32) -> io::Result<()> {
-        // Android's Unix sockets report the doubled Linux accounting value.
-        let capacity =
-            requested
-                .clamp(0, 212_992)
-                .saturating_mul(2)
-                .max(if send { 2048 } else { 256 });
-        // Linux exposes SO_RCVBUF but uses SO_SNDBUF to bound Unix traffic.
+    pub(crate) fn set_buffer(&self, send: bool, capacity: NonZeroI32) -> io::Result<()> {
+        let capacity = capacity.get();
+        // Only sends bound traffic. Darwin needs room for a whole framed packet.
         if send {
             let _turn = self.sending.lock().unwrap_or_else(|e| e.into_inner());
             self.stream

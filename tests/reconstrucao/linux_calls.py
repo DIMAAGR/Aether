@@ -266,7 +266,8 @@ fn main(){
 
     def test_peer(self):
         body=function(src("sockets/options"),"get_option")
-        pilot(BASE + body + r"""
+        default=next(line for line in src("sockets/mod").splitlines() if line.startswith("const DEFAULT_SOCKET_BUFFER:"))
+        pilot(BASE + default + "\n" + body + r"""
 const SOL_SOCKET:u64=1;const SO_DOMAIN:u64=39;const SO_TYPE:u64=3;const SO_ERROR:u64=4;
 const SO_LINGER:u64=13;const SO_SNDBUF:u64=7;const SO_RCVBUF:u64=8;const SOCK_STREAM:u64=1;const AF_UNIX:u64=1;
 static FILES:Mutex<Table>=Mutex::new(Table);
@@ -279,7 +280,7 @@ mod process{pub fn pid()->i32{456}}
 mod packets{
     pub const SOCK_SEQPACKET:u64=5;
     pub struct Socket;
-    impl Socket{pub fn buffer(&self,_:bool)->u32{0}}
+    impl Socket{pub fn buffer(&self,_:bool)->Option<i32>{None}}
 }
 fn read_guest(s:&Space,a:usize,b:&mut [u8])->Result<bool,Pending>{Ok(s.accessible(a,b.len(),false)?&&copy::read(a,b))}
 fn write_guest(s:&Space,a:usize,b:&[u8])->Result<bool,Pending>{

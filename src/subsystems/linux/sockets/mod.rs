@@ -53,6 +53,7 @@ const SO_LINGER: u64 = 13;
 const SO_DOMAIN: u64 = 39;
 const SO_SNDBUF: u64 = 7;
 const SO_RCVBUF: u64 = 8;
+const DEFAULT_SOCKET_BUFFER: i32 = 212_992;
 
 /// What a call on a socket acts on, and whether it waits.
 pub(super) enum Route {

@@ -60,6 +60,7 @@ mod unix_stream {
     pub struct Received {pub count:usize,pub files:Vec<File>,pub control_truncated:bool}
     pub struct Connected {
         socket:UnixStream,
+        pub requested:Cell<i32>,
         pub first:Cell<u32>,pub rest:Cell<u32>,pub closed:Cell<u32>,pub rights:Cell<usize>,
         pub bytes:RefCell<Vec<u8>>,
     }
@@ -68,11 +69,15 @@ mod unix_stream {
     }
     impl Connected {
         pub fn new(socket:UnixStream)->io::Result<Self>{
-            Ok(Self{socket,first:Cell::new(0),rest:Cell::new(0),closed:Cell::new(0),
+            Ok(Self{socket,requested:Cell::new(0),first:Cell::new(0),rest:Cell::new(0),closed:Cell::new(0),
                     rights:Cell::new(0),bytes:RefCell::new(Vec::with_capacity(4100))})
         }
         pub fn set_send_low_water(&self,_:i32)->io::Result<()>{Ok(())}
-        pub fn set_buffer(&self,_:bool,_:i32)->io::Result<()>{Ok(())}
+        pub fn set_buffer(&self,send:bool,size:i32)->io::Result<()>{
+            assert!(send);
+            self.requested.set(size);
+            if MODE.get()==Mode::Fail {Err(io::ErrorKind::PermissionDenied.into())} else {Ok(())}
+        }
         pub fn receive(&self,_:&mut[u8],_:bool,_:bool)->io::Result<Received>{unreachable!()}
         pub fn shutdown(&self,direction:std::net::Shutdown)->io::Result<()>{
             assert_eq!(direction,std::net::Shutdown::Both);
@@ -107,6 +112,29 @@ mod unix_stream {
 
 
 class PacketCost(unittest.TestCase):
+    def test_configured_capacity(self):
+        run(r"""
+    use std::num::NonZeroI32;
+    let capacity = |size| NonZeroI32::new(size).unwrap();
+    assert_eq!((socket.buffer(true), socket.buffer(false)), (None, None));
+    assert_eq!(trace.requested.get(), 0);
+    socket.set_buffer(false, capacity(256)).unwrap();
+    assert_eq!(trace.requested.get(), 0);
+    socket.set_buffer(true, capacity(2048)).unwrap();
+    assert_eq!(trace.requested.get(), (HEADER + MAX_PACKET) as i32);
+    assert_eq!((socket.buffer(true), socket.buffer(false)), (Some(2048), Some(256)));
+    MODE.set(Mode::Fail);
+    let error = socket.set_buffer(true, capacity(8192)).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(trace.requested.get(), 8192);
+    assert_eq!((socket.buffer(true), socket.buffer(false)), (Some(2048), Some(256)));
+    assert!(socket.sending.try_lock().is_ok());
+    MODE.set(Mode::Full);
+    socket.set_buffer(true, capacity(425984)).unwrap();
+    assert_eq!(trace.requested.get(), 425984);
+    assert_eq!(socket.buffer(true), Some(425984));
+""")
+
     def test_frame_allocations(self):
         run(r"""
     let mut data=[0u8;4097];

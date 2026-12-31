@@ -21,6 +21,9 @@ def calls(case):
     lookup = production("sockets/mod.rs", "fn endpoint(", "/// What a call") if old else ""
     lookup += route()
     options = functions("sockets/options.rs", "get_option", "set_option")
+    default = next(line for line in (LINUX / "sockets/mod.rs").read_text().splitlines()
+                   if line.startswith("const DEFAULT_SOCKET_BUFFER:"))
+    options = default + "\n" + options
     ends = functions("sockets/endpoints.rs", "bind", "connect", "shutdown", "accept", "get_peer_name", "get_own_name", "listen")
     listen = functions("sockets/inet/mod.rs", "listen")
     # Both shapes of the IP side reach the same double.
@@ -64,10 +67,19 @@ impl Wire{
 pub struct Endpoint{paired:bool,connected:Wire}
 impl Endpoint{fn new(_:(),_:Vec<()>)->Result<Self,()>{Ok(Self{paired:false,connected:Wire})}}
 pub struct PacketStream;
+static OBSERVE_SET:AtomicBool=AtomicBool::new(false);
+static CAPACITIES:Mutex<Vec<(bool,i32)>>=Mutex::new(Vec::new());
 impl PacketStream{
     fn shutdown(&self,_:Shutdown)->io::Result<()>{say("packets shutdown").unwrap();Ok(())}
-    fn buffer(&self,send:bool)->u32{if send{70}else{80}}
-    fn set_buffer(&self,_:bool,size:i32)->io::Result<()>{log(format!("size {size}"));Ok(())}
+    fn buffer(&self,send:bool)->Option<i32>{
+        CAPACITIES.lock().unwrap().iter().rev().find(|v|v.0==send).map(|v|v.1)
+    }
+    fn set_buffer(&self,send:bool,capacity:std::num::NonZeroI32)->io::Result<()>{
+        free();
+        assert!(OBSERVE_SET.load(Relaxed));
+        CAPACITIES.lock().unwrap().push((send,capacity.get()));
+        Ok(())
+    }
 }
 pub struct Unconnected{kind:u64,shutdown:AtomicU8}
 pub struct Listener;
@@ -100,7 +112,12 @@ fn pair_transfer(_:&Endpoint,_:bool,_:usize,_:u64,_:u64,_:bool)->Done{unreachabl
 fn read_guest(_:&AddressSpace,at:usize,out:&mut [u8])->Result<bool,Pending>{
     assert!(SPACE.held());
     if at+out.len()>64{return Ok(false)}
-    out.copy_from_slice(&MEMORY.lock().unwrap()[at..at+out.len()]);Ok(true)
+    out.copy_from_slice(&MEMORY.lock().unwrap()[at..at+out.len()]);
+    if OBSERVE_SET.load(Relaxed){
+        let size=i32::from_le_bytes(out.try_into().unwrap());
+        log(format!("size {size}"));
+    }
+    Ok(true)
 }
 fn write_guest(_:&AddressSpace,at:usize,data:&[u8])->Result<bool,Pending>{
     assert!(SPACE.held());
@@ -138,7 +155,9 @@ const CALLS:[(&str,fn([u64;6])->Done);9]=[("get",get_option),("set",set_option),
     ("shutdown",shutdown),("accept",accept),("peer",get_peer_name),("own",get_own_name),("listen",listen)];
 fn call(name:&str,args:[u64;6])->(Done,Vec<String>,usize){
     FILES.1.store(0,Relaxed);
+    OBSERVE_SET.store(name=="set",Relaxed);
     let result=CALLS.iter().find(|c|c.0==name).unwrap().1(args);
+    OBSERVE_SET.store(false,Relaxed);
     free();(result,taken(),FILES.1.load(Relaxed))
 }
 fn main(){
@@ -222,6 +241,30 @@ CASES = r"""
 
 
 class SocketHolds(unittest.TestCase):
+    def test_packet_capacity(self):
+        pilot(calls(r"""
+    for (option, send) in [(7, true), (8, false)] {
+        let get = || {
+            MEMORY.lock().unwrap()[8..12].copy_from_slice(&4i32.to_le_bytes());
+            assert_eq!(call("get", [5, 1, option, 16, 8, 0]), (Ok(0), vec![], 1));
+            i32::from_le_bytes(MEMORY.lock().unwrap()[16..20].try_into().unwrap())
+        };
+        assert_eq!(get(), 212_992);
+        for (request, expected) in [
+            (i32::MIN, [2048, 256]), (0, [2048, 256]), (64, [2048, 256]),
+            (129, [2048, 258]), (1025, [2050, 2050]),
+            (212_992, [425_984, 425_984]), (i32::MAX, [425_984, 425_984])
+        ] {
+            let before = CAPACITIES.lock().unwrap().len();
+            MEMORY.lock().unwrap()[8..12].copy_from_slice(&request.to_le_bytes());
+            assert_eq!(call("set", [5, 1, option, 8, 4, 0]),
+                       (Ok(0), vec![format!("size {request}")], 1));
+            assert_eq!(get(), expected[usize::from(!send)]);
+            assert_eq!(&CAPACITIES.lock().unwrap()[before..], &[(send, expected[usize::from(!send)])]);
+        }
+    }
+"""))
+
     def test_contract(self):
         pilot(calls(CASES + r"""
     for (name,args,result,events) in table {
@@ -229,6 +272,7 @@ class SocketHolds(unittest.TestCase):
         let (got,log,_)=call(name,args);
         assert_eq!((got,log),(result,events.iter().map(|e|e.to_string()).collect()),"{name} {args:?}");
     }
+    assert_eq!(*CAPACITIES.lock().unwrap(), [(true, 2048)]);
     // Outside an app the same refusals stay pending.
     APP.store(false,Relaxed);
     for (name,args) in [("get",[6,1,17,16,8,0]),("connect",[6,8,12,0,0,0]),("bind",[6,8,12,0,0,0])] {

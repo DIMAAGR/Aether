@@ -1,8 +1,8 @@
 //! Socket options for local and packet endpoints. IP descriptors are handled first.
 use super::{
-    AF_UNIX, EFAULT, EINVAL, FILES, Pending, Route, SO_DOMAIN, SO_ERROR, SO_LINGER, SO_RCVBUF,
-    SO_SNDBUF, SO_TYPE, SOCK_STREAM, SOL_SOCKET, SPACE, endpoints::app_network_of, inet, packets,
-    read_guest, route, transport_error, write_guest,
+    AF_UNIX, DEFAULT_SOCKET_BUFFER, EFAULT, EINVAL, FILES, Pending, Route, SO_DOMAIN, SO_ERROR,
+    SO_LINGER, SO_RCVBUF, SO_SNDBUF, SO_TYPE, SOCK_STREAM, SOL_SOCKET, SPACE,
+    endpoints::app_network_of, inet, packets, read_guest, route, transport_error, write_guest,
 };
 use crate::subsystems::linux::process;
 
@@ -48,7 +48,7 @@ pub(in crate::subsystems::linux) fn get_option(args: [u64; 6]) -> Result<i64, Pe
         Ok(Route::Packets((stream, _))) => {
             value = packets::SOCK_SEQPACKET;
             if matches!(option, SO_SNDBUF | SO_RCVBUF) {
-                value = stream.buffer(option == SO_SNDBUF) as u64;
+                value = stream.buffer(option == SO_SNDBUF).unwrap_or(DEFAULT_SOCKET_BUFFER) as u64;
             }
         }
         Err(errno) => return Ok(errno),
@@ -122,8 +122,15 @@ pub(in crate::subsystems::linux) fn set_option(args: [u64; 6]) -> Result<i64, Pe
     )? {
         return Ok(-EFAULT);
     }
+    // Linux doubles the requested size for accounting and applies Unix minima.
+    let send = option == SO_SNDBUF;
+    let capacity = i32::from_le_bytes(size)
+        .clamp(0, DEFAULT_SOCKET_BUFFER)
+        .saturating_mul(2)
+        .max(if send { 2048 } else { 256 });
+    let capacity = std::num::NonZeroI32::new(capacity).expect("positive socket capacity");
     socket
-        .set_buffer(option == SO_SNDBUF, i32::from_le_bytes(size))
+        .set_buffer(send, capacity)
         .map(|()| 0)
         .or_else(transport_error)
 }
