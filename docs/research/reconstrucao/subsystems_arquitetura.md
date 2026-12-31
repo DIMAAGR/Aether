@@ -975,3 +975,299 @@ O recibo de 59d98639 contém note e reject, nascidos em f6258dee, e note_static 
 ## Texto em Bundle
 
 Em 0210c5af, `subsystems/android/binder/bundle/validation.rs#32:4#read_char_sequence` lê a marca estrita antes da string8. A projeção de legible recebe o texto antes da leitura do terminador de spans. Assim, a prévia conserva o par mesmo quando esse terminador está truncado ou contém span sem suporte. text só entrega o resultado depois de validar o terminador. Tipo simples ou texto nulo não consomem o próximo campo. A verificação independente de CHAR1 confirmou o controle de cursor e os dois resultados distintos no mesmo corpus. HDbwhRmG registrou somente a divergência estrutural esperada no RED. e9YNX7UP registrou 7/7.
+
+## Parecer independente de linux_02
+
+Shared confirmou os complementos de rede, threads, sockets e sinais. O reexport supervise_session_properties_fixture continua uma API pública oculta da documentação, sem uso direto encontrado em src ou tests. As pontes de frame foram conferidas em linux_entry.S. A consulta find é feita por buffer antes de exchange. A conferência dos 208 IDs usa `review_subsystems_linux_02.tsv` e `requirements-59d98639-graph/phases.json` na campanha 241-migration.IH2ZUnMu. O relatório aponta somente a pendência declarada nesses IDs. Não houve reexecução de pilotos.
+
+- `subsystems/linux/network_config.rs` — `#34:19#read_only`, `#43:8#shared`, `#55:8#measurement`, `#71:8#info`, `#100:19#id`, `#105:19#new`, `#113:19#writable`, `#118:19#read_only`, `#122:19#stats_writer`, `#126:19#claim`, `#133:15#lock`, `#187:4#store`, `#191:4#word`, `#196:4#errno`, `#212:15#synchronize_stats`, `#222:4#project_absent_ip`, `#230:15#control`
+- `subsystems/linux/runtime/identity.rs` — `#17:37#set_cwd`, `#25:37#child_of_cwd`, `#55:8#deref`, `#61:37#name`, `#65:37#process_name`, `#69:37#set_name`
+- `subsystems/linux/signals/actions.rs` — `#34:21#host_signal`, `#70:19#load`, `#78:8#store`, `#86:37#sigaction`, `#170:37#tgkill`, `#207:4#own_signal`, `#221:37#kill`, `#256:37#sigtimedwait`
+- `subsystems/linux/signals/alt_stack.rs` — `#23:37#sigaltstack`, `#110:4#restore`, `#127:37#detach`, `#139:15#current_range`
+- `subsystems/linux/signals/code_ranges.rs` — `#24:14#new`, `#32:8#set`, `#40:8#containing`, `#64:14#new`, `#73:8#vacant`, `#84:8#put`, `#91:8#map`, `#102:8#add_all`, `#120:8#unmap`, `#172:8#get`, `#179:37#map_code`, `#190:37#add_codes`, `#200:37#unmap_code`, `#211:15#code_range`
+- `subsystems/linux/signals/mod.rs` — `#20:15#inherited_mask`, `#24:15#initialize_inherited_mask`, `#30:4#host_mask`, `#37:4#guest_mask`, `#61:15#sigprocmask`, `#107:15#worker`, `#112:15#deliver`
+- `subsystems/linux/sockets/endpoints.rs` — `#67:15#app_network`, `#71:4#app_network_of`, `#75:15#app_grant`, `#111:37#create`, `#215:4#with_unix_name`, `#245:15#bind_uevent`, `#261:37#bind`, `#324:37#connect`, `#350:4#connect_log`, `#365:4#connect_local`, `#390:4#connect_endpoint`, `#510:37#shutdown`, `#560:37#accept`, `#606:37#get_peer_name`, `#649:37#get_own_name`, `#665:37#listen`
+- `subsystems/linux/sockets/inet/messages.rs` — `#37:4#allowed`, `#48:4#buffer_of`, `#115:15#source`, `#122:4#destination`, `#155:4#message_of`
+- `subsystems/linux/sockets/inet/mod.rs` — `#88:8#state`, `#93:41#host`, `#99:19#new`, `#110:19#named`, `#116:8#only_v6`, `#123:8#bind`, `#146:8#listen`, `#176:8#join`, `#186:41#is_stream`, `#191:41#retain`, `#197:41#release`, `#211:8#adopt`, `#226:8#seen`, `#235:8#unspecified`, `#245:8#parse`, `#278:8#open`, `#293:8#connect`, `#356:8#settled`, `#379:8#transfer`, `#480:8#netlink`, `#507:4#wait`, `#523:4#find`, `#528:4#network`, `#534:15#create`, `#555:15#publish`, `#566:4#address_bytes`, `#583:15#connect`, `#599:15#bind`, `#616:15#listen`, `#632:15#accept`, `#688:4#bound_address`, `#695:15#shutdown`, `#720:15#write_sized`, `#743:15#name`
+- `subsystems/linux/sockets/inet/options.rs` — `#22:15#setting`, `#37:4#known`, `#55:46#get_option`, `#114:46#set_option`
+- `subsystems/linux/sockets/local.rs` — `#71:4#places`, `#76:4#covers`, `#85:8#overlaps`, `#98:8#port`, `#106:19#listen`, `#130:19#ready`, `#135:19#offer`, `#179:19#close`, `#191:8#queue`, `#242:15#next_port`, `#262:8#cycle_from`
+- `subsystems/linux/sockets/mod.rs` — `#121:4#transport_error`, `#133:4#read_guest`, `#138:4#read_u64`, `#146:4#write_guest`, `#445:4#wait`
+- `subsystems/linux/sockets/netlink.rs` — `#17:4#all`, `#28:4#message`, `#49:4#attribute`
+- `subsystems/linux/sockets/packets.rs` — `#22:15#find`, `#29:4#send`, `#33:4#send_with_files`, `#68:4#receive`, `#79:15#receive_buffer`, `#112:37#try_write`, `#120:15#send_buffer`, `#143:15#message`
+- `subsystems/linux/sockets/rights.rs` — `#30:19#pair`, `#35:41#received`, `#41:19#pair_end`, `#50:41#new`, `#76:41#property_service`, `#85:41#is_property_service`, `#89:41#send_property`, `#104:8#as_fd`
+- `subsystems/linux/streams.rs` — `#140:4#vectors`
+- `subsystems/linux/supervision.rs` — `#5:8#supervise_binder_context_fixture`, `#25:8#supervise_private_display`, `#51:15#supervise_binder_readiness_fixture`, `#83:15#supervise_session_properties_fixture`, `#111:15#visual_product`, `#127:15#provisioning_roles`, `#147:15#supervise_session_with_display`, `#184:22#supervise_observed_session`
+- `subsystems/linux/suspend_blocker.rs` — `#8:15#change`
+- `subsystems/linux/threads/clone.rs` — `#17:37#clone_process`, `#30:37#clone_bionic`, `#96:15#aether_linux_set_thread_frame`, `#101:22#aether_linux_teardown_frame`, `#118:22#aether_linux_exit_thread_frame`
+- `subsystems/linux/threads/futex.rs` — `#24:15#wake`
+- `subsystems/linux/threads/mod.rs` — `#60:15#cpu_ticks`, `#73:15#attached_count`, `#77:15#tid`, `#84:15#signal`, `#109:15#set_tid_address`, `#121:8#drop`, `#164:4#allocate_tid`, `#176:4#attach`, `#217:8#run`
+- `subsystems/linux/threads/scheduling.rs` — `#36:8#boost`, `#45:8#disk`, `#53:8#latency`, `#62:8#importance`, `#66:8#join`, `#71:8#policy`, `#81:15#disk_request`, `#87:37#settle`, `#96:15#admitted`, `#104:4#error`, `#117:15#current`, `#132:15#inherit`, `#149:15#retire`, `#162:15#policy`, `#186:15#priority`, `#245:4#own_priority`, `#282:15#set_group`, `#303:15#set_cpuset`, `#320:4#change`, `#336:4#reschedule`
+- `subsystems/linux/dispatch.rs` — `#15:4#getrandom`, `#46:4#parameters`, `#74:4#process_vm_readv`, `#147:15#cpus`, `#153:4#affinity`, `#193:8#syscall`, `#488:4,489:4#is_stream`, `#508:4,509:4#sendfile`, `#548:4,549:4#advise`
+- `subsystems/linux/runtime/mod.rs` — `#11:15#uname`, `#28:15,85:15#getrlimit`, `#54:4,111:4#write_result`, `#59:4,116:4#write_locked`
+
+## Parecer independente de linux_03
+
+Shared confirmou as rotas de abertura, leitura, entrada de observador e encerramento. dispatch usa unlink e a finalização do descritor. close também serve às saídas de falha em pipe, pares de sockets e entrega Binder. A conferência dos 166 IDs usa `review_subsystems_linux_03.tsv` e `requirements-59d98639-graph/phases.json` na campanha 241-migration.IH2ZUnMu. O relatório aponta somente a pendência declarada nesses IDs. Não houve reexecução de pilotos.
+
+- `subsystems/linux/descriptors/directory.rs` — `#21:8#directory_records`, `#135:37#getdents`
+- `subsystems/linux/descriptors/exports.rs` — `#19:41#check`, `#22:16#read`, `#39:15#absolute`, `#47:41#publish_filesystem`, `#59:41#filesystem_by_path`, `#74:41#publish`, `#87:8#publish_metadata`, `#122:41#grant_platform_framework`, `#182:41#publish_system`, `#218:41#publish_system_unverified`, `#239:41#unverified`, `#244:41#verified`, `#252:41#grant_image_listing`, `#271:41#publish_observed`, `#293:41#has_path`, `#299:19#has_descendant`, `#316:41#alias`, `#331:41#by_path`, `#336:41#link`, `#344:41#publish_relro`, `#364:4#framework_snapshot`
+- `subsystems/linux/descriptors/io.rs` — `#7:29#private_reader`, `#26:29#shareable`, `#60:29#shareable_refusal`, `#102:29#writable_document`, `#110:29#pipe_end`, `#118:29#pipe_wake`, `#125:29#materialize`, `#138:29#character_device`, `#145:29#proc_node`, `#171:29#resolve_io`, `#181:8#io_file`, `#185:29#mapping_source`, `#232:29#available`, `#291:29#seek`, `#394:29#read`
+- `subsystems/linux/descriptors/opening.rs` — `#7:29#open_uevent`, `#26:29#uevent`, `#33:29#publish_unconnected_unix`, `#52:29#unconnected_unix`, `#59:29#set_property_endpoint`, `#63:29#set_property_client`, `#70:29#property_client`, `#80:29#unix_connect_token`, `#95:8#connection_entry`, `#107:29#connect_packets`, `#126:29#publish_packet_pair`, `#134:29#publish_stream_pair`, `#142:8#publish_socket_pair`, `#154:29#publish_stream`, `#158:29#publish_input_channel`, `#162:8#publish_socket`, `#178:29#unix_packets`, `#188:29#connect_stream_endpoint`, `#211:29#become_server`, `#225:29#publish_observer`, `#244:29#observer`, `#251:29#publish_timer`, `#270:29#timer`, `#277:29#publish_epoll`, `#293:29#epoll`, `#300:29#open_stats_barrier`, `#325:29#publish_network_config`, `#349:29#network_config`, `#356:29#claim_network_writer`, `#373:29#publish_event_counter`, `#392:29#event_counter`, `#399:29#grant_shared_memory`, `#407:8#open_shared_memory`, `#417:29#publish_region`, `#437:29#shared_memory`, `#444:29#admits_binder_path`, `#454:8#open_binder`, `#492:29#open`, `#564:29#open_proc`, `#574:8#admit_neighbor_library`, `#598:29#publish_late_code`, `#607:29#fetch_neighbor_code`, `#686:29#publish_unix_stream`, `#703:29#publish_inet`, `#708:29#inet`, `#716:29#unix_stream`, `#723:29#publish_unix_listener`, `#740:29#unix_listener`, `#747:29#transferable_file`, `#753:29#grant_binder_file`, `#767:29#binder_file`, `#776:29#publish_transferred`, `#821:29#publish_document`, `#841:29#publish_shared`, `#860:29#publish_pipe`, `#878:29#publish_pipe_end`, `#887:8#publish_event_pipe_end`
+- `subsystems/linux/descriptors/package_state.rs` — `#19:4#is_list`, `#24:15#settled_mode`, `#30:15#creation_label`, `#37:19#grant_package_files`, `#63:41#chown_private`
+- `subsystems/linux/descriptors/private_directory/mappings.rs` — `#6:41#private_remove`, `#63:41#private_rename`, `#156:41#sync_private_file`, `#181:41#private_write`
+- `subsystems/linux/descriptors/private_directory/mod.rs` — `#76:8#accepts`, `#82:19#enumerated`, `#87:4#errno`, `#99:41#grants_directory_watch`, `#108:41#device_root_inode`, `#114:41#excludes_private_name`, `#126:19#private_child`, `#135:19#notify_parent`, `#3059:4#owned_cache_dir`
+- `subsystems/linux/descriptors/private_directory/opening.rs` — `#6:41#grant_eventhub_power`, `#24:41#grant_device_root`, `#46:41#publish_system_directory`, `#59:41#grant_server_state`, `#77:41#grant_system_state`, `#116:29#publish_directory`, `#129:8#authorize_directory`, `#143:8#server_directory_domain`, `#157:19#place_directory`, `#244:41#private_open`, `#256:8#open_private_file`
+- `subsystems/linux/descriptors/protected.rs` — `#55:8#names`, `#60:4#record`, `#65:15#recovered_by`, `#72:15#record_names`, `#132:41#is_sealed`, `#135:41#private_regular`, `#139:41#public_in_system`, `#172:41#grant_user_records`, `#232:19#restore_package_records`, `#255:19#seal_restored`, `#259:8#seal`, `#267:41#dup_record`, `#314:8#publish_duplicate`, `#438:41#verity_capable`, `#447:19#record_path`, `#466:41#chmod_private`, `#495:41#enable_verity`
+- `subsystems/linux/descriptors/status.rs` — `#5:29#nonblocking`, `#11:29#selinux_access`, `#21:29#creation_label_owner`, `#29:29#is_file`, `#33:29#pollable`, `#78:29#directory_child`, `#120:29#in_apk_stage`, `#126:29#resource`, `#152:29#readable`, `#158:29#set_fd_flags`, `#166:29#fcntl`, `#177:29#set_status_flags`, `#276:29#unlink`, `#305:29#close`
+- `subsystems/linux/descriptors/unowned.rs` — `#95:4#mount`, `#103:4#refusal`, `#111:4#parent`, `#120:4#plain`, `#149:8#unowned`, `#154:8#opens_for_writing`, `#162:8#unowned_entry`, `#182:41#unowned_change`, `#201:8#refuse`, `#232:41#unowned_rename`, `#269:41#app_owner`
+
+## Parecer independente de linux_04
+
+Shared confirmou os acessos de metadados e os caminhos de recuperação em volume. A injeção de falha em interrupt_recovery_frame exige recovery-fault e correspondência de 24 bytes no resultado e na entrada. A conferência dos 143 IDs usa `review_subsystems_linux_04.tsv` e `requirements-59d98639-graph/phases.json` na campanha 241-migration.IH2ZUnMu. O relatório aponta somente a pendência declarada nesses IDs. Não houve reexecução de pilotos.
+
+- `subsystems/linux/descriptors/volume/mod.rs` — `#59:8#system`, `#68:8#app`, `#76:8#member`, `#92:8#directory`, `#165:8#into_iter`, `#200:8#filesystem`, `#242:8#deref`, `#256:8#is_directory`, `#260:8#class`, `#273:4#status`, `#282:4#host`, `#291:4#settle`, `#296:8#require`, `#338:8#permit`, `#362:8#identity`, `#371:8#enter`, `#383:4#split_last`, `#392:41#in_volume`, `#396:8#in_shared_storage`, `#400:8#unlinked`, `#404:19#volume_listing`, `#412:41#volume_status`, `#426:41#publish_probe_cache`, `#474:19#has_data_volume`, `#481:41#grant_volume`, `#509:41#grant_app_data`, `#564:8#attach_app_volume`, `#606:8#attach_volume`, `#635:8#volume_file`, `#653:19#data_mapping`, `#672:19#volume_sync`, `#691:41#volume_write`, `#744:41#volume_allocate`, `#788:41#has_app_volume`, `#792:41#volume_truncate`, `#826:41#volume_lock`, `#859:19#volume_rewind`, `#874:15#listed`
+- `subsystems/linux/descriptors/volume/mutation.rs` — `#7:19#change`, `#13:8#release`, `#28:19#may_create`, `#39:19#newborn`, `#63:8#user_serial`, `#82:8#set_times`, `#108:8#set_mode`, `#121:19#shown_label`, `#125:8#may_set_attributes`, `#132:8#remove`, `#153:8#rename`, `#188:19#watched`, `#193:19#volume_key`, `#200:19#volume_notify_parent`, `#212:29#volume_notify_name`, `#227:29#volume_closed`, `#239:41#volume_followed`, `#246:8#volume_unlinked`, `#253:8#volume_forget`, `#267:8#volume_attributes_changed`, `#276:41#volume_user_serial`, `#297:41#volume_set_times`, `#322:41#volume_set_open_times`, `#346:41#volume_set_mode`, `#359:41#volume_remove`, `#378:41#volume_link`, `#393:41#volume_rename`, `#441:41#volume_set_open_mode`
+- `subsystems/linux/descriptors/volume/opening.rs` — `#7:19#parent`, `#21:19#beyond_passage`, `#33:8#parent_below`, `#76:8#descend`, `#81:19#find`, `#104:8#open_found`, `#145:19#open`, `#160:19#status`, `#167:8#access`, `#195:15#external_storage`, `#209:15#package_directory`, `#210:8#suffix`, `#231:15#scoped`, `#236:4#is_root`, `#240:15#inode`, `#245:15#file_access`, `#254:15#open_host`, `#266:29#bind_system_sync`, `#284:19#volume_at`, `#321:41#volume_open`, `#415:41#data_lookup`, `#425:41#volume_status`, `#432:41#volume_access`, `#442:41#volume_filesystem`, `#459:19#volume_of`, `#468:29#filesystem_of`, `#475:41#volume_watch`
+- `subsystems/linux/descriptors/volume/publication.rs` — `#7:19#publish`, `#31:8#make_directory`, `#56:19#create_file`, `#84:15#apk_tree_child`, `#105:15#published_apk_entry`, `#126:41#volume_make_directory`, `#180:41#apk_child_status`, `#216:41#label_apk_stage`, `#271:41#apk_label`, `#291:29#apk_snapshot`, `#332:29#writable_stage`, `#350:41#volume_label`, `#364:41#volume_open_label`, `#379:29#volume_set_open_owner`, `#400:41#allocate_stage`
+- `subsystems/linux/descriptors/volume/recovery.rs` — `#79:4#header_size`, `#88:4#vector_limit`, `#129:8#array`, `#137:8#bitmap`, `#145:4#trie_file`, `#206:8#writer`, `#218:8#admits`, `#236:19#allow_resize`, `#277:8#pin`, `#296:8#index_lease`, `#429:8#app_writer`, `#469:19#resize_guard`, `#478:8#app_index`, `#545:19#interrupt_recovery_frame`, `#563:41#grant_recovery_index`, `#576:41#grant_search_index`, `#585:54#recovery_mapping`, `#638:41#resized_search_array`, `#650:41#written_search_header`, `#670:54#release_recovery_locks`
+- `subsystems/linux/descriptors/volume/shared.rs` — `#32:15#identity`, `#41:15#created_label`, `#47:15#resolve`, `#82:15#above_user`, `#89:8#everything`, `#110:19#reach`, `#146:41#grant_shared_storage`, `#175:19#attach_shared_storage`
+- `subsystems/linux/descriptors/volume/shared/tests.rs` — `#14:8#new`, `#47:8#session`, `#70:4#access`, `#79:8#drop`, `#84:4#open`, `#267:4#watch`, `#280:4#observed`
+
+## Parecer independente de linux_05
+
+Shared confirmou a revisão de integridade. IntegrityEnvironment::create atende launch em m03 e testes de recuperação. O caminho publish_checked chama create_replicas. A substituição individual é API pública com usos confirmados em testes. Não se presumiu um chamador de produção. A conferência dos 146 IDs usa `review_subsystems_linux_05.tsv` e `requirements-59d98639-graph/phases.json` na campanha 241-migration.IH2ZUnMu. O relatório aponta somente a pendência declarada nesses IDs. Não houve reexecução de pilotos.
+
+- `subsystems/linux/eventfd.rs` — `#37:8#as_fd`, `#43:19#empty`, `#57:19#mark_every_write`, `#61:19#read`, `#69:8#take`, `#94:8#add`, `#121:4#errno`, `#129:15#create`, `#151:15#try_write`, `#161:15#wait_read`, `#178:4#write`
+- `subsystems/linux/file_syscalls/io.rs` — `#5:25#available`, `#166:25#private_unlink`, `#200:25#new_link`, `#214:25#private_rename`, `#232:25#private_write`, `#285:4#write_document`, `#308:25#truncate`, `#339:25#record_lock`, `#374:25#decode_lock`, `#391:4#encode_lock`
+- `subsystems/linux/file_syscalls/metadata.rs` — `#8:25#app_attributes`, `#128:25#lgetxattr`, `#202:15#explicit_times`, `#245:25#system_file_owner`, `#288:25#readonly_system_directory`, `#415:25#in_volume`, `#420:25#fstatfs`, `#429:25#statfs`, `#461:25#fstatat`, `#542:4#write_stat`, `#566:4#write_status`, `#578:4#stat_bytes`
+- `subsystems/linux/file_syscalls/mod.rs` — `#22:15#with_path`, `#74:15#openat`, `#120:15#faccessat`
+- `subsystems/linux/inotify.rs` — `#56:8#name_len`, `#64:8#len`, `#68:8#serialize`, `#96:8#as_fd`, `#127:19#new`, `#145:19#add`, `#172:19#watches_device_root`, `#181:8#enqueue`, `#219:19#notify`, `#226:8#enqueue_for`, `#243:19#watching`, `#248:8#outside`, `#254:19#follow`, `#261:19#collect_outside`, `#270:19#forget`, `#291:8#remove`, `#315:19#available`, `#325:19#read`, `#395:15#create`, `#412:15#add`, `#470:15#remove`
+- `subsystems/linux/inotify/outside.rs` — `#34:4#seen`, `#67:19#follow`, `#82:19#forget`, `#87:19#own_change`
+- `subsystems/linux/procfs.rs` — `#24:19#at`, `#71:19#path`, `#92:19#metadata`, `#116:19#render`, `#153:8#render_memory`, `#223:4#gzip_stored`, `#242:4#cpu_list`, `#249:4#stat`, `#263:4#task_stat`, `#274:4#task`, `#285:4#stat_line`, `#304:4#maps`
+- `subsystems/linux/scan_io.rs` — `#19:15#enable`, `#25:4#group`, `#41:15#record`, `#51:8#record`, `#64:15#sample`
+- `subsystems/linux/scan_io/visual.rs` — `#22:4#index`, `#51:37#enable`, `#58:37#start_open`, `#62:37#opened`, `#77:15#record`, `#83:4#totals`, `#107:4#jar_summary`, `#119:4#unused_libraries`
+- `subsystems/linux/timerfd.rs` — `#45:8#as_fd`, `#51:19#read`, `#84:15#create`, `#113:4#duration_nanos`, `#122:15#set_time`, `#151:8#now`, `#163:8#program`, `#220:8#advance`, `#238:4#elapsed`, `#244:15#get_time`
+- `subsystems/linux/verity/digest.rs` — `#7:4#block_hash`
+- `subsystems/linux/verity/store.rs` — `#32:4#invalid`, `#36:4#valid_name`, `#44:4#hex`, `#52:4#object_name`, `#56:4#encode`, `#70:4#field`, `#76:4#fixed`, `#122:8#acquire`, `#146:8#vacant`, `#159:12#create`, `#204:12#identity`, `#269:8#install_object`, `#283:8#check`, `#303:8#seal`, `#313:12#replace`, `#344:41#change_name`, `#369:41#records`, `#380:19#check_replicas`, `#403:19#has_only_backup`, `#422:19#replace_replicas`, `#444:12#read`
+- `subsystems/linux/descriptors/mod.rs` — `#63:8,66:8#of`, `#94:19,97:19#at`, `#102:19,105:19#metadata`, `#167:8,170:8#as_fd`, `#231:19,234:19#finish_close`, `#246:25,249:25#new`, `#280:19,283:19#filesystem`, `#295:19,298:19#observe_visual_files`, `#299:19,302:19#inherit_streams`, `#337:19,340:19#has_log`, `#342:19,345:19#log_socket`, `#349:19,352:19#is_stream`, `#356:19,359:19#admit_binder`, `#360:19,363:19#attach_binder_domain`, `#369:19,372:19#set_binder_notification`, `#373:19,376:19#binder_domain`, `#377:19,380:19#guest_uid`, `#383:19,386:19#binder_admitted`, `#387:19,390:19#eventhub_power`, `#391:19,394:19#binder_thread_exit`, `#401:19,404:19#binder`, `#408:8,411:8#notify_file`, `#437:8,440:8#notify_observers`, `#544:8,547:8#next_fd`, `#548:8,551:8#next_fd_from`, `#445:8,448:8#open_inner`
+- `subsystems/linux/binder/mod.rs` — `#95:4#write_read`
+- `subsystems/linux/binder/submission.rs` — `#20:15#submit_parcel`
+
+## Parecer independente de linux_06
+
+Shared confirmou as 19 correções finais, inclusive aliases de controle de memória em ashmem e network_config, encaminhamento de write_one e os vínculos de verificação de integridade. As seis tabelas de Linux cobrem 951 IDs. No total, o parecer de Shared atingiu 1.172 IDs fora de Android, sem equivaler à execução desses caminhos. A conferência dos 112 IDs usa `review_subsystems_linux_06.tsv` e `requirements-59d98639-graph/phases.json` na campanha 241-migration.IH2ZUnMu. O relatório aponta somente a pendência declarada nesses IDs. Não houve reexecução de pilotos.
+
+- `subsystems/linux/descriptors/protected.rs` — `#144:4#snapshot`, `#157:15#verified_view`, `#292:41#dup_over`, `#321:8#duplicate`, `#362:41#sendfile`, `#451:8#update_open_inode`, `#91:15#restore`
+- `subsystems/linux/dispatch.rs` — `#494:15,495:15#write_one`
+- `subsystems/linux/epoll.rs` — `#221:15#control`, `#84:8#control`
+- `subsystems/linux/fd_events.rs` — `#144:4#always_ready`, `#297:4#wait`, `#65:15#read_pipe`, `#81:15#try_write_pipe`
+- `subsystems/linux/file_syscalls/io.rs` — `#28:4#read_whole`, `#52:25#read`
+- `subsystems/linux/file_syscalls/metadata.rs` — `#107:25#lsetxattr`, `#147:4#copy_attribute`, `#162:25#utimensat`, `#379:25#fstat`, `#453:4#write_filesystem`, `#510:25#readlinkat`, `#615:4#write_stat_bytes`, `#625:25#statx_record`, `#65:25#user_serial`, `#704:25#enable_verity`
+- `subsystems/linux/inotify/outside.rs` — `#40:4#names`, `#49:4#contains_file`, `#97:19#collect`
+- `subsystems/linux/memory/access.rs` — `#12:37#read_control`, `#48:37#write_control`
+- `subsystems/linux/memory/mapping.rs` — `#131:19#overlaps_immutable_file`, `#150:19#overlapping`, `#156:19#remove`, `#193:19#clear_names`, `#221:19#insert`, `#242:19#mapped_prefix`
+- `subsystems/linux/memory/mod.rs` — `#153:19#copy_string_bytes`, `#215:19#accessible`
+- `subsystems/linux/memory/observation.rs` — `#143:8#describe_range`, `#199:41#initial_stack_size`, `#40:41#residency`, `#69:41#views`
+- `subsystems/linux/memory/pins.rs` — `#109:19#check_thread_backing`, `#115:19#check_unpinned`, `#50:41#pin_thread_mapping`, `#99:8#thread_position`
+- `subsystems/linux/memory/syscalls/advice.rs` — `#11:41#madvise`, `#332:41#name`
+- `subsystems/linux/memory/syscalls/map.rs` — `#26:41#map`, `#386:8#map_shared_data`, `#424:8#map_shared_memory`, `#462:8#map_binder_receiver`, `#512:41#munmap`, `#556:41#mremap`, `#629:8#grow_anonymous`
+- `subsystems/linux/memory/syscalls/protection.rs` — `#147:8#late_code`, `#161:8#seal_late_code`, `#19:41#mprotect`
+- `subsystems/linux/runtime/identity.rs` — `#34:37#getcwd`, `#79:37#thread_name`
+- `subsystems/linux/scan_io/visual.rs` — `#131:15#sample`
+- `subsystems/linux/sockets/endpoints.rs` — `#23:37#pair`, `#81:15#app_refusal`
+- `subsystems/linux/sockets/inet/messages.rs` — `#146:46#message`, `#20:37#buffer`, `#28:46#exchange`
+- `subsystems/linux/sockets/local.rs` — `#150:19#accept`, `#197:15#bind`, `#268:15#listening`
+- `subsystems/linux/sockets/mod.rs` — `#101:19#has_read`, `#107:19#read`, `#157:15#message`, `#348:15#receive_from`, `#426:15#send_to`, `#461:15#pair_io`, `#479:4#pair_transfer`, `#56:4#endpoint`, `#70:4#not_a_socket`, `#80:15#route`, `#94:4#look_up`
+- `subsystems/linux/sockets/netlink.rs` — `#126:37#interface`, `#158:4#ask`, `#57:15#answer`
+- `subsystems/linux/sockets/options.rs` — `#90:37#set_option`, `#9:37#get_option`
+- `subsystems/linux/sockets/rights.rs` — `#111:15#decode`, `#130:15#encode`, `#93:19#authorizes`
+- `subsystems/linux/streams.rs` — `#159:15#read_parts`, `#17:15#write`, `#198:15#write_parts`, `#233:15#read_stdin`
+- `subsystems/linux/threads/futex.rs` — `#29:4#wake_in`, `#43:4#requeue`, `#78:4#wake_positive`, `#88:37#futex`
+- `subsystems/linux/verity/digest.rs` — `#13:37#measure`
+- `subsystems/linux/verity/store.rs` — `#168:19#create_replicas`, `#209:12#open`, `#246:8#commit`, `#287:41#verified`, `#319:41#replace_and_retire`, `#80:4#decode`
+- `subsystems/linux/descriptors/io.rs` — `#127:29#read_source`
+- `subsystems/linux/descriptors/opening.rs` — `#154:8#place`, `#467:8#place_transaction`
+- `subsystems/linux/descriptors/volume/opening.rs` — `#174:8#observed`, `#443:41#on_volume`
+- `subsystems/linux/runtime/mod.rs` — `#29:15#sysinfo`, `#52:4#system_information`
+- `subsystems/linux/ashmem.rs` — `#77:4#uuid_text`
+
+## Reconciliação do recibo 59d98639
+
+O cruzamento de arquivos e nomes apresentou 20 destinos adicionais contra duas origens ausentes. O histórico identifica 19 criações, incluindo as três de refusal já descritas, e uma reescrita de class em wire_class. O método class que resta sob cfg(test) não acrescenta uma origem. Em 4ad4996e, write_filter incorporou o trabalho de list. As ações seguem na ordem recebida. A presença de categorias precede a remoção de repetidas, que conserva a primeira ocorrência. Writer::counted apenas codifica a contagem e chama o emissor. Shared, Interfaces e Core concordam com a fusão no consumidor. R247-PIF3 compara bytes de duas ações e listas com 0, 1 e 32 categorias distintas seguidas da ordem inversa.
+
+Entre as criações, a fonte confirma open_write, seal e app_metadata em answer_session, e seal também em commit_session. service_record atende retrieve e bind_resolved. bind_for_other consulta bind_resolved fora de services. No cache da apresentação, set é interno a change e aplicado aos seis campos. O alias de ApkError::read em map_err cobre abertura, consulta de metadados e leitura. As verificações em GitNexus foram complementadas pela fonte em callbacks e usos por referência. A existência de uma criação no recibo não demonstra execução de todos os seus ramos.
+
+## Presença de atributos e controles de leitura
+
+Em 0d878ce5, window_session/protocol.rs#41:15#layout_params encaminha a presença a Reader::strict_bool e preserva map_err(malformed). creation::add e layout::relayout continuam recebendo os atributos somente com 1. R241-LAY1 comparou a leitura real da flag e um substituto de LayoutParams que emite sucesso ou erro. A matriz de 162 combinações verifica posição e diagnóstico inclusive em entradas parciais e valores inválidos. pfdQbjkJ detectou a falta da delegação e oj6g2m7I passou cinco controles incluindo BOOL1/2, MRK1 e BRF2.
+
+HCeqmisL executou três controles. R241-PKR1 injeta UnexpectedEof e verifica classe, mensagem e apresentação de ApkError. R241-PKR2 compara strings simples e compostas, ordem, truncamentos, tipos inválidos, referências, densidade e conflitos de configuração. R241-SCHK1 exercita a emissão de mensagens literais pelo caminho de armazenamento com note_static. As demais associações a testes nativos do recorte são referências verificadas por leitura. APKR2 cobre a rota de leitura do APK.
+
+## Controle e destino de mensagens em 24d942f8
+
+A comparação com 0d878ce5 confirma que Message::destination_expired consulta a contagem forte sem adquirir a rota em post e cancel_thread. Message::is_control identifica Death, DeathCleared e NodeWork na admissão e na partição de drain(false). A ordem, os erros e o descarte fora da trava permanecem com a fila. R241-INB1 exercita o limite de chamadas, a reserva de retornos, controles intercalados, cancelamento de três destinos expirados e preservação da chamada sem retorno. O coordenador registrou 8xEzGcN9, a correção de path do piloto vuVUk7SG e o resultado verde gw6DDWZd. A inspeção independente utilizou os originais via Context Mode e o grafo anterior à extração.
+
+## Parecer independente de binder_policy
+
+O coordenador confirmou as decisões de permissão e o canal de consulta. A identidade do chamador e os limites de cada capacidade permanecem no domínio da política Android. A conferência dos 26 IDs usa `review_subsystems_binder_policy.tsv` e `requirements-0d878ce5-graph/phases.json` na campanha 241-migration.IH2ZUnMu. O relatório aponta somente a pendência declarada nesses IDs. Não houve reexecução de pilotos.
+
+- `subsystems/android/binder/policy/access.rs` — `#15:29#new`, `#27:29#context_manager`, `#32:29#manage_display`, `#50:29#enable_system_data_verity`, `#60:29#suspend_blocker`, `#74:29#change_keystore_user`, `#88:29#locksettings_key`, `#102:29#binder_call`, `#114:29#binder_transfer`, `#126:29#fd_use`, `#138:29#reach_zygote`, `#149:29#reach_lmkd`, `#160:29#end_process`, `#167:29#set_manager_readiness`, `#174:29#set_property`, `#185:29#access_vector`, `#200:8#query`, `#210:8#query_all`, `#220:8#exchange`, `#255:15#visual_property_policy`
+- `subsystems/android/binder/policy/principal.rs` — `#47:19#new`, `#78:19#matches_visual_context`, `#82:29#context`, `#108:19#uid`, `#131:29#name`, `#160:29#is_host_service`
+
+## Parecer independente de binder_bundle
+
+A revisão do coordenador distingue o texto estrito da projeção legível de CharSequence, inclusive quando aparece um span não suportado. A posse de objetos, os deslocamentos e a validação de tamanhos continuam independentes da escolha de projeção. A conferência dos 35 IDs usa `review_subsystems_binder_bundle.tsv` e `requirements-0d878ce5-graph/phases.json` na campanha 241-migration.IH2ZUnMu. O relatório aponta somente a pendência declarada nesses IDs. Não houve reexecução de pilotos.
+
+- `subsystems/android/binder/bundle/images.rs` — `#6:15#without_pictures`
+- `subsystems/android/binder/bundle/mod.rs` — `#111:8#fmt`
+- `subsystems/android/binder/bundle/objects.rs` — `#6:19#of`, `#13:19#read`, `#22:19#from_body_with_objects`, `#31:8#from_field`, `#57:19#handles`, `#62:19#nodes`, `#67:19#strange`, `#75:19#keep`, `#88:19#filled`, `#121:19#entries`, `#130:19#asked_entries`, `#136:19#whole_entries`, `#141:8#spans`, `#217:19#visit_with_inner`, `#250:19#objects_in`, `#266:19#with`, `#269:12#relocate`, `#336:19#strings`, `#365:19#answers`, `#391:19#write`, `#399:19#write_with_objects`, `#396:8#write_body`
+- `subsystems/android/binder/bundle/validation.rs` — `#4:15#invalid`, `#8:15#parcelables`, `#26:15#text`, `#40:15#envelope`, `#56:15#validate_body`, `#66:15#legible`, `#119:15#read`, `#155:15#java_hash`, `#160:15#string16`, `#172:15#write`, `#32:4#read_char_sequence`
+
+## Tabela de deslocamentos de Parcel e Bridge
+
+As quatro criações de fila e tabela constam em requirements-4bc72566-graph/calls-core.stdout. Interfaces conferiu independentemente os dois predicados de 24d942f8. O coordenador escreveu o codec comum em 4bc72566. A revisão independente de Subsystems confirmou limite 64, codificação little endian, leitura vazia sem avanço e posição do marcador de descritor. Parcel antepõe a tabela à carga e Frame faz o inverso. GitNexus mostrou as chamadas de read_parcel e with_layout. A fonte de bridge/wire.rs confirma as duas chamadas por reexportação omitidas no grafo. BB1 e BB2 verificam os quadros da ponte. BDC2 cobre número de leituras e truncamento no Parcel. São vínculos inspecionados nesta revisão.
+
+## Composição de camadas, serviço e proporção da janela
+
+A fila de SurfaceFlinger recebeu 83 decisões individuais de app_layers, dispatch, endpoint e picture. A composição preserva o crédito do produtor até a devolução do buffer, a ordem das conclusões por apresentação e a confirmação por geração de cena. O misturador seleciona caminhos de memória, dispositivo ou janela. O enquadramento de vídeo depende de observações estáveis. A ligação de callbacks à implementação de Service foi verificada diretamente em host_service/contract.rs, inclusive active, retry_pending e event_source. As referências de testes nativos registram chamadas na fonte sem execução nova. O parecer independente e o relatório deste grupo seguem pendentes.
+
+## Parecer independente de binder_observations
+
+O coordenador confirmou o uso de platform_interface por shown e ReferenceCapture::parse após a movimentação a8fd24e1. A regra de rótulo de observação continua separada dos limites 96 e 127 da seleção de serviço e de oferta. A conferência dos 20 IDs usa `review_subsystems_binder_observations.tsv` e `requirements-4bc72566-graph/phases.json` na campanha 241-migration.IH2ZUnMu. O relatório aponta somente a pendência declarada nesses IDs. Não houve reexecução de pilotos.
+
+- `subsystems/android/binder/first_use.rs` — `#36:19#enabled`, `#41:19#new`, `#52:8#emit`, `#66:19#tracks_releases`, `#73:8#report_releases`, `#107:19#finish`, `#122:19#lookup`, `#145:19#interest`, `#152:8#listed`, `#214:19#delivered`
+- `subsystems/android/binder/transaction_count.rs` — `#36:4#increment`, `#48:19#enabled`, `#57:19#call`, `#81:8#read_lookup`, `#106:19#absent`, `#115:8#drop`, `#131:19#report`, `#158:4#shown`, `#167:4#platform_interface`, `#177:4#service_name`
+
+## Parecer independente de binder_refusal_created
+
+O parecer do coordenador foi conciliado com o cadastro de SCHK1 para note_static. O caso comprova emissão literal de mensagens de armazenamento sem extrapolar o resultado para todos os chamadores. A conferência dos 3 IDs usa `review_subsystems_binder_refusal_created.tsv` e `requirements-4bc72566-graph/phases.json` na campanha 241-migration.IH2ZUnMu. O relatório aponta somente a pendência declarada nesses IDs. Não houve reexecução de pilotos.
+
+- `subsystems/android/binder/refusal.rs` — `#11:15#note`, `#18:15#note_static`, `#24:15#reject`
+
+## Conversão de nó em identificador na ponte
+
+Em 30722d0e, node_handle em bridge/mod.rs:46 usa checked_sub(FIRST_NODE) e conversão para u32. A comparação das quatro expressões anteriores mantém PermissionDenied em outgoing, InvalidData em submit, retirada condicional em node e seleção explícita de ROOT_NODE em forward. O coordenador registrou vsGCbwcN → hIMzIXy3, seis provas incluindo BB3 nos extremos da faixa e nas rejeições. A revisão de Subsystems comparou o código e o controle sem nova execução. A criação depende do recibo de funções atual.
+
+## Parecer independente de binder_parcel
+
+O parecer do coordenador confirma a tradução, posse e descarte dos objetos, a fila e o controle de despachos. As duas criações de INB1 são tratadas separadamente com parecer de Interfaces. A conferência dos 51 IDs usa `review_subsystems_binder_parcel.tsv` e `requirements-30722d0e-graph/phases.json` na campanha 241-migration.IH2ZUnMu. O relatório aponta somente a pendência declarada nesses IDs. Não houve reexecução de pilotos.
+
+- `subsystems/android/binder/parcel/rights.rs` — `#5:19#new`, `#26:19#bit_tube`, `#38:19#check_tube`, `#53:29#pin_target`, `#63:19#window_channel`, `#99:19#withhold`, `#119:29#local_export`, `#127:29#returns`, `#145:19#file_offset`, `#170:29#transfer`, `#210:8#translate_object`, `#26:29#has_reply_objects`
+- `subsystems/android/binder/parcel/codec.rs` — `#4:15#valid_transaction_flags`, `#16:25#read_payload`, `#31:25#payload_len`, `#38:15#write_body`, `#44:4#received_socket`, `#53:25#read_parcel`, `#206:4#parcel_kind`, `#275:25#with_layout`, `#319:25#write_parts`, `#334:25#encode_parcel`
+- `subsystems/android/binder/parcel/inbox.rs` — `#5:19#destination`, `#17:8#admits`, `#59:29#cancel_thread`, `#96:12#post`, `#126:29#wake_readers`, `#130:29#receive`, `#174:12#drain`
+- `subsystems/android/binder/parcel/lifetime.rs` — `#5:25#wipe`, `#14:8#drop`, `#22:8#deliver`, `#35:8#watch`, `#50:8#mark_dead`, `#64:8#drop`, `#80:12#new`, `#100:29#mark_looper_entered`, `#104:29#has_active_looper`, `#108:19#export`, `#142:19#import`, `#180:29#object`, `#194:29#offered_object`, `#207:29#retire`, `#230:29#acknowledge`, `#240:29#change_reference`, `#267:29#watch_death`, `#292:29#update_watch`, `#320:29#forget_watch`, `#328:29#revoke_exports`, `#341:8#update`
+- `subsystems/android/binder/parcel/mod.rs` — `#69:19#fonts`
+
+## Parecer independente de binder_bridge
+
+As chamadas de tradução de referências externas preservam a diferença entre nó raiz e identificador transportado. As quatro conversões do novo auxiliar foram verificadas por Subsystems separadamente da avaliação do coordenador. A conferência dos 32 IDs usa `review_subsystems_binder_bridge.tsv` e `requirements-30722d0e-graph/phases.json` na campanha 241-migration.IH2ZUnMu. O relatório aponta somente a pendência declarada nesses IDs. Não houve reexecução de pilotos.
+
+- `subsystems/android/binder/bridge/outgoing.rs` — `#10:8#outgoing`, `#65:8#submit`, `#137:8#retire`, `#148:8#node`, `#184:8#next`, `#213:19#start`, `#221:19#answer`, `#233:8#forward`, `#302:8#reply`, `#323:8#deliver`
+- `subsystems/android/binder/bridge/wire.rs` — `#5:19#plain`, `#17:19#status`, `#26:19#returns`, `#36:19#write`, `#70:19#read`, `#101:15#object`
+- `subsystems/android/binder/bridge/lifecycle.rs` — `#7:19#new`, `#35:19#run`, `#59:8#end`, `#84:19#close`, `#88:19#table`, `#92:19#tell`, `#98:8#notices`, `#125:19#unpin`, `#135:19#pin`
+- `subsystems/android/binder/bridge/mod.rs` — `#110:4#present`, `#130:15#offer`
+- `subsystems/android/binder/bridge/tests.rs` — `#18:4#app`, `#32:8#answer`, `#60:4#call`, `#103:4#number`, `#107:4#streams`
+
+## Parecer independente de display_input
+
+O parecer de Interfaces inclui a conferência dos ajustes de vínculo em `reconciliacao_android_display_0d878ce5.tsv`. As chamadas indiretas foram distinguidas dos consumidores imediatos. A conferência dos 43 IDs usa `auditoria_android_display_input.tsv` e `requirements-30722d0e-graph/phases.json` na campanha 241-migration.IH2ZUnMu. O relatório aponta somente a pendência declarada nesses IDs. Não houve reexecução de pilotos.
+
+- `subsystems/android/display/input_dispatcher/delivery.rs` — `#5:19#dispatcher_id`, `#14:8#take_seq`, `#22:19#publish`, `#29:19#send`, `#40:19#queued`, `#46:8#flush`, `#71:19#receive`, `#114:19#oldest_wait`, `#121:19#unresponsive`, `#128:29#monitor`, `#173:19#broken`
+- `subsystems/android/display/input_dispatcher/focus.rs` — `#5:19#new`, `#19:29#initial_focus`, `#33:29#publish_local`, `#76:29#focused`, `#80:29#focus`, `#96:29#touch_mode`
+- `subsystems/android/display/input_dispatcher/tests.rs` — `#4:4#focus`, `#11:4#finished`, `#19:4#connected`, `#24:4#read`, `#174:4#motion`, `#205:4#action`
+- `subsystems/android/display/input_message/axes.rs` — `#4:15#bad`, `#9:19#bit`, `#14:19#set`
+- `subsystems/android/display/input_message/encoding.rs` — `#8:8#new`, `#15:8#put`, `#20:8#i32`, `#24:8#i64`, `#28:8#f32`, `#32:8#origin`, `#43:19#encode`, `#118:15#field`, `#129:19#decode`
+- `subsystems/android/display/input_message/tests.rs` — `#5:4#origin`, `#15:4#at`, `#19:4#i32_at`, `#23:4#i64_at`, `#27:4#f32_at`, `#31:4#assert_origin`, `#40:4#touch`, `#52:4#motion`
+
+## Parecer independente de display_manager_configuration
+
+O parecer de Interfaces inclui a conferência dos ajustes de vínculo em `reconciliacao_android_display_0d878ce5.tsv`. As chamadas indiretas foram distinguidas dos consumidores imediatos. A conferência dos 38 IDs usa `auditoria_android_display_manager_configuration.tsv` e `requirements-30722d0e-graph/phases.json` na campanha 241-migration.IH2ZUnMu. O relatório aponta somente a pendência declarada nesses IDs. Não houve reexecução de pilotos.
+
+- `subsystems/android/display/compatibility.rs` — `#31:19#device_density`, `#43:19#for_device`
+- `subsystems/android/display/display_manager/callbacks.rs` — `#5:19#new`, `#15:19#release`, `#25:19#resize`, `#56:19#register`
+- `subsystems/android/display/display_manager/mod.rs` — `#101:4#malformed`, `#105:4#unanswered`, `#109:4#finish`, `#118:8#answer`, `#145:8#died`, `#158:8#reply_flags`
+- `subsystems/android/display/display_manager/projection.rs` — `#8:4#write_display_info`, `#96:19#dispatch`
+- `subsystems/android/display/display_manager/tests.rs` — `#19:8#watch`, `#24:8#forget`, `#29:8#send`, `#44:4#conversation`, `#74:4#received`, `#94:4#call`, `#106:4#exception`
+- `subsystems/android/display/fullscreen.rs` — `#21:19#matches`, `#26:19#window_info`, `#37:4#screen_layout`, `#62:15#activity_within`, `#70:15#task_configuration`, `#98:4#standard_activity`, `#107:15#process_configuration`, `#133:19#initial_layout`, `#146:8#bounds`, `#155:19#fullscreen`, `#168:8#configure_bounds`
+- `subsystems/android/display/geometry.rs` — `#6:19#finish`, `#17:19#desktop`, `#43:19#desktop_extent`, `#49:19#opening`, `#54:29#density_dpi`, `#57:12#new`
+
+## Parecer independente de display_scene
+
+O parecer de Interfaces inclui a conferência dos ajustes de vínculo em `reconciliacao_android_display_0d878ce5.tsv`. As chamadas indiretas foram distinguidas dos consumidores imediatos. A conferência dos 60 IDs usa `auditoria_android_display_scene.tsv` e `requirements-30722d0e-graph/phases.json` na campanha 241-migration.IH2ZUnMu. O relatório aponta somente a pendência declarada nesses IDs. Não houve reexecução de pilotos.
+
+- `subsystems/android/display/mod.rs` — `#85:19#pixels`
+- `subsystems/android/display/scene/channels.rs` — `#5:29#channel`, `#12:29#handles`, `#28:19#historical_probe`, `#40:29#historical_probe_passive`, `#46:19#requires_channel_retirement`, `#62:29#managed_parent_of`, `#79:19#retires_channel`, `#118:19#reactivates_home_channel`, `#156:19#historical_probe`, `#165:29#is_overlay`, `#176:29#overlays`, `#198:29#dialog`, `#204:29#dialogs`, `#210:8#dialog_stack`, `#253:29#input_panel`, `#301:19#input_windows`
+- `subsystems/android/display/scene/geometry.rs` — `#6:25#compat_factor`, `#19:25#app_extent`, `#31:15#contains_region`, `#41:29#content_origin`, `#48:29#managed_frame`, `#71:25#home_window`, `#78:25#historical_probe_window`
+- `subsystems/android/display/scene/layers.rs` — `#5:29#revoke`, `#16:8#live`, `#23:19#owned`, `#33:19#anchor`, `#46:29#app_layer`, `#59:29#window_producer`, `#70:29#app_window`, `#82:29#has_children`, `#92:29#has_other_surface`, `#105:29#app_tree`, `#111:8#visit`, `#137:19#drawn`, `#184:29#create_child`, `#207:29#create`, `#227:8#insert`, `#287:29#owner`, `#294:29#name`, `#298:29#layer_metadata`, `#307:29#release`, `#348:19#hidden_by_policy`, `#362:19#collect_detached`
+- `subsystems/android/display/scene/mod.rs` — `#29:19#from_binder`, `#34:19#binder`, `#38:19#sequence`
+- `subsystems/android/display/scene/producer.rs` — `#7:19#producer_pid`, `#18:19#accepts_submission`, `#28:29#retire_producer`, `#42:29#configure_blast`, `#64:29#blast_destination`, `#68:29#may_submit`, `#73:29#producer`, `#77:8#producer_layer`, `#86:29#latch`, `#117:29#accepts_managed_popup_extent`, `#145:29#latch_managed_popup`
+- `subsystems/android/display/scene/transaction.rs` — `#5:29#apply`
+
+## Parecer independente de display_window_session_lifecycle
+
+O parecer de Interfaces inclui a conferência dos ajustes de vínculo em `reconciliacao_android_display_0d878ce5.tsv`. As chamadas indiretas foram distinguidas dos consumidores imediatos. A conferência dos 56 IDs usa `auditoria_android_display_window_session_lifecycle.tsv` e `requirements-30722d0e-graph/phases.json` na campanha 241-migration.IH2ZUnMu. O relatório aponta somente a pendência declarada nesses IDs. Não houve reexecução de pilotos.
+
+- `subsystems/android/display/window_session/creation.rs` — `#5:19#add`
+- `subsystems/android/display/window_session/dialog.rs` — `#34:15#is_overlay`, `#41:15#is_panel`, `#49:15#is_leaving`, `#55:15#is_inert_app`, `#71:15#overlay_geometry`, `#153:15#menu_geometry`, `#215:4#axis`, `#252:4#anchored_axis`, `#333:15#geometry`, `#501:15#is_dialog_activity`, `#524:15#supported_activity`, `#540:4#gravity_axis`, `#593:15#activity_geometry`, `#681:15#supported`, `#720:19#projection`
+- `subsystems/android/display/window_session/drawing.rs` — `#6:19#finish_drawing`
+- `subsystems/android/display/window_session/layout.rs` — `#5:19#relayout`
+- `subsystems/android/display/window_session/protocol.rs` — `#6:19#name`, `#11:15#refused`, `#18:15#malformed`, `#26:15#finish`, `#34:15#client`, `#41:15#layout_params`, `#49:15#whole`, `#62:29#answer`, `#100:8#dispatch`
+- `subsystems/android/display/window_session/removal.rs` — `#6:19#vacate`, `#26:19#sweep_vacant`, `#41:19#holder`, `#54:19#focus_holder`, `#74:19#menu_owner`, `#86:8#has_floating_child`, `#95:19#active_parent_frame`, `#104:19#awaits_parent`, `#113:19#ready`, `#126:8#on_screen`, `#140:8#floats_on_screen`, `#151:29#reveal_waiting`, `#172:29#announce`, `#191:29#covered_dialog`, `#197:29#unannounced`, `#204:29#waits`, `#208:19#reveal`, `#296:19#close`, `#314:29#released`, `#325:29#revoke_all`, `#337:29#died`
+- `subsystems/android/display/window_session/switching.rs` — `#9:52#switch_activity`, `#174:8#cover_floating`, `#255:8#leave_floating`, `#312:8#uncover`, `#336:29#in_touch_mode`, `#340:29#set_touch_mode`, `#381:29#shown_connections`, `#388:29#target_connection`
+
+## Parecer independente de display_window_session_tests_window
+
+O parecer de Interfaces inclui a conferência dos ajustes de vínculo em `reconciliacao_android_display_0d878ce5.tsv`. As chamadas indiretas foram distinguidas dos consumidores imediatos. A conferência dos 53 IDs usa `auditoria_android_display_window_session_tests_window.tsv` e `requirements-30722d0e-graph/phases.json` na campanha 241-migration.IH2ZUnMu. O relatório aponta somente a pendência declarada nesses IDs. Não houve reexecução de pilotos.
+
+- `subsystems/android/display/window_session/tests.rs` — `#24:8#watch`, `#29:8#forget`, `#34:8#send`, `#39:48#display`, `#43:4#line`, `#47:4#capture`, `#61:48#received`, `#65:48#translated`, `#72:4#translate`, `#108:48#counter`, `#145:8#new`, `#156:8#call_as`, `#184:8#call`, `#193:4#exception`, `#198:4#after_channel`, `#204:4#after_surface_name`, `#613:4#lays_out_alone`, `#1005:4#centered_dialog`, `#1090:4#modal_request`, `#1123:4#dropdown`, `#1985:8#reveal`, `#2097:4#context_menu`, `#2418:4#handle`, `#2701:4#floating_activity_request`, `#2902:4#turn`
+- `subsystems/android/display/window_session/window.rs` — `#7:19#extent`, `#18:29#from_start`, `#54:29#node`, `#66:19#yields`, `#75:19#undrawn`, `#79:19#is_popup`, `#87:19#is_floating_activity`, `#95:19#is_overlay`, `#99:19#is_subwindow_overlay`, `#105:19#is_inert_app`, `#111:19#dialog_parent_frame`, `#120:19#renew_surface`, `#149:19#show`, `#185:19#frame_extent`, `#236:29#new`, `#249:29#admit`, `#277:29#replace_activity`, `#309:29#change_language`, `#342:29#change_size`, `#365:29#immersive`, `#369:29#sized`, `#404:29#replacing_base`, `#412:29#owns_handle`, `#423:29#revoke_process`, `#440:29#opacity`, `#453:29#process`, `#460:29#focused`, `#467:19#window`
+
+## Parecer independente de display_wire_parcels
+
+O parecer de Interfaces inclui a conferência dos ajustes de vínculo em `reconciliacao_android_display_0d878ce5.tsv`. As chamadas indiretas foram distinguidas dos consumidores imediatos. A conferência dos 34 IDs usa `auditoria_android_display_wire_parcels.tsv` e `requirements-30722d0e-graph/phases.json` na campanha 241-migration.IH2ZUnMu. O relatório aponta somente a pendência declarada nesses IDs. Não houve reexecução de pilotos.
+
+- `subsystems/android/display/scene_wire/drawing.rs` — `#448:15#buffer_data`
+- `subsystems/android/display/input_dispatcher/focus.rs` — `#64:19#cancel_gesture`
+- `subsystems/android/display/surface_flinger/endpoint.rs` — `#395:8#idle`
+- `subsystems/android/display/surface_flinger/presentation/metrics.rs` — `#4:15#now`
+- `subsystems/android/display/scene_wire/transaction.rs` — `#5:29#parcel`
+- `subsystems/android/display/scene_wire/window.rs` — `#280:15#null_binder`, `#285:25#write_window`
+- `subsystems/android/display/window_parcels/layout.rs` — `#16:15#boolean`, `#4:15#unsupported`, `#8:15#bad`, `#12:4#float`, `#25:4#string8`, `#43:4#char_sequence`, `#51:4#no_array`, `#60:19#read`, `#131:15#scaled`
+- `subsystems/android/display/window_parcels/response.rs` — `#6:19#write`, `#22:8#write`, `#55:19#for_display`, `#81:19#write`, `#96:19#write`, `#113:19#write`, `#126:19#write`, `#154:15#post_draw_transaction`, `#200:19#read`, `#215:15#add_to_display_reply`, `#244:19#write`
+- `subsystems/android/display/window_parcels/tests.rs` — `#13:4#line`, `#27:4#received`, `#57:4#layout_params`, `#64:4#word`, `#130:4#channel`, `#147:4#shift`, `#152:4#same`
+
+## Parecer independente de display_wire_session
+
+O parecer de Interfaces inclui a conferência dos ajustes de vínculo em `reconciliacao_android_display_0d878ce5.tsv`. As chamadas indiretas foram distinguidas dos consumidores imediatos. A conferência dos 53 IDs usa `auditoria_android_display_wire_session.tsv` e `requirements-30722d0e-graph/phases.json` na campanha 241-migration.IH2ZUnMu. O relatório aponta somente a pendência declarada nesses IDs. Não houve reexecução de pilotos.
+
+- `subsystems/android/display/scene_wire/app_layers.rs` — `#115:48#first_target`, `#130:4#callbacks`, `#152:4#state`, `#307:48#app_transaction`
+- `subsystems/android/display/scene_wire/display.rs` — `#4:15#blob_with_size`, `#12:15#display_state`
+- `subsystems/android/display/scene_wire/drawing.rs` — `#27:15#expect`, `#39:15#rect`, `#55:4#configure`, `#75:48#control`, `#127:48#synchronous`, `#214:4#drawing_fields`, `#235:4#log_damage_if_traced`, `#257:4#frame_rects`, `#276:4#transaction_end`, `#325:48#parse`, `#367:4#listeners`, `#420:19#frame`
+- `subsystems/android/display/scene_wire/layer.rs` — `#4:25#drawing_target`, `#11:15#layer_header`, `#22:15#rate_preferences`, `#40:15#read_completion`, `#80:15#layer`
+- `subsystems/android/display/scene_wire/transaction.rs` — `#19:15#focus_request`, `#49:15#fixed_schedule`, `#60:25#transaction`
+- `subsystems/android/display/scene_wire/values.rs` — `#5:15#invalid`, `#14:15#unsupported`, `#23:15#empty`, `#32:15#blob`, `#37:15#float`, `#41:15#surface`, `#47:15#related`, `#62:15#no_binder`
+- `subsystems/android/display/scene_wire/window.rs` — `#4:15#input_sink`, `#421:15#visual_flags`
+- `subsystems/android/display/session.rs` — `#5:19#new`, `#29:19#collect_vsync_on_drop`, `#56:12#with_preview`, `#73:19#with_iosurface_hub`, `#83:12#revocation`, `#87:19#view`, `#98:19#active`, `#106:19#disconnection`, `#110:19#connect_vsync`, `#124:19#refresh_hz`, `#129:19#descriptor`, `#144:19#owns`, `#150:8#drop`, `#192:12#revoke`, `#205:19#disconnect_reader`, `#211:19#alive`, `#215:19#configuration`
+
+## Parecer independente de suplementos_3144_3161
+
+Interfaces confrontou as origens das criações e os destinos históricos de class e list com os arquivos anteriores à mudança. A conferência dos 18 IDs usa `auditoria_android_suplementos_3144_3161.tsv` e `requirements-30722d0e-graph/phases.json` na campanha 241-migration.IH2ZUnMu. O relatório aponta somente a pendência declarada nesses IDs. Não houve reexecução de pilotos.
+
+- `subsystems/android/activity/authority/package_installer.rs` — `#372:8#app_metadata`, `#376:8#seal`, `#395:8#open_write`, `#425:4#write_descriptor`
+- `subsystems/android/activity/authority/services/binding.rs` — `#70:29#bind_resolved`
+- `subsystems/android/activity/authority/services/dispatch.rs` — `#234:8#service_class`, `#240:8#resolved_service`
+- `subsystems/android/activity/authority/services/registry.rs` — `#72:19#service_record`
+- `subsystems/android/display/surface_flinger/app_layers/cache.rs` — `#102:12#set`
+- `subsystems/android/display/surface_flinger/presentation/input.rs` — `#64:4#touch_mode_flag`
+- `subsystems/android/package/app_info/attributes.rs` — `#56:19#class_match`
+- `subsystems/android/package/app_service.rs` — `#23:4#component_flags`
+- `subsystems/android/package/diagnostics.rs` — `#34:19#read`
+- `subsystems/android/package/launcher.rs` — `#447:4#embedding_certs`
+- `subsystems/android/package/manifest.rs` — `#237:8#activity_references`
+- `subsystems/android/package/resource_table.rs` — `#50:15#strings`
+- `subsystems/android/activity/transaction/encode.rs` — `#27:19#class`
+- `subsystems/android/package/parcel_info/resolution.rs` — `#49:8#list`
+
+## Conferência do recibo 30722d0e
+
+O novo inventário confirma node_handle em bridge/mod.rs#46:4. Os destinos binder/parcel/inbox.rs#5:8#destination_expired e #10:8#is_control e binder/parcel/codec.rs#56:25#read_offsets e #69:25#encode_offsets tinham somente a pendência de parecer no relatório 30722d0e. A confirmação de Interfaces para a fila e a revisão independente de Subsystems para os dois auxiliares de tabela, descritas acima, encerram essa pendência específica.
