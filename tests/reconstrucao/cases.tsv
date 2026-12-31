@@ -1806,3 +1806,5 @@ R241-EXT1	python	tests.reconstrucao.external_binding.ExternalBinding.test_admiss
 R241-EXT2	python	tests.reconstrucao.external_binding.ExternalBinding.test_regime	-
 R241-EXT3	python	tests.reconstrucao.external_binding.ExternalBinding.test_worker	-
 R241-DCLK1	python	tests.reconstrucao.display_clock.DisplayClock.test_errors	-
+R241-BH1	python	tests.reconstrucao.binder_handle.BinderHandle.test_references	-
+R241-BH2	python	tests.reconstrucao.binder_handle.BinderHandle.test_projection	-

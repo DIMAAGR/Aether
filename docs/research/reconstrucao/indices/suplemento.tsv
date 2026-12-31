@@ -201,3 +201,4 @@ tests/reconstrucao/binder_uptime.py	AET-241	Relógio opcional de ofertas e marca
 tests/reconstrucao/display_clock.py	AET-241	Propagação de falha e nova tentativa no relógio monotônico da tela
 tests/reconstrucao/external_binding.py	AET-241	Admissão externa, seleção de regime e vínculo por descritor
 tests/reconstrucao/shared_links.py	AET-241	Ligações entre consumidores e primitivas de cache, offsets, descritores e ciclo de vida ELF
+tests/reconstrucao/binder_handle.py	AET-241	Projeção de referências Binder com autenticação, erros e posição após a leitura

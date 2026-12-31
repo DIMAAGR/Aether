@@ -205,12 +205,10 @@ impl<'a> Reader<'a> {
     }
 
     pub(crate) fn nullable_handle(&mut self) -> io::Result<Option<u32>> {
-        if self.bytes.starts_with(&TYPE_HANDLE.to_le_bytes()) {
-            self.handle().map(Some)
-        } else if self.nullable_local_binder()?.is_none() {
-            Ok(None)
-        } else {
-            Err(invalid())
+        match self.binder()? {
+            Binder::Handle(handle) => Ok(Some(handle)),
+            Binder::Null => Ok(None),
+            Binder::Local(_) => Err(invalid()),
         }
     }
 
