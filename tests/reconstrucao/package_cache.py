@@ -168,7 +168,13 @@ fn main(){
 
 class PackageCache(unittest.TestCase):
     def test_cache_root(self):
-        pilot(FILES + function(SOURCE.read_text(), "cache_dir") + r"""
+        host = (ROOT / "src/platforms/macos/private_files/mod.rs").read_text()
+        check = function(host, "is_private_directory")
+        body = function(SOURCE.read_text(), "cache_dir")
+        self.assertIn("private_files::is_private_directory(", body)
+        self.assertNotIn("geteuid", body)
+        files = FILES.replace("mod private_files {", "mod private_files {\n" + check)
+        pilot(files + body + r"""
 fn main(){
     let root=root();
     assert_eq!(cache_dir(&root).unwrap_err().kind(),io::ErrorKind::NotFound);

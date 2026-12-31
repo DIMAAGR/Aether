@@ -166,9 +166,7 @@ fn cache_dir(volume: &File) -> io::Result<File> {
     // every other directory before trusting a cache entry beneath it.
     let checked = |parent: &File, part: &[u8]| -> io::Result<File> {
         let child = private_files::open_directory(parent, part)?;
-        let m = child.metadata()?;
-        // SAFETY: geteuid takes no arguments and transfers no ownership.
-        if m.mode() & 0o7777 != 0o700 || m.uid() != unsafe { libc::geteuid() } {
+        if !private_files::is_private_directory(&child.metadata()?) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         Ok(child)
