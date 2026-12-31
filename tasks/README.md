@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+[AET-241](241-reconstrucao-core.md) · 30/12. Fase arquitetural em andamento. [Checkpoint](../docs/research/reconstrucao/core_onda2.md) de Binder, catálogo e cache, com cinco consumidores da validação de diretórios e cinco das conversões de relógio do host.
+
 AET-241 em andamento. [Recibo de 9a784f71](../docs/research/continuidade-pos-m06.md) com 3.409 decisões originais e 67 criações. Revisão individual e transferência de formatos continuam em paralelo.
 
 AET-241 em andamento. A [nova execução focal](../docs/progress/engineering-log.md) de fa04705c resolveu a falha de transação. Em 698ed5b4 foram registradas 3.262 decisões em 6.930 origens, além de 54 criações.

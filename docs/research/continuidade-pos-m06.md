@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+**30/12 · AET-241, fase arquitetural em curso.** Em 86f32533 retomar a fila do Core em 101 (Pending::bind). A revisão independente de Binder e 41–100 corrigiu consumidores e separou PATHOPEN1 de PATH1. Cruzar novas origens de activity com o histórico antes de incorporá-las. O relatório cbbe24c5 tem 3.713/6.930 origens decididas e 75 criações fora desse numerador, 2 requisitos provados e 37 em aberto. Não antecipa otimização nem baterias. [Recibos](reconstrucao/core_onda2.md).
+
 ## AET-241 · 9a784f71
 
 Dvm9HG2n contabilizou 3.409 decisões de 6.930 origens, 67 criações em separado. Restam 678 origens de Core e 2.843 de Subsystems. Das 454 posições de métodos da fila local do Core (linha 1 é cabeçalho), 2–40 e 196–455 reconciliadas inclusive os dois aliases documentados. Continuar por 41–195 e pelos registros fora dessa fila. O relatório ainda enumera 1.991 pendências por registro, quatro entradas com consumidores a conferir, 3.595 posições atuais sem vínculo e 37 requisitos sem prova. As categorias se sobrepõem. As sete ausências de referência de teste do recibo kxBSy1FQ foram tratadas em 8858e994. Conferir novas criações antes de fechar a unidade. Auditoria independente de binder_domain em paralelo. A sincronização e14fcdaa recuperou o índice após bloqueio temporário, com 5.291 fontes elegíveis e zero obsoletas naquela revisão. Refazer grafo após a próxima transferência estrutural.

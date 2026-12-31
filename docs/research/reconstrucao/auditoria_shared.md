@@ -604,6 +604,60 @@ Conferi as posições e colunas das vinte funções no TSV, incluindo a transfer
 
 O contrato [registration](../../../src/core/contracts/install_receipt.rs#L5) constrói ICE1 seguido de dispositivo e inode em 20 bytes ao todo. GitNexus confirmou os dois usuários, `register` no Core e `serve_with_receipt` em Android installd. A operação distinta `receipt` tem três usuários na fonte. O grafo mostra `create` e `verify`, e a leitura de `installd/endpoint.rs:32` confirma também `event_source`. O registro não lê pacote nem decide o prazo do canal. O recibo `oNkPjWpf` teve quatro aprovações. Nenhum equivalente em Shared.
 
+## Reconciliação 20cf5cb2
+
+Repeti as consultas do GitNexus em 20cf5cb2. As 102 triplas do recorte de palavras e hexadecimal e as 51 da consulta ampliada coincidem com fa04705c. Há **21 pares ausentes de CALLS**. Conferi em cada origem o import, o corpo que usa a função e o controle correspondente. Após a conferência e os quatro controles adicionais, **zero consumidores desses 21 permanecem sem classificação**. Não atribuo à indexação a cobertura obtida nas fontes.
+
+| Destino | Usuário ausente de CALLS | Prova e limites |
+|---|---|---|
+| digest_hex | reference_capture::request, reply | As chamadas dentro de writeln! recebem os bytes originais. R249-CAP2 e R245-RCLG1–3 em `NrMK9QLE`, nove casos aprovados no conjunto, inclusive falhas do destino. |
+| u64_at | inet/options::set_option | O piloto R241-LI3 extrai o setter, usa o alias real e exercita SO_RCVTIMEO de 16 bytes. `3dVBjUkV` teve dez aprovações. |
+| u64_at | inet/messages::message_of | R241-LI4 no mesmo recibo passa cabeçalhos e vetores à rotina extraída com o mesmo leitor. |
+| u64_at | packets::message | R241-SHLINK2 executa as cinco expressões extraídas, com deslocamentos 0, 32, 40, 24 e 16 em cabeçalho desalinhado, comparadas com inteiros independentes do Python. Não executa o transporte. |
+| u64_at | rights::decode | R241-SHLINK3 usa o decodificador completo e o alias importado de sockets. Inclui controle curto, controle com e sem padding e comprimento com byte mais significativo alterado. O piloto anterior de padding tinha um leitor local. |
+| u64_at | elf/dynamic::lifecycle_array | R241-SHLINK4 extrai a guarda matches! aplicada ao bloco de oito bytes sem relocação. Zero e todos os bits ligados são sentinelas. Uma diferença em qualquer byte impede ignorar o bloco. As demais operações do carregador ficam fora da prova. |
+| hex_text | environment/manifest::take | R247-MAN2 exerce identificação de 32 bytes na leitura de detalhes. |
+| hex | environment/manifest::parse, splits, take | R247-MAN2 lê digest principal, splits e listas de signatários e linhagem usando o callback de lista. Em `In4jAbbA` passaram dez dos onze casos, inclusive os três de manifest_cost. O erro foi de zygote_dispatch e a repetição `4Dj5vRXb` passou em quatro casos. |
+| hex | admission::bind_session, admission/registry::row | R247-ADM3 em `4Dj5vRXb` recompõe as entradas e os limites de identidade por registro e vínculo de sessão. |
+| hex | configuration::digests | O callback de texts é exercitado pela declaração de política em `3EN8oAzx`, incluindo signatários e chaves. |
+| hex | package/contents::examined | A negativa `examined("not a digest")` pertence ao caso de veredicto privado de `JGptjqdu`. |
+| hex | package/contents::remember | R241-SHLINK1 usa o corpo real com o predicado de Shared e cache instrumentado. A largura errada, letra maiúscula ou fora do alfabeto impede contato com o cache. O texto válido chega uma vez ao escritor. |
+| hex | signature/cache::read_cached, write_cached | `signature_cache_roundtrips_and_skips_verifier` e `signature_cache_never_promotes_storage_v1_to_verified` em `JGptjqdu`. |
+| hex | verifier::verify_file_with_digest, verify_snapshot_cached, parse_verified | A ida e volta usa as duas primeiras e inclui recusa de digest inválido. As provas de resposta válida e malformada passam pela terceira. `JGptjqdu` registrou 666 aprovações e seis ignorados, com os casos citados aprovados individualmente. |
+
+Os quatro novos controles em [shared_links.py](../../../tests/reconstrucao/shared_links.py) passaram no recibo `0PCG83l6` em 2,985 s. Comando `python3 -m unittest -v tests.reconstrucao.shared_links` pelo coletor. Não houve mudança de produção.
+
+## Binder em Core
+
+Conferi 93 origens de `binder_domain_fase.tsv` e o registro incorporado a `fase_core.tsv`. Os 91 sobreviventes estão nos caminhos e colunas indicados. `d5d4f8f4` retirou a delegação de `user_directory`, agora chamada em user_settings. `8bbc8d22` substituiu `profile_path` pelos acessores de PROFILE_PATHS. A consulta retornou as mesmas 214 triplas em fa04705c e 20cf5cb2. Para 32 dos 91 sobreviventes a busca por caminho e nome não mostrou chamada direta. Conferi os pontos descritos nos registros, inclusive a destruição implícita de Broker, as closures de supervisão, a coleta em `direct/mod.rs:163` e a retransmissão em `presenter/window.rs`.
+
+Os 25 nomes de controles nativos e R248-USER1 aparecem aprovados em `1lr24pla` (45 aprovações, dois ignorados). Para os seletores, conferi os argumentos registrados e os resultados. BDM e CS em `3moboANN`, ACH em `FwevuEyf` e `Um8HDphE`, WCM e CDN em `8ye6sXYO` e `9KaKyfQC`, APV1 e APV2 em `LmNrKMLZ` e `RrUniu57`. A guarda de diretório e a configuração de concessões passaram em `0NCSCWnu` e `H7LIu5e8`. Para as aberturas, o seletor efetivo em `1R5AVDvD` é `path_open.PathOpen.test_routes`. A colisão com collector_paths foi resolvida com R241-PATHOPEN1. R241-CMP1 passou no conjunto `uOqISBBa`, com dois erros em outros pilotos corrigidos em `4F29n9Cz`. O recibo `XPSLnL1z` corresponde a R249-BC1 e BDM4.
+
+Na recuperação de R248-OCL1–6, `qEXpObu2` apontou ausência de open_component e sha256_hex e a assinatura anterior de admitted. [stop_identity.py](../../../tests/reconstrucao/stop_identity.py) agora inclui as funções reais de abertura e de propriedade do diretório. O caminho de admissão de APK é uma sentinela que deve falhar se alcançada. Os seis casos originais permaneceram idênticos. `hsMS6GZF` teve seis aprovações, incluindo as recusas PermissionDenied esperadas.
+
+## APX7 e FRT5
+
+Reproduzi os 41 corpos de APX7 em `67ed4478` com SHA-256 `ade348189bb59be4f448d4eb58a507932ef97ae7089864ad320339e51291b09d`. Em `f0e03091` a cauda preserva o prefixo de hash `48d93e1d14`. Reaplicando apenas as inversões históricas dos literais, leitura de pins e estado instalado, todos os 41 coincidem por unidade, nome, ocorrência e corpo. `678366da` acrescentou `blob_parts` e `stored_blob`. Com os dois, o agregado normalizado tem 43 corpos e SHA-256 `d8c0bd4e32b57f34e7bd49ea7eb84650a1afed47e8e2c0ffa195607843a50efd`. Mantive o piloto intacto na revisão.
+
+No recorte FRT5 anterior à troca de APPLICATION_UIDS, a comparação com `67ed4478` encontrou 16 corpos. As únicas mudanças em `own_user_only` e `placed` substituíram valores idênticos de INTERACT_ACROSS_USERS e SYSTEM_DATA_DIR. A cauda passou de `7d3c57fb` para `17c7b6a7` pela centralização dos auxiliares de captura e TYPE_HANDLE. As nove referências a Core pertenciam a constantes Android.
+
+## Posições 41–100 da fila de Core
+
+Conferi os 60 locais de método por caminho, linha e coluna, incluindo os homônimos de workspace e os dois construtores de product. A leitura de chamadas complementou closures, passagens de função, reexportações e pontos de entrada em outros crates. A revisão não executou a suíte diferencial.
+
+- 41–43. `window` limita a duração antes de delegar. `confine_worker` chega como callback em `tests/differential/m03.rs:4872`. `launch_client` é chamado em `hosted.rs:136`. A reexportação em activity preserva as três entradas.
+- 44–46. `broker_trace.rs` é incluído por atributo path em `session_broker.rs:11`. O auxiliar `delivery` constrói Delivery e `session_broker` chama `report`. A falha de relógio, conversão ou emissão sinaliza perda. `emit` compartilha a escrita de registros completos de gate_trace.
+- 47–52. `catalog::admit` atende `Entry::inspect`, `report` e `package_cache/code::check_code`. `visual_profile` e `admit` compartilham `check_visual`. `same_record` separa quatro campos em `fields` e preserva o sufixo integral. A diferença tolerada é a numeração do dispositivo após remontagem. `names` atende a seleção em `visual/selection.rs:139`.
+- 53–57. `pins` fornece signatário e componente a `bind`, `launch_client`, `identity` e `pinned`. `identity` também atende `binder_domain/managed.rs:141`. `pinned` monta a entrada, `inspect` confere o APK e `record_for` compõe o registro usado por `record` e `resolve_record`.
+- 58–64. `resolve` delega a `resolve_with_digest`, também usada na reserva. `recorded` consulta o estado para profile_next. Ambas as rotas chegam a `resolve_record`, que confronta proprietário, identidade do volume e digest. `preparation` e `installation` enviam o quadro via `send`, também chamado por `session/adapter::authorize`. Abertura por caminho da instalação e conferência de pins continuam separadas.
+- 65–68. `destination` abre o destino de acréscimo. `emit` codifica observações de saúde e `append` recusa escrita curta. `traced_health` vem do adaptador em `hosted.rs:121`. O rastro do broker também conserva o limite de uma escrita por linha.
+- 69–74. `valid_name` aceita até 40 bytes. A gramática de visual/environment admite até 64 e tem regra própria de primeira posição. As de verity e app_info tratam outros formatos. `expect_control_byte` atende o trabalhador e a conexão da janela. `identity` lê 16 bytes. `admit` e `verify_owner` protegem a sessão e o diretório aberto. Há verificações em revisit, settings_snapshot, nas operações de visual_request, nas decisões do cache e no fluxo pendente. `visual_environment` é usado em `session/adapter::execute`.
+- 75–81. `prepare_art_descriptors` parte de `hosted.rs:217`. `session_path` obtém uma geração e delega a `session_destination`. `essentials` provê a raiz e `laboratory` o diretório de aplicativos. `workspace` tem duas definições mutuamente exclusivas pela feature bundled-runtime. Uma usa sessões visuais e a outra resolve target/differential.
+- 82–84. `execute` recebe a decisão de lançamento das entradas de bootstrap. `uptime_ns` usa UptimeRaw e é passado como função na sessão do broker. Também atende reuse, gate_trace, spawn_observed, child_sample, reserva e lançamento visual. `counter_request` limita a modalidade do ensaio de Counter no comando do apresentador.
+- 85–88. `check_version` preserva diagnóstico da mudança. `same_identity` compara GID e admite a mudança isolada de ctime sob reconferência de conteúdo em `check_manifest` e `Setup::decide`. A função `same_version` da plataforma compara ctime e usa outra lista de atributos. `read_limited` rebobina, lê até o limite mais um e exige quebra de linha. Atende `check_manifest` e `Pending::bind`. A função homônima de execution abre por caminho e passa o tamanho como estimativa.
+- 89–94. `cache_dir` em `cbbe24c5` aplica `is_private_directory` ao metadado de cada diretório aberto. A recusa conserva PermissionDenied. `prepare` chama `optional(cache_dir(...))`. `matches` atende publicação e recuperação. `unchanged` reconfere a entrada nomeada. `apk` é usado em bind e framework_status. `session` também é chamada em check e publish. `optional` só aceita ausência.
+- 95–100. `open_store` atende `verified_store` e `recovery::framework_status`. O caminho verificado sustenta a leitura dos registros de instalação. `from` preserva a identidade da aplicação. O construtor de Setup recebe o volume e a aplicação, `decide` confere o proprietário e a versão e o outro construtor em product recebe os logs, bytes e arquivo original.
+
 ## Continuidade
 
 Em uma leitura de posições locais foram confrontados 468 registros de Subsystems, 164 de Interfaces e 170 de Platforms. Cada posição apontava para o nome indicado no arquivo e coluna registrados. É uma conferência de localização. A revisão semântica desta unidade limita-se às decisões descritas acima. Cada fila evolui separadamente. Conferir a revisão e o recibo incremental antes de resolver os impedimentos ou aceitar novas migrações.

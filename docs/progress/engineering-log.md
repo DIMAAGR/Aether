@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 30/12 · [AET-241](../../tasks/241-reconstrucao-core.md), provas focais até 86f32533. APK_DATA NxrQtHcH → lOwJFqJ0 (3), WaSGmsbJ (48, um ignorado). APX7 já falhava em bktsj4vm com 43 corpos em vez de 41. Conservado o resumo dos 41 e verificados separadamente blob_parts e stored_blob. Diretórios privados 8end63PC e buJsB8y1 → caNWBjZo (16), uCKmwGvo (8 após corrigir dublês de OCL). Cache zFj8izok → 5SW7541p (3), xavwNTg1 (11, um ignorado). Binder DJuCfNuh → kKThpztQ e 2ltZGiv2 (2 incluindo PATHOPEN1). Display WtuXBRMn → LD0VpUOA (3). O filtro m4gU6KCT selecionou zero casos. Após consultar CMTlfD1K, O8lHWkqc executou 18 testes relacionados, todos aprovados. EXT Eq7luzLy → wYbJAvGZ (3 com fronteiras simuladas), SHLINK 0PCG83l6 (4 parciais). Migração e consumidores h6MQQ4Sk e Q6Bqvk3V. Governança zZWQFlXd saiu 1 por cobertura pendente. Sem bateria, M00 ou prova diferencial.
+
 ### AET-241 · propriedade de formatos e contratos de entrada
 
 [Revisão individual](../research/reconstrucao/core_onda2.md) e [acompanhamento da fase](../research/continuidade-pos-m06.md).

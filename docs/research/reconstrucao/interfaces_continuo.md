@@ -209,7 +209,77 @@ Os controles `settings/tests/drive.m`, `studio/tests/drive.swift` e `traces/Test
 
 ## Fronteiras examinadas
 
-**Reconciliação das filas de origem.** A tabela separa a segunda onda de outros registros anteriores de `revisoes.tsv`. Incluindo as criações, o TSV de Interfaces tem 168 decisões e o de Platforms tem 895. Em Platforms são 873 permanências, catorze criações, seis reescritas, uma transferência e uma retirada de produção. A única posição sem destino saiu exclusivamente da produção. A CLI registra 165 permanências e três criações. Os projetos de interface externos têm contagem separada.
+**Reconciliação das filas de origem.** A tabela separa a segunda onda de outros registros anteriores de `revisoes.tsv`. Incluindo as criações, o TSV de Interfaces tem 168 decisões e o de Platforms tem 896. Em Platforms são 873 permanências, quinze criações, seis reescritas, uma transferência e uma retirada de produção. A única posição sem destino saiu exclusivamente da produção. A CLI registra 165 permanências e três criações. Os projetos de interface externos têm contagem separada.
+
+### Admissão externa e vínculo do trabalhador
+
+Em `20cf5cb2`, o GitNexus encontrou doze chamadas para os sete métodos de
+`core/app/activity/visual/external.rs`. O Context Mode confirmou os dois
+chamadores de `bind_installed_worker` em `tests/differential/m03.rs:609,1954`
+por meio da fachada pública. As provas anteriores de abertura recortavam
+o código antes de `check_regime` ou substituíam a admissão por dublês.
+
+Os pilotos em `tests/reconstrucao/external_binding.py` compilam o módulo
+de produção inteiro e o `Regime` real. O primeiro recibo `Eq7luzLy`
+registrou E0609 no dublê de `Outline`. Depois da correção do campo
+`manifest`, os três casos passaram em `wYbJAvGZ`.
+
+| Caso | Decisão e controle |
+| --- | --- |
+| R241-EXT1 | `authenticate_with_digest` exige pré-validação. `from_profile` aplica a admissão do perfil antes do certificado. `authenticate_opening` autentica as partes na ordem recebida. `bind_signed` recusa divergência de esquema, assinante e assinante adicional. `bind` transmite os campos, os processos declarados e as partes à sessão e propaga a rejeição do catálogo. |
+| R241-EXT2 | `check_regime` é chamado por `launch_request` e `launch_installed`. Das seis combinações de origem e regime, a origem externa recusa SystemServer e Hybrid com o diagnóstico de QuickCore. |
+| R241-EXT3 | `bind_installed_worker` recebe um descritor real. Recusa diretório, segundo vínculo, tamanho acima do limite, digest divergente, metadados inválidos e certificado ausente. O limite exato alcança `bind` e a sequência de eventos identifica onde cada recusa interrompe a operação. |
+
+Os casos verificam a composição de chamadas e a propagação dos erros.
+Perfil, digest, certificado, partes, vínculo de sessão, catálogo e captura
+de bytes usam dublês. O limite de bytes é reduzido no piloto. A prova não
+valida criptografia, instalação real, o ART ou execução diferencial.
+
+### Diretório privado e consumidores Binder
+
+A auditoria cruzou as 93 origens de `core/app/activity/binder_domain` de
+`revisoes.tsv` com o GitNexus em `fa04705c`, o recibo `d1826e11` e os
+originais pelo Context Mode. As 91 funções presentes no recibo têm destino
+por arquivo, método e posição reconferida na árvore. As duas remoções são
+`Session::user_directory` em `d5d4f8f4` e `profile_path` em `8bbc8d22`.
+As decisões pertencem ao registro do Core. A contagem de Platforms exclui
+essas origens. A leitura dos testes identifica cobertura disponível, sem
+atribuir execução aos casos que só foram consultados.
+
+O reexport de `DispatchGate` em `binder_domain/mod.rs:19` preserva a
+supervisão no Core. O cliente arma a referência fraca em
+`installer.rs:331`. O servidor exige supervisão viva em
+`managed.rs:413` e libera uma resolução em `:455`. O envio em
+`visual_request/dispatch.rs:151` recebe o callback que reconfere o alvo.
+As leituras em `direct/angle.rs:95`, `grants.rs:193` e `mod.rs:58`
+delegam somente a abertura a `open_read_nofollow_nonblock`. A abertura
+das propriedades em `participants.rs:115` exige escrita e a amostragem
+dos filhos exige anexação. Ambas preservam os próprios modos.
+
+Core, Subsystems, Shared e Platforms concordaram em reunir o predicado
+de diretório em `private_files/mod.rs::is_private_directory`. O descritor
+continua com cada chamador. O predicado recebe seus metadados, exige
+diretório, modo exato 0700 com máscara 07777 e UID efetivo. Os chamadores
+são `grants::private`, `volume::checked_key`, `Store::open` do Keystore e
+`allocation::readonly_snapshot`. O Keystore agora dispensa a consulta
+de UID quando o tipo ou o modo já impedem a admissão. O valor anterior
+não tinha outro uso. Preservam-se os erros e a validação anterior ao
+provisionamento. O clone compara o UID do arquivo de origem, o installd
+confia no descritor e o verity observa um único UID para dois diretórios.
+Essas três políticas continuam separadas.
+
+O GitNexus apontou impacto alto para `readonly_snapshot` e encontrou
+`open_neighbor_node` e `framework_snapshot`. A chamada de `Store::open`
+em `android/keystore/mod.rs:186` apareceu na fonte. O grafo não resolveu
+o receptor. O RED nativo `8end63PC` e o de R241-DIRUID1 `buJsB8y1`
+confirmaram a ausência inicial do predicado. O piloto injeta apenas
+o retorno de `geteuid` e conta as chamadas sem alterar o usuário do
+processo. R241-DIRUID1 e R251-PO3 passaram em `0NCSCWnu`, com uma
+alocação em `readonly_clone`. R247-WD4 passou em `H7LIu5e8`.
+Os seis testes R248-OCL1 a OCL6 passaram em `hsMS6GZF`. O recorte
+nativo `caNWBjZo` passou nos 16 casos, incluindo arquivo regular com
+modo 0700, diretórios com acesso excessivo, bit especial, falta de
+escrita e diretório privado aceito.
 
 ### Conversão numérica em locale C
 
@@ -223,7 +293,7 @@ O teste nativo `platforms::macos::locale::tests::c_double_requires_full_input_an
 
 A conferência de fonte encontrou dez chamadas em Core e quatro em Subsystems. `artifact::{open_unread,open_with}`, `apk_input::diagnostic_digest`, `catalog::installation`, `system_fonts::share`, `grants::directory_boot`, `binder_domain::log_reader`, `angle::acquire`, `selection::read_bounded` e `diagnostics::checked_stream` continuam responsáveis pelos respectivos controles após a abertura. `execution/runner/input::read_provider`, `android/properties/persistent::open` e `android/package/signature/verifier::{verifier,diagnose_file}` também preservam seus critérios. Em particular, a CLI alcança o diagnóstico via `session/adapter.rs:22` e as duas chamadas de `log_reader` em `binder_domain/{managed,installer}.rs` aparecem nas funções `serve`. Shared não tem chamada equivalente. A coordenação aprovou o contrato do host após consulta a Subsystems e Shared.
 
-Os extratores de `private_files/mod.rs` leem funções nomeadas ou o trecho de `Held`. O novo módulo não altera esses limites. O controle nativo `platforms::macos::private_files::tests::path_open_preserves_read_flags_and_rejects_final_symlinks` confere leitura, `O_RDONLY`, `O_NONBLOCK`, `FD_CLOEXEC`, `ELOOP` do link final e `ENOENT` em diretório temporário privado novo. O vermelho `4IXZmNMM` apresentou E0425. O recibo intermediário `222530.u4rYHY0X` (101) parou antes dos testes por perda do import de `OpenOptionsExt` em `diagnostics/retention.rs`. O piloto de consumidores é R241-PATH1.
+Os extratores de `private_files/mod.rs` leem funções nomeadas ou o trecho de `Held`. O novo módulo não altera esses limites. O controle nativo `platforms::macos::private_files::tests::path_open_preserves_read_flags_and_rejects_final_symlinks` confere leitura, `O_RDONLY`, `O_NONBLOCK`, `FD_CLOEXEC`, `ELOOP` do link final e `ENOENT` em diretório temporário privado novo. O vermelho `4IXZmNMM` apresentou E0425. O recibo intermediário `222530.u4rYHY0X` (101) parou antes dos testes por perda do import de `OpenOptionsExt` em `diagnostics/retention.rs`. O piloto de consumidores é R241-PATHOPEN1.
 
 Após corrigir o import, a nova execução `222621.uvn8wZCJ` passou no controle nativo de abertura. O comando completo saiu com 101, com 665 êxitos, seis ignorados, 928 filtrados e uma falha na lista de nomes de classes em `android/activity/transaction/tests.rs:16`. Os quinze pilotos em `222817.1R5AVDvD` passaram (saída 0). A consolidação foi publicada em `65c845ba`. Os resultados são separados para impedir que a prova da abertura oculte a falha de transação.
 

@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+**30/12 · 86f32533.** [Decisões e limites](../docs/research/reconstrucao/core_onda2.md) de Binder, diretórios, relógios e posições 41–100. Relatório cbbe24c5 com 3.217 originais sem decisão, 2.144 pendências e 3.286 destinos sem mapeamento. Conjuntos distintos. Seguir em Pending::bind e confrontar os destinos novos.
+
 ## Corte 9a784f71
 
 [Segunda onda](../docs/research/reconstrucao/core_onda2.md). Conferidos os destinos de 431–455, corrigida a posição 217 e retomada a reconciliação documental em 2–40. [Dvm9HG2n](../docs/research/continuidade-pos-m06.md) registra 3.521 origens ainda sem decisão. A fase permanece aberta.
@@ -14,7 +16,7 @@ Posição 26. O produtor em boot_files e o leitor em Android precisam concordar 
 
 ## Abertura de leitura por caminho
 
-Core 397–398. R241-PATH1 enumera os dez consumidores de Core e quatro de Subsystems com as mesmas opções de abertura por caminho. Platforms fornece a operação nativa de leitura sem seguir o último link e sem bloquear a abertura. Preservar a resolução de componentes intermediários, o descritor, erros brutos e as validações particulares. Não substituir openat, escrita ou append. Verificar link final, arquivo ausente, modo do descritor, consumidores, pilotos que extraem código e impressões de origem. Reverter primitiva e consumidores juntos em caso de divergência. Sem novo ajuste de Settings ou mudança de contrato Android.
+Core 397–398. R241-PATHOPEN1 enumera os dez consumidores de Core e quatro de Subsystems com as mesmas opções de abertura por caminho. Platforms fornece a operação nativa de leitura sem seguir o último link e sem bloquear a abertura. Preservar a resolução de componentes intermediários, o descritor, erros brutos e as validações particulares. Não substituir openat, escrita ou append. Verificar link final, arquivo ausente, modo do descritor, consumidores, pilotos que extraem código e impressões de origem. Reverter primitiva e consumidores juntos em caso de divergência. Sem novo ajuste de Settings ou mudança de contrato Android.
 
 ## Corte e13ff5cc
 
