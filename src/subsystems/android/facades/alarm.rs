@@ -188,16 +188,8 @@ fn sender(request: &mut Reader<'_>) -> Result<u64, Refusal> {
     }
 }
 
-fn present(request: &mut Reader<'_>) -> Result<bool, Refusal> {
-    match request.i32().map_err(malformed)? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(malformed(io::ErrorKind::InvalidData.into())),
-    }
-}
-
 fn operation(request: &mut Reader<'_>) -> Result<Option<u64>, Refusal> {
-    present(request)?.then(|| sender(request)).transpose()
+    request.strict_bool().map_err(malformed)?.then(|| sender(request)).transpose()
 }
 
 fn set<A: App>(
@@ -218,10 +210,10 @@ fn set<A: App>(
     let listener = handle.is_some();
     request.nullable_string().map_err(malformed)?; // listener tag
     owned(name.as_deref(), package, call.uid)?;
-    if present(request)? {
+    if request.strict_bool().map_err(malformed)? {
         return Err(security("AlarmManager.set: UPDATE_DEVICE_STATS"));
     }
-    let clock = present(request)?;
+    let clock = request.strict_bool().map_err(malformed)?;
     let mut shown = None;
     if clock {
         let time = request.i64().map_err(malformed)?;

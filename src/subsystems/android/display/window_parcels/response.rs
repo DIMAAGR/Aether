@@ -1,5 +1,5 @@
 //! Window replies, object offsets and the corresponding draw acknowledgement.
-use super::layout::{bad, boolean, unsupported};
+use super::layout::{bad, unsupported};
 use super::*;
 
 impl DisplayShape {
@@ -162,10 +162,10 @@ pub(crate) fn post_draw_transaction(r: &mut Reader<'_>) -> io::Result<u32> {
     let _nest = r.i32()?;
     for _ in 0..3 {
         // Animation, early wakeup start and end.
-        boolean(r)?;
+        r.strict_bool()?;
     }
     let _desired_present_time = r.i64()?;
-    let _auto_timestamp = boolean(r)?;
+    let _auto_timestamp = r.strict_bool()?;
     // FrameTimelineInfo, a sized parcelable.
     let size = usize::try_from(r.i32()?).map_err(|_| bad())?;
     r.take(size.checked_sub(4).ok_or_else(bad)?)?;
@@ -203,7 +203,7 @@ impl BackCallback {
             1 => Ok(Some(Self {
                 callback: r.binder()?,
                 priority: r.i32()?,
-                animation: boolean(r)?,
+                animation: r.strict_bool()?,
             })),
             _ => Err(bad()),
         }

@@ -13,14 +13,6 @@ fn float(reader: &mut Reader<'_>) -> io::Result<f32> {
     Ok(f32::from_bits(reader.i32()? as u32))
 }
 
-pub(super) fn boolean(reader: &mut Reader<'_>) -> io::Result<bool> {
-    match reader.i32()? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(bad()),
-    }
-}
-
 /// `Parcel.readString8`.
 fn string8(reader: &mut Reader<'_>) -> io::Result<Option<String>> {
     let n = reader.i32()?;
@@ -89,13 +81,13 @@ impl LayoutParams {
             preferred_max_display_refresh_rate: float(r)?,
             system_ui_visibility: r.i32()?,
             subtree_system_ui_visibility: r.i32()?,
-            has_system_ui_listeners: boolean(r)?,
+            has_system_ui_listeners: r.strict_bool()?,
             input_features: r.i32()?,
             user_activity_timeout: r.i64()?,
             surface_insets: Rect::read(r)?,
-            has_manual_surface_insets: boolean(r)?,
-            receive_insets_ignoring_z_order: boolean(r)?,
-            preserve_previous_surface_insets: boolean(r)?,
+            has_manual_surface_insets: r.strict_bool()?,
+            receive_insets_ignoring_z_order: r.strict_bool()?,
+            preserve_previous_surface_insets: r.strict_bool()?,
             accessibility_id_of_anchor: r.i64()?,
             accessibility_title: char_sequence(r)?,
             color_mode: r.i32()?,
@@ -104,10 +96,10 @@ impl LayoutParams {
             behavior: r.i32()?,
             fit_insets_types: r.i32()?,
             fit_insets_sides: r.i32()?,
-            fit_insets_ignoring_visibility: boolean(r)?,
-            prefer_minimal_post_processing: boolean(r)?,
+            fit_insets_ignoring_visibility: r.strict_bool()?,
+            prefer_minimal_post_processing: r.strict_bool()?,
             blur_behind_radius: r.i32()?,
-            wallpaper_touch_events_enabled: boolean(r)?,
+            wallpaper_touch_events_enabled: r.strict_bool()?,
             forcibly_shown_types: 0,
             display_flags: 0,
             desired_hdr_headroom: 0.0,
@@ -121,8 +113,8 @@ impl LayoutParams {
         params.display_flags = r.i32()?;
         params.desired_hdr_headroom = float(r)?;
         // Written because r1 ships `toolkitSetFrameRateReadOnly`.
-        params.frame_rate_boost_on_touch = boolean(r)?;
-        params.frame_rate_power_savings_balanced = boolean(r)?;
+        params.frame_rate_boost_on_touch = r.strict_bool()?;
+        params.frame_rate_power_savings_balanced = r.strict_bool()?;
         Ok(params)
     }
 }

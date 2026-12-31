@@ -104,7 +104,7 @@ fn main(){
         layout = source("window_parcels", "layout")
         response = source("window_parcels", "response")
         helpers = "\n".join(function(layout, name).removeprefix("pub(super) ") for name in
-                            ("unsupported", "bad", "boolean", "string8", "char_sequence", "no_array"))
+                            ("unsupported", "bad", "string8", "char_sequence", "no_array"))
         limit = next(line for line in response.splitlines() if line.startswith("const MAX_MERGED"))
         pilot(WIRE + "use std::io;use wire::{Reader,Writer};\n" + helpers + "\n" + limit
               + "\n" + function(response, "post_draw_transaction") + r'''

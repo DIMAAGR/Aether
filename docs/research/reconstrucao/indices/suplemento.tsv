@@ -219,3 +219,4 @@ src/core/foundation/time.rs	AET-241	Conversão verificada de timestamps em milis
 tests/reconstrucao/clock_millis.py	AET-241	Truncamento, domínio e limites de overflow da conversão comum de tempo
 tests/reconstrucao/resolver_projection.py	AET-241	Projeção do resolvedor sem rota, com erro de leitura e lista mista de servidores
 tests/reconstrucao/nullable_text.py	AET-241	Escrita de string UTF16 opcional e consumidores de contas e canais
+tests/reconstrucao/strict_bool.py	AET-241	Cursor, truncamento, diagnóstico e rotas de leitura estrita dos campos Binder de 0 ou 1

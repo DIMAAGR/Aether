@@ -1839,3 +1839,5 @@ R241-TIME1	python	tests.reconstrucao.clock_millis.ClockMillis.test_checked_conve
 R241-HRES2	python	tests.reconstrucao.resolver_projection.ResolverProjection.test_link	-
 R241-NSTR1	python	tests.reconstrucao.nullable_text.NullableText.test_bytes	-
 R241-NSTR2	python	tests.reconstrucao.nullable_text.NullableText.test_routes	-
+R241-BOOL1	python	tests.reconstrucao.strict_bool.StrictBool.test_cursor	-
+R241-BOOL2	python	tests.reconstrucao.strict_bool.StrictBool.test_routes	-

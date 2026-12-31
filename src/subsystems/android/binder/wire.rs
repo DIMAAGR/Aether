@@ -292,6 +292,15 @@ impl<'a> Reader<'a> {
         }
         Ok(())
     }
+
+    /// Use only for fields whose protocol rejects values other than 0 and 1.
+    pub(crate) fn strict_bool(&mut self) -> io::Result<bool> {
+        match self.i32()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(invalid()),
+        }
+    }
 }
 
 #[derive(Default)]

@@ -51,15 +51,6 @@ fn unsupported() -> io::Error {
     io::ErrorKind::Unsupported.into()
 }
 
-/// Whether a nullable field was written.
-fn present(request: &mut Reader<'_>) -> io::Result<bool> {
-    match request.i32()? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(invalid()),
-    }
-}
-
 /// `count` words, or none when the array is null.
 fn words(request: &mut Reader<'_>, width: usize) -> io::Result<()> {
     let count = request.i32()?;
@@ -75,7 +66,7 @@ fn words(request: &mut Reader<'_>, width: usize) -> io::Result<()> {
 
 /// `Icon.writeToParcel`. The Mac shows the icon of the app instead.
 fn icon(request: &mut Reader<'_>) -> io::Result<()> {
-    if !present(request)? {
+    if !request.strict_bool()? {
         return Ok(());
     }
     match request.i32()? {
@@ -90,7 +81,7 @@ fn icon(request: &mut Reader<'_>) -> io::Result<()> {
         // A bitmap or a blob, which may be behind a descriptor.
         _ => return Err(unsupported()),
     }
-    if present(request)? {
+    if request.strict_bool()? {
         request.list(|states| words(states, 4))?;
         words(request, 4)?;
     }
@@ -98,7 +89,7 @@ fn icon(request: &mut Reader<'_>) -> io::Result<()> {
 }
 
 fn sender(request: &mut Reader<'_>) -> io::Result<Option<u64>> {
-    if present(request)? {
+    if request.strict_bool()? {
         request.nullable_local_binder()
     } else {
         Ok(None)
@@ -106,7 +97,7 @@ fn sender(request: &mut Reader<'_>) -> io::Result<Option<u64>> {
 }
 
 fn no_views(request: &mut Reader<'_>) -> io::Result<()> {
-    if present(request)? {
+    if request.strict_bool()? {
         return Err(unsupported());
     }
     Ok(())
@@ -140,7 +131,7 @@ fn plain(text: &str, limit: usize, lines: bool) -> String {
 }
 
 fn action(request: &mut Reader<'_>, keep: bool) -> io::Result<Option<(String, u64)>> {
-    if !present(request)? {
+    if !request.strict_bool()? {
         return Ok(None);
     }
     icon(request)?;
@@ -182,7 +173,7 @@ fn head(request: &mut Reader<'_>, notice: &mut Notice) -> io::Result<()> {
     request.i32()?; // number
     notice.content = sender(request)?;
     notice.delete = sender(request)?;
-    if present(request)? {
+    if request.strict_bool()? {
         bundle::text(request)?; // ticker
     }
     no_views(request)?;
@@ -232,7 +223,7 @@ fn tail(request: &mut Reader<'_>, notice: &mut Notice, inner: bool) -> io::Resul
     no_views(request)?;
     no_views(request)?;
     request.i32()?; // visibility
-    if present(request)? {
+    if request.strict_bool()? {
         // What a locked screen shows instead. The Mac hides texts by itself.
         // It has none of its own, so the depth is fixed.
         if inner {
@@ -244,7 +235,7 @@ fn tail(request: &mut Reader<'_>, notice: &mut Notice, inner: bool) -> io::Resul
         end(request)?;
     }
     request.i32()?; // color
-    if present(request)? {
+    if request.strict_bool()? {
         notice.channel = request.string8()?;
     }
     Ok(())
@@ -253,25 +244,25 @@ fn tail(request: &mut Reader<'_>, notice: &mut Notice, inner: bool) -> io::Resul
 /// What follows the channel, and the senders that `writeToParcel` lists last.
 fn end(request: &mut Reader<'_>) -> io::Result<()> {
     request.take(8)?; // timeout
-    if present(request)? {
+    if request.strict_bool()? {
         request.string8()?; // shortcut
     }
-    if present(request)? {
+    if request.strict_bool()? {
         request.nullable_string()?; // locus
     }
     request.i32()?; // badge
-    if present(request)? {
+    if request.strict_bool()? {
         bundle::text(request)?; // settings
     }
     request.i32()?; // which one of a group alerts
-    if present(request)? {
+    if request.strict_bool()? {
         // A bubble.
         sender(request)?;
         icon(request)?;
         request.take(8)?;
         sender(request)?;
         request.i32()?;
-        if present(request)? {
+        if request.strict_bool()? {
             request.string8()?;
         }
     }
