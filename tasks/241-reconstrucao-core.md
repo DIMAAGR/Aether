@@ -1,5 +1,9 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+## Corte 698ed5b4
+
+[Registro independente](../docs/research/reconstrucao/auditoria_shared.md) e [continuidade](../docs/research/continuidade-pos-m06.md). Reconciliados os registros até a posição 430 da fila local de Core. Abertura nativa comum em 14 consumidores, captura compartilhada com três fontes protegidas mantidas, nomes de transação preservados por contrato e leitura de property_info consolidada. A fase continua aberta segundo o relatório PV963eWV.
+
 ## Abertura de leitura por caminho
 
 Core 397–398. R241-PATH1 enumera os dez consumidores de Core e quatro de Subsystems com as mesmas opções de abertura por caminho. Platforms fornece a operação nativa de leitura sem seguir o último link e sem bloquear a abertura. Preservar a resolução de componentes intermediários, o descritor, erros brutos e as validações particulares. Não substituir openat, escrita ou append. Verificar link final, arquivo ausente, modo do descritor, consumidores, pilotos que extraem código e impressões de origem. Reverter primitiva e consumidores juntos em caso de divergência. Sem novo ajuste de Settings ou mudança de contrato Android.

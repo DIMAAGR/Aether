@@ -95,6 +95,19 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-241 · transações e propriedades
+
+- fa04705c. [Resultado](../research/reconstrucao/subsystems_arquitetura.md) de JGptjqdu sobre os mesmos filtros de uvn8wZCJ. 666 aprovações, zero falhas e seis ignorados. Confirmados o teste das quatro transações e o controle nativo de abertura. wire_class mantém a grafia qualificada da ABI. O nome curto derivado de PACKAGE pertence ao teste. Não houve alteração em capturas, máscaras ou asserções. lUhMGPuq e KeUM1YWW passaram.
+- 698ed5b4. CQRaPYau falhou antes de existir read_info. jCS9NDKD 2/2 após a consolidação, T5Ihugpo 46/46 com propriedades, regime, política, preferências, configuração, telemetria e supervisor. fmTByhGM e PCWXuTVU passaram. PV963eWV ainda reprovado por cobertura e evidência incompletas. VnKo8npc conferido com identidade do símbolo, busca e impacto. [Continuidade](../research/continuidade-pos-m06.md).
+
+### AET-241 · Core 371–415, captura de testes e abertura nativa
+
+[Registro individual](../research/reconstrucao/core_onda2.md). 3EN8oAzx 13 aprovações para preferências, entrada APK e política. k0SWUoJt 15 para perfil, supervisão e artefatos. Esses filtros não demonstram execução dos 45 métodos.
+
+- cee7b064. Piloto de captura 8hrFuUtJ e jwFaK4hM vermelhos, RSLPtV0G aprovado sobre 234 mensagens. Preservados os 47 corpos de teste verificados e os três arquivos protegidos. u4PlV1Ux e q5H2oSIv passaram.
+- 65c845ba. CiJdqiBS e 3rzBv2fW detectaram as 12 fontes e 4IXZmNMM a ausência da primitiva nativa. u4rYHY0X revelou cinco erros de compilação por importação herdada em retention. Restaurado o import de OpenOptionsExt em diagnostics. Em moxCkwO9 falharam quatro montagens e uma impressão antiga. CyQ3e16h indicou a dependência da feature keystore nos logs. 8JDhaVNk 3/3, tlLcqlQg 12/12, 1R5AVDvD conjunto 15/15. REC4 preservou as impressões dos 24 corpos que não mudaram e dos testes. As duas únicas mudanças no verificador foram a abertura do JAR e do APK. HckN0Lvw e HSVVE8wJ passaram.
+- uvn8wZCJ aprovou 665, ignorou seis e reprovou uma transação de Activity. O caso de abertura de Platforms passou. O teste da transação comparou bytes e offsets das quatro mensagens com sucesso e recusou a lista de classes com nomes qualificados. A mudança de 1100ef62 passou a fornecer o nome completo para o encoder. Preservar a comparação com o nome curto e o wire qualificado. Sem aprovação global.
+
 ### AET-241 · fronteira de identidade d8a802d0
 
 [Core 356–370](../research/reconstrucao/core_onda2.md). UWlefVzh 17 testes nativos aprovados. GitNexus EOeH4iw9 completo em e13ff5cc, 40.591 nós e 109.684 relações. Contexto de receive_once e uuid_text conferido. O grafo não cobre todas as chamadas por referência. NkeunmQx falhou nas duas extrações de uuid_text antes da mudança de proprietário. KEHKpo5v 2/2 e f2IaT5a9 8/8 com aviso de importação ociosa. OJ4Op0VN confirmou reexportação residual. Removida em Foundation, 4X6ubcAx 5/5 e yOGNxioO 8/8 sem o aviso de hex_text. Migração Iyos57u9 e consumidores ZoCRfpcR passaram.

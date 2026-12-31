@@ -8,18 +8,18 @@ O catálogo local entregou as duas filas e os repasses de Arquivos. O SHA-256 de
 
 | Pasta em src/shared | Arquivos Rust | Originais | Manter | Mover | Pendentes |
 |---|---:|---:|---:|---:|---:|
-| raiz | 3 | 4 | 2 | 0 | 2 |
+| raiz | 3 | 4 | 4 | 0 | 0 |
 | algorithms | 3 | 14 | 14 | 0 | 0 |
 | codecs | 6 | 58 | 58 | 0 | 0 |
 | codecs/binary | 2 | 3 | 3 | 0 | 0 |
 | codecs/zip | 4 | 30 | 29 | 1 | 0 |
-| Total | 18 | 109 | 106 | 1 | 2 |
+| Total | 18 | 109 | 108 | 1 | 0 |
 
 As quatro fachadas sem declaração de função preservam a visibilidade local. A fixture binária LZIP permanece intacta. Os 199 nós Function do grafo incluem entradas sem declaração Rust independente. A fonte após a transferência contém 179 declarações de função em Shared, das quais 108 pertencem à fila de Arquivos e 71 estão no suplemento. A transferência de um teste para Android e a criação do leitor de offset têm identidades próprias. Nenhum dos dois incrementa o total da fila.
 
 ## Reconciliação com a governança
 
-O total da tabela refere-se exclusivamente a Arquivos. O [registro original de revisões](indices/revisoes.tsv) cobre outros 11 IDs de Shared. Cinco estão em Host e seis são os validadores em extraction.rs. Os 11 permanecem em Shared. A governança recebe assim **120 originais**, com 117 mantidos, um movido e dois pendentes. Há ainda **quatro criações suplementares**, três históricas e uma extração em directory.rs 206, distinta da identidade original na mesma linha. O leitor do deslocamento é a extração do trecho genérico de leitura de cauda. A única sucessora da interpretação de APK é a função em signing/file.rs 5. O teste transferido não é uma nova operação produtiva.
+O total da tabela refere-se exclusivamente a Arquivos. O [registro original de revisões](indices/revisoes.tsv) cobre outros 11 IDs de Shared. Cinco estão em Host e seis são os validadores em extraction.rs. Os 11 permanecem em Shared. A governança recebe assim **120 originais**, com 119 mantidos e um movido. Há ainda **seis criações suplementares**, três históricas, dois predicados de hexadecimal e uma extração em directory.rs 206, distinta da identidade original na mesma linha. O leitor do deslocamento é a extração do trecho genérico de leitura de cauda. A única sucessora da interpretação de APK é a função em signing/file.rs 5. O teste transferido não é uma nova operação produtiva.
 
 Os dois caminhos de extração em memória partilham a admissão e as verificações de limite, progresso, tamanho e soma em extraction.rs 85–116 e 123–164. A função de diagnóstico comum só é chamada nas falhas. O caminho de arquivo em file.rs 108 delega ao leitor incremental em 190. O formato do erro de E/S e o estado persistente por leitura justificam conservar a adaptação local. A emissão hexadecimal em digest.rs 44 recebe o buffer de 38 e da fachada pública.
 
@@ -33,7 +33,7 @@ Os grupos abaixo complementam a razão e os consumidores por ID do TSV. Os codec
 * **84–106.** A entrada conserva o primeiro erro até o ponto de verificação. O decodificador e os modelos pertencem ao membro. O leitor conserva a janela e publica bytes por `Read`. A fonte confirma `Input::new`, `RangeDecoder::new`, as três leituras de `array`, as duas variantes de árvore, a chamada de `symbol` e a transição entre membros. Aplica-se a [revisão LZIP](revisao_shared_codecs.md) com seus [controles](tdd_shared_codecs.md).
 * **107–125.** O leitor TAR conserva posição, saldo e alinhamento até a próxima entrada. Os limites precedem a materialização de metadados. Terminação, soma e extensão PAX dependem do formato. Não há equivalência com a leitura de diretório central ZIP.
 * **126–155.** Memória e arquivo partilham a análise estrutural. `Read`, conversão `From`, `Display` e callbacks de acesso ao diretório cobrem despachos que o grafo pode omitir. `directory_offset` de file.rs recebe uma cauda e usa `End::read` com retorno opcional. A nova leitura por arquivo mantém o contrato de erro anterior e evita acrescentar validações de admissão ao acesso pontual.
-* **156–159.** O formato de três bits serve a `ObservedProtection` e `SegmentFlags` sem conhecer a política de memória. A espera por predicado usa prazo local exclusivamente nos testes. A execução em filho tem a pendência separada abaixo.
+* **156–159.** O formato de três bits serve a `ObservedProtection` e `SegmentFlags` sem conhecer a política de memória. A espera por predicado usa prazo local exclusivamente nos testes. A execução em filho segue a decisão de isolamento abaixo.
 
 ## Transferência APK
 
@@ -65,9 +65,9 @@ O cruzamento por arquivo, linha e nome de função encontra chamadas diretas par
 
 ## Isolamento
 
-Em 157 e 158, [testing.rs](../../../src/shared/testing.rs) dispara o próprio executável com teste exato e marcador de filho. `isolated_output` usa `platforms::process::sealed`, que prepara o fork e instala o tratamento de descritores do macOS antes de exec. A dependência existe sob `cfg(test)`. A tabela de produção não autoriza Shared a depender de Platforms. Nenhuma exceção explícita foi encontrada nas ADRs ou em RULES. O grafo atribuiu impacto crítico, dois chamadores diretos e 33 no segundo nível, incluindo o teste de publicação JIT.
+Em 157 e 158, [testing.rs](../../../src/shared/testing.rs) dispara o próprio executável com teste exato e marcador de filho. `isolated_output` usa `platforms::process::sealed`, que prepara o fork e instala o tratamento de descritores do macOS antes de exec. A dependência existe sob `cfg(test)`. A tabela de produção não autoriza Shared a depender de Platforms. Nenhuma exceção explícita foi encontrada nas ADRs ou em RULES. GitNexus e a fonte confirmam 33 chamadores de `isolated` (16 em Platforms, 17 em Subsystems) e dois de `isolated_output` (o próprio `isolated` e `published_code_is_not_writable_outside_the_window` em JIT).
 
-Shared, Android e Platforms propuseram manter a preparação do filho em Platforms. O coordenador decidiu congelar a transferência porque [inventory.py](../../../tools/architecture/inventory.py) protege o arquivo nominalmente. Reavaliar na auditoria o enquadramento de testes, o análogo de integração em `tests/common/mod.rs` e a migração conjunta de consumidores. Exigir antes e depois os controles de PID, ambiente e descritores selados, sucesso, falha, saída e propagação de diagnóstico. Preservar `eventually` como espera por predicado independente.
+Após consulta a Android e Platforms, o coordenador decidiu manter os dois auxiliares em Shared. O [teste de dependências](../../../tools/architecture/layers.rs#L393) exclui explicitamente import de Platforms em Shared sob `cfg(test)`, e [inventory.py](../../../tools/architecture/inventory.py#L30) protege este arquivo integralmente. A preparação do processo selado permanece em Platforms. Reabrir a decisão diante de qualquer efeito fora dos testes ou alteração dessa proteção. Preservar os controles de PID, ambiente e descritores selados, sucesso, falha, saída, execução de exatamente um teste e propagação do diagnóstico. O [parecer independente](auditoria_shared.md#dependências-de-teste-e-dados-de-plataforma) distingue o análogo de integração e a espera por predicado de `eventually`.
 
 ## Hexadecimal
 

@@ -1,5 +1,9 @@
 # Tarefas do Aether
 
+AET-241 em andamento. A [nova execução focal](../docs/progress/engineering-log.md) de fa04705c resolveu a falha de transação. Em 698ed5b4 foram registradas 3.262 decisões em 6.930 origens, além de 54 criações.
+
+AET-241 em curso até 65c845ba. [Core 371–415](../docs/research/reconstrucao/core_onda2.md) com 14 consumidores de abertura migrados e falha de nomenclatura em transações sob revisão.
+
 AET-241 em andamento até e13ff5cc. [Core 346–355](../docs/research/reconstrucao/core_onda2.md), contrato de conclusão, verificador Android e LMKD com validação focal. Próximo recorte em VisualRequest.
 
 AET-241 · [Abertura até 345](../docs/research/reconstrucao/core_onda2.md#abertura-e-provisionamento). Reconciliados consumidores de lançamento, instalação pendente e publicação do runtime. Verificação de grafo continua.

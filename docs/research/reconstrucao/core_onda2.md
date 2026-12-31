@@ -1,5 +1,19 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Configuração, supervisão e telemetria
+
+416–423. O regime é projetado pela CLI e consumido na escolha do adaptador. A declaração de automação preserva limite, ambiente e signatário. A ausência de preferência permanece distinta de conteúdo inválido. 424–426. A origem still_running corresponde à reescrita try_wait em 9e3d4ba2. Os consumidores compartilham a observação com status de saída e repetição exclusiva em Interrupted. Em Drop a perda de posse não autoriza sinal. 427–430. Totals é inicializado por accumulate via or_default. A chamada encontrada em complete usa outro tipo. O transporte de traces preserva a identidade do pai e só transfere sessão própria.
+
+Quinze origens reconciliadas. Sem nova medição computacional, unificação de QGK ou mudança de instrumentação neste recorte. Em paralelo houve consolidação em Android de leitura limitada do property_info, com dois consumidores e posse do arquivo definida em cada um.
+
+## Reconciliação das posições 371–415
+
+As linhas individuais abaixo e a fila original preservam a análise anterior. Nesta rodada o grafo e a fonte distinguem o método movido de doctor para apk_input (376), o ponto de observação do worker (408) e Check::new (414, linha 51) de Finding::new (linha 26). Para 396, só o grupo de verificação de arquivos usa o contador atômico com participantes limitados e restauração da ordem. O supervisor em 391–393 drena dois fluxos enquanto espera o processo. O transporte de contexto em 388–390 preserva a identidade local. Os três mecanismos têm requisitos diferentes.
+
+397–398 revelaram dez aberturas de leitura idênticas em Core e quatro em Subsystems. [A primitiva de Platforms](../../../src/platforms/macos/private_files/path.rs) substitui as 14 sequências sem mudar as verificações locais de versão, digest ou tipo. O_NOFOLLOW aplica-se ao componente final. Permanecem distintos openat, escrita e append. O inventário de [R241-PATH1](../../../tests/reconstrucao/path_open.py) lista os métodos. O teste nativo verifica leitura, descritor, link final e ausência.
+
+Separação dos resultados. 45 origens examinadas. Custo sem benchmark. Uma duplicação de host consolidada e auxiliares de captura de teste reunidos em Android. Uma migração interna de Core já existente reconciliada, nenhuma nova divisão. QGK sem alteração. Quatorze consumidores de host migrados. Nenhum incremento de instrumentação. Provas focais e pendências no diário.
+
 ## Solicitação visual e volume
 
 356–358. Os acessos a app e installed usam o valor admitido e o descritor emprestado. A recuperação do cache também consulta app. Em admit_direct, os três controles cercam duas operações capazes de mudar a validade do estado observado. Preservados tanto os controles quanto a medição open.installd_receipt.

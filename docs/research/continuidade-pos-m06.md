@@ -1,5 +1,15 @@
 # Continuidade do Aether · M07 a M16
 
+## AET-241 · 698ed5b4
+
+[Relatório incremental](reconstrucao/fases.md) PV963eWV. 3.262 decisões em 6.930 origens e 54 criações separadas, 3.668 origens sem decisão. Core 242/985, Interfaces 165/165, Platforms 881/881, Shared 120/120, Subsystems 1.854/4.779. A fila local do Core chega à posição 430, mas a contagem inclui posições históricas e não substitui o denominador da fase. Restam 1.884 registros com pendências detalhadas, quatro entradas com consumidores pendentes e 3.753 posições atuais sem correspondência. Categorias sobrepostas. Sem conflito de identidade ou de dependências registrado. Dois requisitos provados e 37 sem prova. Seguir 431–455, depois reconciliar lacunas originais e criações.
+
+Grafo VnKo8npc em fa04705c com 40.623 nós e 109.708 relações. 14/14 aberturas e 86/105 pares de Shared confirmados. O UUID mudou de Foundation para ashmem no grafo. As 19 lacunas continuam documentadas em fonte. read_info foi publicado após o grafo. A falha de transação de uvn8wZCJ foi resolvida e repetida em JGptjqdu.
+
+## AET-241 · abertura comum de arquivos em 65c845ba
+
+Core até 415 no [registro da fase](reconstrucao/indices/fase_core.tsv), revisão externa consolidada até 400. Retomar 416. [Provas e falha de transações](../progress/engineering-log.md). Relatório d1826e11 HEUlKs72 com 3.168 decisões, 53 criações, 3.760 ausentes e duas pendências explícitas, sem conflito de identidade de criação. Preencher a ausência comprovada de consumidores dos três métodos removidos em LMKD. A camada de teste de Shared continua protegida pelo hash da base e depende da leitura da política de cfg(test). Confirmar novo relatório após ajustes. GitNexus em e13ff5cc anterior à transferência do UUID e à abertura comum. Atualizar antes de concluir o recorte.
+
 ## AET-241 · d8a802d0
 
 [Core até 370](reconstrucao/core_onda2.md). Retomar em volume::inherit e depois display, doctor, policy e probe. Conciliar a origem de with_apk_bytes com Android e a nova posição de uuid_text em ashmem. [Revisão independente](reconstrucao/auditoria_shared.md) de 356–370 e grafo e13ff5cc. O grafo precede a retirada da origem Foundation. Revalidar a chamada direta ao Shared e os 19 pares anteriores. Manter as filas e os bloqueios de cada área.

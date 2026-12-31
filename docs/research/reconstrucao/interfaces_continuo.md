@@ -4,7 +4,7 @@ Base de leitura `2312598f`. GitNexus `678366da`, sem diferença rastreada em
 `src/interfaces` e `src/platforms` até a base. O inventário e os pareceres
 são separados. Cada linha em [interfaces](indices/fase_interfaces.tsv) ou
 [platforms](indices/fase_platforms.tsv) identifica uma decisão de propriedade.
-Exceto R241-DIST1, os testes citados são referências anteriores. Nenhuma bateria, prova de
+Somente pilotos com recibo de execução explícito foram executados nesta revisão. Nenhuma bateria, prova de
 desempenho ou aprovação independente nesta rodada. A revisão incremental
 dos [requisitos](requisitos.md) e o recibo de consumidores continuam abertos.
 
@@ -16,8 +16,8 @@ método com [revisoes.tsv](indices/revisoes.tsv), sem somar revisitas.
 
 | Caminho | Originais | Mesma posição | Outras revisões registradas | Pareceres da onda | Pareceres fora da onda |
 |---|---:|---:|---:|---:|---:|
-| src/interfaces | 139 | 103 | 26 | 138 | 26 |
-| src/platforms | 722 | 686 | 159 | 719 | 159 |
+| src/interfaces | 139 | 103 | 26 | 139 | 26 |
+| src/platforms | 722 | 686 | 159 | 722 | 159 |
 
 Os 861 originais têm referência histórica. Dos 72 deslocados, 64 têm nome
 único no arquivo. Em `macos/iosurface_hub/mod.rs` os dois conjuntos de
@@ -33,7 +33,7 @@ entradas fora de `src/interfaces`, sob coordenação geral.
 | cli/completion | 16 | 16 |
 | cli/gapps | 3 | 3 |
 | cli/inspect | 4 | 4 |
-| cli/natural | 22 | 21 |
+| cli/natural | 22 | 22 |
 | cli/natural/parser | 27 | 27 |
 | cli/profile | 1 | 1 |
 | platforms/macos | 275 | 275 |
@@ -44,7 +44,7 @@ entradas fora de `src/interfaces`, sob coordenação geral.
 | macos/private_files | 49 | 49 |
 | macos/process | 49 | 49 |
 | macos/signals | 25 | 25 |
-| macos/thread_pointer | 87 | 84 |
+| macos/thread_pointer | 87 | 87 |
 | macos/window | 80 | 80 |
 | macos/window/state | 16 | 16 |
 
@@ -209,7 +209,19 @@ Os controles `settings/tests/drive.m`, `studio/tests/drive.swift` e `traces/Test
 
 ## Fronteiras examinadas
 
-**Reconciliação das filas de origem.** A tabela separa a segunda onda de outros registros anteriores de `revisoes.tsv`. Incluindo as criações, o TSV de Interfaces tem 167 decisões e o de Platforms tem 890. Em Platforms são 870 permanências, doze criações, seis reescritas, uma transferência e uma retirada de produção. A única posição sem destino saiu exclusivamente da produção. Faltam a regra de origem de pacote na CLI e os três leitores do catálogo de ART. Os projetos de interface externos têm contagem separada.
+**Reconciliação das filas de origem.** A tabela separa a segunda onda de outros registros anteriores de `revisoes.tsv`. Incluindo as criações, o TSV de Interfaces tem 168 decisões e o de Platforms tem 894. Em Platforms são 873 permanências, treze criações, seis reescritas, uma transferência e uma retirada de produção. A única posição sem destino saiu exclusivamente da produção. A CLI registra 165 permanências e três criações. Os projetos de interface externos têm contagem separada.
+
+### Abertura por caminho
+
+`macos/private_files/path.rs:6` implementa `open_read_nofollow_nonblock`, reexportada pela fachada em `mod.rs:8`. A operação recebe um caminho e abre em leitura com `O_NOFOLLOW | O_NONBLOCK`. Somente o componente final fica impedido de ser um link simbólico. A resolução normal dos pais continua a cargo do sistema. `directory.rs:57` mantém `openat` para um componente já validado relativo a um descritor. Aberturas com escrita, criação ou anexação não participam da transferência.
+
+A conferência de fonte encontrou dez chamadas em Core e quatro em Subsystems. `artifact::{open_unread,open_with}`, `apk_input::diagnostic_digest`, `catalog::installation`, `system_fonts::share`, `grants::directory_boot`, `binder_domain::log_reader`, `angle::acquire`, `selection::read_bounded` e `diagnostics::checked_stream` continuam responsáveis pelos respectivos controles após a abertura. `execution/runner/input::read_provider`, `android/properties/persistent::open` e `android/package/signature/verifier::{verifier,diagnose_file}` também preservam seus critérios. Em particular, a CLI alcança o diagnóstico via `session/adapter.rs:22` e as duas chamadas de `log_reader` em `binder_domain/{managed,installer}.rs` aparecem nas funções `serve`. Shared não tem chamada equivalente. A coordenação aprovou o contrato do host após consulta a Subsystems e Shared.
+
+Os extratores de `private_files/mod.rs` leem funções nomeadas ou o trecho de `Held`. O novo módulo não altera esses limites. O controle nativo `platforms::macos::private_files::tests::path_open_preserves_read_flags_and_rejects_final_symlinks` confere leitura, `O_RDONLY`, `O_NONBLOCK`, `FD_CLOEXEC`, `ELOOP` do link final e `ENOENT` em diretório temporário privado novo. O vermelho `4IXZmNMM` apresentou E0425. O recibo intermediário `222530.u4rYHY0X` (101) parou antes dos testes por perda do import de `OpenOptionsExt` em `diagnostics/retention.rs`. O piloto de consumidores é R241-PATH1.
+
+Após corrigir o import, a nova execução `222621.uvn8wZCJ` passou no controle nativo de abertura. O comando completo saiu com 101, com 665 êxitos, seis ignorados, 928 filtrados e uma falha na lista de nomes de classes em `android/activity/transaction/tests.rs:16`. Os quinze pilotos em `222817.1R5AVDvD` passaram (saída 0). A consolidação foi publicada em `65c845ba`. Os resultados são separados para impedir que a prova da abertura oculte a falha de transação.
+
+O recibo focal posterior `223058.JGptjqdu` (saída 0) confirma a recuperação de `the_captured_transactions_are_rewritten_byte_for_byte` após a correção da apresentação dos nomes no recorte Android. Foram 666 êxitos, seis ignorados e 928 filtrados.
 
 ### Uso de processo V4
 
@@ -217,7 +229,7 @@ Em 1dcef85a, `macos/process_usage.rs:4` centraliza duas chamadas ao mesmo format
 
 `R241-V4H1` em `tests.reconstrucao.host_usage_v4.HostUsageV4.test_accounting` falhou por E0425 em `215329.YBUSIDrK` (1) e passou em `215343.QrmgATLS` (0, um teste). O piloto compilou o leitor, os dois consumidores e dublês de sistema. Exercitou saída normal sem coleta, SIGKILL com pico conhecido e ausente, tarefa válida, identidade expirada, falha com errno 13 sem chamar a consulta posterior que escreveria 5. Não foi uma medição direta de libproc.
 
-Admin também usa V4 em `interfaces/admin/src/host.rs:45` para `alive`, `processes`, `started_ns` e `usage`. O grafo mostrou vinte impactos. As três resoluções de Cargo de runtime, Admin e Studio usam libc 0.2.191. O runtime exige macOS ARM64 e Rust 1.85. Admin exige Rust 1.89, sem recursos condicionais próprios e sem a mesma restrição explícita de alvo. O crate inclui fontes de constantes e contratos por caminho, sem precedente de importação de módulo nativo. `tools/architecture/consumers.py` acompanha essas inclusões, mas a tabela de dependências não define a relação de Admin com Platforms. Core, Shared e Subsystems concordam com a extração interna, deixando a participação de Admin pendente. O fallback da escala de tempo do painel fixa numerador e denominador em pelo menos um. A função do runtime reporta erro de leitura ou denominador zero e não foi fundida com ela.
+Admin também usa V4 em `interfaces/admin/src/host.rs:45` para `alive`, `processes`, `started_ns` e `usage`. O grafo mostrou vinte impactos. As três resoluções de Cargo de runtime, Admin e Studio usam libc 0.2.191. O runtime exige macOS ARM64 e Rust 1.85. Admin exige Rust 1.89, sem recursos condicionais próprios e sem a mesma restrição explícita de alvo. O crate inclui fontes de constantes e contratos por caminho, sem precedente de importação de módulo nativo. `tools/architecture/consumers.py` acompanha essas inclusões, mas a tabela de dependências não define a relação de Admin com Platforms. Core, Shared e Subsystems concordam com a extração interna, e Core aprovou manter a integração local do Admin. Ambos usam um registro V4 zerado com sucesso em retorno zero. O painel projeta erro como ausência e o runtime coleta o último erro imediatamente. O controle nativo `host.rs:288 observes_itself_and_rejects_a_reused_pid` observa uso do processo atual e rejeita reuso. A prova R241-V4H1 cobre os consumidores internos. Esta decisão pode ser revista se houver um contrato entre crates que cubra alvo e versão mínima de Rust. O fallback da escala de tempo do painel fixa numerador e denominador em pelo menos um. A função do runtime reporta erro de leitura ou denominador zero e não foi fundida com ela.
 
 ### Certificados do sistema
 
@@ -275,9 +287,11 @@ Core, Shared e Subsystems concordaram em consolidar apenas o acesso ao descritor
 
 **Perfil de alocação.** As 35 posições de `macos/alloc_profile` vêm de `revisoes.tsv` fora da segunda onda. A seleção do alocador em `main.rs` depende de `alloc-profile` e a ativação depende do ambiente. As tabelas e os formatadores pré-alocados evitam recursão no alocador. Em `hash_frames`, a entrada são endereços de largura `usize` e zero fica reservado, com substituição por um. A referência independente de janela em `window/tests.rs:337` trata bytes. Em `subsystems/android/package/contents.rs:16`, a constante `RULES` encadeia resumos calculados sobre bytes durante a compilação. Core, Shared e Subsystems concordam em preservar os três contratos locais.
 
-**Catálogo de ART.** Ficam pendentes em `macos/thread_pointer/library.rs` os métodos `art_image` (70:4), `art_relro` (84:15) e `inspect_fixed_code` (153:15). O `include_str!` da linha 71 lê `subsystems/linux/arch/aarch64_darwin/art-images.tsv`, transferido ao Linux na fase 9b de `docs/research/architecture-migration.md:30`. Em `tools/architecture/consumers.py:174` a ligação é um insumo de dados. Não há dispensa em `legacy.json`. As linhas 68–69 vinculam a leitura à publicação na rota de sinal. O chamador em `subsystems/linux/memory/syscalls/map.rs:260` informa arquivo, posição e comprimento. A leitura única de `inspect_fixed_code` produz o resumo. O outro caminho, `subsystems/execution/process/mod.rs:38` em `art_file_relro`, dispõe do resumo, mas a política de dependências impede a chamada direta de Execution ao Linux.
+**Catálogo de ART.** Ficam no adaptador de host em `macos/thread_pointer/library.rs` os métodos `art_image` (70:4), `art_relro` (84:15) e `inspect_fixed_code` (153:15). O `include_str!` da linha 71 lê `subsystems/linux/arch/aarch64_darwin/art-images.tsv`, transferido ao Linux na fase 9b de `docs/research/architecture-migration.md:30`. Em `tools/architecture/consumers.py:174` a ligação é um insumo de dados. Não há dispensa em `legacy.json`. As linhas 68–69 vinculam a leitura à publicação na rota de sinal. O chamador em `subsystems/linux/memory/syscalls/map.rs:260` informa arquivo, posição e comprimento. A leitura única de `inspect_fixed_code` produz o resumo. O outro caminho, `subsystems/execution/process/mod.rs:38` em `art_file_relro`, dispõe do resumo, mas a política de dependências impede a chamada direta de Execution ao Linux.
 
-Subsystems confirmou referências em `android/runtime/profile.rs:3`, em `tests/differential/{art-high-heap-apex.py:59,extract-media-jni.sh:21,extract-ndk.sh:16,hwui_catalog.rs:6,m03.rs:44,1479}` e em `tests/fixtures/{aosp-profile/audit/run.sh:69,framework-probe/hwui.py:15}`. Houve consenso com Core, Shared e Subsystems para preservar a tabela em Linux. A separação do leitor depende de provar acesso pelos dois chamadores com leitura única, disponibilidade na rota de sinal, identidade SHA dos registros e preservação dos controles RELRO, W^X e de exportação.
+Subsystems confirmou referências em `android/runtime/profile.rs:3`, em `tests/differential/{art-high-heap-apex.py:59,extract-media-jni.sh:21,extract-ndk.sh:16,hwui_catalog.rs:6,m03.rs:44,1479}` e em `tests/fixtures/{aosp-profile/audit/run.sh:69,framework-probe/hwui.py:15}`. Houve consenso com Core, Shared e Subsystems para preservar a tabela em Linux. O parecer de Android distingue a dependência de empacotamento de uma chamada em tempo de execução. Shared confrontou a regra e Core aprovou esta leitura dirigida. `RULES.md:81` trata de imports e reexports Rust e `policy.tsv` restringe Platforms a Shared. A aresta específica inclui apenas o arquivo de dados, sem chamar código Linux ou criar exceção geral. A rota mantém leitura única, consulta de RELRO e controles de W^X.
+
+O Context Mode resolveu o único `include_str!` de `library.rs` para o caminho Linux acima e calculou SHA-256 `7345eb6b12fbf81c5ae5218c33b04eaf64056a26498f4ce2bb5d2d08b8f906be`. As 409 linhas de dados contêm 407 identificadores SHA distintos. Os pares 35/67 e 36/70 repetem a chave com os mesmos quatro campos de layout. Todas as chaves usam 64 caracteres hexadecimais minúsculos, os quatro campos são hexadecimais e o fim RELRO é igual ou superior ao início. O controle anterior R241-TP1 exercita consulta única e ausência de dados completos. `android/runtime/profile.rs::every_integration_is_admitted_with_its_relro` exercita a fachada de execução. A conferência de integridade dos dados foi estática.
 
 **Leituras de inteiros.** Em `iosurface_hub/publication.rs:205`, `parse_tag` recebe 32 bytes, confere a marca e admite falha opcional de conversão. Em `window/packet.rs:169`, `Body::long` depende de preencher o fluxo com prazo. O auxiliar de Shared pressupõe intervalo admitido. Shared e Subsystems consultaram a possibilidade de delegar campos sem sinal de fatias já validadas em Linux e guest_abi. Concordância restrita aos casos que conservem a validação, o retorno de erro e a compilação das provas isoladas.
 
@@ -415,12 +429,12 @@ python3 -m unittest tests.reconstrucao.cli_distribution.CliDistribution.test_lau
   A coordenação identificou também normalização por saturação em
   `core/app/activity/visual/container/approval.rs:150` e
   `subsystems/android/activity/authority/package_installer/staging.rs:125`.
-  A fonte numérica única interessa aos quatro donos. Shared descarta
-  propriedade. Subsystems considera Environment ou constantes Android.
-  A coordenação propõe constantes Android. A política atual de Environment
-  permite Android e Shared, sem Core direto. Falta resolver a fronteira
-  com o binário sem ampliar a API. Preservar erros, valor ausente e clamp
-  por consumidor. Provar 0, 5, -1, 6, texto inválido e ausência antes do corte.
+  Shared descartou propriedade. A alternativa de constantes Android
+  exigiria atravessar a fronteira entre biblioteca e binário. A coordenação
+  aprovou manter na CLI o diagnóstico de entrada, com a mesma constante nos
+  dois parsers, sem ampliar a API. `launch.rs:413` usa 2 quando a opção
+  falta. R252-CLR3 cobre -1, 0, +5, 5, 6, estouro, texto inválido e vazio.
+  R252-CMDX2 cobre os dois extremos e recusa abaixo e acima da faixa.
 
 * `cli/mod.rs:227,308` e `cli/inspect.rs:13–14` selecionam rotas. A CLI
   possui apresentação, erros e argumentos. A inspeção de assinatura,
@@ -457,11 +471,19 @@ python3 -m unittest tests.reconstrucao.cli_distribution.CliDistribution.test_lau
 
 ## Continuidade
 
+### Conferência independente das fronteiras
+
+**Core e CLI.** A leitura das fachadas cobriu usos que o GitNexus não encontrou como chamada direta. `cli/doctor.rs:19` chama `doctor::check` e `cli/inspect.rs:16` chama `doctor::inspect_file`. Ambos usam `apk_input::with_apk_bytes`. `cli/call.rs:41` prepara a supervisão e `run_as_runner:88–92` executa a prova e traduz a classe de erro. `installer.rs:242` aciona a desinstalação do runtime, enquanto `completion/mod.rs:129` trata scripts de conclusão do shell. Os dois usos de `Regime::parse` estão em `launch.rs:272` e `profile/opening.rs:39`.
+
+**Core e Android.** `MonitorResults` recebe em ordem os resultados dos monitores em `core/services/concurrency/mod.rs:20–24` e `android/binder/context_transport/mod.rs:672–683`. A primeira falha de pânico tem precedência sobre o resultado de E/S. `receive_once` tem quatro consumidores de produção em `authorize`, `start`, `finish` e `wait_for_compositor`. Em `android/settings/retained.rs`, a cadeia de chamada de `identify` parte de `quickcore/binding.rs:189` via `session.provider.1`, e `keep_for_itself` depende da verificação de armazenamento em `activity/authority/transport.rs:455`. A ligação de `for_application` em `quickcore/settings.rs:65` precede a leitura de `binding_settings`. O reexport sob `cfg(test)` de `settings/mod.rs:130` dá acesso a `captured_provider` para nove chamadas de teste, uma em domínio Binder, uma na autoridade de atividade e sete nas fachadas.
+
+**Shared e Platforms.** `src/shared/mod.rs:6–7` restringe o suporte de isolamento a testes. O grafo registra 33 consumidores de `isolated`, dos quais 16 estão em Platforms, incluindo cinco por importação em `thread_pointer/tests.rs`, e 17 em Subsystems. A função homônima de `android/permissions/mod.rs` recebe o identificador do aplicativo. Os dois consumidores diretos de `isolated_output` são `isolated` e a prova de JIT. A implementação chama `platforms::process::sealed` antes de executar o teste filho exato e recolher sua saída. A aresta é real sob teste. O SHA de `src/shared/testing.rs` coincide com `base.tsv:500` e `tools/architecture/inventory.py:26–31,120–123` protege o arquivo inteiro. A regra de transferência de testes internos não alcança esse arquivo. Registrei a limitação junto ao responsável por Shared e à coordenação, preservando o isolamento e as provas.
+
 ### Interfaces externas
 
-**Conferência das posições.** A leitura das 954 origens únicas encontrou 953 destinos distintos na fonte, todos com o nome na linha e coluna indicadas. A diferença vem da mediana comum no Admin. São 939 permanências, onze criações suplementares, duas reescritas, uma fusão e uma decisão pendente. O campo de consumidores aponta chamadores relevantes, inclusive entradas por trait e eventos da janela. O inventário de chamadas permanece no recibo. A reconciliação de posições não encerra revisão independente nem validação.
+**Conferência das posições.** A leitura das 954 origens únicas encontrou 953 destinos distintos na fonte, todos com o nome na linha e coluna indicadas. A diferença vem da mediana comum no Admin. São 940 permanências, onze criações suplementares, duas reescritas e uma fusão. O campo de consumidores aponta chamadores relevantes, inclusive entradas por trait e eventos da janela. O inventário de chamadas permanece no recibo. A reconciliação de posições não encerra revisão independente nem validação.
 
-**Admin.** A entrada externa de `actions.rs:18` foi confirmada por fonte em `tests/support/dashboard/src/main.rs:13,104`. O executável importa `actions` com o nome de `commands` e passa os argumentos após `task` a `publish`. A busca nominal por `actions::publish` perdeu esse uso. A pendência do Admin é `host.rs:45` pela integração da leitura de uso V4 entre crates.
+**Admin.** A entrada externa de `actions.rs:18` foi confirmada por fonte em `tests/support/dashboard/src/main.rs:13,104`. O executável importa `actions` com o nome de `commands` e passa os argumentos após `task` a `publish`. A busca nominal por `actions::publish` perdeu esse uso. O parecer sobre a leitura V4 em `host.rs:45` está em [uso de processo V4](#uso-de-processo-v4).
 
 **Studio.** Das 382 posições, 14 pertencem a módulos sob `cfg(test)` em `main.rs:4–5,15–16`. São `capture::shot` e os treze auxiliares de `usage.rs`. As 368 restantes incluem a página produtiva `pages/tests.rs`, responsável pela apresentação da bateria. `tests` aciona `comparison` e `case_detail` em 382 e 467, inclusive quando o grafo não encontra os alvos. O coletor reage a pedidos de página e descarta resultados substituídos por um novo turno. A seleção de sessão fixa ID e diretório para evitar misturar lotes. Os componentes de edição traduzem índices do GPUI entre UTF-16 e UTF-8 e movem a seleção por grafemas. O filtro de abertura em `main::package` exige caminho absoluto e extensão APK, deixando a validação do conteúdo ao runtime. Shared e Android concordaram com essa separação e com a delegação de `launches/comparison.rs::mib` a `format::bytes` do Admin.
 
