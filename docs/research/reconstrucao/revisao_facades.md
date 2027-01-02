@@ -1,5 +1,26 @@
 # AET-249 · Fachadas QuickCore e consumo local
 
+## AET-241 · Identidade de AppOps e foco em a55ca366
+
+### Contrato compartilhado
+
+Em 0a1503e3, audio/mod.rs declarava FLATTEN_TAGS e NULL_BUNDLE e channels/protocol.rs repetia os valores 1 e -1977. O catálogo existente core/constants/android/parcel.rs passou a definir AUDIO_ATTRIBUTES_FLATTEN_TAGS e AUDIO_ATTRIBUTES_NULL_BUNDLE. O serviço de áudio importa os dois nomes e o canal os usa no leitor de atributos. Não há serviço, estado ou sétima divisão. O valor 1980 permanece local ao ramo de foco que aceita o Bundle.
+
+As políticas são diferentes. AudioAttributes em áudio exige presença 1 e aceita o marcador de Bundle presente. O canal aceita ausência, recusa o Bundle presente e usa lista obrigatória para as tags separadas. Áudio usa um intervalo, que fica vazio com uma contagem negativa. O teste fixa a diferença existente sem declarar compatibilidade dessa entrada com Android de referência.
+
+### Métodos e consumidores
+
+- facades/app_ops.rs:100 answer recebe as chamadas de dispatch. CHECK e CHECK_RAW exigem o pacote próprio. NOTE distingue tag nula de vazia nos flags 8 e 12 e consome a mensagem antes de finish. Para observação, pacote nulo é permitido. A posição do callback é registrada antes da leitura e comparada à lista completa de objetos. A recusa de pacote alheio e as respostas de CHECK_PACKAGE conservam contratos diferentes. Nenhum callback fica retido.
+- facades/audio/client.rs:43 Audio.answer recebe chamadas de dispatch e do piloto de áudio. O pacote de volume e a atribuição são lidos antes de alterar o volume. ABANDON_FOCUS e UNREGISTER_FOCUS_CLIENT agora dividem a leitura de cliente, a busca por nome e a remoção. Apenas o abandono lê o handle, habilita sinalização e escreve REQUEST_GRANTED. Não foi acrescentado finish a esse ramo, que recebe campos posteriores nos pedidos de abandono.
+- audio/volume.rs:48 attributes é chamado por request_focus. A leitura da presença e do Bundle continua em áudio. channels/protocol.rs:62 skip_attributes serve skip_audio e notification.head. Apenas os dois marcadores comuns passaram ao Core. O consumidor de canais não precisa importar a implementação de áudio.
+- A busca de cliente em position percorre a pilha até a primeira ocorrência. remove libera as referências sem uso e somente sinaliza um novo topo se a remoção era do topo e a operação solicitou sinal. O envio de GAIN ainda depende de notified. O caminho de morte continua usando handles e o de aquisição mantém a ordem de substituição. A varredura de died recebeu apenas formatação.
+
+### Provas focais
+
+Y0yOiJuG passou a verificação de bytes e efeitos e falhou nas duas buscas locais. WwnygAeG registrou a ausência dos marcadores comuns. Fg6T10aY passou 25 testes e 6Cuo32Ey confirmou rustfmt nos quatro arquivos alterados. O piloto usa o Reader e o Writer reais com chamadas sintéticas e grava envio e liberação em memória. O teste de atributos simula o envelope e não valida o conteúdo de um Bundle completo. Não houve reprodução diferencial ou medição de duração.
+
+As mutações em memória fDBop5XN, M3ajYJfn e dcZLrbZ0 reprovaram respectivamente por sinalizar na remoção sem abandono, perder o flag de tag e inverter a seleção de tags no canal. Reverter restaura separadamente os dois braços de Audio.answer e os marcadores locais de 0a1503e3. Remover as constantes compartilhadas somente após restaurar ambos os consumidores.
+
 Linhas anteriores ao corte, revisão 82643d44. Avaliação por leitura e [plano de medição](tdd_facades.md). O serviço Binder hospeda múltiplos nodes por sessão. As delegações tell_network_callbacks, network_has, network_id, follow_network e network_signal já têm revisão própria. Não se cria outro serviço, armazenamento, política de autorização ou preferência no Aether Settings.
 
 ## src/subsystems/android/facades.rs
