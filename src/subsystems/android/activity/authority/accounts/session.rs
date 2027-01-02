@@ -199,7 +199,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             w.string(&ask.account_type);
         }
         if matches!(ask.code, ADD_ACCOUNT | GET_AUTH_TOKEN | UPDATE_CREDENTIALS) {
-            put_text(&mut w, ask.kind.as_deref());
+            w.nullable_string(ask.kind.as_deref());
         }
         if matches!(ask.code, ADD_ACCOUNT | HAS_FEATURES) || searches(ask.code) {
             put_strings(&mut w, ask.features.as_deref());

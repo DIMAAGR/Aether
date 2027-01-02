@@ -26,9 +26,9 @@ def account_source(accounts):
         .replace("pub(super) fn ", "fn ").replace("pub(in super::super) fn ", "pub(super) fn ")
         for name in ("protocol", "discovery", "session")
     )
-    return (front[:front.index("/// What an app asked")] + protocol[:protocol.index("fn put_text")]
+    return (front[:front.index("/// What an app asked")] + protocol[:protocol.index("fn put_strings")]
             + part(front, "/// What an app asked", "/// What the app that asked")
-            + part(protocol, "fn put_text", "impl Outcome")
+            + part(protocol, "fn put_strings", "impl Outcome")
             + part(front, "/// What the app that asked", "/// Who hears")
             + part(protocol, "impl Outcome", "impl Asker")
             + part(front, "/// Who hears", "struct Session {")
@@ -50,7 +50,7 @@ def exercise(main):
     bundle = counter(bundle, "pub(crate) fn write(&self, writer: &mut Writer) {", "COPIES")
     adding = counter((accounts / "adding.rs").read_text(),
                      "fn screen_in(result: &PrivateExtras) -> Option<io::Result<Intent>> {", "SCREENS")
-    ask = part(parent, "#[derive(Clone, Debug, Default, PartialEq, Eq)]\npub(super) struct Ask", "fn put_text")
+    ask = part(parent, "#[derive(Clone, Debug, Default, PartialEq, Eq)]\npub(super) struct Ask", "fn put_strings")
     ask += "impl Ask {\n" + part(parent, "    fn account(&self)", "/// What the app that asked")
     ask += part(parent, "#[derive(Clone, Debug, PartialEq, Eq)]\npub(super) enum Outcome", "impl Outcome")
     ask += part(parent, "pub(super) const FIRST_ACCOUNT_NODE:", "pub(crate) fn answers")
@@ -213,6 +213,41 @@ fn begin(before:io::Result<Vec<(String,i32)>>)->ActivityAuthority<'static,()> {
 
 
 class AccountChoice(unittest.TestCase):
+    def test_optional_text(self):
+        android = ROOT / "src/subsystems/android"
+        authority = android / "activity/authority"
+        protocol = (authority / "accounts/protocol.rs").read_text()
+        delivery = (authority / "broadcasts/delivery.rs").read_text()
+        ask = part((authority / "accounts/mod.rs").read_text(), "struct Ask {", "\n}")
+        results = part((authority / "broadcasts/mod.rs").read_text(), "struct Results {", "\n}")
+        wire = counter((android / "binder/wire.rs").read_text(),
+                       "pub(crate) fn nullable_string(&mut self, value: Option<&str>) -> &mut Self {",
+                       "CALLS")
+        helpers = function(protocol, "put_strings").removeprefix("pub(super) ")
+        self.assertNotIn("fn put_text(", protocol)
+        pilot(HARNESS.split("const VALUES:")[0]
+              + "static CALLS:AtomicUsize=AtomicUsize::new(0);\nmod wire{\n" + wire + "\n}\n"
+              + helpers + "\n" + ask + "\n}\n" + results + "\n}\n"
+              + "impl Ask {" + part(protocol, "fn write(&self", "\n    }") + "\n}}\n"
+              + "impl Results {" + part(delivery, "fn write(&self", "\n    }") + "\n}}\n"
+              + r"""
+struct PrivateExtras;
+impl PrivateExtras { fn write(&self,w:&mut Writer){ w.i32(99); } }
+fn main(){
+    let mut w=Writer::default();
+    w.i32(71);
+    Ask{code:4,account_type:"A".into(),name:None,kind:Some("".into()),
+        features:None,launch:true,notify:false,options:Some(PrivateExtras)}.write(&mut w);
+    Results{code:5,data:None,extras:None}.write(&mut w);
+    Results{code:6,data:Some("💫".into()),extras:Some(PrivateExtras)}.write(&mut w);
+    let words=[71_i32,4,1,65,-1,0,0,-1,1,0,1,99,5,-1,0,6,2,0xdcabd83du32 as i32,0,1,99];
+    assert_eq!(w.bytes,words.into_iter().flat_map(i32::to_le_bytes).collect::<Vec<_>>());
+    assert_eq!(CALLS.load(Relaxed),4);
+}
+""")
+        session = (authority / "accounts/session.rs").read_text()
+        self.assertIn("w.nullable_string(ask.kind.as_deref())", session)
+
     def test_retry(self):
         exercise(r"""
 pub fn run() {

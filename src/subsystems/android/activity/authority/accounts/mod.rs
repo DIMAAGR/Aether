@@ -21,7 +21,7 @@ mod session;
 use discovery::search_outcome;
 pub(crate) use protocol::answers;
 pub(super) use protocol::owns;
-use protocol::{bundle, put_strings, put_text, searches};
+use protocol::{bundle, put_strings, searches};
 
 mod adding;
 pub(super) mod choice;

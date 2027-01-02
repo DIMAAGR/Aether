@@ -33,13 +33,6 @@ pub(in super::super) fn owns(node: u64) -> bool {
     (FIRST_ACCOUNT_NODE..LAST_ACCOUNT_NODE).contains(&node)
 }
 
-pub(super) fn put_text(w: &mut Writer, text: Option<&str>) {
-    match text {
-        Some(text) => w.string(text),
-        None => w.i32(-1),
-    };
-}
-
 pub(super) fn put_strings(w: &mut Writer, strings: Option<&[String]>) {
     w.i32(strings.map_or(-1, |strings| strings.len() as i32));
     for string in strings.unwrap_or_default() {
@@ -134,8 +127,8 @@ impl Ask {
     /// Between two sessions. Objects of the app do not go along.
     pub(in super::super) fn write(&self, w: &mut Writer) {
         w.i32(self.code as i32).string(&self.account_type);
-        put_text(w, self.name.as_deref());
-        put_text(w, self.kind.as_deref());
+        w.nullable_string(self.name.as_deref());
+        w.nullable_string(self.kind.as_deref());
         put_strings(w, self.features.as_deref());
         w.i32(self.launch.into()).i32(self.notify.into());
         w.i32(self.options.is_some().into());

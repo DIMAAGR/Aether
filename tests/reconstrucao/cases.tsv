@@ -453,6 +453,7 @@ R247-AS3	python	tests.reconstrucao.app_snapshot.AppSnapshot.test_named_copy	-
 R241-IOS1	python	tests.reconstrucao.iosurface_hub.IosurfaceHub.test_registration_probe	-
 R241-IOS2	python	tests.reconstrucao.iosurface_hub.IosurfaceHub.test_retirement_work	-
 R249-ACC1	python	tests.reconstrucao.account_choice.AccountChoice.test_retry	-
+R241-ATXT	python	tests.reconstrucao.account_choice.AccountChoice.test_optional_text	-
 R249-ACC2	python	tests.reconstrucao.account_choice.AccountChoice.test_add_snapshot	-
 R249-ACC3	python	tests.reconstrucao.account_choice.AccountChoice.test_offers	-
 R249-ACC4	python	tests.reconstrucao.account_choice.AccountChoice.test_consent_wire	-

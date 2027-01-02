@@ -2,7 +2,8 @@
 import unittest
 
 from .account_choice import part, counter, account_source
-from .selecao import ROOT, function, pilot
+from .constant_modules import pilot
+from .selecao import ROOT, function
 from .wire_text import HARNESS
 
 
@@ -17,7 +18,7 @@ def exercise(main):
                  if "const MAX_PARCEL:" in line)
     defs = part(parent, "pub(super) const FIRST_ACCOUNT_NODE:", "pub(crate) fn answers")
     defs += function(parent, "searches") + "\n"
-    defs += part(parent, "#[derive(Clone, Debug, Default, PartialEq, Eq)]\npub(super) struct Ask", "fn put_text")
+    defs += part(parent, "#[derive(Clone, Debug, Default, PartialEq, Eq)]\npub(super) struct Ask", "fn put_strings")
     defs += "impl Ask {\n" + part(parent, "    fn account(&self)", "/// What the app that asked")
     defs += part(parent, "#[derive(Clone, Debug, PartialEq, Eq)]\npub(super) enum Outcome", "impl Outcome")
     defs += part(parent, "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub(super) enum Asker",
@@ -26,7 +27,8 @@ def exercise(main):
     methods = part(parent, "    fn tell_account_news(", "    fn open_account_session(")
     methods += part(parent, "    fn account_result(", "    /// One account of a search")
     methods += part(parent, "    fn account_outcome(", "    /// Who asked is gone")
-    pilot(HARNESS.split("const VALUES:")[0] + limit + "\nstatic HEADERS:AtomicUsize=AtomicUsize::new(0);\nmod wire {\n" + wire + "\n}\n"
+    pilot(HARNESS.split("const VALUES:")[0] + "use crate::core::constants::units::KIB;\n"
+          + limit + "\nstatic HEADERS:AtomicUsize=AtomicUsize::new(0);\nmod wire {\n" + wire + "\n}\n"
           + f'#[path="{binder}/kept.rs"] mod kept;\n'
           + f'#[allow(unfulfilled_lint_expectations)] #[path="{binder}/bundle/mod.rs"] mod bundle;\n'
           + "mod authority { use super::*;\n" + defs + FIXTURE + methods
@@ -35,6 +37,7 @@ def exercise(main):
 
 FIXTURE = r"""
 use std::{cell::RefCell,io};
+use crate::core::constants::android::parcel::INTENT_CLASS;
 use bundle::{Extra,PrivateExtras};
 #[derive(Default)]
 struct Intent {

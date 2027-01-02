@@ -21,10 +21,7 @@ impl Results {
 
     pub(super) fn write(&self, w: &mut Writer) {
         w.i32(self.code);
-        match &self.data {
-            Some(data) => w.string(data),
-            None => w.i32(-1),
-        };
+        w.nullable_string(self.data.as_deref());
         match &self.extras {
             Some(extras) => {
                 w.i32(1);
