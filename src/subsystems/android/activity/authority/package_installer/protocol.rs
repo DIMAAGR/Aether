@@ -105,7 +105,9 @@ impl SessionParams {
         if map_len < -1 {
             return Err(malformed(io::ErrorKind::InvalidData.into()));
         }
-        let whitelisted_restricted_permissions = read_string_list(request)?;
+        let whitelisted_restricted_permissions = request
+            .nullable_list(Some(128), Reader::string)
+            .map_err(malformed)?;
         let auto_revoke_permissions_mode = request.i32().map_err(malformed)?;
         let _installer_package_name = request.nullable_string().map_err(malformed)?;
         let is_multi_package = request.i32().map_err(malformed)? != 0;
@@ -240,21 +242,6 @@ impl PlainUri {
             None => reply.i32(-1),
         };
     }
-}
-
-fn read_string_list(request: &mut Reader<'_>) -> Result<Option<Vec<String>>, Refusal> {
-    let count = request.i32().map_err(malformed)?;
-    if count == -1 {
-        return Ok(None);
-    }
-    if !(0..=128).contains(&count) {
-        return Err(malformed(io::ErrorKind::InvalidData.into()));
-    }
-    let mut out = Vec::with_capacity(count as usize);
-    for _ in 0..count {
-        out.push(request.string().map_err(malformed)?);
-    }
-    Ok(Some(out))
 }
 
 #[cfg(test)]

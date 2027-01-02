@@ -167,14 +167,31 @@ impl<'a> Reader<'a> {
 
     pub(crate) fn list<T>(
         &mut self,
-        mut item: impl FnMut(&mut Self) -> io::Result<T>,
+        item: impl FnMut(&mut Self) -> io::Result<T>,
     ) -> io::Result<Vec<T>> {
-        let count = usize::try_from(self.i32()?).map_err(|_| invalid())?;
-        // Each element takes at least one word.
-        if count > self.bytes.len() / 4 {
+        self.nullable_list(None, item)?.ok_or_else(invalid)
+    }
+
+    /// A count of -1 denotes absence. By default each element needs at least
+    /// one remaining word. A protocol with its own small fixed bound instead
+    /// checks that bound and lets the item reader report truncation in order.
+    pub(crate) fn nullable_list<T>(
+        &mut self,
+        protocol_limit: Option<usize>,
+        mut item: impl FnMut(&mut Self) -> io::Result<T>,
+    ) -> io::Result<Option<Vec<T>>> {
+        let count = self.i32()?;
+        if count == -1 {
+            return Ok(None);
+        }
+        let count = usize::try_from(count).map_err(|_| invalid())?;
+        if count > protocol_limit.unwrap_or(self.bytes.len() / 4) {
             return Err(invalid());
         }
-        (0..count).map(|_| item(self)).collect()
+        (0..count)
+            .map(|_| item(self))
+            .collect::<io::Result<_>>()
+            .map(Some)
     }
 
     /// A non-null AIDL parcelable: a presence word, then its size and fields.

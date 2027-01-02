@@ -40,15 +40,6 @@ pub(super) fn put_strings(w: &mut Writer, strings: Option<&[String]>) {
     }
 }
 
-fn strings(request: &mut Reader<'_>) -> io::Result<Option<Vec<String>>> {
-    // A null list is a count of its own.
-    if Reader::new(request.rest().get(..4).unwrap_or_default()).i32()? == -1 {
-        request.i32()?;
-        return Ok(None);
-    }
-    request.list(Reader::string).map(Some)
-}
-
 /// `writeTypedObject` of a Bundle.
 pub(super) fn bundle(request: &mut Reader<'_>) -> io::Result<Option<PrivateExtras>> {
     match request.i32()? {
@@ -80,12 +71,12 @@ impl Ask {
         (|| {
             match code {
                 HAS_FEATURES => {
-                    ask.features = strings(request)?;
+                    ask.features = request.nullable_list(None, Reader::string)?;
                     user = request.i32()?;
                     request.nullable_string()?;
                 }
                 GET_ACCOUNT_BY_FEATURES | GET_ACCOUNTS_BY_FEATURES => {
-                    ask.features = strings(request)?;
+                    ask.features = request.nullable_list(None, Reader::string)?;
                     request.nullable_string()?;
                 }
                 EDIT_PROPERTIES => ask.launch = flag(request)?,
@@ -102,7 +93,7 @@ impl Ask {
                 _ => {
                     ask.kind = request.nullable_string()?;
                     if code == ADD_ACCOUNT {
-                        ask.features = strings(request)?;
+                        ask.features = request.nullable_list(None, Reader::string)?;
                     }
                     if code == GET_AUTH_TOKEN {
                         ask.notify = flag(request)?;
@@ -143,7 +134,7 @@ impl Ask {
             account_type: request.string()?,
             name: request.nullable_string()?,
             kind: request.nullable_string()?,
-            features: strings(request)?,
+            features: request.nullable_list(None, Reader::string)?,
             launch: request.i32()? != 0,
             notify: request.i32()? != 0,
             options: bundle(request)?,

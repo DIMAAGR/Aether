@@ -6,6 +6,77 @@ from .selecao import ROOT
 
 
 class NullableText(unittest.TestCase):
+    def test_list_counts(self):
+        android = ROOT / "src/subsystems/android"
+        authority = android / "activity/authority"
+        installer = (authority / "package_installer/protocol.rs").read_text()
+        start = installer.index("let whitelisted_restricted_permissions =")
+        field = installer[start:installer.index("let auto_revoke_permissions_mode", start)]
+        pilot(f"""
+use crate::core::constants::android::binder::TYPE_FD;
+#[path="{android}/binder/wire.rs"] mod wire;
+""" + r"""
+use std::io::{self,ErrorKind::InvalidData};
+use wire::Reader;
+fn malformed(e:io::Error)->io::Error { e }
+fn permissions(request:&mut Reader)->io::Result<Option<Vec<String>>>{
+""" + field + r"""
+    Ok(whitelisted_restricted_permissions)
+}
+fn main(){
+    for n in [-1_i32,0,1,128,129] {
+        let mut bytes=n.to_le_bytes().to_vec();
+        for _ in 0..n {bytes.extend([1,0,0,0,65,0,0,0]);}
+        bytes.extend(71_i32.to_le_bytes());
+        let mut r=Reader::new(&bytes);
+        let optional=r.nullable_list(None,Reader::string).unwrap();
+        assert_eq!(optional.as_ref().map(Vec::len),usize::try_from(n).ok());
+        assert_eq!(r.i32().unwrap(),71);
+        let mut r=Reader::new(&bytes);
+        if n>128 {
+            assert_eq!(permissions(&mut r).unwrap_err().kind(),InvalidData);
+            assert_eq!(r.rest(),&bytes[4..]);
+        } else {
+            assert_eq!(permissions(&mut r).unwrap(),optional);
+            assert_eq!(r.i32().unwrap(),71);
+        }
+        let required=Reader::new(&bytes).list(Reader::string);
+        if n<0 {assert_eq!(required.unwrap_err().kind(),InvalidData);}
+        else {assert_eq!(required.unwrap(),vec!["A";n as usize]);}
+    }
+    for n in [-2_i32,2,i32::MAX] {
+        let mut bytes=n.to_le_bytes().to_vec();
+        bytes.extend(1_i32.to_le_bytes());
+        let mut r=Reader::new(&bytes);
+        let result=r.nullable_list(None,|_|->io::Result<i32>{panic!("item before count check")});
+        assert_eq!(result.unwrap_err().kind(),InvalidData);
+    }
+    for len in 0..4 {
+        let mut r=Reader::new(&[0;4][..len]);
+        assert!(permissions(&mut r).is_err());
+        assert_eq!(r.position(),0);
+        assert!(r.nullable_list(None,Reader::string).is_err());
+        assert_eq!(r.position(),0);
+    }
+    let mut negative=Reader::new(&[254,255,255,255]);
+    assert_eq!(permissions(&mut negative).unwrap_err().kind(),InvalidData);
+    assert_eq!(negative.position(),4);
+    let short=[2,0,0,0,0,0,0,0];
+    let mut r=Reader::new(&short);
+    assert!(r.nullable_list(None,Reader::string).is_err());
+    assert_eq!(r.position(),4);
+    let mut r=Reader::new(&short);
+    assert!(permissions(&mut r).is_err());
+    assert_eq!(r.position(),8);
+    // A null list and a present list containing a null string are distinct.
+    let bytes=[1,0,0,0,255,255,255,255];
+    assert_eq!(permissions(&mut Reader::new(&bytes)).unwrap_err().kind(),InvalidData);
+}
+""")
+        self.assertNotIn("fn read_string_list(", installer)
+        accounts = (authority / "accounts/protocol.rs").read_text()
+        self.assertNotIn("fn strings(", accounts)
+
     def test_reply_fields(self):
         android = ROOT / "src/subsystems/android"
         authority = android / "activity/authority"

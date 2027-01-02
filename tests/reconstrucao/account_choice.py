@@ -213,6 +213,90 @@ fn begin(before:io::Result<Vec<(String,i32)>>)->ActivityAuthority<'static,()> {
 
 
 class AccountChoice(unittest.TestCase):
+    def test_ask_readers(self):
+        android = ROOT / "src/subsystems/android"
+        authority = android / "activity/authority"
+        accounts = authority / "accounts"
+        facade = android / "facades/accounts"
+        front = (accounts / "mod.rs").read_text()
+        protocol = (accounts / "protocol.rs").read_text()
+        requests = (authority / "requests.rs").read_text()
+        codec = (facade / "vault/codec.rs").read_text().replace("pub(in super::super) ", "")
+        limit = next(line for line in (facade / "vault/mod.rs").read_text().splitlines()
+                     if line.startswith("const MAX_FIELD_LEN:"))
+        constants = "\n".join(line.removeprefix("pub(super) ") for line in front.splitlines()
+                              if line.startswith(("const ", "pub(super) const ")))
+        methods = part(protocol, "pub(crate) fn answers(", "    pub(super) fn account(")
+        pilot(HARNESS.split("const VALUES:")[0]
+              + f'#[path="{android}/binder/wire.rs"] mod wire;\n'
+              + "mod facades { pub mod accounts { use super::super::*;\n"
+              + limit + "\n" + function(codec, "valid_id") + "\n"
+              + function((facade / "protocol.rs").read_text(), "nullable_account") + "\n}}\n"
+              + constants + "\n#[derive(Default)]\n" + part(front, "struct Ask {", "\n}") + "\n}\n"
+              + methods.replace("pub(in super::super) ", "").replace("pub(super) ", "") + "\n}\n"
+              + function(requests, "malformed").removeprefix("pub(super) ") + "\n"
+              + function(requests, "finish").removeprefix("pub(super) ") + r"""
+use std::io;
+const EX_BAD_PARCELABLE:i32=-2;
+const EX_ILLEGAL_ARGUMENT:i32=-3;
+const EX_SECURITY:i32=-1;
+#[derive(Debug)]
+enum Refusal { Exception(i32,String) }
+struct PrivateExtras;
+impl PrivateExtras {
+    fn read(_: &mut Reader)->io::Result<Option<Self>>{unreachable!()}
+    fn write(&self,_:&mut Writer){unreachable!()}
+}
+fn read(code:u32,words:&[i32])->Result<Ask,Refusal>{
+    let bytes=words.iter().flat_map(|x|x.to_le_bytes()).collect::<Vec<_>>();
+    Ask::read(code,&mut Reader::new(&bytes))
+}
+fn reject(code:u32,words:&[i32],reason:i32,msg:&str){
+    let Err(Refusal::Exception(actual,text))=read(code,words) else{panic!("accepted {words:?}")};
+    assert_eq!((actual,text.as_str()),(reason,msg));
+}
+fn receive(words:&[i32])->io::Result<Ask>{
+    let bytes=words.iter().flat_map(|x|x.to_le_bytes()).collect::<Vec<_>>();
+    Ask::receive(&mut Reader::new(&bytes))
+}
+fn main(){
+    reject(ADD_ACCOUNT,&[-1],EX_ILLEGAL_ARGUMENT,"accountType is null");
+    reject(ADD_ACCOUNT,&[-2],EX_BAD_PARCELABLE,"malformed request");
+    reject(GET_AUTH_TOKEN,&[0],EX_ILLEGAL_ARGUMENT,"account is null");
+    reject(GET_AUTH_TOKEN,&[1,0,0,1,65,-1],EX_BAD_PARCELABLE,"malformed request");
+    // Account N of type A, no access ID, absent feature list, user 0, no caller name.
+    reject(HAS_FEATURES,&[1,1,78,1,65,-1,-1,0,-1],EX_ILLEGAL_ARGUMENT,"features is null");
+    reject(HAS_FEATURES,&[1,1,78,1,65,-1,0,1,-1],EX_SECURITY,"invalid user");
+    reject(HAS_FEATURES,&[1,1,78,1,65,-1,0,0,-2],EX_BAD_PARCELABLE,"malformed request");
+    let features=read(HAS_FEATURES,&[1,1,78,1,65,-1,0,0,-1]).unwrap();
+    assert_eq!(features.features,Some(vec![]));
+    let by=read(GET_ACCOUNT_BY_FEATURES,&[1,65,1,1,70,-1]).unwrap();
+    assert_eq!(by.features,Some(vec!["F".into()]));
+    reject(GET_ACCOUNT_BY_FEATURES,&[1,65,0,1],EX_BAD_PARCELABLE,"malformed request");
+    reject(GET_ACCOUNT_BY_FEATURES,&[1,65,0,-1,0],EX_BAD_PARCELABLE,"malformed request");
+    let rename=read(RENAME_ACCOUNT,&[1,1,78,1,65,-1,1,82]).unwrap();
+    assert_eq!(rename.kind.as_deref(),Some("R"));
+    let add=read(ADD_ACCOUNT,&[1,65,0,0,-1,1,0]).unwrap();
+    assert_eq!(add.kind.as_deref(),Some(""));
+    assert!(add.launch && add.features.is_none());
+    let add=receive(&[22,1,65,-1,0,0,-1,1,0,0]).unwrap();
+    assert!(add.name.is_none() && add.launch);
+    assert_eq!(add.kind.as_deref(),Some(""));
+    let token=receive(&[21,1,65,1,78,-1,-1,0,1,0]).unwrap();
+    assert_eq!(token.name.as_deref(),Some("N"));
+    assert!(token.notify && token.kind.is_none());
+    for words in [
+        &[22,1,65,1,78,-1,-1,0,0,0][..], // type only
+        &[21,1,65,-1,-1,-1,0,0,0][..], // missing account
+        &[30,1,65,1,78,1,82,-1,0,0,0][..], // rename stays local
+        &[22,1,65,-1,-1,-1,0,0,0,0][..], // trailing data
+        &[22,1,65,-1,-2,-1,0,0,0][..],
+    ] {
+        assert_eq!(receive(words).err().unwrap().kind(),InvalidData);
+    }
+}
+""")
+
     def test_optional_text(self):
         android = ROOT / "src/subsystems/android"
         authority = android / "activity/authority"
