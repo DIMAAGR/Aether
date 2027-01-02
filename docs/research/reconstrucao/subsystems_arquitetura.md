@@ -1702,3 +1702,86 @@ A conferência local por ID original em revisoes.tsv e posição atual encontrou
 Em package_installer.rs, write_info delega cinco campos a Writer::nullable_string. A origem produtiva de protocol.rs foi fundida com o emissor em wire.rs:450. O auxiliar de referência em protocol.rs:261 e seu import ficaram sob cfg(test). Os nove usos no gerador de parâmetros, na criação de sessão e na consulta ao instalador permanecem independentes. R241-SIT1 verifica a quantidade e a forma das escritas. Os recibos asmB4Nhm, qk4WKpL6 e M9XwDzV0 correspondem à passagem do controle negativo para a prova focal e à verificação de compilação da biblioteca e dos testes informada pela coordenação.
 
 O cruzamento por fonte diferenciou os 80 nomes em 81 pares de arquivo e função que usam captured_start. O auxiliar result de authority/tests.rs tem 42 chamadas em sete cenários e start tem 20 chamadas em 15 funções. A lista não conta como execução. O parecer de Interfaces complementou os vínculos de sessão e o de Shared identificou chamadas de finish_installs em end_session e o segundo teste direto de difference no observador de mídia.
+
+## Parecer de Interfaces sobre sessão e transporte de Activity
+
+O parecer separa envio por App e por ActivityAuthority e confere as 42 ocorrências de result, as 20 chamadas de start e as 16 de conversation. A conferência de 66 IDs cruzou auditoria_android_activity_session.tsv, auditoria_android_activity_transport.tsv, auditoria_android_activity_recorder.tsv, reconciliacao_android_ae_b9c8d29b.tsv, reconciliacao_android_ah_b9c8d29b.tsv com requirements-9d1142ba-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/activity/authority/session.rs` — `#107:19#matches`, `#113:19#request`, `#126:19#run_until_destroyed`, `#136:19#publish_window`, `#154:19#new`, `#198:19#offer_display`, `#253:19#arm_finish`, `#275:19#own_process`, `#280:19#session_client`, `#286:19#session_notification`, `#294:19#release_thread`, `#303:19#ends_app`, `#307:19#drained`, `#339:19#send`, `#34:8#change_language`, `#354:19#set_process_state`, `#360:19#schedule`, `#368:19#token`, `#375:19#let_go`, `#382:19#finish`, `#413:19#pause`, `#417:19#pause_for`, `#4:8#change_activity`, `#62:8#change_size`, `#83:8#watch`, `#87:8#forget`, `#91:8#send`, `#95:8#ask`
+- `subsystems/android/activity/authority/tests.rs` — `#1042:15#captured_drain`, `#114:4#field`, `#119:4#hex`, `#126:4#objects`, `#133:4#conversation`, `#159:4#received`, `#163:4#received_for`, `#192:4#node`, `#201:15#captured_start`, `#2055:15#calculator_plan`, `#205:4#start`, `#219:4#start_without_font_map`, `#2940:4#control`, `#38:8#change_activity`, `#4156:4#manage`, `#4180:4#result`, `#4468:4#given`, `#4945:4#without_token`, `#60:8#change_language`, `#614:4#shift`, `#73:8#change_size`, `#770:4#refused_before_watch`, `#797:15#captured_settings`, `#85:8#watch`, `#90:8#forget`, `#95:8#send`
+- `subsystems/android/activity/authority/transport.rs` — `#104:8#event_source`, `#13:4#notice`, `#21:15#service_reply`, `#237:8#active`, `#241:8#died`, `#273:8#answer`, `#277:8#answer_with_file`, `#45:8#tell_media_observers`, `#506:8#oneway`, `#5:4#report_failure`, `#668:8#reply_flags`, `#80:8#fire_alarms`
+
+## Parecer de Shared sobre serviços de dispositivo e auxiliares
+
+Os 31 itens cobrem o alocador gráfico, o bloqueio de suspensão, storaged, gatekeeper, UUID, a fixture visual, o perfil do runtime e a captura de teste. Os consumidores e os controles pertencem aos respectivos contratos Android. A conferência de 31 IDs cruzou auditoria_android_shared_1.tsv com requirements-9d1142ba-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/capture.rs` — `#3:15#field`, `#8:15#hex`
+- `subsystems/android/gatekeeper.rs` — `#17:4#query`, `#42:8#serve`, `#71:8#visible`
+- `subsystems/android/graphics_allocator.rs` — `#11:15#authorized_producer`, `#131:8#allocate`, `#196:8#dispatch`, `#258:8#answer`, `#35:15#valid_buffer_size`, `#45:15#pixel_bytes`, `#54:8#serve`, `#59:8#serve_with_registration`, `#90:4#descriptor`
+- `subsystems/android/runtime/profile.rs` — `#67:18#binder`
+- `subsystems/android/runtime/specialization.rs` — `#23:8#art_disabled_changes`
+- `subsystems/android/storaged.rs` — `#22:4#started`, `#46:8#load`, `#67:8#answer`, `#88:8#serve`
+- `subsystems/android/suspend_blocker.rs` — `#101:19#change`, `#116:8#publish`, `#129:8#drop`, `#14:19#change`, `#61:8#trim`, `#90:19#new`
+- `subsystems/android/uuid.rs` — `#17:15#label`, `#5:15#random_v4`, `#9:15#random_bytes`
+- `subsystems/android/visual_fixture.rs` — `#27:12#package`, `#38:12#stem`
+
+## Parecer de Interfaces sobre contas e descoberta
+
+O catálogo e a decisão de visibilidade ficam separados do retorno ao solicitante. A conferência de 44 IDs cruzou auditoria_android_activity_accounts_choice.tsv, auditoria_android_activity_accounts_discovery.tsv com requirements-9d1142ba-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/activity/authority/accounts/adding.rs` — `#106:8#adding`, `#115:29#adding_told`, `#121:19#adding_reply`, `#167:29#adding_left`, `#196:29#show_adding`, `#223:29#adding_finished`, `#235:8#added`, `#253:8#adding_failed`, `#42:15#screen_in`, `#60:8#names_of`, `#72:29#add_chosen`
+- `subsystems/android/activity/authority/accounts/choice.rs` — `#100:4#chosen`, `#113:29#account_choices`, `#166:29#account_chosen`, `#181:29#tell_choice`, `#192:25#result`, `#197:25#failure`, `#203:4#answer`, `#45:4#account`, `#55:8#read`, `#86:25#is_screen`, `#91:25#label`
+- `subsystems/android/activity/authority/accounts/consent.rs` — `#114:19#id`, `#120:8#consent`, `#125:29#consent_of`, `#138:19#token_allowed`, `#146:19#ask_consent`, `#181:29#consent_purpose`, `#194:29#end_consent`, `#223:19#drop_consents`, `#232:29#consent_result`, `#25:4#retry`, `#44:15#line`, `#58:4#bundle_of`, `#76:4#screen`
+- `subsystems/android/activity/authority/accounts/discovery.rs` — `#167:29#account_for_other`, `#19:15#search_outcome`, `#210:8#rename_account`, `#241:19#tell_account_news`, `#45:29#find_authenticators`, `#4:4#account_list`, `#63:19#authenticator`, `#70:29#account_call`, `#90:8#ask_account`
+
+## Parecer de Interfaces sobre protocolo e sessão de contas
+
+O reencontro com o autenticador usa attend_accounts. A prova de publicação invoca esse caminho em neighbors/tests/accounts.rs. put_strings inclui a produção de listas em Outcome::write. A conferência de 38 IDs cruzou auditoria_android_activity_accounts_protocol.tsv, auditoria_android_activity_accounts_session.tsv com requirements-9d1142ba-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/activity/authority/accounts/mod.rs` — `#161:4#text`, `#168:4#has`, `#172:4#now_ms`
+- `subsystems/android/activity/authority/accounts/protocol.rs` — `#135:29#write`, `#147:29#receive`, `#168:19#account`, `#174:29#write`, `#190:29#receive`, `#206:29#continues`, `#20:4#about_type`, `#217:29#handle`, `#28:15#searches`, `#32:25#owns`, `#36:15#put_text`, `#3:15#answers`, `#43:15#put_strings`, `#50:4#strings`, `#60:15#bundle`, `#69:19#read`
+- `subsystems/android/activity/authority/accounts/session.rs` — `#153:29#attend_accounts`, `#178:8#run_account`, `#20:8#handed_over`, `#228:29#account_answered`, `#267:8#account_result`, `#30:29#passes`, `#322:8#searched`, `#344:8#account_outcome`, `#36:29#waits`, `#424:8#own_screen`, `#447:8#end_account`, `#44:19#open_account_session`, `#464:29#tell_asker`, `#469:8#release_asker`, `#475:29#tell`, `#484:29#account_response`, `#4:29#tell`, `#527:29#account_asker_died`, `#9:29#offered`
+
+## Parecer de Interfaces sobre ciclo da tarefa de Activity
+
+A chamada de elsewhere atribuída pelo grafo a read foi resolvida em fonte como parte da fixture em handoff/mod.rs. A produção verifica as opções por find_destination. A conferência de 78 IDs cruzou auditoria_android_activity_handoff_finish.tsv, auditoria_android_activity_handoff_request.tsv, auditoria_android_activity_handoff_task.tsv com requirements-9d1142ba-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/activity/authority/handoff/finish.rs` — `#113:19#below`, `#121:8#finish_with`, `#131:29#finish_affinity`, `#153:19#finish_token`, `#231:8#leave`, `#26:19#sweep`, `#272:8#destroy_last`, `#281:29#finish_paused`, `#292:29#stop_covered`, `#314:29#stopped`, `#355:8#deliver_queued`, `#373:19#pop_activity`, `#436:29#paused`, `#497:29#resumed`, `#4:19#finish_covered`, `#533:8#restore_caller`, `#546:29#destroyed`, `#62:29#finish_activity`
+- `subsystems/android/activity/authority/handoff/mod.rs` — `#158:19#name`, `#172:19#node`, `#183:4#root`, `#192:4#class`, `#198:15#denied`
+- `subsystems/android/activity/authority/handoff/request.rs` — `#189:8#launch_caller`, `#203:29#open_pending`, `#226:29#chooser_sender`, `#245:29#keep_extras`, `#249:29#keep_bundle`, `#273:29#strange_extras`, `#278:19#destination`, `#28:29#start_activity`, `#296:8#find_destination`, `#4:15#elsewhere`, `#531:8#matching_activity`, `#565:19#own_destination`
+- `subsystems/android/activity/authority/handoff/task.rs` — `#119:29#opened`, `#140:8#deliver_to_top`, `#158:8#deliver_below`, `#182:8#settled`, `#196:29#takes_another`, `#201:29#arriving`, `#209:29#own_screen_launch`, `#222:19#leave_undrawn`, `#231:29#visit`, `#242:8#visit_resolved`, `#287:19#push_above`, `#314:29#settle`, `#333:29#lives`, `#338:19#issued`, `#346:29#leaves`, `#354:29#covered`, `#362:29#closing`, `#368:29#window_leaves`, `#373:19#leaves_no_history`, `#377:19#free_token`, `#385:8#top_leaves`, `#403:29#task_member`, `#416:29#live_activity`, `#430:29#request_orientation`, `#446:29#requested_orientation`, `#464:29#is_root`, `#478:8#moves_to_back`, `#493:29#back_pressed`, `#50:19#live`, `#518:29#will_be_visible`, `#523:29#result_caller`, `#5:29#open`, `#63:19#reuse`
+- `subsystems/android/activity/authority/handoff/transfer.rs` — `#108:8#covering`, `#114:8#push_change`, `#127:19#push_activity`, `#168:29#close_if_asked`, `#179:29#in_between`, `#189:29#cover`, `#196:19#cover_now`, `#24:19#transfer`, `#59:19#next_takes_over`, `#5:19#replace_without_window`
+
+## Parecer de Shared sobre memória e supervisão de processos
+
+Os 68 itens de LMKD preservam a separação entre vínculo de processos admitidos, contabilidade e supervisão do Android. As remoções de adaptadores sem instâncias permanecem atribuídas às identidades históricas. A conferência de 68 IDs cruzou auditoria_android_shared_2.tsv com requirements-9d1142ba-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/lmkd/clients.rs` — `#141:19#reply`, `#149:8#prioritize`, `#179:8#set_targets`, `#29:19#accept`, `#65:19#drop_client`, `#71:19#command`
+- `subsystems/android/lmkd/deadline.rs` — `#7:15#next`
+- `subsystems/android/lmkd/mod.rs` — `#101:8#property`, `#117:8#booted`, `#124:8#load_settings`, `#128:8#set_property`, `#95:8#shared`
+- `subsystems/android/lmkd/policy.rs` — `#23:12#of_host`, `#41:19#pressure`, `#53:15#min_adj`
+- `subsystems/android/lmkd/pressure.rs` — `#113:8#choose`, `#127:8#announce`, `#153:8#notify`, `#23:8#usage`, `#27:8#kill`, `#31:8#is_alive`, `#37:8#level`, `#41:8#pressure`, `#47:19#bite`, `#59:19#follow`, `#71:19#next_look`, `#84:19#relieve`
+- `subsystems/android/lmkd/protocol.rs` — `#107:4#response`, `#114:15#kill_count`, `#118:15#properties_updated`, `#129:15#boot_completed`, `#133:15#killed`, `#153:19#encode`, `#40:19#is_valid`, `#64:19#parse`
+- `subsystems/android/lmkd/registry.rs` — `#122:19#register`, `#136:19#remove`, `#146:19#purge`, `#151:19#release_claims`, `#160:19#retain`, `#165:19#processes`, `#170:19#footprint`, `#179:8#victim`, `#206:19#kill`, `#241:19#kill_count`, `#24:8#usage`, `#28:8#kill`, `#32:8#is_alive`, `#69:8#default`, `#81:8#claim`, `#87:8#tick`, `#92:19#is_empty`, `#98:19#update`
+- `subsystems/android/lmkd/settings.rs` — `#20:4#integer`, `#43:19#load`
+- `subsystems/android/lmkd/supervision.rs` — `#193:8#forget_the_dead`, `#26:8#serve`, `#79:8#as_fd`, `#87:4#gone`, `#91:4#pending`, `#96:8#run`
+- `subsystems/android/lmkd/watchdog.rs` — `#31:19#start`, `#35:8#with_timeout`, `#49:19#watch`, `#56:8#drop`, `#64:8#set`, `#71:8#expired`, `#97:8#drop`
+
+## Parecer de Interfaces sobre instalação pelo gerenciador de pacotes
+
+As cinco emissões de texto em write_info usam o Writer. O auxiliar separado de teste preserva os nove usos no gerador independente. A revisão também distinguiu as duas alternativas de verificação de splits sob a configuração keystore. A conferência de 55 IDs cruzou auditoria_android_activity_installer.tsv, auditoria_android_activity_installer_protocol.tsv, auditoria_android_activity_installer_staging.tsv com requirements-9d1142ba-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/activity/authority/package_installer.rs` — `#1014:19,1080:19#confirm_install`, `#1049:19,1115:19#source_answered`, `#1069:8,1135:8#hand_to_installer`, `#1098:8,1164:8#end_session`, `#1110:8,1176:8#deliver_question`, `#1128:8,1194:8#deliver_status`, `#1139:8,1205:8#send_status`, `#159:4,165:4#now_millis`, `#200:8,206:8#create`, `#246:8,252:8#staged_path`, `#292:8,298:8#delivery`, `#298:8,304:8#write_info`, `#358:8,408:8#read_only`, `#370:8,431:8#drop`, `#37:15#is_session_write`, `#388:8,450:8#report`, `#417:19,479:19#owns`, `#422:19,484:19#known`, `#467:19,532:19#awaited`, `#476:8,541:8#answer_session`, `#824:8,894:8#commit_session`, `#891:8,957:8#reject_commit`, `#914:8,980:8#install_staged`, `#997:19,1063:19#confirmation_of`
+- `subsystems/android/activity/authority/package_installer/completion.rs` — `#28:4#quiet`, `#35:29#finish_installs`, `#9:4#stage_empty`
+- `subsystems/android/activity/authority/package_installer/eligibility.rs` — `#6:25#silent_update_eligible`
+- `subsystems/android/activity/authority/package_installer/installer.rs` — `#4:29#package_installer_call`, `#54:8#answer_installer`
+- `subsystems/android/activity/authority/package_installer/protocol.rs` — `#153:4#no_gainmap`, `#162:15#skip_bitmap`, `#189:15#read_preapproval_details`, `#217:8#read`, `#231:19#write`, `#242:4#read_string_list`, `#257:15#write_nullable_string`, `#49:15#question_fill_intent`, `#5:25#status_fill_intent`, `#71:19#read`
+- `subsystems/android/activity/authority/package_installer/registry.rs` — `#11:19#notify`, `#20:19#write_session_slice`, `#5:19#session_id_for_node`
+- `subsystems/android/activity/authority/package_installer/session.rs` — `#10:4#unknown`, `#16:4#owned`, `#27:19#own_session`, `#35:19#own_session_mut`, `#43:19#abandon_session`, `#4:19#belongs_to`
+- `subsystems/android/activity/authority/package_installer/staging.rs` — `#105:4#split_signers`, `#113:4#split_signers`, `#119:25#write_source_metadata`, `#23:15#is_zip_archive`, `#35:15#validate_split_set`, `#5:25#validate_split_name`
+
+## Vínculos diretos de testes da Activity
+
+O cruzamento das tabelas externas cross_activity_7e151757.tsv, cross_activity_session_ae677be0.tsv e cross_activity_more_b9c8d29b.tsv com a origem, a função do teste e a linha que contém a chamada confirmou 76 vínculos diretos. Foram preenchidos 74 campos sem teste indicado. As outras duas origens já tinham referência. O vínculo é inspeção de fonte, sem nova execução. A revisão complementar de broadcasts posicionou a emissão do resultado em receiver_parcel:60 e 72. As chamadas de invalid em filters.rs ficam restritas a strings:37 e broadcast_call:175 após a delegação dos marcadores ao Reader.
+
+O Context Mode informou banco ocupado durante a sincronização e falta de espaço temporária ao ler uma tabela. O trabalho foi interrompido nesses pontos e retomado por consultas menores após liberação da coordenação. Uma resposta incompleta de contas exigiu nova conferência por ID, com validação do trecho restante antes de marcar o parecer. Não houve alteração do banco ou limpeza pela frente de Subsystems.

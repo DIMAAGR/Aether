@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+**02/01/2027 · Revisão dos pareceres.** Retomar `requirements-e6334a11-review380` com 797 pendências e 31 referências aceitas, preservando o grafo de 2.044 arquivos e 3.861 pares como comparação. Conferir novamente a revisão de HEAD antes de validar novos vínculos. Interfaces e Shared continuam os pareceres e Android mantém o inventário de Subsystems.
+
 **02/01/2027 · AET-241, origens mapeadas.** Retomar o [checkpoint](../../tasks/241-reconstrucao-core.md) e `requirements-9d1142ba-graph`. Não reconstruir as filas. O relatório encontrou decisões para as 6.930 origens. Restam 1.177 pendências em Subsystems. Interfaces revisa Activity, Shared revisa os demais grupos e Android reconcilia os pareceres. Confirmar mudanças nos consumidores de Shared antes de reutilizar seis referências rejeitadas. Os commits de Binder posteriores à build 235 estão no código-fonte.
 
 **02/01/2027 · 0.24.1+235.** Executáveis atuais em `target/release/` e cópias com auxiliares em `~/Library/Application Support/Aether/LocalBuilds/235/release/`. Preservar os auxiliares que a CLI referencia. A correção de 000c870d faz a visita de APKs ler o mesmo armazenamento que o preparo dos APEX. O teste sem target é isolado e cobre essa origem. A execução continua gerando saídas e usando o confinamento de sessão em target. [Provas](../progress/engineering-log.md#performance-and-build-results).

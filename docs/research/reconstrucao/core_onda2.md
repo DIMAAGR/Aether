@@ -1640,3 +1640,24 @@ R247-AP3 falhou em CnPOUa9G porque o callback recebeu target/store sem a árvore
 R241-PIS16 conferiu os bytes após cada escrita com prefixo, nulo, vazio, ASCII, acento, caractere suplementar e NUL interno. Antes da delegação os bytes já coincidiam e o contador marcou zero em seis chamadas (AdIYhCwn). Depois marcou seis (5alxPX0O). A instrumentação só existe no piloto. O grafo ae677be0 não resolveu a chamada pelo campo da tupla. A fonte e o contador identificam a ligação.
 
 **Activity, fa3a266c.** A comparação do grafo ae677be0 com 7e151757 confirmou Token::write para Writer::null_binder e duas chamadas de ActivityWindowInfo::write para Rect::write. O marcador nulo conserva a lista de offsets. O nó local continua em push_binder. R249-AEX4 confrontou palavras independentes, coordenadas negativas e os dois limites diferentes. R249-AOW4 reprovou o auxiliar anterior em km8DlUDK. Os três controles passaram em 2mkpxdqO. AET-241 ainda requer avaliação independente, telemetria e medições nas fases correspondentes.
+
+## 02/01/2027 · Reconciliação física em e6334a11
+
+Comparação de `git ls-tree -r --name-only <rev> src/core` com as colunas de origem e destinos de [indices/core.tsv](indices/core.tsv). Contar caminhos distintos em cada coluna, separando os destinos por vírgula. As seções anteriores conservam os números de cada revisão.
+
+| Divisão | 977a6640 | Plano | 38a23f56 | e6334a11 |
+|---|---:|---:|---:|---:|
+| app | 66 | 119 | 129 | 131 |
+| constants | 2 | 2 | 35 | 36 |
+| contracts | 3 | 3 | 8 | 14 |
+| domain | 2 | 4 | 4 | 4 |
+| foundation | 2 | 2 | 5 | 5 |
+| services | 0 | 3 | 11 | 12 |
+| Fachada mod.rs | 1 | 1 | 1 | 1 |
+| Total | 76 | 134 | 193 | 203 |
+
+Das 76 origens, 55 permanecem no mesmo caminho e 21 saíram. Há 148 caminhos novos em relação à origem e 70 fora do conjunto de destinos planejados. Entre os 134 destinos previstos, 133 mantêm o nome. O commit 63ee6ff1 dividiu `constants/units.rs` em uma fachada e `constants/units/bytes.rs`. O módulo de administração inclui o arquivo de bytes diretamente. A presença de um caminho não determina a aceitação de seus métodos.
+
+Uma restrição do plano mudou em 7e151757. Os bytes de `app/activity.args` mudaram em sete prefixos para instalar os insumos fora de target. R248-AT1 exige as contagens por prefixo e recupera o hash histórico após a substituição inversa. O ensaio sem target em 000c870d também cobre o caminho de APEX que o visitante compunha fora da lista de argumentos.
+
+O GitNexus e6334a11 confirmou três chamadores de `services/concurrency::collect_scoped`, em broker, participantes do domínio direto e política Binder. A coleta de sessão em `app/activity/session/collection.rs` registra três observadores com ObservedChild e consome a guarda em collect. Os proprietários conservam as decisões de início e supervisão. Os quatro controles de fachada, unidades, observação e vínculos passaram em 5qefVXRi. Não foi medido ganho de paralelismo.
