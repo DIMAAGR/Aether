@@ -1161,7 +1161,7 @@ def stage_aosp_profile(snapshot, profile, system_providers, module_metadata=Fals
     # the matching MAC policy. All installed packages retain the original pins.
     granted = profile
     if os.environ.get("AETHER_TEST_NO_WALLPAPER") == "1":
-        granted = ROOT / "target/m05-aosp-profile/5f2e4511fb96a7293c3745e8af633388fa78a381e6a4b6eeb6f049e9bed6be17"
+        granted = ROOT / "essentials/android/aosp-profile/5f2e4511fb96a7293c3745e8af633388fa78a381e6a4b6eeb6f049e9bed6be17"
         packages["system/framework/framework-res.apk"] = "3e20b77d0299136c6a02f6877f32ff57c4483bc7954abcccf2c1dea006c19a5d"
     for relative, digest in packages.items():
         source = (ARTIFACTS["Store"]().object_path(digest) if relative in staged
@@ -3524,7 +3524,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     elif apex_archive:
         env.update(stage_apex_inventory(logs, snapshot, apex_archive, role_apex, framework))
     if aosp_profile and not LAB:
-        env["AETHER_TEST_AOSP_PROFILE"] = str(ROOT / "target/m05-aosp-profile/5f2e4511fb96a7293c3745e8af633388fa78a381e6a4b6eeb6f049e9bed6be17")
+        env["AETHER_TEST_AOSP_PROFILE"] = str(ROOT / "essentials/android/aosp-profile/5f2e4511fb96a7293c3745e8af633388fa78a381e6a4b6eeb6f049e9bed6be17")
     elif aosp_profile:
         env.update(stage_aosp_profile(snapshot, aosp_profile.resolve(), system_providers, module_metadata, fused_location))
     with ExitStack() as stack:

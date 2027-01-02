@@ -50,7 +50,7 @@ def verify_object(path, digest, size):
 
 
 def framework_assets(sdk):
-    archive = ROOT / "target/m05-aosp-profile" / PROFILE / "system/framework/framework-res.apk"
+    archive = ROOT / "essentials/android/aosp-profile" / PROFILE / "system/framework/framework-res.apk"
     if sha256_file(archive) != FRAMEWORK_SHA256:
         raise ValueError("reference framework resources changed")
     xml = subprocess.check_output([

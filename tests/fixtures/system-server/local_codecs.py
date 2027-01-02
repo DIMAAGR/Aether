@@ -11,8 +11,8 @@ import tempfile
 import lief
 
 ROOT = Path(__file__).resolve().parents[3]
-SOURCE = ROOT / "target/m05-media/libmedia_jni.so"
-PROVIDER = ROOT / "target/m05-window-manager/layer-profile/system/lib64/libstagefright.so"
+SOURCE = ROOT / "essentials/android/media/libmedia_jni.so"
+PROVIDER = ROOT / "essentials/android/window-manager/layer-profile/system/lib64/libstagefright.so"
 OUTPUT = SOURCE.with_name("libmedia_jni-local.so")
 REMOTE = "_ZN7android14MediaCodecList11getInstanceEv"
 LOCAL = "_ZN7android14MediaCodecList16getLocalInstanceEv"

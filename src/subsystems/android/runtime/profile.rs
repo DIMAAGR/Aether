@@ -3,7 +3,7 @@
 //! same digests lives in `linux::arch::aarch64_darwin` (`art-images.tsv`).
 
 /// Host directory of the outputs of `native/build.sh`, relative to the root.
-pub const HOST_DIRECTORY: &str = "target/android-runtime";
+pub const HOST_DIRECTORY: &str = "essentials/android/runtime";
 
 /// One integration library: verified host file published at a guest path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

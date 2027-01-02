@@ -15,19 +15,30 @@ PREFIXES = (
     "target/m05-window-manager/", "target/m07-modules/", "target/store/apex/",
     "target/store/sha256/", "host/angle/", "host/java/", "notices/",
 )
+# Paths in previously pinned bases. Only complete directory components move.
+LEGACY_ROOTS = {
+    "target/m05-aosp-profile": "essentials/android/aosp-profile",
+    "target/m05-window-manager/layer-profile": "essentials/android/window-manager/layer-profile",
+    "target/m05-media": "essentials/android/media",
+    "target/m05-ndk": "essentials/android/ndk",
+    "target/m07-modules": "essentials/android/modules",
+    "target/android-runtime": "essentials/android/runtime",
+    "target/store/apex": "essentials/android/store/apex",
+    "target/store/sha256": "essentials/android/store/sha256",
+}
 REQUIRED = (
     "host/java/bin/java", "host/java/lib/modules", "host/apksigner.jar",
     "host/angle/libEGL.dylib", "host/angle/libGLESv2.dylib",
     "essentials/graphics/angle_display", "essentials/android/uapi/source/check-policy",
     "essentials/android/property-snapshot/manifest.txt", "essentials/assets/assets-clock/framework.jar",
-    "target/m05-window-manager/layer-profile/manifest.txt",
+    "essentials/android/window-manager/layer-profile/manifest.txt",
     # Read only while an app opens (AET-184). Without one, no app gets a frame.
     "essentials/art/upstream/linker64", "essentials/framework/aether-framework-launch",
-    "essentials/framework/visual-worker-v11/classes.dex", "target/m05-media/android.hardware.tv.tuner-V2-ndk.so",
-    "target/m05-media/libasyncio.so", "target/m05-media/libmedia_jni.so",
-    "target/m05-media/libmediadrmmetrics_consumer.so", "target/m05-media/libmediadrmmetrics_full.so",
-    "target/m05-media/libmtp.so", "target/m05-media/libprotobuf-cpp-full.so",
-    "target/m05-media/libsonivox.so", "target/m05-media/libsoundpool.so",
+    "essentials/framework/visual-worker-v11/classes.dex", "essentials/android/media/android.hardware.tv.tuner-V2-ndk.so",
+    "essentials/android/media/libasyncio.so", "essentials/android/media/libmedia_jni.so",
+    "essentials/android/media/libmediadrmmetrics_consumer.so", "essentials/android/media/libmediadrmmetrics_full.so",
+    "essentials/android/media/libmtp.so", "essentials/android/media/libprotobuf-cpp-full.so",
+    "essentials/android/media/libsonivox.so", "essentials/android/media/libsoundpool.so",
     "notices/build-tools.txt", "notices/emulator.txt", "notices/system-image.txt", "notices/SOURCES.txt",
 )
 
@@ -72,7 +83,7 @@ def freeze(source, output):
                 raise ValueError(name)
             data = f.read_bytes()
             sha = digest(data)
-            if name.startswith("target/store/sha256/") and f.name != sha:
+            if name.startswith(("target/store/sha256/", "essentials/android/store/sha256/")) and f.name != sha:
                 raise ValueError(name)
             entries[name] = [sha, bool(f.stat().st_mode & 0o111)]
             if sha not in written:
@@ -82,21 +93,45 @@ def freeze(source, output):
     print(len(entries), "paths,", len(written), "objects,", checksum(output))
 
 
+def restored_entries(pairs):
+    """Reject duplicate keys and mixed roots before writing any archive entry."""
+    entries = {}
+    sources = {}
+    for name, item in pairs:
+        valid(name)
+        for old, current in LEGACY_ROOTS.items():
+            if name == old or name.startswith(old + "/"):
+                source = old
+                name = current + name[len(old):]
+            elif name == current or name.startswith(current + "/"):
+                source = current
+            else:
+                continue
+            if sources.setdefault(current, source) != source:
+                raise ValueError(f"runtime directory collision: {current}")
+            if name == current and item is not None:
+                raise ValueError(f"expected runtime directory: {current}")
+            break
+        if name in entries:
+            raise ValueError(f"runtime entry collision: {name}")
+        entries[name] = item
+    return entries
+
+
 def unpack(archive, dest):
     if checksum(archive) != PIN.read_text().strip():
         raise ValueError("runtime archive digest mismatch")
     dest.mkdir()
     with ZipFile(archive) as z:
-        entries = json.loads(z.read("index.json"))
+        entries = json.loads(z.read("index.json"), object_pairs_hook=restored_entries)
         for name, item in entries.items():
-            valid(name)
             path = dest / name
             if item is None:
                 path.mkdir(parents=True, exist_ok=True)
                 continue
             sha, executable = item
             data = z.read(sha)
-            if digest(data) != sha:
+            if digest(data) != sha or (name.startswith("essentials/android/store/sha256/") and path.name != sha):
                 raise ValueError(name)
             path.parent.mkdir(parents=True, exist_ok=True)
             # Independent inodes. The runtime rejects hard links to private files.
@@ -105,7 +140,7 @@ def unpack(archive, dest):
             # The runtime refuses a stored asset that anyone may write. It clones
             # the other files into a session and completes them there.
             mode = 0o755 if executable else 0o644
-            path.chmod(mode & 0o555 if name.startswith("target/store/") else mode)
+            path.chmod(mode & 0o555 if name.startswith("essentials/android/store/") else mode)
 
 
 def extend(archive, work, output, *names):

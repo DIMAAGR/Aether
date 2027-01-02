@@ -251,7 +251,10 @@ def check(files):
     for row in links(files, manifest):
         if row[5] in frozen:
             actual[row] += 1
-            if row[7] != manifest["files"][row[5]][0]:
+            original = manifest["files"][row[5]][0]
+            if row[7] != original and (
+                row[5] not in files or inventory.reference_digest(row[5], files[row[5]]) != original
+            ):
                 errors.append(f"legacy hash mismatch {row[5]}")
     for label, delta in (("missing", expected - actual), ("unexpected", actual - expected)):
         for row, count in delta.items():

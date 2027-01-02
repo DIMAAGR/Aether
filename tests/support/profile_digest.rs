@@ -15,7 +15,7 @@ fn main() -> io::Result<()> {
         let [module, id, _, _, expected, _] = fields[..] else {
             panic!("invalid lock")
         };
-        let path = format!("target/store/apex/{id}/container.apex");
+        let path = format!("essentials/android/store/apex/{id}/container.apex");
         let len = std::fs::metadata(&path)?.len();
         assert!(len <= MAX);
         count += 1;

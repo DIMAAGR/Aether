@@ -31,9 +31,9 @@ NEUTRAL = {"JNI_OnLoad", "JNI_OnUnload", "_init", "_fini", "__bss_start", "_end"
 # The shell installer is not a role here: it does not load libandroid_runtime,
 # so its self-contained Binder pool is the only owner in that process (I5).
 # Production roles after AET-156 lot B: the canonical integrations of
-# src/subsystems/android/runtime (target/android-runtime) plus the libraries
+# src/subsystems/android/runtime (essentials/android/runtime) plus the libraries
 # still built in the laboratory tree (essentials/framework).
-RUNTIME = "target/android-runtime"
+RUNTIME = "essentials/android/runtime"
 PROBE = "essentials/framework"
 ROLES = {
     # Public SystemServer after I2b: startReg in the Binder integration and a
@@ -42,7 +42,7 @@ ROLES = {
         f"{RUNTIME}/libaether_runtime_server.so",
         f"{PROBE}/libaether_system_server_process_cpuset.so",
         f"{PROBE}/libaether_alarm_session.so",
-        "target/m05-window-manager/layer-profile/" +
+        "essentials/android/window-manager/layer-profile/" +
         Path(__file__).with_name("audio-policy-canonical-jni.lock").read_text().split()[1],
     ],
     "app": [

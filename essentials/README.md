@@ -5,6 +5,11 @@ Insumos locais que o Aether precisa para compilar, testar e abrir apps. Só este
 | Pasta | O que guarda | Nome antigo em `target/differential` |
 | --- | --- | --- |
 | `android/` | Código do AOSP por tag, UAPI do Binder e propriedades capturadas | `aet-029` |
+| `android/aosp-profile/<sha256>/` | Imagens SYSTEM e PRODUCT, inclusive `system/framework/framework-res.apk` da SYSTEM | `target/m05-aosp-profile` |
+| `android/window-manager/layer-profile/` | Perfil gráfico completo | `target/m05-window-manager/layer-profile` |
+| `android/media/`, `android/ndk/`, `android/modules/` | Bibliotecas e extensão do SDK | `target/m05-media`, `target/m05-ndk`, `target/m07-modules` |
+| `android/runtime/` | Seis bibliotecas nativas conferidas com `src/subsystems/android/runtime/profile.rs` | `target/android-runtime` |
+| `android/store/{sha256,apex}/` | Objetos por digest e imagens APEX instalados | `target/store/{sha256,apex}` |
 | `apps/` | Apps instalados pelo laboratório (`installed-<pacote>`) e APKs externos | `installed-*`, `external` |
 | `art/` | ART, bibliotecas do sistema e o heap alto | `art` |
 | `assets/` | Assets do framework e relógio | `aet-030-alarm-upstream` |

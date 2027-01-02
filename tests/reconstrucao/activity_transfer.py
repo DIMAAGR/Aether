@@ -21,7 +21,16 @@ class ActivityTransfer(unittest.TestCase):
         self.assertEqual(sha256(data[start:start+5531]).hexdigest(),
                          "979c6de50c2e9fc38dd9a0ed6a6ddae9ad6c1c9e650ed841161b4206ea11ceb4")
         self.assertIn(b'include_str!("../activity.args")', data)
-        self.assertEqual(sha256(ACT.with_suffix(".args").read_bytes()).hexdigest(),
+        args = ACT.with_suffix(".args").read_bytes()
+        self.assertNotIn(b"target/", args)
+        for current, previous, count in (
+            (b"essentials/android/store/", b"target/store/", 5),
+            (b"essentials/android/aosp-profile/", b"target/m05-aosp-profile/", 1),
+            (b"essentials/android/window-manager/", b"target/m05-window-manager/", 1),
+        ):
+            self.assertEqual(args.count(current), count)
+            args = args.replace(current, previous)
+        self.assertEqual(sha256(args).hexdigest(),
                          "79e68df163e4d4572db978d253d87b0f9d3bae96b10fb8033bff68764ee3c083")
 
     def test_bootstrap(self):
@@ -45,7 +54,8 @@ class ActivityTransfer(unittest.TestCase):
 
     def test_provision(self):
         self.assertTrue((ACT / "provision.rs").is_file())
-        pilot(PROVISION.replace("PROVISION_FILE", str(ACT / "provision.rs")))
+        pilot(PROVISION.replace("PROVISION_FILE", str(ACT / "provision.rs"))
+              .replace("SETTINGS_FILE", str(ACT / "user_settings.rs")))
 
 
 BOOT = r"""
@@ -114,6 +124,7 @@ fn main(){
 PROVISION = r"""
 use std::{cell::RefCell,fs::{self,File},io::{self,ErrorKind},os::unix::fs::MetadataExt,path::Path};
 #[path="PROVISION_FILE"] mod provision;
+#[path="SETTINGS_FILE"] mod user_settings;
 thread_local!{
  static EVENTS:RefCell<String>=RefCell::new(String::new());
  static INPUT:RefCell<Vec<u8>>=RefCell::new(Vec::new());

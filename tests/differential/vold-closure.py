@@ -48,7 +48,7 @@ def inventory(reader, session, daemon="vold"):
                 origin = "session-runtime"
             elif daemon == "keystore2" and name == "libandroidicu.so":
                 digest = "23c832d86b6a94b439bef7fcccbafdc0ef69f8c6d0ec57734d9d9f0f23c13f5a"
-                data = (HERE.parents[1] / "target/store/sha256" / digest[:2] / digest).read_bytes()
+                data = (HERE.parents[1] / "essentials/android/store/sha256" / digest[:2] / digest).read_bytes()
                 if hashlib.sha256(data).hexdigest() != digest:
                     raise ValueError(name)
                 origin = "reference-i18n"

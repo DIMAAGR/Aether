@@ -80,7 +80,7 @@ src/core/app/activity/system_profile/mod.rs	COMPAT_CONFIG	1	include_str	source	s
 src/core/app/display.rs	visual_configuration	1	include_str	source	src/core/app/display.profile	mutable	b251d26561e3c0a60e06a43309c0b13d477b2f4bf3e586a50b6abc49f5fe548c
 src/core/app/installed_app.rs	PUBLIC_LIBRARIES	1	include_str	source	src/core/app/public_libraries.txt	mutable	dd8f1d151c7b82b3e45e00f439a1ee679f481a20aef43dc86be5ee5fe6e42e9b
 src/hosted.rs	bionic_resources	1	path	source	tests/differential/bionic_resources.rs	frozen	8716f198986e4343acccb2588f07b350c9b47f8af6097089889dca24831fded4
-src/hosted.rs	m03	1	path	source	tests/differential/m03.rs	frozen	42f250b59c01bf01f6ba9198a9f4c781f8cdb1d5a1e127dd99dfca3895bd8b43
+src/hosted.rs	m03	1	path	source	tests/differential/m03.rs	frozen	f19ab1200936fa69dbb4bfe376ccedf0ebfcd50594ca5d68c89727701fdcee8c
 src/hosted.rs	tests::native_statfs_requires_a_previously_exported_directory	1	include_str	cfg(test)	tests/fixtures/system-server/data-system-statfs.android15	frozen	8dd55617b758b245571d849c99754c0174e8cae3c26c72db279df436ffbe55dc
 src/interfaces/cli/mod.rs	release	1	path	source	src/release.rs	inline	ac920ae8048fbd32080a422a412273d7829b5f19b07de0af16681c69101304cc
 src/platforms/macos/app_launcher.rs	STUB	1	include_bytes	source	<OUT_DIR>/aether-launcher	generated	-

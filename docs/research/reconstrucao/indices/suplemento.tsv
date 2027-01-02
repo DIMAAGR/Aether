@@ -227,3 +227,6 @@ tests/reconstrucao/queued_release.py	AET-241	Ordem de devolução dos quadros oc
 src/core/contracts/presentation.rs	AET-241	Contrato de controle da janela compartilhado entre compositor e apresentador Rust
 tests/reconstrucao/presentation_control.py	AET-241	Formato de 13 bytes, identidade do produtor, ações, dimensões e ordem de apresentação
 tests/reconstrucao/class_qualification.py	AET-241	Qualificação de classes relativas, simples e completas na leitura e projeção do manifesto
+tools/release/README.md	AET-241	Compatibilidade do arquivo de runtime com os insumos persistentes do QuickCore
+tools/release/test_runtime_layout.py	AET-241	Provas do layout dos insumos de runtime e da rejeição de arquivos incompletos
+tools/architecture/test_runtime_paths.py	AET-241	Verificação inversa dos caminhos dos insumos contra as referências congeladas

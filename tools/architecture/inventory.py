@@ -44,6 +44,29 @@ def fingerprint(path):
     return [digest(path.read_bytes()), bool(path.stat().st_mode & 0o111)]
 
 
+# The archived files and the live consumer ledger retain their own raw hashes.
+# Reverse the complete relocation only for comparison with the original input.
+_RUNTIME_INPUTS = {
+    "tests/differential/m03.rs": {"media": 2, "ndk": 1, "modules": 1, "store": 4},
+    "tests/differential/single_owner.py": {"runtime": 2, "window-manager": 1},
+    "tests/differential/soundpool-assets.py": {"aosp-profile": 1},
+    "tests/differential/vold-closure.py": {"store": 1},
+    "tests/fixtures/system-server/local_codecs.py": {"media": 1, "window-manager": 1},
+    "tests/support/profile_digest.rs": {"store": 1},
+}
+
+
+def reference_digest(name, data):
+    previous = {"runtime": "android-runtime", "modules": "m07-modules", "store": "store"}
+    for folder, count in _RUNTIME_INPUTS.get(name, {}).items():
+        current = f"essentials/android/{folder}".encode()
+        if data.count(current) != count:
+            raise ValueError(f"incomplete runtime relocation in {name}")
+        legacy = previous.get(folder, "m05-" + folder)
+        data = data.replace(current, f"target/{legacy}".encode())
+    return digest(data)
+
+
 # Keep the physical spelling for hashing. Counting braces in a substring
 # would let a raw fixture, character or nested comment truncate an oracle.
 TOKEN = re.compile(
@@ -415,6 +438,9 @@ def check(root, output):
                     errors.append(name)
                 continue
             if fingerprint(path) == original:
+                continue
+            if name in _RUNTIME_INPUTS and [reference_digest(name, path.read_bytes()),
+                                           bool(path.stat().st_mode & 0o111)] == original:
                 continue
         except (OSError, ValueError):
             pass

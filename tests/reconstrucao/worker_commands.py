@@ -60,8 +60,8 @@ fn main(){
     def test_store(self):
         """The Store root is opened, and an object is named in it, by one owner."""
         profile = (ROOT / "src/core/constants/profile.rs").read_text()
-        self.assertIn('const SHA256_STORE: &str = "target/store/sha256";', profile)
-        store = r'\([^;]*(?:"target/store/sha256"|profile_paths::SHA256_STORE)'
+        self.assertIn('const SHA256_STORE: &str = "essentials/android/store/sha256";', profile)
+        store = r'\([^;]*(?:"essentials/android/store/sha256"|profile_paths::SHA256_STORE)'
         self.assertEqual(owners(r'private_files::open_directory_nofollow' + store), [("profile_inputs.rs", 1)])
         self.assertEqual(owners(r'directory' + store), [])
         self.assertEqual(owners(r"(?i)&(?:digest|pin|hash)\[\.\.2\]"), [("profile_inputs.rs", 1)])
@@ -75,7 +75,7 @@ mod platforms {
         pub fn root() -> std::path::PathBuf { "/private/root with spaces".into() }
     }
 }
-mod profile_paths { pub const SHA256_STORE: &str = "target/store/sha256"; }
+mod profile_paths { pub const SHA256_STORE: &str = "essentials/android/store/sha256"; }
 mod cache {
     use crate::profile_paths;
 """ + body + r"""
@@ -86,7 +86,7 @@ fn main() {
         let key = format!("/{prefix}/{digest}");
         assert_eq!(cache::blob(&digest), key);
         assert_eq!(cache::stored_blob(&digest),
-            std::path::PathBuf::from(format!("/private/root with spaces/target/store/sha256{key}")));
+            std::path::PathBuf::from(format!("/private/root with spaces/essentials/android/store/sha256{key}")));
     }
 }
 """)

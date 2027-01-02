@@ -1,7 +1,7 @@
 //! Caminhos e bibliotecas do perfil Android.
 
 #[cfg(feature = "keystore")]
-pub(crate) const AOSP_PROFILE: &str = "target/m05-aosp-profile";
+pub(crate) const AOSP_PROFILE: &str = "essentials/android/aosp-profile";
 #[cfg(feature = "keystore")]
 pub(crate) const APEX_PREFIX: &str = "/apex/";
 #[cfg(feature = "keystore")]
@@ -14,8 +14,8 @@ pub(crate) const LEGACY_HTTP_JAR: &str = "/system/framework/org.apache.http.lega
 #[cfg(feature = "keystore")]
 pub(crate) const PERMISSIONS_DIR: &str = "/etc/permissions/";
 #[cfg(feature = "keystore")]
-pub(crate) const SHA256_STORE: &str = "target/store/sha256";
+pub(crate) const SHA256_STORE: &str = "essentials/android/store/sha256";
 #[cfg(feature = "keystore")]
-pub(crate) const STORE: &str = "target/store";
+pub(crate) const STORE: &str = "essentials/android/store";
 #[cfg(feature = "keystore")]
 pub(crate) const SYSTEM_PREFIX: &str = "/system/";

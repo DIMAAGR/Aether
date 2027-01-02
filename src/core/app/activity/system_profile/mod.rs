@@ -71,7 +71,7 @@ const STORE: [(&str, &str); 4] = [
 ];
 /// Verified AOSP `org.apache.http.legacy.jar` (Android 15 optional builtin
 /// library declared via `<uses-library android:name="org.apache.http.legacy">`).
-/// Projected whenever its pinned SHA-256 blob is present in `target/store/sha256`.
+/// Projected whenever its pinned SHA-256 blob is present in `essentials/android/store/sha256`.
 const LEGACY_HTTP: (&str, &str) = (
     profile_paths::LEGACY_HTTP_JAR,
     "28bce4aa9791c7ae6f0945fd78303e047db18ff6b4d2d73d1d1a70ab90b401c6",

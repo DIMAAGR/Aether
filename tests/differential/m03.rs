@@ -58,7 +58,7 @@ fn reference_media_components(
             let name = image
                 .strip_prefix("/system/lib64/")
                 .ok_or("caminho de mídia inválido")?;
-            Ok((guest, root().join("target/m05-media").join(name), digest))
+            Ok((guest, root().join("essentials/android/media").join(name), digest))
         })
         .collect()
 }
@@ -83,7 +83,7 @@ fn reference_media_closure_requires_canonical_server_and_preserves_original_soun
             .iter()
             .find(|(guest, _, _)| *guest == "/system/lib64/libsoundpool.so")
             .unwrap();
-        assert!(path.ends_with("target/m05-media/libsoundpool.so"));
+        assert!(path.ends_with("essentials/android/media/libsoundpool.so"));
         assert_eq!(
             *digest,
             "307a46c2a31fe98b41a8f0de0ae763baf962c5a2e487ee399070dede161fa4aa"
@@ -1279,7 +1279,7 @@ fn publish_framework_probe(artifacts: &std::path::Path) -> Result<(), Box<dyn st
 // when to load Icing. Publish no native code in the application worker.
 fn publish_appsearch() -> Result<(), Box<dyn std::error::Error>> {
     let mount = bionic_resources::decode_filesystem(include_str!("appsearch-fs.txt").trim())?;
-    let objects = root().join("target/store/sha256");
+    let objects = root().join("essentials/android/store/sha256");
     for row in include_str!("appsearch-native.lock").lines() {
         let mut fields = row.split_whitespace();
         let (Some(digest), Some(size), Some(guest), None) =
@@ -1376,7 +1376,7 @@ fn publish_system_assets_with(
             return Err("invalid asset digest".into());
         }
         let path = root()
-            .join("target/store/sha256")
+            .join("essentials/android/store/sha256")
             .join(&digest[..2])
             .join(digest);
         let size = size.parse::<u64>()?;
@@ -1496,7 +1496,7 @@ fn publish_ndk_libraries(
             .ok_or("NDK library without a digest")?;
         let name = guest.rsplit('/').next().ok_or("NDK library path")?;
         let file = Artifact::Library
-            .open(&root.join("target/m05-ndk").join(name), digest)
+            .open(&root.join("essentials/android/ndk").join(name), digest)
             .map_err(|err| format!("{guest}: {err} (tests/differential/extract-ndk.sh)"))?;
         let relro = process::art_file_relro(digest).ok_or("NDK library without RELRO")?;
         aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
@@ -3043,7 +3043,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         &snapshot,
                         "/apex/com.android.art/lib64/libart.so",
                     )?;
-                    publish_art_service(&root.join("target/store/sha256"), art_fs)?;
+                    publish_art_service(&root.join("essentials/android/store/sha256"), art_fs)?;
                 }
                 if probe_app {
                     let package = if home_app {
@@ -3268,7 +3268,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     };
                     aether::stages::timed("worker.mainline", || publish_mainline(staged, manifest))?;
                     if probe_app && visual.is_some() {
-                        publish_mainline(&root.join("target/m07-modules"), APP_SDKEXT)?;
+                        publish_mainline(&root.join("essentials/android/modules"), APP_SDKEXT)?;
                         publish_icu_zones(staged)?;
                     }
                 }
@@ -3878,7 +3878,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             ),
                             (
                                 "/system/lib64/libvintf_jni.so",
-                                root.join("target/store/sha256")
+                                root.join("essentials/android/store/sha256")
                                     .join(&VINTF_JNI[..2])
                                     .join(VINTF_JNI),
                                 VINTF_JNI,

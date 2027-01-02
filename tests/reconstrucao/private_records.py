@@ -141,7 +141,8 @@ fn main(){
                  "zoom", "set_zoom", "writable_preferences"]
         shape = text[text.index("#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\nenum WindowShape"):
                      text.index("// Keep the existing CLI")]
-        pilot(r"""
+        paths = ROOT / "src/core/constants/paths.rs"
+        pilot(f'mod core {{ pub mod constants {{ #[path="{paths}"] pub mod paths; }} }}' + r"""
 use std::io;
 mod configuration {
     pub fn preference<T>(bytes:Option<&[u8]>,_:usize,fallback:T,parse:impl FnOnce(&str)->Option<T>)->Result<T,&'static str>{
@@ -218,17 +219,17 @@ mod private_files {use super::*;
 fn main(){
     let digest="ab".repeat(32);
     let alternate = Path::new("/private/root with spaces");
-    assert_eq!(image_path(alternate, "product"), alternate.join("target/m05-aosp-profile/product"));
+    assert_eq!(image_path(alternate, "product"), alternate.join("essentials/android/aosp-profile/product"));
     let missing=[image("sys"),store()].map(|r|r.unwrap_err().kind());
     assert_eq!(missing,[io::ErrorKind::NotFound;2]);
-    for d in ["target/m05-aosp-profile/sys","target/store/sha256/ab"]{fs::create_dir_all(d).unwrap();}
+    for d in ["essentials/android/aosp-profile/sys","essentials/android/store/sha256/ab"]{fs::create_dir_all(d).unwrap();}
     assert_eq!(blob(&digest),format!("/ab/{digest}"));
     let same=|a:&File,path:&str|{use std::os::unix::fs::MetadataExt;
         assert_eq!(a.metadata().unwrap().ino(),fs::metadata(path).unwrap().ino())};
-    same(&image("sys").unwrap(),"target/m05-aosp-profile/sys");
-    same(&store().unwrap(),"target/store/sha256");
+    same(&image("sys").unwrap(),"essentials/android/aosp-profile/sys");
+    same(&store().unwrap(),"essentials/android/store/sha256");
     // A link in the place of the directory is still refused.
-    std::os::unix::fs::symlink("sys","target/m05-aosp-profile/prod").unwrap();
+    std::os::unix::fs::symlink("sys","essentials/android/aosp-profile/prod").unwrap();
     assert!(image("prod").is_err());
 }""")
 
