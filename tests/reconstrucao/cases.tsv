@@ -1836,6 +1836,7 @@ R241-VRES2	python	tests.reconstrucao.visual_reservation.VisualReservation.test_t
 R241-HRES1	python	tests.reconstrucao.host_resolver.HostResolver.test_fixed_source	-
 R241-EXP1	python	tests.reconstrucao.binder_export.BinderExport.test_encoding	-
 R241-EXP2	python	tests.reconstrucao.binder_export.BinderExport.test_routes	-
+R241-SMP1	python	tests.reconstrucao.binder_export.BinderExport.test_service_request	-
 R241-ATT1	python	tests.reconstrucao.reply_objects.ReplyObjects.test_status	-
 R241-ATT2	python	tests.reconstrucao.reply_objects.ReplyObjects.test_routes	-
 R241-ACNT1	python	tests.reconstrucao.account_filter.AccountFilter.test_accounts	-
@@ -1853,3 +1854,4 @@ R241-PKR2	python	tests.reconstrucao.package_readers.PackageReaders.test_strings	
 R241-SCHK1	python	tests.reconstrucao.service_frames.ServiceFrames.test_checkpoint_messages	-
 R241-RET1	python	tests.reconstrucao.queued_release.QueuedRelease.test_release	-
 R241-PRCT1	python	tests.reconstrucao.presentation_control.PresentationControl.test_packets	-
+R241-QUAL1	python	tests.reconstrucao.class_qualification.ClassQualification.test_names	-

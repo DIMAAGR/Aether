@@ -4,6 +4,7 @@ import unittest
 import zlib
 
 from .account_choice import part
+from .class_qualification import qualification
 from .allocations import FRESH_COUNTER
 from .selecao import PACKAGE, ROOT, function
 from .constant_modules import pilot
@@ -57,7 +58,7 @@ def component_names():
     attrs = source("app_info/attributes")
     if "fn is_class(" not in attrs:
         return ""
-    body = "".join(part(attrs, f"    pub(super) fn {n}(", "\n    }") + "\n    }\n" for n in ("text", "is_class"))
+    body = "".join(part(attrs, f"    pub(super) fn {n}(", "\n    }") + "\n    }\n" for n in ("text", "class_match", "is_class"))
     reference = part(attrs, "    pub(super) fn reference(", "\n    }") + "\n    }\n"
     return "\nimpl Element<'_>{\n" + (reference + body).replace("pub(super) ", "") + "}\n"
 
@@ -176,7 +177,7 @@ struct Declaration{name:String}
 struct Component{attributes:Vec<Attribute>}
 struct Manifest{package:String,activity_declarations:Vec<Declaration>,declared:Declared}
 #[derive(Default)]struct Declared{states:state::ComponentStates,private_services:Vec<Component>,private_receivers:Vec<Component>,private_providers:Vec<Component>}
-""" + function(source("app_info/attributes"),"class_name").replace("pub(super) ", "") + component_names() + "\nmod state{\n" + code + r"""
+""" + qualification() + function(source("app_info/attributes"),"class_name").replace("pub(super) ", "") + component_names() + "\nmod state{\n" + code + r"""
 }
 fn main(){
  let mut m=Manifest{package:"pkg".into(),activity_declarations:vec![Declaration{name:"b".into()}],declared:Default::default()};

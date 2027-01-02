@@ -497,13 +497,14 @@ fn sdk(attributes: &[Attribute], attr: AndroidAttr) -> Option<String> {
 }
 
 /// Resolve nomes relativos como o Android: `.Main` e `Main` ficam sob o pacote.
-fn qualify(package: &str, name: &str) -> String {
+pub(super) fn qualify(package: &str, raw: impl AsRef<str> + Into<String>) -> String {
+    let name = raw.as_ref();
     if name.starts_with('.') {
         format!("{package}{name}")
     } else if !name.contains('.') {
         format!("{package}.{name}")
     } else {
-        name.to_owned()
+        raw.into()
     }
 }
 

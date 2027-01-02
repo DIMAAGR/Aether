@@ -1,6 +1,5 @@
 //! The caller owns the receive slot even while answering a nested request.
 use super::*;
-use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
 use std::io::Write as _;
 
 impl HostClient {
@@ -103,8 +102,7 @@ impl HostClient {
         descriptor: &str,
         code: u32,
     ) -> io::Result<Option<Vec<u8>>> {
-        let mut request = Writer::default();
-        request.interface(SERVICE_MANAGER_DESCRIPTOR).string(name);
+        let request = contract::service_request(name);
         let parcel = Parcel::new(request.bytes, Vec::new());
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {

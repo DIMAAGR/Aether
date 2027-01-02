@@ -16,10 +16,40 @@ def local_binder(source):
 
 
 class BinderExport(unittest.TestCase):
+    def test_service_request(self):
+        remote = REGISTRATION[REGISTRATION.index("    pub(super) fn remote_registration("):]
+        remote = remote.split("\n    }", 1)[0].replace("pub(super) ", "") + "\n}"
+        prefix = function(CONTRACT, "service_request")
+        pilot(f'#[path="{ANDROID}/binder/wire.rs"] mod wire;\n' + r"""
+use wire::{Reader, Writer};
+use crate::core::constants::android::binder::TYPE_FD;
+use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
+mod contract { use super::*;
+""" + prefix + "\n}\n" + remote + r"""
+fn main() {
+    for name in ["", "artd", "relógio", "🖼.service"] {
+        let (request, offsets) = remote_registration(name, 17);
+        let mut reader = Reader::with_objects(&request.bytes, &offsets);
+        reader.interface(SERVICE_MANAGER_DESCRIPTOR).unwrap();
+        assert_eq!(reader.string().unwrap(), name);
+        assert_eq!(offsets, [reader.position()]);
+        assert_eq!(reader.handle().unwrap(), 17);
+        assert!(reader.is_empty());
+    }
+}
+""")
+        for file, count in [("client", 1), ("registration", 3), ("artd", 1)]:
+            source = (SERVICE / f"{file}.rs").read_text()
+            self.assertEqual(source.count("contract::service_request("), count)
+            self.assertNotIn("SERVICE_MANAGER_DESCRIPTOR", source)
+
     def test_encoding(self):
         stability = CONTRACT[CONTRACT.index("pub(crate) enum Stability"):CONTRACT.index("/// What a service does")]
         methods = REGISTRATION[REGISTRATION.index("    pub(crate) fn add_service("):].split("\n    }", 1)[0]
-        emitter = local_binder(CONTRACT) + "mod contract { pub(super) use super::write_local_binder; }"
+        emitter = (local_binder(CONTRACT)
+                   + "mod contract { use super::{Writer, SERVICE_MANAGER_DESCRIPTOR}; "
+                   + "pub(super) use super::write_local_binder; "
+                   + function(CONTRACT, "service_request") + "\n}")
         pilot(f'#[path="{ANDROID}/binder/wire.rs"] mod wire;\n' + stability + emitter
               + function(CONTRACT, "push_stable_binder") + r'''
 use std::io;

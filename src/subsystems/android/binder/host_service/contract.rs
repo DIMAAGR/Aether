@@ -1,7 +1,14 @@
 //! Borrow each delivery only until its slot is released by the host loop.
 use super::super::parcel::ReceivedParcel;
 use super::*;
+use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
 use std::io::Write as _;
+
+pub(super) fn service_request(name: &str) -> Writer {
+    let mut request = Writer::default();
+    request.interface(SERVICE_MANAGER_DESCRIPTOR).string(name);
+    request
+}
 
 /// A hangup revokes a display but is a fault on a notification stream.
 #[derive(Clone, Copy)]

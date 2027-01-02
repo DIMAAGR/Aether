@@ -1,3 +1,4 @@
+use super::super::manifest::qualify;
 use super::*;
 
 impl Element<'_> {
@@ -79,13 +80,7 @@ impl Element<'_> {
 /// `ParsingUtils.buildClassName`.
 pub(super) fn class_name(package: &str, name: Option<String>) -> Option<String> {
     let name = name.filter(|name| !name.is_empty())?;
-    Some(if name.starts_with('.') {
-        format!("{package}{name}")
-    } else if !name.contains('.') {
-        format!("{package}.{name}")
-    } else {
-        name
-    })
+    Some(qualify(package, name))
 }
 
 /// `FrameworkParsingPackageUtils.validateName` without file name checks.

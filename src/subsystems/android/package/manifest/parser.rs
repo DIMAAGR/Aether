@@ -574,7 +574,7 @@ fn parse_as(
         .launcher_activity
         .map(|name| qualify(&manifest.package, &name));
     for service in &mut manifest.declared.service_names {
-        *service = qualify(&manifest.package, service);
+        *service = qualify(&manifest.package, service.as_str());
     }
     for activity in &mut manifest.activity_declarations {
         activity.name = qualify(&manifest.package, &activity.name);

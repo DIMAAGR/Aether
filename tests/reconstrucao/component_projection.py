@@ -2,6 +2,7 @@
 import unittest
 
 from .account_choice import part
+from .class_qualification import qualification
 from .package_calls import source
 from .allocations import FRESH_COUNTER
 from .selecao import PACKAGE, ROOT, function
@@ -34,7 +35,7 @@ const NAME:AndroidAttr=attr("name",0x01010003);
 fn invalid(msg:impl Into<String>)->io::Error{io::Error::new(io::ErrorKind::InvalidData,msg.into())}
 fn unsupported(msg:impl Into<String>)->io::Error{io::Error::new(io::ErrorKind::Unsupported,msg.into())}
 """ + (function(manifest, "find") + "\n" + part(app, "struct Element<", "\n}") + "\n}\n"
-       + reader + function(attrs, "class_name")).replace("pub(super) ", "") + r"""
+       + reader + qualification() + function(attrs, "class_name")).replace("pub(super) ", "") + r"""
 fn field(attr:AndroidAttr,value:Value)->Attribute{
     Attribute{namespace:None,name:String::new(),resource_id:Some(attr.id),value}
 }

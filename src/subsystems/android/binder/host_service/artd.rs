@@ -1,7 +1,6 @@
 //! Differential client for Android 15 r1 IArtd. No compilation request is made.
 use super::*;
 use crate::android::binder::FixturePrincipal;
-use crate::core::constants::android::interfaces::SERVICE_MANAGER_DESCRIPTOR;
 use std::os::unix::net::UnixStream;
 
 use crate::core::constants::android::binder::GET_SERVICE;
@@ -25,8 +24,7 @@ fn response(parcel: &Parcel) -> io::Result<Reader<'_>> {
 #[doc(hidden)]
 pub fn observe_artd(channel: UnixStream) -> io::Result<()> {
     let client = HostClient::new(Domain::remote(channel, FixturePrincipal::SystemServer)?);
-    let mut lookup = Writer::default();
-    lookup.interface(SERVICE_MANAGER_DESCRIPTOR).string("artd");
+    let lookup = contract::service_request("artd");
     let request = Parcel::new(lookup.bytes, vec![]);
     let deadline = Instant::now() + Duration::from_secs(6);
     let mut code = GET_SERVICE;

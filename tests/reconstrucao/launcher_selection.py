@@ -2,6 +2,7 @@
 import re
 import unittest
 
+from .class_qualification import qualification
 from .package_snapshots import app_types, part, source
 from .selecao import function
 from .constant_modules import pilot
@@ -69,7 +70,7 @@ fn main(){
         self.assertEqual(selection.count(probe), 1)
         selection = selection.replace(probe, probe + " LOOKUPS.fetch_add(1,Relaxed);")
         class_name = function(source("app_info/attributes"), "class_name").replace("pub(super) ", "")
-        pilot(assembly() + "\n" + class_name
+        pilot(assembly() + "\n" + qualification() + class_name
               + FIXTURE + selection + r"""
     Ok(ActivityInfo{name:name.into(),component,target:target_activity,exported,
        icon:alias_icon,label:alias_label.1,source:element.string(NAME)?.unwrap()})
