@@ -288,7 +288,8 @@ pub(super) fn stage(logs: &Path) -> io::Result<app_snapshot::Projection> {
         )
     };
     check()?;
-    let base = checkout.join("essentials/android/store/apex");
+    let mut base = checkout.join(profile_paths::STORE);
+    base.push("apex");
     let store = private_files::open_directory_nofollow(&base)?;
     let parent = private_files::open_directory_nofollow(logs)?;
     let session = snapshot::open_session_at(&parent)?;

@@ -189,7 +189,7 @@ fn visit_pinned_files(
     mut review: impl FnMut(File, &str, &str) -> io::Result<()>,
 ) -> io::Result<()> {
     packages().ok_or(BAD)?;
-    let base = crate::platforms::runtime::root().join("target");
+    let base = crate::platforms::runtime::root().join(profile_paths::STORE);
     let store = profile_inputs::store()?;
     let system = system_image()?;
     let product = profile_inputs::image(profile_inputs::PRODUCT)?;
@@ -208,7 +208,7 @@ fn visit_pinned_files(
             review(source(&store, &profile_inputs::blob(pin))?, pin, guest)?;
         }
     }
-    role_apex::visit_apks(&base.join("store"), review)?;
+    role_apex::visit_apks(&base, review)?;
     Ok(())
 }
 

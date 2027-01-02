@@ -246,12 +246,17 @@ mod private_files {
 fn clock_millis(_:i64,_:i64)->std::io::Result<i64>{Ok(5)}
 mod role_apex {
     use super::*;
-    pub fn visit_apks(_: &Path,mut cb:impl FnMut(File,&str,&str)->io::Result<()>)->io::Result<()>{
+    pub fn visit_apks(base: &Path,mut cb:impl FnMut(File,&str,&str)->io::Result<()>)->io::Result<()>{
+        assert_eq!(base,Path::new("essentials/android/store"));
+        assert!(!Path::new("target").exists());
+        File::open(base.join("apex/fixture"))?;
         cb(source(&(),"/apex.apk")?,"ap","/apex.apk")
     }
 }
 """ + methods + r"""
 fn main(){
+    std::fs::create_dir_all("essentials/android/store/apex").unwrap();
+    File::create("essentials/android/store/apex/fixture").unwrap();
     let mut streams=Vec::new();
     visit_reviewed_manifests(|name,mut f|{
         let mut text=String::new(); f.read_to_string(&mut text)?;
