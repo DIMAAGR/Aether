@@ -3,9 +3,7 @@ use super::*;
 impl Token {
     fn write(self, writer: &mut Writer, offsets: &mut Vec<u64>) {
         match self {
-            Token::Null => {
-                writer.i32(TYPE_BINDER).i32(0).i64(0).i64(0).i32(0);
-            }
+            Token::Null => writer.null_binder(),
             Token::Node(node) => push_binder(writer, offsets, node),
         }
     }
@@ -13,14 +11,6 @@ impl Token {
 
 fn flag(writer: &mut Writer, value: bool) {
     writer.i32(i32::from(value));
-}
-
-fn write_rect(writer: &mut Writer, rect: &Rect) {
-    writer
-        .i32(rect.left)
-        .i32(rect.top)
-        .i32(rect.right)
-        .i32(rect.bottom);
 }
 
 impl Item {
@@ -212,7 +202,7 @@ impl LaunchActivity {
 impl ActivityWindowInfo {
     pub(crate) fn write(&self, writer: &mut Writer) {
         flag(writer, self.embedded);
-        write_rect(writer, &self.task_bounds);
-        write_rect(writer, &self.task_fragment_bounds);
+        self.task_bounds.write(writer);
+        self.task_fragment_bounds.write(writer);
     }
 }

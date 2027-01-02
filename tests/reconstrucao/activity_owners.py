@@ -71,7 +71,7 @@ class ActivityOwners(unittest.TestCase):
 
     def test_transaction(self):
         self.owners("transaction", {
-            "encode": "class flag write_rect write",
+            "encode": "class flag write",
             "delivery": "schedule",
         }, files=(
             ("tests.rs", "3789772bcb759c4cf06c429f32a3dd3d3b4301c94da93fac91ed1546cd4a4aa8"),
@@ -80,7 +80,13 @@ class ActivityOwners(unittest.TestCase):
              "1bd6f8afe1d507c1ed11b8a2f5a2e92cbe82b6b4b6004186be4d2b70bf98bddc"),
         ))
 
-        self.assertIn("pub(super) fn class(", unit("transaction", "encode"))
+        encode = unit("transaction", "encode")
+        self.assertIn("pub(super) fn class(", encode)
+        self.assertNotIn("fn write_rect(", encode)
+        self.assertIn("writer.null_binder()", method(encode[encode.index("impl Token {"):], "write"))
+        window = method(encode[encode.index("impl ActivityWindowInfo {"):], "write")
+        self.assertIn("self.task_bounds.write(writer)", window)
+        self.assertIn("self.task_fragment_bounds.write(writer)", window)
 
     def test_companions(self):
         self.owners("authority/companions", {

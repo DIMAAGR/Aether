@@ -2,6 +2,7 @@
 import unittest
 
 from .account_choice import part
+from .constant_modules import pilot as wire_pilot
 from .selecao import ROOT, function, pilot
 from .wire_text import HARNESS
 from .unix_retire import host
@@ -16,7 +17,7 @@ def source(name):
 
 def harness(main):
     pre = HARNESS[:HARNESS.index("const VALUES:")]
-    pilot(pre + "\nmod wire{\n" + source("binder/wire") + "\n}\nuse wire::Binder;\nuse std::io;\n" + main)
+    wire_pilot(pre + "\nmod wire{\n" + source("binder/wire") + "\n}\nuse wire::Binder;\nuse std::io;\n" + main)
 
 
 class AndroidEdges(unittest.TestCase):
@@ -102,6 +103,7 @@ impl HostMemory{fn current()->io::Result<Self>{panic!()}}
 #[derive(PartialEq)]enum PressureLevel{Normal}
 impl PressureLevel{fn current()->io::Result<Self>{panic!()}}
 mod processes{use super::*;
+use crate::core::constants::android::activity::PROCESS_STATE_TOP;
 """ + code[code.index("pub(super) const GET_MEMORY_INFO:"):] + r"""
 }
 fn expected(rows:&[(&str,i32)])->Vec<u8>{
@@ -174,6 +176,7 @@ fn main(){
         body=part(src,"pub(crate) const SCHEDULE_TRANSACTION:","mod delivery;")
         body += source("activity/transaction/encode").removeprefix("use super::*;")
         body += source("activity/transaction/delivery").removeprefix("use super::*;")
+        body += "\n" + part(source("activity/configuration"), "impl Rect {", "\n}") + "\n}"
         harness(r"""
 mod bind{pub const DESCRIPTOR:&str="app";}
 #[derive(Clone,Copy,PartialEq,Debug,Default)]struct Rect{left:i32,top:i32,right:i32,bottom:i32}
@@ -191,6 +194,19 @@ use super::*;
 """ + body + r"""
 pub fn run(){
  let token=Token::Node(73);
+ let mut probe=Writer::default();
+ probe.i32(91);
+ let mut slots=vec![7];
+ Token::Null.write(&mut probe,&mut slots);
+ assert_eq!(slots,[7]);
+ let window=ActivityWindowInfo{
+    embedded:true,
+    task_bounds:Rect{left:-9,top:2,right:800,bottom:600},
+    task_fragment_bounds:Rect{left:3,top:-2,right:127,bottom:95},
+ };
+ window.write(&mut probe);
+ let exact=[91_i32,0x7362_2a85,0,0,0,0,0,0,1,-9,2,800,600,3,-2,127,95];
+ assert_eq!(probe.bytes,exact.into_iter().flat_map(i32::to_le_bytes).collect::<Vec<_>>());
  let items=[Item::Stop{token},Item::NoResults{token:Token::Null},Item::Destroy{token,finished:true},
             Item::Relaunch{token,changes:3,global:Box::new(Configuration(7)),config:Box::new(Configuration(8)),window:Default::default()}];
  let mut expected=Writer::default();let mut offsets=vec![];
