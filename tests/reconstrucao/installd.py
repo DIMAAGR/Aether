@@ -35,7 +35,6 @@ def protocol(case):
 use crate::core::constants::{
     android::{
         binder::{INTERFACE, PING},
-        identity::{APPLICATION_UIDS, SHELL_UID},
         parcel::{EX_BAD_PARCELABLE, EX_ILLEGAL_ARGUMENT, EX_SECURITY,
                  EX_SERVICE_SPECIFIC, EX_UNSUPPORTED_OPERATION},
     },

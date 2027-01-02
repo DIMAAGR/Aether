@@ -56,6 +56,38 @@ class Phases(unittest.TestCase):
         self.assertEqual(report["created"], 0)
         self.assertFalse(phases.audit([], [])["ready"])
 
+    def test_transfer_index_preserves_sources_and_pending_creations(self):
+        target = "core/services/configuration.rs#8:1#read"
+        alias = self.a.replace("11:", "14:")
+        origins = [self.record(id=i, current=target, owner="core", decision="merge",
+                               consumers=who, peers="core,shared", pending=reason)
+                   for i, who, reason in [(alias, "decoder", "peer review"), (self.b, "view", "-")]]
+        created = self.record(id=target, current=target, owner="core", decision="create",
+                              pending="check receipt")
+        report = phases.audit([self.a, self.b], [*origins, created, origins[0]], {alias: self.a})
+        self.assertEqual(report["pending_rows"], {"originals": 1, "created": 1})
+        self.assertEqual(report["groups"]["shared"]["pending_originals"], 1)
+        self.assertEqual(report["groups"]["core"]["pending_created"], 1)
+        self.assertEqual(list(report["declared_transfers"]), [target])
+        transfers = report["declared_transfers"][target]
+        self.assertEqual([(row["id"], row["consumers"]) for row in transfers],
+                         [(self.a, "decoder"), (self.b, "view")])
+        self.assertEqual(transfers[0]["pending"], "peer review")
+        self.assertEqual(transfers[1]["commit"], "fefb1b58")
+        self.assertIn("duplicate_id", report["issues"])
+        self.assertFalse(report["ready"])
+
+    def test_unresolved_and_invalid_origins_are_not_transfers(self):
+        report = phases.audit([self.a, self.b], [
+            self.record(decision="pending", pending="owner missing"),
+            self.record(id=self.b, decision="invalid")])
+        self.assertEqual(report["pending_rows"], {"originals": 1, "created": 0})
+        self.assertEqual(report["issues"]["missing"], [self.b])
+        self.assertEqual(report["issues"]["unknown"], [self.b])
+        self.assertEqual(report["declared_transfers"], {})
+        self.assertEqual(report["decisions"], 0)
+        self.assertFalse(report["ready"])
+
     def test_all_phase_questions_are_required_even_after_a_green_audit(self):
         with self.assertRaises(ValueError):
             phases.require_questions({"G02": {}})

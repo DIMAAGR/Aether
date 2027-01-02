@@ -39,7 +39,10 @@ def audit(originals, rows, aliases=None):
     groups = defaultdict(Counter)
     folders = defaultdict(Counter)
     targets = defaultdict(list)
+    transfers = defaultdict(list)
+    pending_rows = {"originals": 0, "created": 0}
     seen = set()
+    classified = set()
     totals = Counter()
     for key, count in baseline.items():
         if count != 1:
@@ -56,14 +59,20 @@ def audit(originals, rows, aliases=None):
         if decision not in DECISIONS or (decision == "create") != (key not in baseline):
             issues["unknown"].append(key)
             continue
+        classified.add(key)
         if decision == "create" and (target != key or key in aliases):
             issues["created_identity"].append(key)
         group = groups[owner(key)]
         group[decision] += 1
-        folders[str(PurePosixPath(key.split("#")[0]).parent)][decision] += 1
+        folder = folders[str(PurePosixPath(key.split("#")[0]).parent)]
+        folder[decision] += 1
         totals[decision] += 1
         if decision == "pending" or row["pending"] not in ("", "-"):
             issues["pending"].append(key)
+            kind = "created" if decision == "create" else "originals"
+            pending_rows[kind] += 1
+            group["pending_" + kind] += 1
+            folder["pending_" + kind] += 1
         if row["optimized"] != "0":
             issues["premature"].append(key)
         for field in ("dependencies", "duplicates", "pending_consumers"):
@@ -91,19 +100,23 @@ def audit(originals, rows, aliases=None):
                 issues["unchanged_move"].append(key)
             if not {owner(key), row["owner"], "core"} <= set(row["peers"].split(",")):
                 issues["peers"].append(key)
+        if decision in ("move", "merge"):
+            # Preserve every origin of a shared destination, even before approval.
+            transfers[target].append({**row, "id": key})
         if decision == "keep" and (owner(key) != row["owner"] or
                                    key.split("#")[::2] != target.split("#")[::2]):
             issues["unreported_move"].append(key)
     for target, kinds in targets.items():
         if len(kinds) - kinds.count("merge") > 1:
             issues["collision"].append(target)
-    missing = sorted(baseline.keys() - seen)
+    missing = sorted(baseline.keys() - classified)
     if missing:
         issues["missing"] = missing
     for key in missing:
         groups[owner(key)]["missing"] += 1
         folders[str(PurePosixPath(key.split("#")[0]).parent)]["missing"] += 1
     return dict(originals=len(baseline), decisions=sum(totals.values())-totals["pending"]-totals["create"],
+                pending_rows=pending_rows, declared_transfers=dict(transfers),
                 created=totals["create"], groups=dict(groups), folders=dict(folders), issues=dict(issues),
                 ready=bool(baseline) and not issues)
 

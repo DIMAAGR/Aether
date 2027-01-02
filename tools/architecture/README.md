@@ -2,6 +2,10 @@
 
 ## Phase ledgers
 
+In `phases.json`, `declared_transfers` groups the submitted move and merge rows by current destination. Each entry retains the original method identity after alias resolution, consumer description, decision, tests, revision and outstanding work. Count distinct destinations separately from source methods. A group does not establish that the migration passed independent review. Check `issues` and the underlying evidence before accepting it.
+
+`pending_rows` separates original and newly created entries with an explicit pending decision or outstanding work. The same split appears as `pending_originals` and `pending_created` in source groups and folders. These counts overlap decision categories. Missing origins are tracked separately. An unknown decision on an original ID leaves it missing even if a row exists.
+
 The incremental command also writes `phases.json`. Its denominator is the original `revisoes.tsv` ledger. The eleven reviewed offsets in `posicoes_onda2.tsv` map wave-two references back to that ledger. Retain the original ID for a moved function. Write one tab-separated record per original in `docs/research/reconstrucao/indices/fase_<source owner>.tsv`. Use the header from `fase_core.tsv`. Files directly under src belong to the coordinator. Use `relative/path.rs#line:column#method` without the src prefix. Current locations are observations, never new identities.
 
 Decisions are keep, move, merge, rewrite, remove, create or pending. Use merge for multiple original implementations consolidated at one destination. Record a truly new method separately as create. Use a dash for absent references and the current location of a removal. Counters record unresolved consumers, duplicate implementations and forbidden dependencies. Record peer owners as comma-separated names. Reference the rationale, callers, tests, evidence, patch revision and remaining work. Record performance opportunities separately. The optimized flag records new optimization work after the phase change only. It must remain zero during reconstruction.
