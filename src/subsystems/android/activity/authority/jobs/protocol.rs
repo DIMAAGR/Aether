@@ -90,7 +90,7 @@ impl Job {
         let mut w = Writer::default();
         let mut objects = Vec::new();
         w.interface(SERVICE).i32(1).i32(self.asked.id);
-        write_optional(&mut w, self.namespace.as_deref());
+        w.nullable_string(self.namespace.as_deref());
         self.asked.extras.write(&mut w);
         self.asked.transient.write(&mut w);
         w.i32(0); // clip data
@@ -109,13 +109,6 @@ impl Job {
         };
         Parcel::new(w.bytes, objects)
     }
-}
-
-fn write_optional(w: &mut Writer, text: Option<&str>) {
-    match text {
-        Some(text) => w.string(text),
-        None => w.i32(-1),
-    };
 }
 
 /// A `ParceledListSlice<JobInfo>`, whole.
@@ -183,7 +176,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 reply.i32(spaces.len() as i32);
                 // Keep first-seen namespace order and stream each list in place.
                 for space in spaces {
-                    write_optional(reply, space);
+                    reply.nullable_string(space);
                     let inside = |job: &&Job| job.namespace.as_deref() == space;
                     write_jobs(reply, self.jobs.pending().filter(inside));
                 }

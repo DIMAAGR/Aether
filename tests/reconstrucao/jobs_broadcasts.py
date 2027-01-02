@@ -68,7 +68,7 @@ def jobs(case):
     parent = (AUTHORITY / "transport.rs").read_text()
     owner = (part(source, "pub(super) const FIRST_JOB_NODE:", "impl Asked {")
              + part(source, "impl Job {", "    /// `JobParameters.writeToParcel`") + "}\n"
-             + part(source, "fn write_optional(", "impl<A: App> ActivityAuthority"))
+             + part(source, "fn write_jobs<", "impl<A: App> ActivityAuthority"))
     owner = counter(owner, "fn running(&self, id: u64) -> Option<usize> {", "LOOKUPS")
     methods = (part(source, "    pub(super) fn job_call(", "    fn schedule_job(")
                + part(source, "    /// `closeAndCleanupJobLocked`", "    fn bind_job("))
@@ -182,7 +182,18 @@ class JobsBroadcasts(unittest.TestCase):
         jobs(r"""
 fn call(a:&mut Owner,code:u32,space:Option<&str>)->(Parcel,(usize,usize)){
     let mut w=Writer::default();w.interface(DESCRIPTOR);
-    if code==GET_ALL_PENDING_IN_NAMESPACE{write_optional(&mut w,space);}
+    if code==GET_ALL_PENDING_IN_NAMESPACE{
+        match space {
+            None => { w.i32(-1); }
+            Some(text) => {
+                w.i32(text.encode_utf16().count() as i32);
+                for unit in text.encode_utf16().chain([0]) {
+                    w.bytes.extend(unit.to_le_bytes());
+                }
+                while w.bytes.len()%4!=0 {w.bytes.push(0);}
+            }
+        }
+    }
     measured(||a.job_call(&Call{code,node:0,parcel:&w.bytes,objects:&[]}))
 }
 fn expect(r:&mut Reader<'_>,ids:&[i32]){
@@ -212,8 +223,16 @@ pub fn run(){
     }
     println!("grouped pending jobs {cost:?}");
     assert!(cost.0<=2,"{} allocations for a single grouped response",cost.0);
+    a.jobs.all.push(job(Some("💫"),41));
+    let (p,_)=call(&mut a,GET_ALL_PENDING_IN_NAMESPACE,Some("💫"));
+    let mut r=Reader::new(&p.bytes);
+    assert_eq!(r.i32().unwrap(),0);expect(&mut r,&[41]);assert!(r.is_empty());
 }
 """)
+        protocol = (AUTHORITY / "jobs/protocol.rs").read_text()
+        self.assertIn("w.nullable_string(self.namespace.as_deref())", protocol)
+        self.assertIn("reply.nullable_string(space)", protocol)
+        self.assertNotIn("fn write_optional(", protocol)
 
     def test_callback(self):
         jobs(r"""
