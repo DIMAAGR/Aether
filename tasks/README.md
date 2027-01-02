@@ -1,6 +1,6 @@
 # Tarefas do Aether
 
-**02/01/2027 · [AET-241](241-reconstrucao-core.md) em revisão.** Todas as 6.930 origens têm uma decisão registrada. Restam 797 revisões e reconciliações no relatório XyvCpi0i. A validação integral segue pendente.
+**02/01/2027 · [AET-241](241-reconstrucao-core.md) em revisão.** O inventário estrutural passou com 6.930 origens e 171 criações em gZHrUFln. Dos 39 requisitos, 37 ainda precisam de prova. A validação integral segue pendente.
 
 **02/01/2027 · [AET-241](241-reconstrucao-core.md) em andamento.** QuickCore 0.24.1+235 local com insumos persistentes e correção da origem dos APKs APEX. Os dois testes nativos de perfil passaram (`zsRUDjVI`). Ainda pendem a abertura do aplicativo e a atualização da base offline. [Resultados e limites](../docs/progress/engineering-log.md#performance-and-build-results).
 

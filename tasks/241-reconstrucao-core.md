@@ -1,5 +1,31 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+**02/01/2027 · Pareceres em 6d561eb2.** O [inventário de Subsystems](../docs/research/reconstrucao/subsystems_arquitetura.md) incorporou 352 pareceres fora de Activity e 445 em Activity. A conferência dos quatro registros de escrita de broadcasts e jobs combinou o grafo com as chamadas indiretas na fonte. Em gZHrUFln, as 6.930 origens e 171 criações passaram no controle estrutural. A cobertura individual das perguntas continua aberta. A02a e A06a têm prova, 37 requisitos seguem sem prova integral e nenhum tem violação registrada.
+
+| Dimensão | Evidência deste recorte |
+| --- | --- |
+| Revisão individual | 797 pareceres incorporados. O inventário não certifica cada resposta. |
+| Otimização computacional | Sem medição nova. Aguarda estabilização global. |
+| Duplicação | 5 destinos recebem múltiplas origens. A equivalência exige exame por contrato. |
+| Reconstrução do Core | 20 dos 39 destinos declarados pertencem ao Core. Quatro origens vieram de fora dele. |
+| QGK | Nenhuma autoridade adicional validada neste recorte. |
+| Consumidores | 49 origens com move ou merge. Conferência de consumidores KDWj56G4 aprovada. |
+| Instrumentação | Cobertura de Traces por regime ainda aberta. |
+| Validação | Incremental com saída 1. Integração e M00 permanecem para o encerramento autorizado. |
+
+### Quatro origens externas do Core em 6d561eb2
+
+Cada linha descreve uma transferência de responsabilidade. O número de origens difere do número de leitores afetados. A comparação usa o pai do commit da transferência e a árvore 6d561eb2. O recorte focal bLgrMrvj passou em 12 casos de installd, atributos e controle de apresentação.
+
+| Origem retirada | Contrato e consumidores atuais | Limites da prova e reversão |
+| --- | --- | --- |
+| a5babdc4 · installd, receipt | `core/contracts/install_receipt.rs:14` codifica tag, UID, SDK, CE e DE em ordem fixa, números little-endian e pacote no final. Em installd, create envia APP1 e event_source envia OPN1. Em core/app/activity/install_receipt.rs, open e consume chegam a verify, que produz o quadro esperado para expect. | GitNexus resolve create e verify. A fonte de endpoint.rs:32 acrescenta event_source. A comparação de bytes independente em tests/reconstrucao/installd.py evita usar o produtor como oráculo. A seleção do pacote e o consumo do canal seguem nos chamadores. Para reverter, restaurar em conjunto a montagem no produtor e o formato esperado pelo verificador, preservando os testes de recusa. |
+| d762221c · app_info, attr | `core/constants/android/manifest.rs:10` reúne o construtor privado e as declarações de nome e ID. O leitor de aplicação utiliza 81 pares. | GitNexus atribui a chamada ao arquivo. Aos 15 imports do catálogo somam-se dois acessos qualificados em filters.rs e properties.rs. O teste manifest_attributes.py fixa contagem, unicidade, nomes e IDs. Repor apenas as declarações e imports desse leitor se houver divergência. |
+| d762221c · authenticator, attr | O leitor de autenticador usa seis pares do mesmo catálogo. label e icon são comuns aos dois leitores, totalizando 85 pares distintos. A interpretação de cada campo permanece no leitor Android. | O construtor não aparece como unidade no incremental desta base. A evidência é de código e teste focal. É possível restituir o conjunto local de seis pares mantendo o catálogo dos demais leitores. |
+| b501a114 · SurfaceFlinger, resize_packet | `core/contracts/presentation.rs:14` codifica em 13 bytes a ação, o produtor e as dimensões em big-endian. control.rs:21 envia Resize. coordinator.rs:102,489 envia Close, :463 Presented e :515 Resize. O array pertence ao chamador. | GitNexus omite as cinco chamadas. A fonte distingue event.packet de Control::packet. decode recusa produtor zero ou divergente. O compositor limita a extensão. presentation_control.py compara bytes e recusas. Para reverter, restituir a montagem nos emissores com o mesmo quadro, mantendo as verificações de identidade e tamanho. |
+
+O Core define a representação comum. O ciclo de vida do canal de instalação e as decisões do compositor permanecem nos respectivos consumidores. Esta leitura não certifica o QGK nem quantifica ganho de execução.
+
 **02/01/2027 · Reconciliação em e6334a11.** [Mapa de responsabilidades e caminhos](../docs/research/reconstrucao/core_onda2.md#02012027--reconciliação-física-em-e6334a11). O relatório XyvCpi0i incorporou 380 pareceres ao inventário de 6.930 origens e 171 criações. Permanecem 797 pendências, dois requisitos comprovados e 37 sem comprovação integral. As seis referências de Shared foram conferidas novamente após a migração de SessionInfo. O fluxo de digest não mudou. O relatório aceitou 31 referências e rejeitou zero.
 
 **02/01/2027 · Cobertura das origens.** O relatório `k1YDdzBH` usou o grafo 9d1142ba (2.044 arquivos, 3.861 pares dirigidos) com a atualização local dos registros de Subsystems. Encontrou 6.930 decisões para 6.930 origens e 171 criações contadas à parte. Restam 1.177 pendências de revisão e reconciliação, incluindo 726 de Activity e 451 de outros grupos. O inventário ainda não autoriza a fase seguinte. Dois requisitos comprovados e 37 sem prova completa. Das 31 referências reapresentadas, 25 passaram pelo verificador e seis de Shared exigem nova conferência.
