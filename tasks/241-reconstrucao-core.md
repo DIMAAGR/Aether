@@ -1,5 +1,9 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+**31/12 · b501a114.** [Contrato de apresentação](../docs/research/reconstrucao/core_onda2.md) no Core, enumeração e montagens locais eliminadas, cinco emissões do compositor e uma leitura migradas. [PRCT1 e 32 testes focais](../docs/progress/engineering-log.md). No corte 7ccd669f há 3.413 decisões de Subsystems incluindo criações. A revisão de origens permanece aberta. Sem atribuir ao contrato ganhos de custo computacional, avanços de QGK ou instrumentação. [Recibos e pendências](../docs/research/continuidade-pos-m06.md).
+
+**31/12 · Corte 30722d0e e implementações até 2986ac6a.** A [continuidade](../docs/research/continuidade-pos-m06.md) registra 5.337 decisões de origem e 165 criações separadas. A deduplicação alcançou fila, tradução de nós, tabelas de offsets e a inscrição de morte no Binder. Os consumidores Bridge e HostService compartilham a inscrição, Bridge e Parcel compartilham offsets e SurfaceFlinger usa uma emissão de liberação para duas filas de controle. Essas mudanças não alteram a contagem de migrações ao Core, QGK ou instrumentação. Custo sem comparação de desempenho. [Validação focal](../docs/progress/engineering-log.md) com nova conferência incremental pendente.
+
 **31/12/2026 · Até 0d878ce5.** [Mapa e decisões](../docs/research/reconstrucao/core_onda2.md) · [Recibos](../docs/progress/engineering-log.md) · [Continuidade e perda parcial de evidências avulsas](../docs/research/continuidade-pos-m06.md).
 
 | Dimensão | Evidência parcial |
