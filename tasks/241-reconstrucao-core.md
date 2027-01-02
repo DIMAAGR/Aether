@@ -1,5 +1,7 @@
 # AET-241 · Reconstrução do Core e revisão do QuickGate Kernel
 
+**02/01/2027 · 0.24.1+235.** A visita dos APKs usados para preparar o perfil e descobrir bibliotecas ainda montava `target/store` em duas etapas. Agora compartilha `profile_paths::STORE` com o preparo APEX. [Prova sem target](../docs/research/reconstrucao/core_onda2.md#02012027--apks-do-perfil-e-transações-android). Grafo ae677be0 com 2.044 arquivos e 3.857 pares dirigidos. O relatório nuD5WIc9 registrou 6.204 decisões, 171 criações e 726 origens sem decisão. Em d103bff2, Subsystems avançou para 4.267 decisões com 578 origens restantes. Atualizar o relatório antes de considerar os pareceres aceitos.
+
 **Checkpoint 7e151757 · relatório 4rTSBWcF.** GitNexus registrou 2.044 arquivos e 3.856 pares dirigidos. O relatório incremental permanece aberto com 6.074 decisões para 6.930 origens, 171 criações registradas separadamente, 856 origens sem decisão e 1.588 pendências. Subsystems chegou a 3.989 registros. Revisar a duplicação de `Out::s16` e `Writer::nullable_string`. Dois dos 39 requisitos aparecem comprovados nesta execução, 37 ainda exigem evidência. Nenhum desses totais mede ganho computacional.
 
 O manifesto histórico segue intacto. Para comparar seis consumidores com os bytes históricos, o inventário reverte em memória apenas os prefixos de entrada com as contagens exatas. O registro do consumidor `src/hosted.rs` armazena o hash bruto novo de `m03.rs`. Testes de alteração parcial e de bytes alheios ao caminho em `tools/architecture/test_runtime_paths.py`.
