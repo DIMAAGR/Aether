@@ -1467,3 +1467,73 @@ A ponte de escrita mantém o limite do instalador, o estado de fechamento e o en
 ## Autoridade de Activity, pedidos e transições
 
 O levantamento dos quatro auxiliares de recusa e encerramento cruzou as importações de requests no módulo pai com os usos de map_err e as chamadas locais. O encerramento da sessão por ActivityAuthority::finish é distinto da validação da cauda de uma mensagem. A faixa de nós de remetente já emitidos também não demonstra que o remetente segue ativo. Em tamanhos, o filtro dos recursos e a projeção da configuração do processo têm consumidores próprios.
+
+## Activity — sessão, captura de referência e transporte
+
+Em session.rs a sessão síncrona requer o processo próprio ou companheiro. A notificação sem resposta exige o PID apagado, UID e contexto visual. Preservar a distinção evita estender a autorização entre as rotas. Em transport.rs o despacho genérico de Service em binder/host_service/contract.rs chama diretamente os métodos, inclusive run:174. O dreno tenta as liberações de cada cookie e recusa sucesso sem o estado Destroyed. Os auxiliares de tests.rs pertencem à captura independente. Conferência pelo Context Mode e GitNexus 7e151757, com leitura dos callbacks e de referências de teste. R249-AOW16 é evidência estrutural. A revisão também separou o preparo de VisualHost do método de HostedWindows em opening.rs e confirmou os vínculos do Core em processes/direct.rs.
+
+## Parecer de Interfaces sobre installd
+
+Foram reconciliadas as chamadas em grants, os contratos de serviço e as distinções entre implementação real e dublê em installed_inodes e Directory::create. O rótulo APK_DATA identifica um insumo do layout. Os testes que montam os corpos completos têm referências próprias. A conferência de 106 IDs cruzou auditoria_android_installd_layout_storage.tsv, auditoria_android_installd_app_data.tsv, auditoria_android_installd_protocol.tsv e reconciliacao_android_installd_0d878ce5.tsv com requirements-ae677be0-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/installd/app_data/creation.rs` — `#102:8#create_locked`, `#177:8#create_data_directory`, `#213:19#prepare`, `#21:8#remove_stage_locked`, `#233:8#create_directory`, `#257:8#repair_cache`, `#274:8#force_cache_group`, `#285:8#relabel_tree`, `#292:8#relabel`, `#304:8#prepare_profiles`, `#330:8#destroy`, `#341:19#delete`, `#64:29#installed_inodes`, `#6:29#remove_stage`, `#92:29#create_app_data`
+- `subsystems/android/installd/app_data/migration.rs` — `#104:29#fixup_app_data`, `#114:8#fixup_user`, `#134:8#fixup_group`, `#27:19#migrate`, `#60:29#cleanup_invalid_package_dirs`, `#8:29#migrate_app_data`
+- `subsystems/android/installd/app_data/mod.rs` — `#83:8#require`
+- `subsystems/android/installd/app_data/paths.rs` — `#102:15#open_optional`, `#112:15#subdirectories`, `#21:15#check_package`, `#30:25#check_user`, `#41:15#check_volume`, `#54:15#uid`, `#59:15#cache_gid`, `#67:15#shared_gid`, `#6:25#valid_package`, `#75:15#home_mode`, `#83:15#ce_path`, `#90:15#de_path`, `#95:15#sandbox_paths`
+- `subsystems/android/installd/contexts.rs` — `#15:15#verify_contexts`, `#27:15#prepare_empty`, `#6:15#session_contexts`
+- `subsystems/android/installd/endpoint.rs` — `#11:8#event_source`, `#133:8#observe`, `#49:8#serve`, `#66:8#serve_with_receipt`, `#6:8#answer`
+- `subsystems/android/installd/initial.rs` — `#11:4#configure`, `#127:15#request_data`, `#137:4#create_all`, `#178:8#serve_initial_data`, `#17:4#receive`, `#26:4#send`, `#34:4#header`, `#46:4#encode`, `#63:4#decode`, `#96:4#response`
+- `subsystems/android/installd/layout.rs` — `#108:15#reopen`, `#128:15#prepare`, `#72:15#prepared_ce`, `#80:15#reopened_ce`, `#84:4#internal_ce`, `#89:4#identity`
+- `subsystems/android/installd/mod.rs` — `#220:4#receipt`, `#232:4#create`, `#53:8#valid_identity`, `#57:19#new`
+- `subsystems/android/installd/protocol.rs` — `#14:19#argument`, `#18:19#service`, `#217:15#create_args`, `#230:4#write_created`, `#26:19#io`, `#43:8#write`, `#51:15#transaction`, `#56:15#answer`, `#6:8#exception`, `#92:4#dispatch`
+- `subsystems/android/installd/seapp.rs` — `#101:8#parse`, `#107:12#once`, `#177:8#parse`, `#207:19#parse`, `#240:19#data_label`, `#27:4#invalid`, `#41:8#label`, `#80:4#rank`, `#88:4#matches`
+- `subsystems/android/installd/storage.rs` — `#102:19#hand_over`, `#107:19#single_file`, `#117:19#remove_stage`, `#122:19#verify_same`, `#141:19#entries`, `#152:19#remove`, `#15:19#root`, `#161:4#remove_tree`, `#197:8#finish_removal`, `#207:8#check_retired`, `#24:19#private`, `#33:19#require_empty`, `#40:19#open`, `#44:19#walk`, `#56:19#create`, `#71:19#identity`, `#75:19#set_identity`, `#76:19#verify_identity`, `#79:19#inode`, `#84:19#noted_inode`, `#89:19#note_inode`, `#90:19#named_inode`, `#93:19#has_mark`, `#97:19#mark`
+
+## Parecer de Interfaces sobre inspeção e assinatura
+
+A inspeção de CLI segue a rota de bytes e inspect. O callback de manifesto é passado a with_verified_apk. Diferenciam-se a leitura do bloco ZIP e a integridade do código da autenticação. A conferência de 39 IDs cruzou auditoria_android_package_inspection_signature.tsv e reconciliacao_android_package_0d878ce5.tsv com requirements-ae677be0-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/package/app_info.rs` — `#27:10#attr`
+- `subsystems/android/package/authenticator.rs` — `#18:10#attr`
+- `subsystems/android/package/authority/components.rs` — `#15:19#own_searchability`
+- `subsystems/android/package/authority/mod.rs` — `#223:4#own_user_only`
+- `subsystems/android/package/authority/projection.rs` — `#12:4#placed`
+- `subsystems/android/package/icon/mod.rs` — `#73:4#attr`
+- `subsystems/android/package/inspection/file.rs` — `#115:15#unverified_manifest_for_providers`, `#127:4#resolve_manifest_components`, `#142:15#unverified_manifest`, `#151:15#provided_libraries_from_file`, `#169:15#platform_manifest_from_file`, `#16:8#inspect_file`, `#176:15#platform_manifest`, `#181:25#manifest_xml`, `#21:8#read_file`, `#27:15#read_stream`, `#34:15#read_apk_prefix`, `#40:15#check_apk_size`, `#40:4#peek_manifest`, `#53:15#unverified_manifest_light`, `#58:4#with_peeked_entry`
+- `subsystems/android/package/inspection/mod.rs` — `#32:8#read`
+- `subsystems/android/package/inspection/native.rs` — `#63:15#built_for_4k`
+- `subsystems/android/package/microg/preference.rs` — `#3:8#settings_path`
+- `subsystems/android/package/settings/signing/authentication.rs` — `#84:15#verified_signing_info_from_file`
+- `subsystems/android/package/signature/verifier.rs` — `#114:8#diagnose_file`, `#131:8#verify_bytes`, `#138:15#verify_bytes_with_digest`, `#150:15#verify_file_with_digest`, `#16:8#fmt`, `#181:15#verify_for_storage`, `#189:15#verify_for_storage_with_digest`, `#197:15#verify_snapshot_cached`, `#260:25#hex_digest`, `#267:15#parse_verified`, `#27:8#from`, `#37:8#drop`, `#42:4#verifier`, `#7:19#who`
+
+## Parecer de Interfaces sobre AppInfo e Parcel
+
+O método class_match já tinha parecer registrado e foi excluído desta contagem. A validação distinguiu as chamadas de invalid do termo unsupported em mensagens de erro e de referências em comentários. A conferência de 90 IDs cruzou auditoria_android_package_{app_info,parcel_application,parcel_resolution}.tsv e reconciliacao_android_{pkgattr,parcel0,parcel25,pkgattr_final}_ae677be0.tsv com requirements-ae677be0-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/package/app_info.rs` — `#183:19#package_list_row`, `#234:19#supports_native_display`, `#246:19#is_test_only`, `#250:19#is_system_or_platform_signed`, `#257:19#needs_legacy_build_serial`, `#294:4,300:4#unsupported`, `#297:4,303:4#invalid`, `#360:4,366:4#set`, `#381:8,387:8#version`, `#386:4,392:4#parse_base`, `#671:15,677:15#application_info_with_libraries`, `#685:15,691:15#package_info`, `#694:15,700:15#package_info_with_libraries`
+- `subsystems/android/package/app_info/attributes.rs` — `#109:15#has_other_process`, `#118:4#reserved_global_process`, `#135:15#valid_process_name`, `#13:19#bool`, `#156:15#declared_processes`, `#167:15#compound_name`, `#180:15#sdk_level`, `#22:19#int`, `#30:19#resource`, `#40:19#text`, `#47:19#string`, `#4:19#value`, `#52:19#is_class`, `#63:19#tristate`, `#72:15#class_name`, `#7:19#reference`, `#84:4#valid_name`, `#97:15#component_process`
+- `subsystems/android/package/app_info/declarations.rs` — `#14:15#parse_declarations`, `#18:4#parse_declarations_with_libraries`, `#3:15#parse_with_libraries`
+- `subsystems/android/package/app_info/identity.rs` — `#11:15#base64_url`, `#32:15#default_se_info`, `#3:15#code_path`
+- `subsystems/android/package/app_info/projection.rs` — `#24:25#scan_info_with_libraries`, `#33:15#debuggable`, `#45:15#target_sdk`, `#7:25#image_info`
+- `subsystems/android/package/parcel_info/application.rs` — `#155:19#write_to`, `#22:19#builtin`, `#338:19#write`, `#510:19#write_squashed`, `#54:8#write`, `#612:8#write`, `#616:19#write_squashed`, `#662:19#write_to`, `#687:19#write`, `#691:19#write_squashed`, `#698:19#write_to`
+- `subsystems/android/package/parcel_info/permission.rs` — `#109:19#write_to`, `#113:8#write`, `#135:8#write`, `#154:19#of`, `#176:19#write_to`, `#184:8#write_fields`, `#209:19#oldest`, `#303:19#write_to`, `#307:19#write`, `#80:8#write`
+- `subsystems/android/package/parcel_info/primitives.rs` — `#107:19#int`, `#110:19#long`, `#113:19#flag`, `#116:19#s8`, `#119:19#s8_array`, `#129:19#int_array`, `#139:19#s16`, `#147:19#absent`, `#150:19#byte_array`, `#157:19#typed`, `#245:19#write`, `#267:4#write_metadata`
+- `subsystems/android/package/parcel_info/replies.rs` — `#12:15#service_reply`, `#45:4#reply_with`, `#58:15#application_reply`, `#73:15#package_reply`
+- `subsystems/android/package/parcel_info/resolution.rs` — `#131:19#accepts`, `#14:29#resolve_info`, `#153:8#write`, `#162:4#glob`, `#20:29#resolve_info`, `#241:8#write`, `#245:19#write_squashed`, `#267:19#write_list`, `#295:19#write_to`, `#38:29#new`, `#48:4#write_filter`, `#78:4#resolve_info`
+
+## Activity — contas, autorizações e callbacks
+
+As 82 origens da autoridade de contas foram comparadas à fonte e ao GitNexus 7e151757. O resultado enviado entre autoridades tem formato próprio. A escolha mantém os limites e a ordem das ofertas, enquanto o consentimento só sinaliza nova tentativa após gravar a decisão. O tratamento nulo de put_text é candidato a Writer::nullable_string, sujeito à prova de bytes, alinhamento e montagem dos extratores antes da mudança. A leitura de bundle aceita marcador não zero e não equivale a strict_bool. Os pilotos account_choice e account_authority usam dublês diferentes para o processamento de telas. As referências apontam para corpos e rotas consultados, sem nova execução.
+
+## Parecer de Interfaces sobre Activity inicial
+
+A inspeção separou as implementações de prepare e reconstituiu os vínculos de configuração, reserva de janela, identidade e permissão a partir das chamadas do Core e dos módulos de atendimento. A conferência de 50 IDs cruzou auditoria_android_activity_entrada.tsv e auditoria_android_activity_abertura.tsv com requirements-ae677be0-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/activity/authority/cursor.rs` — `#104:19#describe`, `#135:19#owns`, `#139:19#known`, `#143:19#answer`, `#188:4#refuse_cursor`, `#27:4#room`, `#46:8#measure`, `#66:4#push_window`
+- `subsystems/android/activity/authority/opening.rs` — `#136:19#host_principal`, `#147:19#check_window_start`, `#157:19#bind_windows`, `#193:19#check_display`, `#19:19#check`, `#204:19#wait_for_compositor`, `#218:19#serve_visual`, `#25:19#configuration`, `#317:19#register`, `#339:19#holds`, `#33:19#reserve`, `#345:19#valid_target`, `#352:15#valid_application`, `#4:19#prepare`, `#61:19#check_visual`, `#90:19#visual`
+- `subsystems/android/activity/bind/encode.rs` — `#11:19#common_services`, `#27:19#parcel`, `#38:19#write`, `#3:4#long_array`
+- `subsystems/android/activity/bind/tests.rs` — `#9:49#read`
+- `subsystems/android/activity/configuration.rs` — `#143:15#locale_overlay`, `#15:15#put_float`, `#170:19#for_app`, `#210:15#low_ram`, `#227:19#apply_locales`, `#278:19#apply_visual_policy`, `#349:19#write`, `#39:19#read`, `#405:19#write`, `#48:19#write`, `#6:4#bad`, `#85:8#write`
+- `subsystems/android/activity/intent.rs` — `#10:19#inherit_reset`, `#16:19#launcher`
+- `subsystems/android/activity/transaction/delivery.rs` — `#4:15#schedule`
+- `subsystems/android/activity/transaction/encode.rs` — `#14:4#flag`, `#168:8#write`, `#18:4#write_rect`, `#206:19#write`, `#47:19#write`, `#4:8#write`
