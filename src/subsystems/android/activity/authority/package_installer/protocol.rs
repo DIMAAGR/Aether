@@ -257,6 +257,7 @@ fn read_string_list(request: &mut Reader<'_>) -> Result<Option<Vec<String>>, Ref
     Ok(Some(out))
 }
 
+#[cfg(test)]
 pub(super) fn write_nullable_string(reply: &mut Writer, value: Option<&str>) {
     match value {
         Some(text) => {

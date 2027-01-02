@@ -1268,6 +1268,7 @@ R247-VAR3	python	tests.reconstrucao.variant_owners.VariantOwners.test_app_info	-
 R247-VAR4	python	tests.reconstrucao.variant_owners.VariantOwners.test_launcher	-
 R247-VAR5	python	tests.reconstrucao.variant_owners.VariantOwners.test_manifest	-
 R249-VAR6	python	tests.reconstrucao.variant_owners.VariantOwners.test_installer	-
+R241-SIT1	python	tests.reconstrucao.variant_owners.VariantOwners.test_session_text	-
 R250-POW1	python	tests.reconstrucao.presentation_owners.PresentationOwners.test_boundaries	-
 R250-POW2	python	tests.reconstrucao.presentation_owners.PresentationOwners.test_frozen	-
 R250-POW3	python	tests.reconstrucao.presentation_owners.PresentationOwners.test_receipt	-

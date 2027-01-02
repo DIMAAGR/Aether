@@ -135,9 +135,9 @@ mod staging;
 
 pub(super) use eligibility::silent_update_eligible;
 #[cfg(test)]
-use protocol::skip_bitmap;
+use protocol::{skip_bitmap, write_nullable_string};
 pub(super) use protocol::status_fill_intent;
-use protocol::{PlainUri, question_fill_intent, read_preapproval_details, write_nullable_string};
+use protocol::{PlainUri, question_fill_intent, read_preapproval_details};
 use staging::{is_zip_archive, validate_split_set};
 pub(super) use staging::{validate_split_name, write_source_metadata};
 
@@ -310,9 +310,9 @@ impl Session {
         // Exact field order of PackageInstaller.SessionInfo.writeToParcel (android-15.0.0_r1).
         reply.i32(self.id).i32(0); // sessionId, userId
         reply.string(&self.installer_package);
-        write_nullable_string(reply, self.installer_attribution_tag.as_deref());
+        reply.nullable_string(self.installer_attribution_tag.as_deref());
         // resolvedBaseCodePath (never expose host filesystem path to guest)
-        write_nullable_string(reply, None);
+        reply.nullable_string(None);
         reply.f32(self.progress);
         reply.i32(i32::from(self.sealed)).i32(i32::from(self.active));
         reply
@@ -320,9 +320,9 @@ impl Session {
             .i32(self.params.install_reason)
             .i32(self.params.install_scenario)
             .i64(self.params.size_bytes);
-        write_nullable_string(reply, self.params.app_package_name.as_deref());
+        reply.nullable_string(self.params.app_package_name.as_deref());
         reply.i32(-1); // appIcon = null
-        write_nullable_string(reply, self.params.app_label.as_deref());
+        reply.nullable_string(self.params.app_label.as_deref());
         reply.i32(self.params.install_location);
         PlainUri::write(self.params.originating_uri.as_ref(), reply);
         reply.i32(self.params.originating_uid);
@@ -351,7 +351,7 @@ impl Session {
             .i32(i32::from(self.sealed && !self.failed)) // isSessionReady
             .i32(i32::from(self.failed)) // isSessionFailed
             .i32(self.error_code);
-        write_nullable_string(reply, self.error_message.as_deref());
+        reply.nullable_string(self.error_message.as_deref());
         reply
             .i32(i32::from(self.committed))
             .i32(0) // isPreapprovalRequested

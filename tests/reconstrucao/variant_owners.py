@@ -70,6 +70,19 @@ class VariantOwners(unittest.TestCase):
         self.assertIn('#[cfg(all(test, feature = "keystore"))]\nmod product;', front)
         self.assertIn("fn resolve_components(", front)
 
+    def test_session_text(self):
+        front = (ANDROID / "activity/authority/package_installer.rs").read_text()
+        protocol = (ANDROID / "activity/authority/package_installer/protocol.rs").read_text()
+        body = front.split("    fn write_info(", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(body.count("reply.nullable_string("), 5)
+        self.assertIn("reply.nullable_string(None);", body)
+        # Require the original field order, null host path and all non-text markers.
+        original = body.replace("reply.nullable_string(", "write_nullable_string(reply, ")
+        self.assertEqual(hashlib.sha256(original.encode()).hexdigest(),
+                         "9430386b1061e76c22ed58c69b3c6ca8461c124d5d143c81a8592529007a3ecb")
+        self.assertIn("#[cfg(test)]\npub(super) fn write_nullable_string(", protocol)
+        self.assertEqual(front.count("write_nullable_string("), 9)
+
     def test_installer(self):
         front = self.check_units("activity/authority/package_installer", {
             "eligibility": "silent_update_eligible",
