@@ -1459,3 +1459,11 @@ A revisão de eventos confirmou forget_end. A de métricas confirmou app_layers:
 ## Activity, vínculo, configuração e transações
 
 A referência de BindApplication é lida sob teste e não substitui a emissão de produção. A validação de geometria mostrou a mesma ordem esquerda, topo, direita e base em configuration::Rect::write e transaction/encode::write_rect. Token::Null repete a emissão de Writer::null_binder sem deslocamento de objeto. Shared e Interfaces concordaram com a possibilidade de delegação depois da entrega. R249-AOW4 ainda exige write_rect e preserva a captura e o leitor de referência por digest. R249-AEX4 inclui uma representação parcial de Rect que precisaria da escrita real. Não houve mudança em produção ou nesses controles.
+
+## Autoridade de Activity, entrada de processo e provedores
+
+A ponte de escrita mantém o limite do instalador, o estado de fechamento e o encerramento do transporte no descarte. Os dois known de WebView e de ContentProvider têm consumidores distintos. A fachada publica o primeiro sob o nome web_call, enquanto o método web_call recebe a transação. As implementações padrão de App recusam recursos indisponíveis. O destino efetivo depende do tipo da sessão e a referência a uma chamada por trait não prova que o corpo padrão foi executado.
+
+## Autoridade de Activity, pedidos e transições
+
+O levantamento dos quatro auxiliares de recusa e encerramento cruzou as importações de requests no módulo pai com os usos de map_err e as chamadas locais. O encerramento da sessão por ActivityAuthority::finish é distinto da validação da cauda de uma mensagem. A faixa de nós de remetente já emitidos também não demonstra que o remetente segue ativo. Em tamanhos, o filtro dos recursos e a projeção da configuração do processo têm consumidores próprios.

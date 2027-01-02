@@ -25,6 +25,7 @@ macro_rules! transaction_class {
 }
 #[cfg(test)]
 const PACKAGE: &str = transaction_class!("");
+#[cfg(test)]
 const TYPE_BINDER: i32 = crate::core::constants::android::binder::TYPE_BINDER as i32;
 
 /// A binder the transaction carries: a node the authority exports, or null.
