@@ -1375,3 +1375,87 @@ A instalação nova e a atualização dependem de tempos diferentes. InstallTime
 ## Assinatura, cache e configuração do sistema
 
 A descrição do assinante em settings/signing mantém o consumo exato dos campos e a distinção entre entrada admitida, imagem da plataforma e resultado autenticado. Os controles REC3, REC4 e FRT3 são estruturais. O modo de teste de cache_dir recusa o acesso ao cache de produção. Na resolução de bibliotecas, resolve_absent_optional_libraries não teve consumidor produtivo confirmado na busca atual. FRT3 conserva o recorte de origem e FRT4 e CATX1 chamam explicitamente o método. A revisão de visibilidade requer prova separada antes de restringir sua guarda.
+
+## Parecer de Interfaces sobre composição e ícones
+
+Conferimos complete e provider_classes na lista instalada e na construção de componentes. activity_info é chamada por uma closure de teste e também por complete. A conferência de 57 IDs cruzou auditoria_android_package_componentes.tsv, auditoria_android_package_icones_launcher.tsv e reconciliacao_android_pkg1_e0e01712.tsv com requirements-7e151757-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/package/app_components.rs` — `#112:4#parse_feature`, `#149:4#parse_feature_group`, `#166:52#requests_signing`, `#172:15#complete`, `#41:4#classes`, `#56:4#some`, `#60:4#check_attrs`, `#79:4#parse_configuration`
+- `subsystems/android/package/app_provider.rs` — `#103:15#process_providers`, `#146:15#offered_provider_with_libraries`, `#164:4#shares`, `#168:4#declarations`, `#176:4#declared_name`, `#184:4#project`, `#26:15#provider_info`, `#308:4#pattern`, `#328:4#path_permission`, `#50:19#provider_infos`, `#68:15#provider_classes`, `#78:15#provider_class`, `#95:15#binding_providers`
+- `subsystems/android/package/app_service.rs` — `#116:15,130:15#service_info`, `#15:4,33:4#declared`, `#191:15,206:15#foreign_with_libraries`, `#217:15,232:15#offered_with_libraries`, `#237:15,252:15#offered_activity`, `#259:4,274:4#accepting`, `#292:25,307:25#matching_services`, `#301:25,316:25#matching_receivers`, `#311:15,326:15#accepting_services`, `#321:15,336:15#accepting_receivers`, `#334:15,349:15#described_services`, `#37:15,55:15#matches`, `#45:15,63:15#receiver_info`
+- `subsystems/android/package/authenticator.rs` — `#106:4#text`, `#53:15#declared`, `#77:4#parse`
+- `subsystems/android/package/icon/metadata.rs` — `#141:15#check_png`, `#153:4#reference`, `#17:15#launcher_metadata`, `#31:25#launcher_fields`
+- `subsystems/android/package/icon/mod.rs` — `#37:4#resolve`
+- `subsystems/android/package/icon/vector.rs` — `#118:15#base64`, `#136:4#paint`, `#168:15#gradient`, `#19:4#number`, `#244:4#paths`, `#33:15#path_data`, `#42:4#viewport`, `#57:15#vector`, `#85:4#draw`, `#8:4#color`
+- `subsystems/android/package/launcher.rs` — `#126:4#check_alias`, `#155:15#launcher_info`, `#165:15#activity_info`, `#180:4#project`, `#461:4,483:4#alias_info`
+
+## Parecer de Interfaces sobre manifesto
+
+Além da qualificação compartilhada, conferimos o acesso indireto a recursos em authenticator e theme. A conferência de 53 IDs cruzou auditoria_android_package_manifesto.tsv e reconciliacao_android_pkg1_e0e01712.tsv com requirements-7e151757-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/package/axml.rs` — `#134:15#chunk_header`, `#157:4#spend`, `#166:4#element`, `#252:19#parse`, `#276:19#get`, `#298:4#utf8_length`, `#307:4#utf8_string`, `#315:4#utf16_string`, `#71:15#parse`, `#76:15#drawable`, `#80:4#parse_xml`
+- `subsystems/android/package/contents.rs` — `#34:10#digest`, `#43:4#name`, `#47:4#verdict`, `#52:15#examined`, `#56:4#kept`, `#62:15#remember`, `#71:4#keep`
+- `subsystems/android/package/manifest.rs` — `#276:4,278:4#values`, `#284:8,286:8#last_of`, `#294:8,296:8#component_references`, `#324:8,326:8#own_themes`, `#344:19,351:19#is_see_through`, `#348:19,355:19#needs_resources`, `#352:19,361:19#has_component_references`, `#359:19,368:19#has_provider_references`, `#373:19,382:19#resolve_components`, `#472:15,484:15#unknown_feature_flag`, `#478:4,490:4#plain`, `#488:15,500:15#find`, `#500:19,512:19#needs_splits`, `#507:19,519:19#isolates_splits`, `#515:19,527:19#split_types`, `#526:19,538:19#revision`, `#533:19,545:19#has_components`, `#539:19,551:19#declared_permission_names`, `#548:4,560:4#string`, `#556:4,568:4#process`, `#560:4,572:4#int`, `#567:4,579:4#sdk`, `#576:4,588:4#qualify`, `#587:15,599:15#is_package_name`
+- `subsystems/android/package/manifest/parser.rs` — `#11:25#parse_platform`, `#23:25#with_provider`, `#34:4#alias_pair`, `#3:25#parse`, `#48:4#parse_as`
+- `subsystems/android/package/resource_table.rs` — `#149:15,173:15#entry_value`, `#15:15#lookup`, `#29:15#complex_entries`, `#50:4,74:4#types`, `#7:4#chunk`, `#98:4,122:4#entry`
+
+## Parecer de Interfaces sobre distribuição e autoridade
+
+As chamadas ao inventário estão separadas da leitura independente de um componente. matching_activity da autoridade recebe a chamada do homônimo de handoff. A conferência de 93 IDs cruzou auditoria_android_package_gapps.tsv, auditoria_android_package_autoridade.tsv e reconciliacao_android_pkg1_e0e01712.tsv com requirements-7e151757-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/package/authority/components.rs` — `#100:19#own_service`, `#126:19#declared_provider`, `#139:19#providers_in`, `#150:19#declares_process`, `#160:19#own_receivers`, `#184:19#own_services`, `#303:19#own_provider`, `#362:19#own_providers`, `#38:19#own_activity`, `#404:19#own_activities`, `#48:19#see_through`, `#61:19#matching_activity`
+- `subsystems/android/package/authority/mod.rs` — `#241:4#malformed`, `#245:4#unanswered`, `#249:4#finish`, `#261:8#answer`, `#290:8#oneway`, `#297:8#reply_flags`
+- `subsystems/android/package/authority/others.rs` — `#110:19#identity`, `#220:4#real_signing`, `#53:4#named`
+- `subsystems/android/package/authority/others/admission.rs` — `#23:19#admit`, `#35:29#everyone`, `#39:29#other`, `#46:29#seen`, `#53:19#named_app`, `#5:19#unknown`, `#64:19#app_of`
+- `subsystems/android/package/authority/others/listing.rs` — `#8:29#installed_list`
+- `subsystems/android/package/authority/projection.rs` — `#103:19#bound`, `#110:19#own`, `#118:19#absent`, `#133:19#named`, `#218:19#info`, `#34:19#reported_signing`, `#47:19#application_info`, `#62:19#package_info`, `#6:15#themed`, `#83:19#direct_activity`
+- `subsystems/android/package/authority/properties.rs` — `#131:19#query_property`, `#26:4#declared`, `#62:15#check`, `#66:4#write`, `#84:4#required`, `#91:19#property`
+- `subsystems/android/package/authority/state.rs` — `#64:19#dispatch`, `#8:8#component_setting`
+- `subsystems/android/package/gapps/archive.rs` — `#147:19#unchanged`, `#159:4#unproven`, `#23:8#of`, `#34:12#open`, `#72:12#properties`, `#76:12#components`, `#82:12#outside`, `#89:19#walk`
+- `subsystems/android/package/gapps/inventory.rs` — `#135:12#place`, `#154:8#push`, `#169:8#finish`, `#188:12#opened`, `#192:12#count`, `#201:12#alternatives`, `#213:15#merge`, `#42:8#of`, `#56:12#group`, `#68:12#reason`, `#98:19#read`
+- `subsystems/android/package/gapps/mod.rs` — `#48:8#new`, `#55:8#within`, `#62:8#fmt`, `#70:8#from`
+- `subsystems/android/package/gapps/open_gapps.rs` — `#26:15#recognize`, `#36:4#parse`, `#73:15#components`
+- `subsystems/android/package/gapps/render.rs` — `#128:12#to_text`, `#15:12#id`, `#24:12#title`, `#35:12#id`, `#48:4#properties`, `#59:4#component`, `#69:4#amount`, `#80:12#to_json`
+- `subsystems/android/package/gapps/snapshot.rs` — `#12:12#inspect`, `#26:12#copy`, `#56:12#inventory`, `#86:8#sha256`
+- `subsystems/android/package/gapps/tests.rs` — `#15:8#new`, `#24:8#open`, `#30:8#drop`, `#35:4#component`, `#44:4#package`, `#53:4#apk`, `#65:4#failure`, `#74:4#failure_of`
+
+## Parecer de Interfaces sobre janelas
+
+A reconciliação de scene acrescentou os usos em dispatch e submission. Os usos de publicação identificam explicitamente os testes. A conferência de 102 IDs cruzou auditoria_android_display_window_focus.tsv, auditoria_android_display_window_ids.tsv, auditoria_android_display_vsync_authority.tsv e reconciliacao_android_win1_e0e01712.tsv com requirements-7e151757-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/display/vsync/cadence.rs` — `#10:19#deadline`, `#16:35#period`, `#20:29#hz`, `#28:25#max_acquired_buffers`, `#35:15#acquired_limit`, `#39:15#monotonic_ns`, `#46:15#event`, `#5:19#phase`, `#61:25#latest`
+- `subsystems/android/display/vsync/subscriptions.rs` — `#115:4#serve`, `#12:8#drop`, `#18:29#new`, `#45:29#steal`, `#49:29#request`, `#57:25#connect`, `#6:8#drop`
+- `subsystems/android/display/window_authority.rs` — `#101:19#scene`, `#105:19#create`, `#125:19#released_reference`, `#133:19#retire_producer`, `#138:19#release`, `#145:19#cancel_focus`, `#149:19#revoke`, `#157:19#deliver_focus`, `#168:19#presentation_target`, `#190:19#permits_input`, `#198:19#apply`, `#299:19#open_app_window`, `#365:19#show_app_window`, `#398:19#show_base`, `#417:19#hide_base`, `#436:19#focus_app_window`, `#43:19#new`, `#449:19#close_app_window`, `#50:19#headless`, `#54:19#connect`, `#63:19#owns`, `#67:19#disconnect`, `#72:19#latch`, `#83:19#configure_blast`, `#87:19#latch_managed_popup`
+- `subsystems/android/display/window_focus.rs` — `#107:19#mark_coalesced_historical_retirement`, `#153:19#stage`, `#218:19#local`, `#24:8#matches`, `#269:19#release`, `#287:8#withdraw`, `#293:19#reconcile`, `#311:19#deliver`, `#328:8#take_acknowledged`, `#338:8#submitted`, `#343:19#permits`, `#37:8#current`, `#97:4#matches`
+- `subsystems/android/display/window_manager/dispatch.rs` — `#177:29#answer`, `#211:8#control`, `#242:29#released`, `#254:8#forget_last`, `#262:29#revoke`, `#272:29#died`, `#298:29#reply_flags`, `#5:8#dispatch`
+- `subsystems/android/display/window_manager/mod.rs` — `#103:4#malformed`, `#107:4#unanswered`, `#111:4#finish`
+- `subsystems/android/display/window_manager/publication.rs` — `#100:29#shown_connections`, `#106:29#target_connection`, `#113:29#opacity`, `#122:29#has_session`, `#129:29#owns`, `#133:19#session`, `#137:19#open_session`, `#186:29#replacing_base`, `#190:29#waits`, `#194:29#covered_dialog`, `#199:29#immersive`, `#203:29#unannounced`, `#208:29#announce`, `#222:29#sized`, `#249:29#reveal_waiting`, `#24:19#prepare`, `#42:29#new`, `#56:29#offer`, `#6:15#publish`, `#91:29#admit`
+- `subsystems/android/display/window_manager/tests.rs` — `#117:4#call`, `#129:4#exception`, `#23:8#watch`, `#31:8#forget`, `#36:8#send`, `#50:4#manager`, `#64:4#objects`, `#71:4#conversation`, `#97:4#received`
+- `subsystems/android/display/window_manager/window_id.rs` — `#126:19#report_focus`, `#154:19#release_window_id`, `#162:19#sweep_window_ids`, `#187:8#forget_observer`, `#26:15#answers`, `#34:19#window_id`, `#39:19#name_window`, `#80:19#answer_window_id`
+
+## Parecer de Interfaces sobre controle de apresentação
+
+Queue::may_draw ficou separado do homônimo de SurfaceFlinger. A conferência de 40 IDs cruzou auditoria_android_display_control.tsv e reconciliacao_android_pc_e0e01712.tsv com requirements-7e151757-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/display/surface_flinger/presentation/control.rs` — `#100:29#release_hidden`, `#142:19#release_queued`, `#165:29#awaiting_receipt`, `#171:19#admit_extent`, `#182:29#authorize`, `#193:19#may_draw`, `#198:19#can_resize`, `#19:15#resize_packet`, `#207:29#settled_size`, `#211:29#can_switch`, `#223:29#retire`, `#235:19#rests`, `#239:29#presented_base`, `#244:19#holds_offer`, `#254:19#accepts_covered`, `#258:19#offers_image`, `#264:19#discard`, `#307:19#accepts_close`, `#314:19#accepts_unseen`, `#31:15#covered`, `#322:19#ready_to_finish`, `#326:29#input_deadline`, `#330:29#new`, `#36:15#unseen`, `#381:29#check`, `#40:15#admission`, `#412:29#owns_cache`, `#418:29#evict`, `#424:29#cached`, `#5:15#resize`, `#65:15#next_serial`, `#74:29#withdraw`, `#81:29#restore`, `#85:29#withdrawn`, `#93:29#draws_while`
+- `subsystems/android/display/surface_flinger/presentation/coordinator.rs` — `#13:8#release_retired_dialog`, `#28:29#present_visible`, `#41:8#settle_app_layers`, `#71:8#present_next`, `#7:15#base_format`
+
+## Parecer de Interfaces sobre eventos, recibos e submissão
+
+A revisão de eventos confirmou forget_end. A de métricas confirmou app_layers::latch. A conferência de 82 IDs cruzou auditoria_android_display_receipts_submission.tsv, auditoria_android_display_events_panel.tsv e reconciliacao_android_p2_e0e01712.tsv com requirements-7e151757-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/display/surface_flinger/presentation/control.rs` — `#417:4#return_frame`
+- `subsystems/android/display/surface_flinger/presentation/events.rs` — `#128:15#gesture`, `#168:19#forget_end`, `#42:15#keyboard`, `#7:15#wheel`
+- `subsystems/android/display/surface_flinger/presentation/input.rs` — `#13:19#transition`, `#33:19#repeat`, `#42:19#is_local`, `#65:19,77:19#control`, `#73:19,85:19#packet`, `#82:19,94:19#local`
+- `subsystems/android/display/surface_flinger/presentation/metrics.rs` — `#102:25#readable`, `#111:15#answer`, `#122:15#show_whole`, `#12:25#timing`, `#156:15#show`, `#165:4#offer_iosurface`, `#187:15#shape`, `#25:25#timing`, `#30:25#stats`, `#85:4#offer`
+- `subsystems/android/display/surface_flinger/presentation/pacing.rs` — `#15:19#shown_alone`, `#164:19#unreturned`, `#171:19#frames_ahead`, `#178:8#takes_more`, `#193:19#takes_layers`, `#198:19#takes_next`, `#21:19#sent_ahead`, `#28:19#slow`, `#34:29#enable_backpressure`, `#51:8#supersede`, `#87:29#enqueue_charged`
+- `subsystems/android/display/surface_flinger/presentation/panel/mod.rs` — `#21:4#write_panel`
+- `subsystems/android/display/surface_flinger/presentation/panel/overlays.rs` — `#100:29#update`, `#228:29#modal_base`, `#7:29#update_overlays`
+- `subsystems/android/display/surface_flinger/presentation/panel/visibility.rs` — `#100:29#busy`, `#105:29#absent`, `#115:29#abandon`, `#125:19#take_receipt`, `#142:29#confirm`, `#19:12#dialog`, `#36:69#holds_dialog`, `#52:69#idle_for_switch`, `#56:69#uses_base`, `#5:12#pose`, `#63:29#modal`, `#69:29#anchor`, `#82:29#accepts_input`, `#92:29#accepts_managed_pose`, `#96:29#displayed_modal`
+- `subsystems/android/display/surface_flinger/presentation/receipts.rs` — `#11:8#release_read`, `#121:8#advance`, `#131:19#sent`, `#149:19#drain_receipt`, `#171:19#receipt`, `#182:8#message`, `#223:25#release`, `#227:25#release_id`, `#238:15#drain_offer`, `#28:19#mark_read`, `#296:15#discard_producer`, `#4:15#read`, `#66:19#confirm_frame`
+- `subsystems/android/display/surface_flinger/query.rs` — `#104:15#surface_client_call`, `#114:15#read_boost`, `#122:15#scene_exception`, `#132:15#read_creation`, `#163:15#encode_update`, `#22:15#unlatched_stats`, `#4:15#display_query`, `#62:15#write_display_query`
+- `subsystems/android/display/surface_flinger/submission.rs` — `#161:19#accept_frame`, `#16:19#retire`, `#244:19#names_app_layer`, `#254:19#app_transaction`, `#408:19#apply_transaction`, `#43:19#cached_layers`, `#6:19#withdraw_offer`, `#76:19#submit`, `#88:8#may_draw`, `#99:8#submit_window`
+
+## Activity, vínculo, configuração e transações
+
+A referência de BindApplication é lida sob teste e não substitui a emissão de produção. A validação de geometria mostrou a mesma ordem esquerda, topo, direita e base em configuration::Rect::write e transaction/encode::write_rect. Token::Null repete a emissão de Writer::null_binder sem deslocamento de objeto. Shared e Interfaces concordaram com a possibilidade de delegação depois da entrega. R249-AOW4 ainda exige write_rect e preserva a captura e o leitor de referência por digest. R249-AEX4 inclui uma representação parcial de Rect que precisaria da escrita real. Não houve mudança em produção ou nesses controles.
