@@ -232,17 +232,15 @@ impl<A: App> ActivityAuthority<'_, A> {
     ) -> Result<(), Refusal> {
         let id = request.i32().map_err(malformed)? as u32;
         let code = request.i32().map_err(malformed)?;
-        let data = match request.i32().map_err(malformed)? {
-            0 => None,
-            1 => {
-                let mut intent = Intent::read_activity(request).map_err(malformed)?;
-                if intent.clip.is_some() || self.strange_extras(&intent, call.objects.len()) {
-                    return Err(unanswered("result of another app"));
-                }
-                self.keep_extras(&mut intent)?;
-                Some(intent)
+        let data = if request.strict_bool().map_err(malformed)? {
+            let mut intent = Intent::read_activity(request).map_err(malformed)?;
+            if intent.clip.is_some() || self.strange_extras(&intent, call.objects.len()) {
+                return Err(unanswered("result of another app"));
             }
-            _ => return Err(malformed(io::ErrorKind::InvalidData.into())),
+            self.keep_extras(&mut intent)?;
+            Some(intent)
+        } else {
+            None
         };
         finish(request)?;
         let known = &mut self.neighbors.known;
@@ -324,11 +322,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         let class = request.string().map_err(malformed)?;
         let wants = request.i32().map_err(malformed)?;
         // It only names itself, so its word is enough.
-        let met = match request.i32().map_err(malformed)? {
-            0 => false,
-            1 => true,
-            _ => return Err(malformed(io::ErrorKind::InvalidData.into())),
-        };
+        let met = request.strict_bool().map_err(malformed)?;
         let mut intent = Self::intent(request)?;
         finish(request)?;
         let carried = call.objects.len().saturating_sub(1);

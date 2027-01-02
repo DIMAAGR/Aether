@@ -4,10 +4,10 @@ impl Results {
     pub(super) fn read(request: &mut Reader<'_>) -> Result<Self, Refusal> {
         let code = request.i32().map_err(malformed)?;
         let data = request.nullable_string().map_err(malformed)?;
-        let extras = match request.i32().map_err(malformed)? {
-            0 => None,
-            1 => PrivateExtras::read(request).map_err(malformed)?,
-            _ => return Err(invalid()),
+        let extras = if request.strict_bool().map_err(malformed)? {
+            PrivateExtras::read(request).map_err(malformed)?
+        } else {
+            None
         };
         Ok(Self { code, data, extras })
     }

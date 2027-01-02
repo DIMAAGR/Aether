@@ -781,13 +781,11 @@ impl<A: App> ActivityAuthority<'_, A> {
                 reply.i32(0);
             }
             COMMIT => {
-                let status_receiver = match request.i32().map_err(malformed)? {
-                    0 => None,
-                    1 => {
-                        let node = request.nullable_local_binder().map_err(malformed)?;
-                        node.filter(|&n| self.senders.owns(Some(n)))
-                    }
-                    _ => return Err(malformed(io::ErrorKind::InvalidData.into())),
+                let status_receiver = if request.strict_bool().map_err(malformed)? {
+                    let node = request.nullable_local_binder().map_err(malformed)?;
+                    node.filter(|&n| self.senders.owns(Some(n)))
+                } else {
+                    None
                 };
                 let for_transferred = request.i32().map_err(malformed)? != 0;
                 finish(&request)?;

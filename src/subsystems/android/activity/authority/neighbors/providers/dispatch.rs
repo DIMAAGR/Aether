@@ -109,9 +109,9 @@ impl<A: App> ActivityAuthority<'_, A> {
 }
 
 fn nullable_uri(request: &mut Reader<'_>) -> Result<Option<String>, Refusal> {
-    match request.i32().map_err(malformed)? {
-        0 => Ok(None),
-        1 => provider::read_uri(request).map(Some),
-        _ => Err(malformed(io::ErrorKind::InvalidData.into())),
+    if request.strict_bool().map_err(malformed)? {
+        provider::read_uri(request).map(Some)
+    } else {
+        Ok(None)
     }
 }

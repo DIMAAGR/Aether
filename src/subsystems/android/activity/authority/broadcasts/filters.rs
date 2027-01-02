@@ -42,10 +42,10 @@ pub(super) fn strings(request: &mut Reader<'_>) -> Result<Vec<String>, Refusal> 
 }
 
 fn optional(request: &mut Reader<'_>) -> Result<Vec<String>, Refusal> {
-    match request.i32().map_err(malformed)? {
-        0 => Ok(Vec::new()),
-        1 => strings(request),
-        _ => Err(invalid()),
+    if request.strict_bool().map_err(malformed)? {
+        strings(request)
+    } else {
+        Ok(Vec::new())
     }
 }
 

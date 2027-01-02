@@ -52,11 +52,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         uid: u32,
         request: &mut Reader<'_>,
     ) -> Result<(), Refusal> {
-        let stays = match request.i32().map_err(malformed)? {
-            0 => false,
-            1 => true,
-            _ => return Err(malformed(io::ErrorKind::InvalidData.into())),
-        };
+        let stays = request.strict_bool().map_err(malformed)?;
         finish(request)?;
         let mut here = self.neighbors.known.iter_mut();
         if let Some(neighbor) = here.find(|n| n.uid == uid && n.root.is_some()) {

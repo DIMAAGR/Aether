@@ -7,6 +7,7 @@ from .account_choice import counter, part
 from .properties_area import METER
 from .selecao import ROOT, function
 from .constant_modules import pilot
+from .strict_bool import strict_reader
 from .wire_text import HARNESS
 
 
@@ -313,6 +314,7 @@ fn finish(r:&Reader<'_>)->Result<(),Refusal>{
     if r.0.is_empty(){Ok(())}else{Err(malformed(InvalidData.into()))}
 }
 struct Reader<'a>(&'a[i32]);
+""" + strict_reader() + r"""
 impl Reader<'_>{fn i32(&mut self)->io::Result<i32>{
     let (n,rest)=self.0.split_first().unwrap();self.0=rest;Ok(*n)
 }}

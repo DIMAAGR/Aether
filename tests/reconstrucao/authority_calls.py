@@ -6,6 +6,7 @@ from .allocations import FRESH_COUNTER
 from .linux_memory import method
 from .selecao import ROOT
 from .constant_modules import pilot as compile_case
+from .strict_bool import strict_reader
 
 
 def pilot(body):
@@ -98,6 +99,7 @@ fn malformed(_:io::Error)->Refusal{Refusal::Exception(7,String::new())}
 fn envelope(_: &mut Reader)->io::Result<()>{Ok(())}
 fn finish(r:&Reader)->Result<(),Refusal>{if r.words.is_empty(){Ok(())}else{Err(unanswered("tail"))}}
 struct Reader<'a>{words:&'a [i32],package:Option<String>}
+""" + strict_reader() + r"""
 impl Reader<'_>{
     fn i32(&mut self)->io::Result<i32>{
         let (a,b)=self.words.split_first().ok_or(io::ErrorKind::UnexpectedEof)?;

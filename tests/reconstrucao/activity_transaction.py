@@ -13,6 +13,7 @@ from .jobs_broadcasts import BROADCASTS, base
 from .properties_area import METER
 from .selecao import ROOT, function
 from .constant_modules import pilot
+from .strict_bool import strict_reader
 
 ANDROID = ROOT / "src/subsystems/android"
 AUTHORITY = ANDROID / "activity/authority"
@@ -491,6 +492,7 @@ fn malformed(_:io::Error)->Refusal{Refusal::Exception(7,String::new())}
 fn envelope(_: &mut Reader)->io::Result<()>{Ok(())}
 fn finish(r:&Reader)->Result<(),Refusal>{if r.words.is_empty(){Ok(())}else{Err(unanswered("tail"))}}
 struct Reader<'a>{words:&'a [i32],package:Option<String>}
+""" + strict_reader() + r"""
 impl Reader<'_>{
     fn i32(&mut self)->io::Result<i32>{
         let (a,b)=self.words.split_first().ok_or(io::ErrorKind::UnexpectedEof)?;self.words=b;Ok(*a)

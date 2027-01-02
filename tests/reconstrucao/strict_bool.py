@@ -7,7 +7,60 @@ from .selecao import ROOT, function
 ANDROID = ROOT / "src/subsystems/android"
 
 
+def strict_reader():
+    """Use the wire implementation even in pilots with synthetic word readers."""
+    wire = (ANDROID / "binder/wire.rs").read_text()
+    start = wire.index("    pub(crate) fn strict_bool(")
+    end = wire.index("\n    }", start) + len("\n    }")
+    return ("\nuse std::io::ErrorKind;\n" + function(wire, "invalid")
+            + "\nimpl Reader<'_> {\n" + wire[start:end] + "\n}\n")
+
+
 class StrictBool(unittest.TestCase):
+    def test_authority_markers(self):
+        authority = ANDROID / "activity/authority"
+        requests = (authority / "requests.rs").read_text()
+        dispatch = (authority / "neighbors/providers/dispatch.rs").read_text()
+        pilot(f"""
+use std::io;
+use crate::core::constants::android::binder::TYPE_FD;
+use crate::core::constants::android::parcel::EX_BAD_PARCELABLE;
+#[path="{ANDROID}/binder/wire.rs"] mod wire;
+use wire::Reader;
+#[derive(Debug)] enum Refusal {{ Exception(i32,String) }}
+{function(requests, "malformed").removeprefix("pub(super) ")}
+""" + r"""
+mod provider {
+    use super::*;
+    pub fn read_uri(r:&mut Reader<'_>)->Result<String,Refusal>{
+        assert_eq!(r.i32().unwrap(),71); Ok("uri".into())
+    }
+}
+""" + function(dispatch, "nullable_uri") + r"""
+fn main(){
+    for marker in [-1_i32,0,1,2,i32::MAX] {
+        let bytes=[marker.to_le_bytes(),71_i32.to_le_bytes()].concat();
+        let mut r=Reader::new(&bytes);
+        match (marker,nullable_uri(&mut r)){
+            (0,Ok(None))=>{},
+            (1,Ok(Some(s)))=>assert_eq!(s,"uri"),
+            (_,Err(Refusal::Exception(-2,s))) if marker!=0 && marker!=1=>assert_eq!(s,"malformed request"),
+            _=>panic!(),
+        }
+        if marker!=1 {assert_eq!(r.i32().unwrap(),71);}
+        assert!(r.is_empty());
+    }
+}
+""")
+        for name, count in [("package_installer", 1), ("senders", 3),
+                            ("broadcasts/delivery", 1), ("broadcasts/filters", 1),
+                            ("neighbors/changes", 1), ("neighbors/screens", 2),
+                            ("neighbors/providers/dispatch", 1)]:
+            source = (authority / (name + ".rs")).read_text()
+            self.assertEqual(source.count("request.strict_bool().map_err(malformed)?"), count, name)
+            if name == "package_installer":
+                self.assertIn("let for_transferred = request.i32().map_err(malformed)? != 0;", source)
+
     def test_cursor(self):
         config = (ANDROID / "activity/configuration.rs").read_text()
         facade = (ANDROID / "facades/mod.rs").read_text()

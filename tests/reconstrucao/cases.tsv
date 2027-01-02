@@ -1848,6 +1848,7 @@ R241-NSTR1	python	tests.reconstrucao.nullable_text.NullableText.test_bytes	-
 R241-NSTR2	python	tests.reconstrucao.nullable_text.NullableText.test_routes	-
 R241-BOOL1	python	tests.reconstrucao.strict_bool.StrictBool.test_cursor	-
 R241-BOOL2	python	tests.reconstrucao.strict_bool.StrictBool.test_routes	-
+R241-BOOL3	python	tests.reconstrucao.strict_bool.StrictBool.test_authority_markers	-
 R241-MRK1	python	tests.reconstrucao.strict_bool.StrictBool.test_marked	-
 R241-LAY1	python	tests.reconstrucao.strict_bool.StrictBool.test_layout_params	-
 R241-INB1	python	tests.reconstrucao.binder_inbox.Inbox.test_routes_and_control	-

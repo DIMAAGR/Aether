@@ -95,10 +95,10 @@ impl Senders {
         let mut intent = None;
         let mut implicit = false;
         for _ in 0..count {
-            intent = match request.i32().map_err(malformed)? {
-                0 => None,
-                1 => Some(Intent::read_pending(request).map_err(malformed)?),
-                _ => return Err(malformed(io::ErrorKind::InvalidData.into())),
+            intent = if request.strict_bool().map_err(malformed)? {
+                Some(Intent::read_pending(request).map_err(malformed)?)
+            } else {
+                None
             };
             implicit |= intent
                 .as_ref()
@@ -115,13 +115,9 @@ impl Senders {
             resolved = request.nullable_string().map_err(malformed)?;
         }
         let flags = request.i32().map_err(malformed)?;
-        match request.i32().map_err(malformed)? {
-            0 => {}
-            // ActivityOptions only matter when the sender is used.
-            1 => {
-                crate::android::binder::bundle::envelope(request).map_err(malformed)?;
-            }
-            _ => return Err(malformed(io::ErrorKind::InvalidData.into())),
+        // ActivityOptions only matter when the sender is used.
+        if request.strict_bool().map_err(malformed)? {
+            crate::android::binder::bundle::envelope(request).map_err(malformed)?;
         }
         let user = request.i32().map_err(malformed)?;
         finish(request)?;
@@ -246,10 +242,10 @@ impl<A: App> ActivityAuthority<'_, A> {
         let node = request.nullable_local_binder().map_err(malformed)?;
         let _allowlist = request.nullable_local_binder().map_err(malformed)?;
         let _code = request.i32().map_err(malformed)?;
-        let fill = match request.i32().map_err(malformed)? {
-            0 => None,
-            1 => Some(Intent::read_pending(request).map_err(malformed)?),
-            _ => return Err(malformed(io::ErrorKind::InvalidData.into())),
+        let fill = if request.strict_bool().map_err(malformed)? {
+            Some(Intent::read_pending(request).map_err(malformed)?)
+        } else {
+            None
         };
         let _type = request.nullable_string().map_err(malformed)?;
         let finished = request.nullable_handle().map_err(malformed)?;
