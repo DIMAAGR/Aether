@@ -67,7 +67,7 @@ def jobs(case):
     service = (ANDROID / "facades/state.rs").read_text()
     parent = (AUTHORITY / "transport.rs").read_text()
     owner = (part(source, "pub(super) const FIRST_JOB_NODE:", "impl Asked {")
-             + part(source, "impl Job {", "    /// `JobParameters.writeToParcel`") + "}\n"
+             + part(source, "impl Job {", "/// A `ParceledListSlice<JobInfo>`, whole.")
              + part(source, "fn write_jobs<", "impl<A: App> ActivityAuthority"))
     owner = counter(owner, "fn running(&self, id: u64) -> Option<usize> {", "LOOKUPS")
     methods = (part(source, "    pub(super) fn job_call(", "    fn schedule_job(")
@@ -147,6 +147,11 @@ struct Facades{app:&'static (),networks:Networks}
 
 
 JOBS = r"""
+// Observe the Binder boundary without constructing a live callback object.
+fn push_binder(w:&mut Writer,offsets:&mut Vec<u64>,node:u64){
+    offsets.push(w.bytes.len() as u64);
+    w.bytes.extend(node.to_le_bytes());
+}
 const PING:u32=0x5f504e47;
 const INTERFACE:u32=0x5f4e5446;
 struct Now{elapsed:i64}
@@ -230,9 +235,30 @@ pub fn run(){
 }
 """)
         protocol = (AUTHORITY / "jobs/protocol.rs").read_text()
-        self.assertIn("w.nullable_string(self.namespace.as_deref())", protocol)
         self.assertIn("reply.nullable_string(space)", protocol)
         self.assertNotIn("fn write_optional(", protocol)
+
+    def test_parameters_namespace(self):
+        jobs(r"""
+pub fn run(){
+    for (space,encoded) in [
+        (None,&[255,255,255,255][..]),
+        (Some(""),&[0,0,0,0,0,0,0,0][..]),
+        (Some("x"),&[1,0,0,0,120,0,0,0][..]),
+        (Some("💫"),&[2,0,0,0,61,216,171,220,0,0,0,0][..]),
+    ] {
+        let p=job(space,41).parameters(&running_job(7),100,None);
+        let mut prefix=Writer::default();
+        prefix.interface("android.app.job.IJobService").i32(1).i32(41);
+        prefix.bytes.extend_from_slice(encoded);
+        prefix.i32(0).i32(0).i32(0); // empty extras, transient, absent clip
+        assert_eq!(&p.bytes[..prefix.bytes.len()],prefix.bytes.as_slice(),"namespace {space:?}");
+        assert_eq!(p.offsets,[prefix.bytes.len() as u64]);
+        let at=prefix.bytes.len();
+        assert_eq!(&p.bytes[at..at+8],&(FIRST_JOB_NODE+7).to_le_bytes());
+    }
+}
+""")
 
     def test_callback(self):
         jobs(r"""

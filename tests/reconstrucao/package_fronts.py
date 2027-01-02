@@ -43,6 +43,51 @@ class PackageFronts(unittest.TestCase):
                 "use crate::core::constants::android::permission::INTERACT_ACROSS_USERS as ACROSS;",
                 'const ACROSS: &str = "android.permission.INTERACT_ACROSS_USERS";'),
             "placed": ("storage_paths::SYSTEM_DATA_DIR.to_owned()", '"/data/system".to_owned()'),
+            # Keep the original aggregate pinned. NullableText checks both
+            # production branches against independent UTF-16 byte vectors.
+            "named": (
+                """\
+            GET_INSTALLER_PACKAGE_NAME => {
+                reply.nullable_string(package.install_source.installing_package.as_deref())
+            }
+            GET_INSTALL_SOURCE_INFO => {
+                let src = &package.install_source;
+                reply
+                    .i32(1)
+                    .nullable_string(src.initiating_package.as_deref())
+                    .i32(-1) // initiatingPackageSigningInfo
+                    .nullable_string(src.originating_package.as_deref())
+                    .nullable_string(src.installing_package.as_deref())
+                    .nullable_string(src.update_owner_package.as_deref())
+                    .i32(src.package_source)
+            }""",
+                """\
+            // The user opened the APK. No other app installed it.
+            GET_INSTALLER_PACKAGE_NAME => match package.install_source.installing_package.as_deref()
+            {
+                Some(name) => reply.string(name),
+                None => reply.i32(-1),
+            },
+            // Initiating package and its signature, originating, installing
+            // and update owner packages, packageSource.
+            GET_INSTALL_SOURCE_INFO => {
+                let src = &package.install_source;
+                let opt = |r: &mut Writer, value: Option<&str>| match value {
+                    Some(name) => {
+                        r.string(name);
+                    }
+                    None => {
+                        r.i32(-1);
+                    }
+                };
+                reply.i32(1);
+                opt(&mut reply, src.initiating_package.as_deref());
+                reply.i32(-1); // initiatingPackageSigningInfo
+                opt(&mut reply, src.originating_package.as_deref());
+                opt(&mut reply, src.installing_package.as_deref());
+                opt(&mut reply, src.update_owner_package.as_deref());
+                reply.i32(src.package_source)
+            }"""),
             "own_searchability": ("!APPLICATION_UIDS.contains(&uid)",
                                   "!(FIRST_APPLICATION_UID..20_000).contains(&uid)"),
         } if name == "authority" else {}
