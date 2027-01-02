@@ -1289,3 +1289,42 @@ O registro reúne 85 decisões sobre as fases do painel e da fila, o encaminhame
 ## Controle de apresentação em b501a114
 
 A origem de resize_packet passou a Control::packet em core/contracts/presentation.rs#14:19. A mesma trama de 13 bytes big endian cobre anúncio, redimensionamento e fechamento. Os emissores de presentation/control.rs:21 e presentation/coordinator.rs:102,463,489,515 conservam a ordem das verificações e escritas. O receptor Rust em presenter/window.rs::observe trata leitura parcial, tempo e estado. Event::packet conserva o protocolo remoto de entrada. A fachada de presentation.rs perdeu somente a importação antiga. O piloto PRCT1 começou em aCU52nKL, o coordenador informou Xid8cLMb, GdKmLxgW, cseWwVsZ e a validação nativa de 32 casos em woatjPmG. A consulta ao grafo mostrou resize como consumidor antigo de resize_packet. A chamada adicional de present_next foi confirmada pelo Context Mode.
+
+## Foco, publicação de janelas e identidade de observadores
+
+As 61 decisões finais de display distinguem Target::matches, que examina todo o alvo da concessão, da função livre que seleciona candidatos pelo token. A abertura de sessão e o registro de observadores têm condições diferentes para autorizar e liberar a observação. forget_last controla compartilhamento entre sessões e forget_observer controla listas por identidade de janela. A conexão de atividade prepara o processo e publica o serviço filho antes do consumo no compositor. As chamadas pela implementação de App em Recorder são vínculos de teste. Esta passagem esgota as origens de display em revisoes.tsv, mantendo os pareceres e o relatório como condições separadas.
+
+## Componentes, provedores e autenticadores
+
+Foram examinadas 37 origens em app_components, app_provider, app_service e authenticator. A resolução de autoridades requer um inventário completo. A escolha por filtro de Intent permanece separada da projeção de componentes em PackageInfo. O Context Mode confirmou provider_infos em complete e own_providers e as referências qualificadas de provider_class que não apareceram integralmente no GitNexus 2986ac6a. Vínculos com testes nativos refletem a inspeção da fonte. As decisões aguardam parecer independente e relatório incremental.
+
+## Aplicação, filtros, visibilidade e configuração de recursos
+
+As 46 origens deste recorte separam filtros de abertura de consultas de visibilidade. Os dois métodos add_data recebem atributos de origens com regras distintas. O de queries rejeita restrições conflitantes e o de filtros mantém conjuntos de correspondência. A leitura do manifesto usa visibility::read em 63:19 e não o auxiliar homônimo de teste. Em Settings a correção de 18 entradas distingue os métodos reais de geração dos dublês e os caminhos GET de LIST_config. O Context Mode e o GitNexus sustentam os vínculos indicados, sem execução nova.
+
+## Atributos, instalação e inventário do APK
+
+O confronto do grafo com as declarações separou os três métodos da interface Declares das implementações em Inventory e Outline. Um tipo mantém os arquivos nativos e o outro guarda a relação de ABIs. A mesma consulta pública admite as duas representações sem exigir conversão. A validação incremental de DEX mantém os limites de cabeçalho no leitor e usa o Adler32 de Shared. As 55 decisões são arquiteturais e não alteram o comportamento do runtime.
+
+## Parecer de Interfaces sobre settings
+
+A revisão confirma os 18 ajustes de consumidores e testes de geração e consulta de configurações. O caso STB2 chega a call e value_reply, enquanto o controle de LIST_config passa pela enumeração do prefixo. A conferência de 69 IDs cruzou auditoria_android_settings_*.tsv e reconciliacao_android_settings_*.tsv com requirements-e0e01712-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/settings/core_settings.rs` — `#102:43#int_setting`, `#111:8#float_setting`, `#115:43#velocity_tracker_strategy`, `#125:8#device_flag`, `#129:8#prefixed_flag`, `#171:19#binding_settings`, `#210:19#animator_duration_scale`, `#217:8#core_settings`, `#323:15#image_defaults`, `#56:4#text`, `#62:4#decimal`, `#70:4#integer`, `#85:8#resolve`
+- `subsystems/android/settings/generation.rs` — `#28:8#map`, `#44:8#slot`, `#53:8#drop`, `#77:8#create`, `#95:19#track`, `#99:8#track_with`
+- `subsystems/android/settings/request.rs` — `#15:4#malformed`, `#167:8#value_reply`, `#198:19#reply`, `#19:15#unanswered`, `#224:8#answer`, `#24:25#public_namespace`, `#275:8#oneway`, `#287:8#reply_flags`, `#38:4#config_request`, `#56:4#tracked_config_request_for`, `#5:8#of`, `#62:15#tracked_config_request`, `#66:15#tracked_textclassifier_request`, `#73:8#call`
+- `subsystems/android/settings/retained.rs` — `#117:19#can_observe_global`, `#11:19#new`, `#125:19#identify`, `#131:19#keys`, `#140:19#enforce_readable`, `#26:19#keep_for_itself`, `#31:19#kept_reply`, `#5:19#len`, `#94:19#for_application`
+- `subsystems/android/settings/table.rs` — `#110:19#read`, `#131:19#prefix`, `#142:43#get`, `#149:19#unmodelled`, `#156:19#set`, `#162:19#covers`, `#169:8#fresh`, `#191:19#fresh_global`, `#196:19#fresh_secure`, `#201:19#fresh_system`, `#33:19#global`, `#37:19#system`, `#41:19#secure`, `#45:8#parse`, `#64:19#get`, `#71:4#utf16`
+- `subsystems/android/settings/tests.rs` — `#100:4#reply_entries`, `#10:4#field`, `#132:4#status`, `#15:4#hex`, `#23:15#exchanges`, `#488:15#captured_provider`, `#53:4#caller`, `#61:4#authority`, `#69:4#call`, `#81:4#request`, `#94:4#get`
+
+## Parecer de Interfaces sobre properties
+
+A leitura de propriedades foi conferida desde a inicialização da área até a publicação. A revisão separa a recusa anterior à interpretação do comando de energia e a validação real do comando, além de identificar boot_records em PRP5. A conferência de 89 IDs cruzou auditoria_android_properties_*.tsv e reconciliacao_android_properties_*.tsv com requirements-e0e01712-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/properties/area_add.rs` — `#108:19#add`, `#10:4#insert`, `#129:15#with_property`, `#64:4#put`, `#76:4#plan`
+- `subsystems/android/properties/info.rs` — `#11:19#new`, `#21:8#string`, `#27:8#offset`, `#32:8#offsets`, `#40:8#apply`, `#50:8#matches`, `#73:8#child`, `#87:8#entry_string`, `#95:19#resolve`
+- `subsystems/android/properties/mod.rs` — `#109:8#map`, `#124:8#snapshot`, `#134:8#serial`, `#142:8#drop`, `#161:4#validate_area`, `#170:8#open`, `#187:8#map_context`, `#205:19#open`, `#213:15#open_existing`, `#227:12#update`, `#233:8#notify_global`, `#241:8#update`, `#36:4#invalid`, `#43:4#word`, `#49:4#data`, `#60:4#find_sibling`, `#82:4#find_property`, `#88:4#find_record`
+- `subsystems/android/properties/persistent.rs` — `#102:19#set`, `#111:8#save`, `#143:4#read_varint`, `#160:4#read_field`, `#171:4#decode`, `#187:4#write_field`, `#22:19#open`, `#66:19#boot_records`, `#85:19#complete_boot`
+- `subsystems/android/properties/reader.rs` — `#101:4#read_value`, `#106:4#snapshot_value`, `#18:19#open`, `#30:19#context`, `#37:19#get_int`, `#42:19#checked_value`, `#55:19#get`, `#62:19#get_if`, `#74:15#parse_bool`, `#85:4#parse_int`
+- `subsystems/android/properties/readiness.rs` — `#104:19#update`, `#111:4#number`, `#119:4#matches_text`, `#127:15#serve_readiness`, `#160:15#omit_text_classifier`, `#33:26#new`, `#43:19#with_session`, `#77:19#artd_control_context`, `#81:19#set`, `#94:19#request_power`
+- `subsystems/android/properties/service.rs` — `#104:19#without_text_classifier`, `#115:19#disable_media_metrics`, `#124:8#boot_value`, `#141:19#load_persistent`, `#177:19#artd_control_context`, `#183:19#set`, `#247:19#request_power`, `#276:8#publish`, `#305:15#open`, `#317:4#legal_name`, `#332:4#power_request`, `#341:4#valid_type`, `#364:4#integer`, `#374:15#integer_parts`, `#391:4#double`, `#422:4#read`, `#454:4#number`, `#45:15#read_info`, `#460:4#text`, `#478:4#serve`, `#48:19#open`, `#514:15#serve_participant`, `#549:19#new`, `#556:19#connect`, `#569:19#set`, `#66:19#system_user_home`, `#84:19#direct_product`, `#93:19#without_camera_provider`
