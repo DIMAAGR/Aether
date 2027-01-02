@@ -245,8 +245,77 @@ fn main(){
     assert_eq!(CALLS.load(Relaxed),4);
 }
 """)
-        session = (authority / "accounts/session.rs").read_text()
-        self.assertIn("w.nullable_string(ask.kind.as_deref())", session)
+
+    def test_account_kind(self):
+        android = ROOT / "src/subsystems/android"
+        accounts = android / "activity/authority/accounts"
+        front = (accounts / "mod.rs").read_text()
+        protocol = (accounts / "protocol.rs").read_text()
+        session = (accounts / "session.rs").read_text()
+        constants = "\n".join(line.removeprefix("pub(super) ") for line in front.splitlines()
+                              if line.startswith(("const ", "pub(super) const ")))
+        pilot(HARNESS.split("const VALUES:")[0]
+              + f'#[path="{android}/binder/wire.rs"] mod wire;\n'
+              + constants + "\n" + part(front, "struct Ask {", "\n}") + "\n}\n"
+              + function(protocol, "put_strings").removeprefix("pub(super) ") + "\n"
+              + function(protocol, "searches").removeprefix("pub(super) ") + "\n"
+              + "impl Owner {\n" + part(session, "    fn run_account(", "\n    }") + "\n    }\n}\n"
+              + r"""
+use std::{io,collections::VecDeque};
+struct PrivateExtras;
+impl PrivateExtras { fn write(&self,w:&mut Writer){ w.i32(99); } }
+struct Session { id:u64, ask:Ask, search:Search }
+#[derive(Default)]
+struct Search { left:VecDeque<(String,())>, found:() }
+struct Accounts { live:Vec<Session> }
+struct Owner { accounts:Accounts, app:Sink }
+impl Owner { fn end_account(&mut self,_:u64,_:Option<()>) { unreachable!() } }
+fn search_outcome(_:&Ask,_:&()) { unreachable!() }
+struct Parcel(Vec<u8>,Vec<u64>);
+impl Parcel { fn new(b:Vec<u8>,o:Vec<u64>)->Self { Self(b,o) } }
+fn push_binder(w:&mut Writer,o:&mut Vec<u64>,node:u64){
+    assert_eq!(node,FIRST_ACCOUNT_NODE+7);
+    o.push(w.bytes.len() as u64);
+    w.i32(29);
+}
+struct Sink(Option<(u32,Parcel)>);
+impl Sink {
+    fn send(&mut self,to:u32,code:u32,p:Parcel)->io::Result<()> {
+        assert_eq!(to,71);
+        assert!(self.0.replace((code,p)).is_none());
+        Ok(())
+    }
+}
+fn main(){
+    for (code,action,kind,tail) in [
+        (ADD_ACCOUNT,1,None,&[-1,-1,1,99][..]),
+        (GET_AUTH_TOKEN,3,Some(""),&[0,0,1,99][..]),
+        (UPDATE_CREDENTIALS,5,Some("💫"),&[2,0xdcabd83du32 as i32,0,1,99][..]),
+        (CONFIRM_CREDENTIALS,2,Some("ignored"),&[1,99][..]),
+    ] {
+        let ask=Ask{code,account_type:"A".into(),name:(code!=ADD_ACCOUNT).then(||"N".into()),kind:kind.map(str::to_owned),
+            features:None,launch:true,notify:false,options:Some(PrivateExtras)};
+        let live=vec![Session{id:7,ask,search:Search::default()}];
+        let mut owner=Owner{accounts:Accounts{live},app:Sink(None)};
+        owner.run_account(8,71).unwrap();
+        assert!(owner.app.0.is_none());
+        owner.run_account(7,71).unwrap();
+        let (actual,p)=owner.app.0.take().unwrap();
+        assert_eq!(actual,action);
+        let mut expected=Writer::default();
+        expected.interface("android.accounts.IAccountAuthenticator");
+        assert_eq!(p.1,[expected.bytes.len() as u64]);
+        expected.i32(29);
+        if code==ADD_ACCOUNT {
+            expected.string("A");
+        } else {
+            expected.i32(1).string("N").string("A").i32(-1);
+        }
+        for word in tail { expected.i32(*word); }
+        assert_eq!(p.0,expected.bytes,"code {code}");
+    }
+}
+""")
 
     def test_retry(self):
         exercise(r"""

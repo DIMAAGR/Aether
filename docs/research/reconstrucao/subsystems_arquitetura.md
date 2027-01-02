@@ -1,5 +1,15 @@
 # AET-241 · Responsabilidades de Subsystems
 
+## 02/01/2027 · Origem da instalação e namespace de Jobs
+
+Em `package/authority/state.rs`, dispatch seleciona named por NAMED a cada requisição. O GitNexus de e1dc2ba4 não representa essa entrada no método. A fonte de `projection.rs:134` mostra que a leitura do nome, o fechamento do pedido, usuário, flags, absent e seen continuam anteriores à projeção. Um nome nulo é recusado no pedido. Um instalador desconhecido pode ser nulo na resposta. O chamador não ganha acesso a outro pacote.
+
+Antes, GET_INSTALLER_PACKAGE_NAME repetia o tratamento de String16 opcional e GET_INSTALL_SOURCE_INFO usava uma closure local em quatro campos. Ambos passam os nomes emprestados ao Writer de Binder. O marcador de presença, a assinatura ausente (-1) e package_source continuam no Android Package. Não há estado compartilhado novo, mudança no QGK ou motivo para mover a regra do Parcel ao Core. Para reverter, restaurar os dois braços da projeção, retendo os vetores de referência.
+
+O piloto test_install_source executa esses braços reais com Writer de produção. SWUwwxn8 conferiu os bytes anteriores e falhou por zero de cinco delegações. DCSxU7Pl passou os quatro testes, inclusive o digest legado reconstruído. Em L6fvnPRL a troca isolada do marcador de assinatura por zero em memória falhou no byte 12 (base zero). O piloto não executa a autorização de dispatch. Os testes nativos de pacote permanecem na validação em lote.
+
+Em `jobs/protocol.rs:89`, stop_job e start_bound_jobs enviam o namespace antes dos extras. test_parameters_namespace executa o método real e observa o deslocamento do callback com um emissor de teste. Distingue nulo, vazio, ASCII e par substituto. agir3IW5 recusou a mutação que trocava nulo por vazio. WiGAaB1A passou os três casos de consulta, parâmetros e callback. A entrega Binder ao processo convidado permanece fora deste piloto.
+
 ## Escopo e identidades
 
 Em 30/12/2026, árvore 2312598f e alteração local de assinatura, grafo 678366da. Sem diferença entre esses dois commits em `src/subsystems`. [Requisitos](requisitos.md), [segunda onda](frentes_onda2.md), [decisões individuais](indices/fase_subsystems.tsv). Os IDs de origem têm linha e coluna a partir de um. As referências a testes identificam cobertura existente ou pretendida. Apenas os recibos explícitos abaixo registram nova execução.

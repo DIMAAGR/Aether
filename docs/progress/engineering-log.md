@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2027-01-02 · [AET-241](../../tasks/241-reconstrucao-core.md) · Android Binder.** In 8210a200 five optional installer fields now use the Binder writer. SWUwwxn8 failed on the missing delegation. DCSxU7Pl passed four tests and WiGAaB1A passed three Job tests. After correcting the method extractor in hsIa8VT7, e75eTreq passed two account tests. In-memory mutations L6fvnPRL, agir3IW5 and MthPkwNk failed on the signature marker, null namespace and empty token type respectively. KQORymmk still reports pre-existing formatting differences. E525IdnD found the diff changed and 7cOPpBFg confirmed no new formatting edits. The final bJva9H5j incremental run exited 1, with 53 references accepted and 37 requirements unproven. No application launch, performance measurement or integration suite ran.
+
+**2027-01-02 · [AET-241](../../tasks/241-reconstrucao-core.md) · Local storage.** BAhOIQqE removed only an idle Rust incremental cache in the isolated projection checkout. BWRmyQwH verified the release CLI against its external copy, the embedded presenter and web helper paths, and all three signatures.
+
 **2027-01-02 · [AET-241](../../tasks/241-reconstrucao-core.md) · External origins.** rUzzLG5l accepted 42 references with zero rejections after 11 answers on receipt and packet. The two static attribute origins share a constructor outside this incremental method set. Exit 1 remains expected with 37 unproven requirements.
 
 **2027-01-02 · [AET-241](../../tasks/241-reconstrucao-core.md) · Structural review.** On 6d561eb2, 8LhVzm9m left 445 entries pending after 352 reviews. The final 445 Activity reviews cleared the phase ledger in gZHrUFln. Both incremental runs exited 1. The final report accepted 31 references with no rejections and left 37 requirements unproven. Migration and consumer checks passed in cZcjazPb and KDWj56G4. No runtime measurements or regression suite ran in this step.
