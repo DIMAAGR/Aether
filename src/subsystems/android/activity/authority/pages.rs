@@ -69,11 +69,8 @@ impl<A: App> ActivityAuthority<'_, A> {
                 reply.i32(1);
             }
             GET_CURRENT_PACKAGE_NAME => {
-                if self.web_package(call, None)? {
-                    reply.string(provider::PACKAGE);
-                } else {
-                    reply.i32(-1);
-                }
+                let available = self.web_package(call, None)?;
+                reply.nullable_string(available.then_some(provider::PACKAGE));
             }
             GET_CURRENT_PACKAGE => {
                 if !self.web_package(call, Some(reply))? {

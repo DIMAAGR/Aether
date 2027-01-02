@@ -220,10 +220,7 @@ impl Capabilities {
             w.i32(-1);
         }
         w.i32(0); // allowed UIDs
-        match &self.ssid {
-            Some(ssid) => w.string(ssid),
-            None => w.i32(-1),
-        };
+        w.nullable_string(self.ssid.as_deref());
         w.i32(0).i32(0).i32(INVALID_UID).i32(uid).string(package);
         w.i32(self.sub_ids.len() as i32);
         for id in &self.sub_ids {

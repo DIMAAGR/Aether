@@ -174,7 +174,8 @@ fn main(){
     def test_transaction(self):
         src=source("activity/transaction/mod")
         body=part(src,"pub(crate) const SCHEDULE_TRANSACTION:","mod delivery;")
-        body += source("activity/transaction/encode").removeprefix("use super::*;")
+        encode = source("activity/transaction/encode").removeprefix("use super::*;")
+        body += encode
         body += source("activity/transaction/delivery").removeprefix("use super::*;")
         body += "\n" + part(source("activity/configuration"), "impl Rect {", "\n}") + "\n}"
         harness(r"""
@@ -183,9 +184,9 @@ mod bind{pub const DESCRIPTOR:&str="app";}
 #[derive(Clone,PartialEq,Debug)]struct Configuration(i32);
 impl Configuration{fn write(&self,w:&mut Writer){w.i32(self.0);}}
 #[derive(Clone,PartialEq,Debug)]struct ActivityInfo;
-impl ActivityInfo{fn write_to(&self,_:&mut Writer){panic!()}}
+impl ActivityInfo{fn write_to(&self,w:&mut Writer){w.i32(62);}}
 #[derive(Clone,PartialEq,Debug)]struct Intent;
-impl Intent{fn write_with_objects(&self,_:&mut Writer,_:&mut Vec<u64>,_:impl Fn(u32)->bool){panic!()}}
+impl Intent{fn write_with_objects(&self,w:&mut Writer,_:&mut Vec<u64>,_:impl Fn(u32)->bool){w.i32(61);}}
 fn push_binder(w:&mut Writer,o:&mut Vec<u64>,node:u64){
  o.push(w.bytes.len() as u64);w.i32(0x73622a85).i32(0x1000).i64(node as i64).i64(node as i64).i32(12);
 }
@@ -194,6 +195,49 @@ use super::*;
 """ + body + r"""
 pub fn run(){
  let token=Token::Node(73);
+ // Independent String16 words, followed by a real offset-bearing token.
+ for (text,words) in [
+    (None,&[-1_i32][..]), (Some(""),&[0,0][..]),
+    (Some("A"),&[1,65][..]), (Some("💫"),&[2,0xdcabd83du32 as i32,0][..]),
+ ] {
+    let items=[
+        Item::Result{token,result:ActivityResult{who:text.map(str::to_owned),request:81,code:82,
+            data:text.map(|_| Box::new(Intent))}},
+        Item::NewIntent{token,intent:Box::new(Intent),referrer:text.map(str::to_owned)},
+        Item::Launch(Box::new(LaunchActivity{
+            token,intent:Intent,ident:63,info:ActivityInfo,config:Configuration(64),
+            override_config:Configuration(65),device_id:66,referrer:text.map(str::to_owned),
+            proc_state:67,forward:true,assist_token:Token::Node(74),
+            activity_client_controller:Token::Null,shareable_activity_token:Token::Null,
+            launched_from_bubble:false,task_fragment_token:Token::Null,
+            initial_caller_info_access_token:Token::Null,window:Default::default(),
+        })),
+    ];
+    let mut w=Writer::default();
+    let mut slots=Vec::new();
+    w.interface("app").i32(1).i32(1).i32(3);
+    for (class,before) in [
+        ("ActivityResultItem",&[1,1][..]),
+        ("NewIntentItem",&[1,1,1,61][..]),
+        ("LaunchActivityItem",&[1,61,63,1,62,1,64,1,65,66][..]),
+    ] {
+        w.string(&format!("android.app.servertransaction.{class}"));
+        push_binder(&mut w,&mut slots,73);
+        for &word in before.iter().chain(words){w.i32(word);}
+        if class=="ActivityResultItem"{
+            w.i32(81).i32(82);
+            if text.is_some(){w.i32(1).i32(61);}else{w.i32(0);}
+        }
+        w.null_binder();
+    }
+    w.i32(67).i32(-1).i32(-1).i32(-1).i32(-1).i32(0).i32(1).i32(0);
+    push_binder(&mut w,&mut slots,74);
+    w.null_binder();w.null_binder();w.i32(0);w.null_binder();w.null_binder();w.i32(1);
+    for _ in 0..9 {w.i32(0);}
+    let (actual,offsets)=schedule(&items);
+    assert_eq!(actual,w.bytes,"transaction text {text:?}");
+    assert_eq!(offsets,slots,"transaction offsets {text:?}");
+ }
  let mut probe=Writer::default();
  probe.i32(91);
  let mut slots=vec![7];
@@ -229,6 +273,8 @@ pub fn run(){
 }
 fn main(){transaction::run()}
 """)
+        for field in ("result.who", "referrer", "self.referrer"):
+            self.assertEqual(encode.count(f"writer.nullable_string({field}.as_deref())"), 1, field)
 
     def test_remote(self):
         harness(r"""

@@ -1,4 +1,4 @@
-"""Nullable UTF-16 in account replies and notification channels."""
+"""Nullable UTF-16 fields in Android Binder replies."""
 import unittest
 
 from .constant_modules import pilot
@@ -6,6 +6,78 @@ from .selecao import ROOT
 
 
 class NullableText(unittest.TestCase):
+    def test_reply_fields(self):
+        android = ROOT / "src/subsystems/android"
+        authority = android / "activity/authority"
+        network = android / "facades/connectivity"
+
+        def section(path, start, end):
+            src = path.read_text()
+            at = src.index(start)
+            return src[at:src.index(end, at)]
+
+        caller = section(authority / "requests.rs", "match (code, package, class) {", "\n                    }")
+        media = section(authority / "media/cursor.rs", "GET_TYPE => {", "DELETE => {")
+        fields = section(network / "mod.rs", "pub(crate) struct Capabilities {", "\n}")
+        write = section(network / "projection.rs", "fn write(&self, w: &mut Writer, uid:", "\n    }")
+        pilot(f"""
+use crate::core::constants::android::binder::TYPE_FD;
+#[path="{android}/binder/wire.rs"] mod wire;
+""" + r"""
+use wire::Writer;
+const UID_RANGE:&str="android.net.UidRange";
+const INVALID_UID:i32=-1;
+const GET_TYPE:u32=1;
+const GET_CALLING_PACKAGE:u32=2;
+struct Media(Option<&'static str>);
+impl Media {
+    fn kind(&self,_:&str)->Option<&'static str>{self.0}
+    fn answer(&self)->Vec<u8>{
+        let uri="probe";
+        let mut reply=Writer::default();
+        match GET_TYPE {
+""" + media + r"""
+            _=>unreachable!(),
+        }
+        reply.bytes
+    }
+}
+fn calling(code:u32,package:Option<&str>,class:Option<&str>)->Vec<u8>{
+    let mut reply=Writer::default();
+""" + caller + r"""
+    reply.bytes
+}
+""" + fields + "\n}\nimpl Capabilities {\n" + write + r"""
+    }
+}
+fn bytes(words:&[i32])->Vec<u8>{words.iter().flat_map(|v|v.to_le_bytes()).collect()}
+fn main(){
+    for (value,words) in [
+        (None,&[-1][..]), (Some(""),&[0,0][..]),
+        (Some("A"),&[1,65][..]), (Some("💫"),&[2,0xdcabd83du32 as i32,0][..]),
+    ] {
+        assert_eq!(Media(value).answer(),bytes(words));
+        assert_eq!(calling(GET_CALLING_PACKAGE,value,Some("K")),bytes(words));
+        let caps=Capabilities{capabilities:0,forbidden:0,transports:0,bandwidth:[3,4],
+            signal_strength:5,own_uid:false,ssid:value.map(str::to_owned),sub_ids:vec![17],enterprise:8};
+        let mut w=Writer::default();
+        caps.write(&mut w,73,"P");
+        let mut expected=bytes(&[0,0,0,0,0,0,3,4,-1,-1,5,-1,0]);
+        expected.extend(bytes(words));
+        expected.extend(bytes(&[0,0,-1,73,1,80,1,17,-1,8]));
+        assert_eq!(w.bytes,expected);
+    }
+    // GET_CALLING_ACTIVITY returns a typed component, not a nullable String16.
+    assert_eq!(calling(3,None,Some("K")),bytes(&[0]));
+    assert_eq!(calling(3,Some("A"),None),bytes(&[0]));
+    assert_eq!(calling(3,Some("A"),Some("K")),bytes(&[1,1,65,1,75]));
+}
+""")
+        for branch in (media, caller, write):
+            self.assertEqual(branch.count(".nullable_string("), 1)
+        web = section(authority / "pages.rs", "GET_CURRENT_PACKAGE_NAME => {", "GET_CURRENT_PACKAGE => {")
+        self.assertEqual(web.count(".nullable_string("), 1)
+
     def test_install_source(self):
         android = ROOT / "src/subsystems/android"
         projection = (android / "package/authority/projection.rs").read_text()

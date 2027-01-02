@@ -306,11 +306,8 @@ impl<A: App> ActivityAuthority<'_, A> {
                         let class = (caller.and_then(|item| item.name.as_deref()))
                             .or(other.map(|(_, class)| class));
                         match (code, package, class) {
-                            (GET_CALLING_PACKAGE, Some(package), _) => {
-                                reply.string(package);
-                            }
-                            (GET_CALLING_PACKAGE, None, _) => {
-                                reply.i32(-1);
+                            (GET_CALLING_PACKAGE, package, _) => {
+                                reply.nullable_string(package);
                             }
                             (_, Some(package), Some(class)) => {
                                 reply.i32(1).string(package).string(class);

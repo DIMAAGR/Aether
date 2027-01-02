@@ -91,10 +91,7 @@ impl Item {
                 token.write(writer, offsets);
                 // A typed list with one non-null ResultInfo.
                 writer.i32(1).i32(1);
-                match &result.who {
-                    Some(who) => writer.string(who),
-                    None => writer.i32(-1),
-                };
+                writer.nullable_string(result.who.as_deref());
                 writer.i32(result.request).i32(result.code);
                 match &result.data {
                     Some(intent) => {
@@ -117,10 +114,7 @@ impl Item {
                 // A typed list with one non-null ReferrerIntent.
                 writer.i32(1).i32(1);
                 intent.write_with_objects(writer, offsets, |_| false);
-                match referrer {
-                    Some(referrer) => writer.string(referrer),
-                    None => writer.i32(-1),
-                };
+                writer.nullable_string(referrer.as_deref());
                 Token::Null.write(writer, offsets); // no caller token
             }
             Item::Resume {
@@ -173,14 +167,7 @@ impl LaunchActivity {
         writer.i32(1);
         self.override_config.write(writer);
         writer.i32(self.device_id);
-        match &self.referrer {
-            Some(referrer) => {
-                writer.string(referrer);
-            }
-            None => {
-                writer.i32(-1);
-            }
-        }
+        writer.nullable_string(self.referrer.as_deref());
         Token::Null.write(writer, offsets); // voiceInteractor
         writer.i32(self.proc_state);
         // state, persistentState, pendingResults, pendingNewIntents,

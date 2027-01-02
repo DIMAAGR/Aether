@@ -126,10 +126,7 @@ impl Media {
                 cursors.describe(&columns, rows, &mut reply, &mut offsets)?;
             }
             GET_TYPE => {
-                match self.kind(&uri) {
-                    Some(kind) => reply.string(kind),
-                    None => reply.i32(-1),
-                };
+                reply.nullable_string(self.kind(&uri));
             }
             DELETE => {
                 let selection = Selection::read(&mut request)?;
