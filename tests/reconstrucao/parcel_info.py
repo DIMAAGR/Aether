@@ -23,6 +23,7 @@ def example(case):
     wire = (binder / "wire.rs").read_text()
     limit = next(l for l in (binder / "parcel/mod.rs").read_text().splitlines() if "const MAX_PARCEL:" in l)
     wire = counter(wire, "pub(crate) fn string8(&mut self, value: Option<&str>) -> &mut Self {", "STRINGS")
+    wire = counter(wire, "pub(crate) fn nullable_string(&mut self, value: Option<&str>) -> &mut Self {", "UTF16_CALLS")
     source = counter(source, "fn typed<T>(&mut self, items: Option<&[T]>, mut write: impl FnMut(&mut Self, &T)) {", "ARRAYS")
     value = part((package / "axml.rs").read_text(), "pub(super) enum Value {", "\n}")
     filter_type = part((package / "manifest.rs").read_text(), "pub(super) struct ServiceFilter {", "\n}")
@@ -30,6 +31,7 @@ def example(case):
     definition = part(decl, "pub(crate) struct Definition {", "\n}")
     described = part(decl, "pub(crate) struct Described {", "\n}")
     body = (HARNESS.split("const VALUES:")[0] + "use crate::core::constants::units::KIB;\n" + limit + "\n"
+            + "static UTF16_CALLS:AtomicUsize=AtomicUsize::new(0);\n"
             + "pub(crate) mod wire{\n" + wire + "}\n"
             + f'#[path="{binder}/kept.rs"] mod kept;\n'
             + f'#[allow(unfulfilled_lint_expectations)] #[path="{binder}/bundle/mod.rs"] pub(crate) mod bundle;\n'
@@ -45,6 +47,30 @@ def example(case):
 
 
 class ParcelInfo(unittest.TestCase):
+    def test_nullable_utf16(self):
+        example(r"""
+pub(super) fn run(){
+    let mut w=Writer::default();
+    w.i32(101);
+    let mut expected=101_i32.to_le_bytes().to_vec();
+    let cases=[None,Some(""),Some("A"),Some("é"),Some("💫"),Some("a\0b")];
+    for value in cases {
+        Out(&mut w).s16(value);
+        if let Some(text)=value {
+            expected.extend((text.encode_utf16().count() as i32).to_le_bytes());
+            for unit in text.encode_utf16().chain([0]) {
+                expected.extend(unit.to_le_bytes());
+            }
+            while expected.len()%4!=0 { expected.push(0); }
+        } else {
+            expected.extend((-1_i32).to_le_bytes());
+        }
+        assert_eq!(w.bytes,expected);
+    }
+    assert_eq!(crate::UTF16_CALLS.load(Relaxed),cases.len());
+}
+""")
+
     def test_string8(self):
         example(r"""
 pub(super) fn run(){

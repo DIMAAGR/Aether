@@ -137,12 +137,7 @@ impl Out<'_> {
         }
     }
     pub(super) fn s16(&mut self, value: Option<&str>) {
-        match value {
-            Some(value) => {
-                self.0.string(value);
-            }
-            None => self.int(-1),
-        }
+        self.0.nullable_string(value);
     }
     pub(super) fn absent(&mut self) {
         self.int(-1);

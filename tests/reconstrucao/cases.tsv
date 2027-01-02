@@ -635,6 +635,7 @@ R250-MT1	python	tests.reconstrucao.metal_host.MetalHost.test_view_layout	-
 R250-MT2	python	tests.reconstrucao.metal_host.MetalHost.test_slot_addresses	-
 R247-PIF1	python	tests.reconstrucao.parcel_info.ParcelInfo.test_string8	-
 R247-PIF2	python	tests.reconstrucao.parcel_info.ParcelInfo.test_arrays	-
+R241-PIS16	python	tests.reconstrucao.parcel_info.ParcelInfo.test_nullable_utf16	-
 R247-PIF3	python	tests.reconstrucao.parcel_info.ParcelInfo.test_filter	-
 R247-PIF4	python	tests.reconstrucao.parcel_info.ParcelInfo.test_metadata	-
 R247-PIF5	python	tests.reconstrucao.parcel_info.ParcelInfo.test_permissions	-
