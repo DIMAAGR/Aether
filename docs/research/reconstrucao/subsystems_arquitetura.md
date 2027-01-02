@@ -1328,3 +1328,38 @@ A leitura de propriedades foi conferida desde a inicialização da área até a 
 - `subsystems/android/properties/reader.rs` — `#101:4#read_value`, `#106:4#snapshot_value`, `#18:19#open`, `#30:19#context`, `#37:19#get_int`, `#42:19#checked_value`, `#55:19#get`, `#62:19#get_if`, `#74:15#parse_bool`, `#85:4#parse_int`
 - `subsystems/android/properties/readiness.rs` — `#104:19#update`, `#111:4#number`, `#119:4#matches_text`, `#127:15#serve_readiness`, `#160:15#omit_text_classifier`, `#33:26#new`, `#43:19#with_session`, `#77:19#artd_control_context`, `#81:19#set`, `#94:19#request_power`
 - `subsystems/android/properties/service.rs` — `#104:19#without_text_classifier`, `#115:19#disable_media_metrics`, `#124:8#boot_value`, `#141:19#load_persistent`, `#177:19#artd_control_context`, `#183:19#set`, `#247:19#request_power`, `#276:8#publish`, `#305:15#open`, `#317:4#legal_name`, `#332:4#power_request`, `#341:4#valid_type`, `#364:4#integer`, `#374:15#integer_parts`, `#391:4#double`, `#422:4#read`, `#454:4#number`, `#45:15#read_info`, `#460:4#text`, `#478:4#serve`, `#48:19#open`, `#514:15#serve_participant`, `#549:19#new`, `#556:19#connect`, `#569:19#set`, `#66:19#system_user_home`, `#84:19#direct_product`, `#93:19#without_camera_provider`
+
+## Manifesto, XML binário e tabela de recursos
+
+O parser e a projeção de AppInfo usavam a mesma regra para nomes relativos, simples e completos. A consulta com Core, Interfaces e Shared confirmou o dono em manifest::qualify. class_name continua filtrando ausência e texto vazio. class_match compara sem produzir o nome e mantém a distinção entre ausência e divergência. R241-QUAL1 verificou nomes emprestados e próprios, Unicode, pontos e conservação do endereço de uma String completa. O controle inicial EDVm1PO5 detectou a falta de delegação. A primeira integração skY9tqvL revelou a falta de class_match no extrator de PackageCalls. Com o método real incluído, RwTCJYgL aprovou QUAL1, IDP2, PCX3 e CPJ1–6, nove pilotos isolados. A verificação integrada continua separada.
+
+## Parecer de Interfaces sobre display_surface_flinger
+
+O vínculo de serve foi confirmado em reconciliacao_android_display_endpoint_0d878ce5.tsv. A atribuição de rows e bytes inclui os caminhos de AppLayers::picture. Os controles do mixer preservam os momentos de suspensão e retorno. A conferência de 83 IDs cruzou auditoria_android_display_surface_flinger_*.tsv e reconciliacao_android_display_surface_flinger_*.tsv com requirements-e0e01712-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/display/surface_flinger/app_layers/cache.rs` — `#111:29#enqueue`, `#161:29#evict`, `#169:29#remove`, `#178:29#latch`, `#18:29#declared_opacity`, `#225:29#offer`, `#22:29#window_opacity`, `#231:29#read`, `#241:29#displayed`, `#251:29#finish`, `#30:29#dirty`, `#34:29#touch`, `#38:29#waiting`, `#46:29#check`, `#5:29#cached`, `#86:19#layer`, `#99:29#change`
+- `subsystems/android/display/surface_flinger/app_layers/mixer/composition.rs` — `#18:8#opening_result`, `#26:29#mix`, `#5:29#new`, `#72:19#suspend`, `#78:29#mixed_in_memory`, `#82:29#rest_at`, `#88:29#rest`
+- `subsystems/android/display/surface_flinger/app_layers/mixer/gpu.rs` — `#13:19#new`, `#22:8#texture`, `#34:19#mix`, `#5:25#on_gpu`
+- `subsystems/android/display/surface_flinger/app_layers/mixer/tests.rs` — `#11:4#id`, `#14:4#drawn`, `#23:4#image`, `#38:4#show`, `#68:4#read`, `#80:4#noise`, `#90:4#hub`
+- `subsystems/android/display/surface_flinger/app_layers/picture.rs` — `#129:29#mix_with`, `#142:29#rest_at`, `#148:29#rest`, `#159:29#next_is_picture`, `#182:29#whole`, `#201:29#compose`, `#218:8#render`, `#383:8#refresh`, `#416:19#latched`, `#421:19#upcoming`, `#430:19#item`, `#78:8#items`, `#7:29#picture`
+- `subsystems/android/display/surface_flinger/app_layers/pixels.rs` — `#102:15#blend`, `#129:15#cover`, `#147:4#sample`, `#190:15#paint`, `#19:29#readable`, `#266:15#place`, `#26:19#rows`, `#36:19#widened`, `#5:29#new`, `#67:19#bytes`, `#73:19#covers`, `#79:15#alone`
+- `subsystems/android/display/surface_flinger/app_layers/remote.rs` — `#13:15#scene`
+- `subsystems/android/display/surface_flinger/dispatch.rs` — `#416:19#remove`, `#433:19#update_tunnel_listener`, `#5:19#event_call`, `#73:19#dispatch`
+- `subsystems/android/display/surface_flinger/endpoint.rs` — `#111:8#drop`, `#124:19#read`, `#142:8#drawing`, `#153:8#answer`, `#267:8#reply_flags`, `#280:8#released`, `#305:8#died`, `#333:8#active`, `#337:8#retry_pending`, `#343:8#event_source`, `#4:15#serve`, `#73:19#watch_once`, `#85:19#authorizes_focus`, `#99:19#current`
+- `subsystems/android/display/surface_flinger/picture.rs` — `#40:4#video`, `#49:19#left`, `#62:19#due`, `#68:19#next`
+
+## Distribuição Open GApps e inventário
+
+As 46 decisões distinguem abertura, leitura por componente, classificação, inventário, apresentação e controle sintético. A seleção da saída e o destino da escrita ficam em interfaces/cli/gapps. O domínio fornece Inventory::to_json e to_text como API pública. A presença da marca no ZIP distingue candidatos e não autentica o APK. O piloto R241-CX3 usa dublês dos dois formatos. As referências de teste nesta seção indicam os vínculos nativos encontrados na fonte e não representam novas execuções.
+
+## Ícones, atividades, identidade projetada e inspeção de APK
+
+A leitura de classes referidas por alias e a interpretação dos atributos suportados permanecem distintas da escolha de uma atividade. A verificação de identidade do pacote real antecede a projeção opcional de assinatura. A enumeração de imagens nativas parte dos bytes originais ou de DigestCheckedApk, cujo check vincula o digest à fatia recebida. As decisões identificam vínculos de código e casos nativos sem atribuir uma execução desta rodada.
+
+## Autoridade de pacotes e estado dos componentes
+
+A identificação dos vizinhos em others::named alimenta a consulta de sujeitos desconhecidos. projection::named interpreta uma transação já admitida. A diferença de consumidor, entrada e erro impede fundir os dois. A projeção de assinatura opcional segue a consulta de visibilidade e não substitui real_signing em decisões de identidade. As provas PCX1 e PCX3 usam os corpos locais de propriedades e de estado. Os controles de visibilidade e Binder continuam nos testes da autoridade.
+
+## Prefixo de ServiceManager e integração de qualificação
+
+Em e8fcf23f, service_request escreve somente SERVICE_MANAGER_DESCRIPTOR e o nome. O piloto R241-SMP1 executa remote_registration com nome vazio, ASCII, acento e caractere suplementar, lê os campos, verifica a posição do handle e a ausência de cauda. Também confere a ligação dos cinco locais nos três arquivos. A inspeção das demais quatro chamadas não equivale a executá-las por esse piloto. A autoridade sobre cookies, transporte e resposta continua com os chamadores. No mesmo commit, a integração de SMP e QUAL passou nos 32 casos de XOglhL1o conforme o recibo do coordenador.
