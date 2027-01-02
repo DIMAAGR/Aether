@@ -33,3 +33,7 @@ pub(crate) const INTENT_CLASS: &str = "android.content.Intent";
 pub(crate) const ACCOUNT_CLASS: &str = "android.accounts.Account";
 
 pub(crate) const BITMAP_CLASS: &str = "android.graphics.Bitmap";
+
+/// Shared fields of AudioAttributes.writeToParcel in audio and channel requests.
+pub(crate) const AUDIO_ATTRIBUTES_FLATTEN_TAGS: i32 = 1;
+pub(crate) const AUDIO_ATTRIBUTES_NULL_BUNDLE: i32 = -1977;

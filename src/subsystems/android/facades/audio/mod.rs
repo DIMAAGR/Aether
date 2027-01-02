@@ -65,9 +65,10 @@ const APP_FOCUS_FLAGS: i32 = 0b11;
 const RINGER_MODE_NORMAL: i32 = 2;
 /// `MediaFocusControl.MAX_STACK_SIZE`.
 const MAX_FOCUS: usize = 100;
-/// `AudioAttributes.FLATTEN_TAGS` and the two marks before its Bundle.
-const FLATTEN_TAGS: i32 = 1;
-const NULL_BUNDLE: i32 = -1977;
+use crate::core::constants::android::parcel::{
+    AUDIO_ATTRIBUTES_FLATTEN_TAGS as FLATTEN_TAGS, AUDIO_ATTRIBUTES_NULL_BUNDLE as NULL_BUNDLE,
+};
+/// Only focus requests accept an attached AudioAttributes bundle.
 const VALID_BUNDLE: i32 = 1980;
 
 mod client;

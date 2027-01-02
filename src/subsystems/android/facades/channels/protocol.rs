@@ -60,18 +60,20 @@ fn skip_alerts(request: &mut Reader<'_>) -> io::Result<()> {
 }
 
 pub(in super::super) fn skip_attributes(request: &mut Reader<'_>) -> io::Result<()> {
+    use crate::core::constants::android::parcel::{
+        AUDIO_ATTRIBUTES_FLATTEN_TAGS, AUDIO_ATTRIBUTES_NULL_BUNDLE,
+    };
     if request.i32()? != 0 {
         // Usage, content type, source, flags and how the tags are written.
         for _ in 0..4 {
             request.i32()?;
         }
-        if request.i32()? & 1 == 0 {
+        if request.i32()? & AUDIO_ATTRIBUTES_FLATTEN_TAGS == 0 {
             request.list(Reader::nullable_string)?;
         } else {
             request.nullable_string()?;
         }
-        const NO_BUNDLE: i32 = -1977;
-        if request.i32()? != NO_BUNDLE {
+        if request.i32()? != AUDIO_ATTRIBUTES_NULL_BUNDLE {
             return Err(io::ErrorKind::Unsupported.into());
         }
     }

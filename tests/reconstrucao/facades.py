@@ -5,6 +5,7 @@ from .account_choice import counter, part
 from .binder_export import local_binder
 from .selecao import ROOT, function
 from .constant_modules import pilot
+from .facade_owners import mounted
 from .wire_text import HARNESS
 
 
@@ -14,7 +15,8 @@ def example(module, case, dispatch=False):
     wire = (android / "binder/wire.rs").read_text()
     wire = counter(wire, "pub(crate) fn interface(&mut self, descriptor: &str) -> &mut Self {", "TOKENS")
     wire = counter(wire, "pub(crate) fn interface(&mut self, descriptor: &str) -> io::Result<()> {", "CHECKS")
-    source = (android / f"facades/{module}.rs").read_text()
+    folder = android / "facades" / module
+    source = mounted(folder) if folder.is_dir() else folder.with_suffix(".rs").read_text()
     if module == "absent":
         source = counter(source, "fn service(node: u64) -> Option<&'static Absent> {", "LOOKUPS")
     if module == "app_ops":
@@ -136,6 +138,125 @@ impl<A:App> Facades<'_,A>{
 """
 
 class Facades(unittest.TestCase):
+    def test_audio_attribute_markers(self):
+        android = ROOT / "src/subsystems/android"
+        audio_front = (android / "facades/audio/mod.rs").read_text()
+        markers = part(audio_front, "use crate::core::constants::android::parcel::{", "mod client;")
+        audio = (android / "facades/audio/volume.rs").read_text()
+        channels = (android / "facades/channels/protocol.rs").read_text()
+        channel = function(channels.replace("pub(in super::super) ", ""), "skip_attributes")
+        pilot(f"""
+use crate::core::constants::android::binder::TYPE_FD;
+{markers}
+#[path="{android}/binder/wire.rs"] mod wire;
+""" + function(audio, "attributes") + "\n" + channel + r"""
+use std::io::{self, ErrorKind::{InvalidData,Unsupported}};
+use wire::Reader;
+mod bundle {
+    pub fn envelope(r:&mut super::Reader)->std::io::Result<i32>{r.i32()}
+}
+fn parse(words:&[i32],channel:bool)->(io::Result<()>,u64){
+    let bytes=words.iter().flat_map(|x|x.to_le_bytes()).collect::<Vec<_>>();
+    let mut r=Reader::new(&bytes);
+    let result=if channel {skip_attributes(&mut r)}else{attributes(&mut r)};
+    (result,r.position())
+}
+fn main(){
+    for channel in [false,true] {
+        for fields in [&[1,0,0,0,0,1,-1,-1977][..],&[1,0,0,0,0,0,1,1,65,-1977][..]]{
+            let (result,at)=parse(fields,channel);
+            result.unwrap();
+            assert_eq!(at,fields.len() as u64*4);
+        }
+    }
+    assert_eq!(parse(&[0],false).0.unwrap_err().kind(),InvalidData);
+    assert!(parse(&[0],true).0.is_ok());
+    let with_bundle=[1,0,0,0,0,0,0,1980,0];
+    assert!(parse(&with_bundle,false).0.is_ok());
+    assert_eq!(parse(&with_bundle,true).0.unwrap_err().kind(),Unsupported);
+    let negative=[1,0,0,0,0,0,-1,-1977];
+    assert!(parse(&negative,false).0.is_ok());
+    assert_eq!(parse(&negative,true).0.unwrap_err().kind(),InvalidData);
+}
+""")
+        for path in ("audio/mod.rs", "channels/protocol.rs"):
+            consumer = (android / "facades" / path).read_text()
+            self.assertNotIn("-1977", consumer)
+            self.assertIn("AUDIO_ATTRIBUTES_FLATTEN_TAGS", consumer)
+            self.assertIn("AUDIO_ATTRIBUTES_NULL_BUNDLE", consumer)
+
+    def test_audio_clients(self):
+        example("audio", r"""
+mod bundle {
+    pub fn envelope(_: &mut super::Reader<'_>)->std::io::Result<()> { unreachable!() }
+}
+fn holder(client:&str,h:u32)->Holder{
+    Holder{client:client.into(),gain:GAIN,flags:0,callback:h,dispatcher:Some(h),
+           lost:LOSS_TRANSIENT,notified:true}
+}
+fn invoke(a:&mut Audio,app:&Recorder,code:u32,w:&Writer,objects:&[u64])->Result<Vec<u8>,Refusal>{
+    let mut out=Writer::default();
+    a.answer(app,&call(code,w,objects),"demo",&mut Reader::with_objects(&w.bytes,objects),&mut out)?;
+    Ok(out.bytes)
+}
+pub(super) fn run(){
+    for code in [ABANDON_FOCUS,UNREGISTER_FOCUS_CLIENT] {
+        let abandon=code==ABANDON_FOCUS;
+        for name in [None,Some("missing"),Some("top"),Some("first")] {
+            let app=Recorder::default();
+            let mut a=Audio::default();
+            a.stack=vec![holder("first",11),holder("top",12)];
+            let mut w=Writer::default();
+            let mut objects=vec![];
+            if abandon {w.handle(&mut objects,12);}
+            w.nullable_string(name);
+            if abandon {w.i32(0).string("demo");}
+            let out=invoke(&mut a,&app,code,&w,&objects).unwrap();
+            assert_eq!(out,if abandon{REQUEST_GRANTED.to_le_bytes().to_vec()}else{vec![]});
+            let target=match name {Some("top")=>Some(12),Some("first")=>Some(11),_=>None};
+            assert_eq!(*app.events.borrow(),target.into_iter().map(|h|(h,false)).collect::<Vec<_>>());
+            assert_eq!(a.stack.len(),if target.is_some(){1}else{2});
+            let signal=abandon && name==Some("top");
+            assert_eq!(a.stack[0].lost,if signal{0}else{LOSS_TRANSIENT});
+            let sent=app.sent.borrow();
+            assert_eq!(sent.len(),usize::from(signal));
+            if signal {
+                let mut expected=Writer::default();
+                expected.interface(DISPATCHER).i32(GAIN).string("first");
+                assert_eq!(sent[0],(11,DISPATCH_FOCUS_CHANGE,expected.bytes));
+            }
+        }
+        let app=Recorder::default();
+        let mut a=Audio::default();a.stack.push(holder("top",12));
+        let mut bad=Writer::default();
+        if abandon {bad.null_binder();}
+        bad.i32(-2);
+        assert!(matches!(invoke(&mut a,&app,code,&bad,&[]),Err(Refusal::Exception(EX_BAD_PARCELABLE,_))));
+        assert_eq!(a.stack.len(),1);assert!(app.events.borrow().is_empty());
+    }
+    let app=Recorder::default();
+    let mut a=Audio::default();a.stack=vec![holder("first",11),holder("top",12)];
+    a.stack[0].notified=false;
+    let mut w=Writer::default();let mut objects=vec![];
+    w.handle(&mut objects,12);w.string("top");
+    assert!(matches!(invoke(&mut a,&app,ABANDON_FOCUS,&w,&[]),Err(Refusal::Exception(EX_BAD_PARCELABLE,_))));
+    assert_eq!(a.stack.len(),2);assert!(app.events.borrow().is_empty());
+    invoke(&mut a,&app,ABANDON_FOCUS,&w,&objects).unwrap();
+    assert_eq!(a.stack[0].lost,0);assert!(app.sent.borrow().is_empty());
+    for (name,tag) in [(None,false),(Some("other"),false),(Some("demo"),true)] {
+        let mut a=Audio::default();let before=a.volume;
+        let mut w=Writer::default();
+        w.i32(3).i32(1).i32(0).nullable_string(name);
+        let code=if tag {w.i32(-2);SET_VOLUME_WITH_ATTRIBUTION}else{SET_VOLUME};
+        let expected=if tag{EX_BAD_PARCELABLE}else{EX_SECURITY};
+        assert!(matches!(invoke(&mut a,&Recorder::default(),code,&w,&[]),Err(Refusal::Exception(e,_)) if e==expected));
+        assert_eq!(a.volume,before);
+    }
+}
+""")
+        client = (ROOT / "src/subsystems/android/facades/audio/client.rs").read_text()
+        self.assertEqual(client.count("self.position(&client)"), 1)
+
     def test_quota(self):
         example("content", r"""
 fn register(f:&mut Facades<'_,Recorder>,h:u32,name:&str)->Result<(),Refusal>{
@@ -263,6 +384,53 @@ pub(super) fn run(){
     let mut w=Writer::default();w.i32(-1).i32(0x101).i32(2).i32(4);
     assert!(query(&call(HAS_KEYS,&w,&[]),&mut Reader::new(&w.bytes),&mut Writer::default()).is_err());
     assert_eq!(cost,(0,0));
+}
+""")
+
+    def test_app_ops_text(self):
+        example("app_ops", r"""
+fn invoke(code:u32,w:&Writer,objects:&[u64])->Result<Vec<u8>,i32>{
+    let mut r=Reader::with_objects(&w.bytes,objects);
+    let mut out=Writer::default();
+    answer(&call(code,w,objects),"demo",true,false,&mut r,&mut out)
+        .map_err(|Refusal::Exception(code,_)|code)?;
+    Ok(out.bytes)
+}
+pub(super) fn run(){
+    for tag in [None,Some(""),Some("💫")] {
+        let mut w=Writer::default();
+        w.i32(92).i32(42).string("demo").nullable_string(tag);
+        assert_eq!(invoke(CHECK_RAW,&w,&[]).unwrap(),[0;4]);
+        w.i32(0).nullable_string(None).i32(1);
+        let mut expected=Writer::default();
+        expected.i32(1).i32(if tag.is_some(){12}else{8}).i32(0).i32(92);
+        if let Some(text)=tag{expected.string(text);}
+        expected.string("demo");
+        assert_eq!(invoke(NOTE,&w,&[]).unwrap(),expected.bytes);
+        w.i32(0);
+        assert_eq!(invoke(NOTE,&w,&[]),Err(EX_BAD_PARCELABLE));
+    }
+    let mut w=Writer::default();w.i32(92).i32(42).i32(-1);
+    assert_eq!(invoke(CHECK,&w,&[]),Err(EX_SECURITY));
+    let mut w=Writer::default();w.i32(92).i32(42).string("demo").i32(-2);
+    assert_eq!(invoke(CHECK_RAW,&w,&[]),Err(EX_BAD_PARCELABLE));
+    let mut w=Writer::default();w.i32(92).i32(42).string("demo").i32(-1).i32(1).i32(-2).i32(0);
+    assert_eq!(invoke(NOTE,&w,&[]),Err(EX_BAD_PARCELABLE));
+    for name in [None,Some("demo"),Some("other")] {
+        let mut w=Writer::default();let mut slots=vec![];
+        w.i32(OP_NONE).nullable_string(name).i32(1);
+        w.handle(&mut slots,4);
+        if name==Some("other"){
+            assert_eq!(invoke(START_WATCHING_WITH_FLAGS,&w,&slots),Err(EX_SECURITY));
+        }else{
+            assert_eq!(invoke(START_WATCHING_WITH_FLAGS,&w,&slots),Ok(vec![]));
+            for bad in [&[][..],&[0][..],&[slots[0],slots[0]][..]] {
+                assert_eq!(invoke(START_WATCHING_WITH_FLAGS,&w,bad),Err(EX_BAD_PARCELABLE));
+            }
+        }
+    }
+    let mut w=Writer::default();w.i32(OP_NONE).i32(-1);w.null_binder();
+    assert_eq!(invoke(START_WATCHING,&w,&[]),Ok(vec![]));
 }
 """)
 

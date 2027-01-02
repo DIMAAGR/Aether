@@ -102,18 +102,17 @@ impl Audio {
                 let result = self.request_focus(app, call, package, request)?;
                 reply.i32(result);
             }
-            ABANDON_FOCUS => {
-                request.nullable_handle().map_err(malformed)?;
-                let client = request.nullable_string().map_err(malformed)?;
-                if let Some(at) = client.and_then(|client| self.position(&client)) {
-                    self.remove(app, at, true, None);
+            ABANDON_FOCUS | UNREGISTER_FOCUS_CLIENT => {
+                let abandon = call.code == ABANDON_FOCUS;
+                if abandon {
+                    request.nullable_handle().map_err(malformed)?;
                 }
-                reply.i32(REQUEST_GRANTED);
-            }
-            UNREGISTER_FOCUS_CLIENT => {
                 let client = request.nullable_string().map_err(malformed)?;
                 if let Some(at) = client.and_then(|client| self.position(&client)) {
-                    self.remove(app, at, false, None);
+                    self.remove(app, at, abandon, None);
+                }
+                if abandon {
+                    reply.i32(REQUEST_GRANTED);
                 }
             }
             GET_CURRENT_FOCUS => {
@@ -155,7 +154,10 @@ impl Audio {
         // Removal may notify the new top, but cannot change its handles.
         // The surviving prefix need not be searched again.
         let mut at = 0;
-        while let Some(skip) = self.stack[at..].iter().position(|holder| holder.holds(handle)) {
+        while let Some(skip) = self.stack[at..]
+            .iter()
+            .position(|holder| holder.holds(handle))
+        {
             at += skip;
             self.remove(app, at, true, Some(handle));
             found = true;
