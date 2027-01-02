@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+**02/01/2027 · [Build 233](reconstrucao/core_onda2.md#build-233).** Candidata local de desenvolvimento. Preservar ambos os OUT_DIR das builds 232 e 233. A conferência após limpeza manteve 560 arquivos das sessões incompletas. A fila local chegou a 3.474 decisões de Subsystems com 65 criações, 1.370 origens ainda abertas no corte. Manter a aprovação arquitetural independente e a conferência incremental antes de iniciar otimizações.
+
 **31/12 · Apresentação b501a114, inventário de Subsystems 7ccd669f.** [Contrato e migração](reconstrucao/core_onda2.md). Aguardar nova conferência dos 1.431 originais ainda não mapeados no levantamento local. O corte anterior 2986ac6a tinha 5.414 decisões sobre 6.930, 166 criações, 1.516 faltantes, 1.165 pareceres pendentes, uma identidade de criação e 1.518 posições atuais a conferir (8UeEAOPs). O relatório hNU1unN3 aceitou 63 das 72 referências submetidas para 37 métodos após as mudanças na árvore, incluindo as cinco do Core. Nove rejeições em quatro métodos de Platforms continuam sem crédito. Não equivalem a nove requisitos inteiros. Nenhuma bateria iniciada.
 
 Após a compilação sem incremental, o único diretório de incremental de debug verificado continha 256 objetos, três arquivos binários do compilador e o lock. Removidos apenas os objetos e os três binários, sem remoção recursiva. Reconferidos os 560 arquivos remanescentes das dez sessões no inventário do incidente. Sem recuperação dos registros perdidos.

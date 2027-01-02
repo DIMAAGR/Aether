@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+**AET-241 · 02/01 · em curso.** [Candidata local 0.23.75+233](../docs/research/reconstrucao/core_onda2.md#build-233) disponível na CLI e no dashboard. Revisão arquitetural em andamento.
+
 **AET-241 · 31/12 · em curso.** [Contrato de apresentação transferido ao Core](../docs/research/reconstrucao/core_onda2.md), cinco emissores e um receptor migrados. [32 testes nativos focais](../docs/progress/engineering-log.md). Revisão e reconciliação continuam.
 
 **AET-241 · 31/12 · em curso.** [Segunda onda](241-reconstrucao-core.md) com migrações em composição, Binder e Display. Parecer independente parcial. Validação focal, sem bateria ou encerramento. [Incidente de retenção das sessões avulsas](../docs/research/continuidade-pos-m06.md).

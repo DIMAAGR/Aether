@@ -1,5 +1,13 @@
 # AET-241 · Core e revisão por método na segunda onda
 
+## Build 233
+
+02/01/2027 · 0.23.75+233, candidata local conforme ADR 078. Código de produção de 7ccd669f com incremento de versão. A CLI está em `target/release/aether`. SHA-256 `4a92412597c479451b2fd3c6c1a38c187f67921cec55b7ecf08fd11a4c20152a`. Sem tag ou instalador.
+
+- CLI k8IjV0WR com `CARGO_INCREMENTAL=0 cargo build --offline --release --locked --features keystore,telemetry --bin aether -j 3`. Dashboard qX7nzTen com `CARGO_INCREMENTAL=0 cargo build --offline --release --locked --manifest-path tests/support/dashboard/Cargo.toml --target-dir "$PWD/target" -j 2`.
+- Plano UXw3Z9Hz 7/7. Recibos 2SsnjSNN e 5kcr7GmY. A CLI referencia os dois auxiliares ARM64 em `target/release/build/aether/f106b1c042876f7a/out`. Assinaturas estritas dos quatro binários conferidas. A versão do dashboard foi confirmada diretamente e via CLI. Abertura gráfica não exercitada.
+- A build anterior foi copiada para `target/release-test-232`. Conservar o OUT_DIR original 7ee18fff609ef116. Limpeza vYhRq5T9 limitada a 18 arquivos de instalação de fórmulas já instaladas, com recibo de versão correspondente, e 156 diretórios temporários sem conteúdo além do marcador vazio. Nenhuma biblioteca instalada removida.
+
 **31/12 · Contrato de apresentação em b501a114.** [Control](../../../src/core/contracts/presentation.rs) passa a ser o proprietário dos pacotes de 13 bytes trocados pelo compositor Android e pelo apresentador Rust. Antes havia três montagens manuais de visibilidade e fechamento em coordinator, resize_packet para dois percursos e uma enumeração local com decodificação em orders. Depois, cinco emissores usam Control::packet. Control::decode valida o produtor primeiro e interpreta ações 7, 8 e 9. O mapeamento de resize_packet está no inventário da origem em Subsystems. O de decode é criação no Core. O método control preserva o estado de exibição. Não contar esse deslocamento duas vezes.
 
 O tamanho é comum, a admissão das dimensões permanece no compositor e a entrega parcial, reenvio dos bytes originais e fechamento antes de aparecer continuam no apresentador. Event::packet envia entrada por outro fluxo. Nenhum executor, alteração de QGK, nova opção de Settings ou mudança no protocolo Swift. Para reverter, restaurar simultaneamente as montagens, o enum e a leitura anteriores. Reavaliar em conjunto se o tamanho ou as ações mudarem. PRCT1 coteja o formato com bytes independentes, 256 ações, dois produtores válidos, seis pares de dimensões, dois estados, erros de identidade e limites de resize. Revisões independentes de Android e Interfaces.

@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 2027-01-02 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Release local 0.23.75+233](../research/reconstrucao/core_onda2.md#build-233). CLI k8IjV0WR aprovada em 70 s com 19 avisos. Dashboard qX7nzTen. Plano UXw3Z9Hz 7/7. Verificação 2SsnjSNN e repetição 5kcr7GmY após limpeza vYhRq5T9. Assinaturas, caminhos de auxiliares, identidade dos manifestos e versões conferidos. Sem lançamento de APK ou bateria.
+
 - 2026-12-31 · [AET-241](../../tasks/241-reconstrucao-core.md) · b501a114 PRCT1 aCU52nKL → Xid8cLMb, reforço GdKmLxgW com variante, dimensões e resize real. l8U3wtVI cargo check offline locked keystore,telemetry lib sem incremental passou com 19 avisos. Formatação jNAJIPIi corrigida em t5Gv0jQR. Zl9rpz41 e cseWwVsZ, mesmos três pilotos. woatjPmG cargo test lib sem incremental e sem símbolos de debug, 32 nativos aprovados, zero ignorados, 1.572 filtrados. Inclui controle de produtor, entrega parcial, limites de resize, Bridge e Parcel. TsAqyAke e iUiRweKY verificaram migração e consumidores. Sem teste de aplicativo, comparação de tempo ou nova release.
 
 - 2026-12-31 · [AET-241](../../tasks/241-reconstrucao-core.md) · 2986ac6a R165-HREL2 wDodftwC → rCIrCOQ0 (montagem da ponte afetada pela posição de cfg(test)) → XzwMKBbc, 11 pilotos. 8Tv3DXe7 confirmou ainda pin/unpin, limite, excesso, cookies largos e ordem de erros. Formatação tNqg7viL. a1a50d36 RET1 Gq5roI3O → rrPyQQOy (3 pilotos). ed868489 publicou o inventário parcial com 2.160 pareceres independentes de Subsystems.
