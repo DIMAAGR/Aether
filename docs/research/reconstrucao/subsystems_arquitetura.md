@@ -1588,3 +1588,117 @@ O ciclo do handle passa por entrega explícita de propriedade em into_service, q
 - `subsystems/android/binder/host_service/launch/tests.rs` — `#12:4#activity`, `#3:4#item`, `#87:4#exercise`
 - `subsystems/android/binder/host_service/registration.rs` — `#11:8#drop`, `#120:19#publish_child`, `#137:19#remote_registration`, `#145:8#register_object`, `#160:19#domain`, `#166:19#lookup`, `#170:19#lookup_with`, `#17:19#register`, `#180:8#request_handle`, `#192:19#service_handle`, `#207:19#retain`, `#216:19#watch`, `#21:19#register_with_security_context`, `#226:19#forget`, `#236:19#notify`, `#240:19#notify_parcel`, `#29:8#register_with_flags`, `#41:19#connect`, `#49:19#ask`, `#5:19#handle`, `#64:19#call_void`, `#80:19#void_status`, `#99:19#add_service`
 - `subsystems/android/binder/wire.rs` — `#459:19#exception_header`
+
+## Activity — catálogo e cursores de mídia
+
+As 49 origens separam projeção, seleção, enumeração e observação de alterações. O mapa de usos inclui Item::uri como função passada por Media::scanned. O nome do arquivo aberto pela rota de compartilhamento vem de open_named e Item::name. Media::name fica restrito ao teste. O piloto AMED substitui scan e a abertura da pasta pai. AOW6 inspeciona o proprietário e a integridade da fixture. Conferência por fonte no Context Mode e grafo 7e151757.
+
+## Activity — catálogo de vizinhos, identidade e vínculos
+
+As 55 origens separam os métodos padrão da interface Others das decisões da implementação em core/app/activity/visual/neighbors. Os vínculos via trait indicam quem consulta uma capacidade, sem garantir que o corpo padrão seja escolhido. A autoridade mantém o ciclo de conexões e as validações do protocolo. AOW14 verifica estrutura. NBR1 e NBR2 isolam pressão e notificação. Fontes por Context Mode, com chamadas e lacunas do GitNexus 7e151757.
+
+## Activity — provedores e telas de outras sessões
+
+As 54 origens preservam duas responsabilidades. Uma referência a provedor mantém contagens de clientes e distingue estabilidade. A autorização de caminho confere aplicativo, modos e segmentos. As telas mantêm tokens e respostas por sessão. O Context Mode confirmou as chamadas e os dublês de NBR3, NBR4, NBR5 e NBR7 em relação ao GitNexus 7e151757. O marcador de nullable_uri é candidato a strict_bool mantendo a leitura posterior e o erro de formato. Os dois marcadores de handoff que recusam por denied permanecem separados.
+
+## Activity — fixtures de vizinhança
+
+Os 74 auxiliares de neighbors/tests.rs e seus submódulos foram conferidos por Context Mode e GitNexus. As posições indicadas nos consumidores referem-se ao arquivo de teste do método, incluindo auxiliares chamados a partir de outras funções locais. Os contratos simulados de App e Others são chamados por despacho genérico. AOW14 é o controle estrutural dos quatro arquivos. Os nomes dos testes Rust representam vínculo em fonte, sem inferência de execução.
+
+## Parecer de Interfaces sobre instalação e assinatura
+
+As assinaturas entram tanto na escrita em tabela como na montagem do documento de publicação. A imagem consulta os metadados do bloco de assinatura. A conferência de 75 IDs cruzou auditoria_android_package_{settings,initial,signing}.tsv e reconciliacao_android_{ps3,ps4,px2,px3,px4,px5}_ae677be0.tsv com requirements-b9c8d29b-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/package/settings/domains.rs` — `#12:4#state_hash`, `#29:19#add`, `#55:19#write`
+- `subsystems/android/package/settings/entry.rs` — `#152:15#permissions`, `#18:19#emit`, `#34:15#start_package`, `#96:15#write_header`
+- `subsystems/android/package/settings/identity.rs` — `#158:19#read`, `#163:19#from_rows`, `#28:15#core_shell`, `#45:15#recorded`, `#5:15#framework_time`, `#66:15#validate_code_path`, `#91:15#from_records`
+- `subsystems/android/package/settings/initial/certificates.rs` — `#24:15#check_external_certificate`, `#40:19#new`, `#57:19#authenticated`, `#76:8#with_signing`, `#7:15#certificate_metadata`
+- `subsystems/android/package/settings/initial/image.rs` — `#106:15#allocate`, `#152:15#image_permissions`, `#169:15#scan`, `#23:19#provided_java_library_names`, `#27:19#name`, `#32:4#image_entry`, `#6:19#parse`
+- `subsystems/android/package/settings/initial/libraries.rs` — `#101:19#code_path`, `#20:15#select_libraries`, `#50:19#with_splits`, `#60:19#splits`, `#65:19#abi`, `#71:19#inventory`, `#75:19#apk`, `#7:15#guest_abi`, `#82:19#extracted_libraries`
+- `subsystems/android/package/settings/initial/mod.rs` — `#155:8#stamp`, `#360:15#restrictions`
+- `subsystems/android/package/settings/initial/publication.rs` — `#120:19#updated`, `#157:19#fresh_document`, `#171:19#document`, `#6:19#files`
+- `subsystems/android/package/settings/listing.rs` — `#100:4#system_row`, `#76:15#system_se_info`, `#9:19#list`
+- `subsystems/android/package/settings/mod.rs` — `#91:15#on_component_use`
+- `subsystems/android/package/settings/restrictions.rs` — `#113:15#user_state`, `#30:15#package_state`, `#41:19#state`, `#5:15#data_inodes`, `#83:15#time`, `#97:15#shell_installed`
+- `subsystems/android/package/settings/signing/authentication.rs` — `#104:25#authenticated`, `#111:4#authenticated_with_digest`, `#15:8#check`, `#32:25#admitted`, `#36:4#admitted_with_digest`, `#54:15#signing_info_with_digest`, `#64:15#platform_signing_info`, `#6:8#info`, `#72:15#verified_signing_info_with_digest`
+- `subsystems/android/package/settings/signing/keys.rs` — `#17:29#package`, `#29:29#signatures`, `#50:8#certificate`, `#6:29#install`, `#80:29#finish`
+- `subsystems/android/package/settings/signing/metadata.rs` — `#11:4#word`, `#142:4#proof_of_rotation`, `#15:4#prefix`, `#21:4#field`, `#27:25#metadata`, `#5:4#take`, `#64:15#single`, `#75:15#for_device`, `#94:4#one`
+- `subsystems/android/package/settings/version.rs` — `#21:15#start`
+
+## Parecer de Interfaces sobre cache, visibilidade e bibliotecas
+
+As consultas à biblioteca distinguem o encaminhamento do manifesto em image.rs de consumidores diretos e mantêm explícita a visibilidade avaliada no Core. A conferência de 76 IDs cruzou auditoria_android_package_{inspection_cache,visibilidade_permissoes,configuracao}.tsv e reconciliacao_android_{ps3,ps4,px2,px3,px4,px5}_ae677be0.tsv com requirements-b9c8d29b-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/package/inspection/inventory.rs` — `#106:4#inspect_internal`, `#16:15#read_manifest`, `#27:4#whole_manifest`, `#51:15#outline`, `#69:8#inspect`, `#77:15#inspect_with_arm64_native_compat_and_digest`, `#95:15#inspect_permissions`
+- `subsystems/android/package/inspection/native.rs` — `#104:19#images`, `#111:4#collect_images`, `#11:8#extract_native_library`, `#46:15#loadable_library`, `#87:8#native_code_images`, `#99:19#check`
+- `subsystems/android/package/manifest/filters.rs` — `#32:29#accepts`, `#37:29#accepted`, `#6:19#new`
+- `subsystems/android/package/manifest/libraries.rs` — `#25:19#has_requested_java_libraries`, `#31:29#requested_java_libraries`, `#3:4#library_name`, `#61:29#provided_java_library_names`
+- `subsystems/android/package/permission_decl.rs` — `#100:4#unsupported`, `#103:4#invalid`, `#107:4#string`, `#111:4#literal`, `#126:4#int`, `#161:8#read`, `#198:19#base`, `#204:4#fix_protection_level`, `#224:15#permission_trees`, `#237:4#visit_trees`, `#251:15#definitions`, `#303:15#requested`
+- `subsystems/android/package/signature/cache.rs` — `#100:15#write_cached`, `#19:15#open_cache_dir`, `#60:15#format_cache_entry`, `#6:25#cache_dir`, `#81:15#read_cached`
+- `subsystems/android/package/signature/signers.rs` — `#18:19#installed`, `#27:8#fmt`, `#37:8#same`, `#47:8#has`, `#57:19#allow`, `#65:19#may_update`, `#6:8#from`, `#71:19#shares`, `#80:19#serves`
+- `subsystems/android/package/system_config/libraries.rs` — `#12:4#unsupported`, `#17:29#check`, `#24:19#resolved`, `#35:19#resolve_absent_optional_libraries`, `#49:19#resolve_java_libraries`
+- `subsystems/android/package/system_config/mod.rs` — `#128:19#new`, `#135:8#add`, `#143:19#read`, `#262:19#splits`, `#267:19#take_splits`, `#274:19#package_list_gids`, `#281:19#finish`, `#327:19#has`, `#334:19#iter`
+- `subsystems/android/package/system_config/xml.rs` — `#133:15#tokens`, `#22:15#unescape`, `#57:4#is_name`, `#64:4#tag`, `#8:15#invalid`
+- `subsystems/android/package/visibility.rs` — `#113:8#add_data`, `#129:8#has_data`, `#134:8#reaches`, `#142:8#matches`, `#202:15#in_sight`, `#213:4#offers`, `#248:15#seen_by_all`, `#257:15#sees`, `#52:4#once`, `#61:4#text`, `#71:19#read`
+
+## Parecer de Interfaces sobre inventário e projeção de pacotes
+
+Ambas as implementações de Declares recebem chamadas por static_profile. O caminho de alias usa check_alias e os dois vínculos de check_activity vêm de project. A conferência de 70 IDs cruzou auditoria_android_package_{inventario,projecoes,compat}.tsv e reconciliacao_android_{ps3,ps4,px2,px3,px4,px5}_ae677be0.tsv com requirements-b9c8d29b-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/package/app_info/projection.rs` — `#128:15#split_names`, `#136:15#install`, `#50:15#check_flags`, `#63:15#apply_shared_libraries`, `#84:15#application`
+- `subsystems/android/package/app_metadata.rs` — `#10:15#bundle`
+- `subsystems/android/package/compat_changes.rs` — `#14:19#for_target`
+- `subsystems/android/package/component_state.rs` — `#19:8#parse`, `#36:8#record`, `#59:19#restore_component_states`, `#64:19#component_state`, `#74:19#component_enabled`, `#82:19#declares_component`, `#96:19#set_component_state`
+- `subsystems/android/package/dex.rs` — `#120:15#is_dex_entry`, `#22:25#new`, `#31:19#push`, `#46:19#finish`, `#65:4#parse_header_fields`
+- `subsystems/android/package/diagnostics.rs` — `#16:12#label`, `#34:19#new`, `#43:8#fmt`, `#51:8#from`
+- `subsystems/android/package/dynamic_colors.rs` — `#25:4#colors`, `#34:15#overlay`, `#42:15#idmap`, `#43:8#word`, `#46:8#text`, `#90:15#files`
+- `subsystems/android/package/intent_filter.rs` — `#114:4#same_type`, `#64:19#add_data`, `#86:19#accepts`, `#94:19#accepts_data`
+- `subsystems/android/package/inventory.rs` — `#108:15#native_abi`, `#117:15#dex_order`, `#36:12#page_aligned`, `#70:8#sha256`, `#74:8#manifest`, `#78:8#has_native`, `#84:8#sha256`, `#88:8#manifest`, `#92:8#has_native`, `#99:12#abis`
+- `subsystems/android/package/launcher/eligibility.rs` — `#12:4#known`, `#20:4#validate`, `#45:25#check_attributes`, `#4:25#label`, `#54:15#check_activity`, `#62:15#check_asked`
+- `subsystems/android/package/locale_config.rs` — `#101:15#xml_path`, `#15:15#languages`, `#41:4#parse`, `#84:4#valid_tag`
+- `subsystems/android/package/microg.rs` — `#119:8#is_official_microg`, `#125:8#is_official_microg_companion`, `#133:8,139:8#is_play_store`, `#140:8,149:8#may_report_google_signature`, `#153:15,162:15#effective_signing`
+- `subsystems/android/package/microg/preference.rs` — `#16:8#save_enabled`, `#8:8#load_enabled`
+- `subsystems/android/package/search.rs` — `#112:4#activity_index`, `#140:19#lookup`, `#36:4#unique`, `#50:19#empty`, `#57:19#observe`
+- `subsystems/android/package/settings_provider.rs` — `#24:15#settings_provider`, `#33:4#derive`
+- `subsystems/android/package/theme.rs` — `#30:4#version`, `#37:4#boolean`, `#62:15#see_through`
+
+## Activity — sessões de instalação
+
+As 55 origens da autoridade tratam os campos, a posse da sessão, a preparação de arquivos e a confirmação. As implementações de split_signers são mutuamente exclusivas por keystore. O instalador prepara metadados antes de entregar o diretório protegido. A representação de texto opcional foi comparada com Writer::nullable_string e tem gerador independente nas fixtures. R249-VAR6 e R249-AOW7 são controles estruturais. Os demais nomes de testes representam chamadas encontradas em fonte e cruzadas com o GitNexus.
+
+## Activity — serviços e vínculos
+
+Nas 49 origens de services, o detentor de uma ligação identifica o modo de entrega e a titularidade da observação. A contagem por handle também sustenta respostas e objetos de outras capacidades. A seleção de processo fica na autoridade e a operação de transporte na implementação do App. Os controles SRV usam dublês de processo e aplicação. AOW11 é controle estrutural. Atribuições de fonte conferidas por Context Mode e GitNexus.
+
+## Activity — arquivos compartilhados e revisão dos marcadores
+
+O recorte final de 25 origens distingue a abertura pelo provedor, a cópia limitada e a entrega da pasta. R249-AOW3 inspeciona estrutura e R249-AOW20 exerce receive_files_in com open_shared substituído. Os testes adjacentes exercitam a expectativa do provedor. A revisão de c739ac42 preservou a identidade de origem e atualizou 39 posições. Dez chamadas em nove métodos de sete arquivos delegam a validação estrita ao Reader. R241-BOOL3 executa nullable_uri com o leitor real e um provedor de teste, conta as dez chamadas e conserva for_transferred com a regra anterior. R241-BOOL1 exercita cursor e erros do leitor. Recibos do coordenador yf6UTTuD, eSP6G08t e LhKY9uq9. A cobertura de origens depende de novo relatório incremental e de revisão independente.
+
+## Parecer de Interfaces sobre Activity, páginas e pedidos
+
+Os vínculos de recusa incluem chamadas indiretas por map_err. A emissão de tokens de atividade em find_destination não usa o registro de remetentes. A conferência de 104 IDs cruzou auditoria_android_activity_{attach,pages,requests,sizes}.tsv com requirements-b9c8d29b-graph/phases.json na campanha 241-migration.IH2ZUnMu. Cada linha apresentava apenas a pendência de revisão. A inspeção não reexecutou os casos.
+
+- `subsystems/android/activity/authority/attach.rs` — `#124:15#launch_info`, `#134:15#scope_affinity`, `#147:15#initial_launch`, `#51:19#launch_items`, `#5:19#attach`, `#65:19#launch`, `#95:19#window_drawn`
+- `subsystems/android/activity/authority/file_bridge.rs` — `#26:19#start`, `#45:19#is_closed`, `#51:8#drop`, `#56:4#serve`
+- `subsystems/android/activity/authority/language.rs` — `#103:19#apply_language`, `#118:19#change_language`, `#14:4#changes`, `#156:19#deliver_configuration`, `#180:19#reconfigure`, `#31:19#answer_locales`, `#35:8#locales`, `#78:8#choose_locales`
+- `subsystems/android/activity/authority/mod.rs` — `#219:8#change_activity`, `#229:8#change_language`, `#239:8#change_size`, `#252:8#ask`
+- `subsystems/android/activity/authority/package_changes.rs` — `#31:4#intent`, `#63:19#attend_packages`
+- `subsystems/android/activity/authority/pages.rs` — `#102:8#web_package`, `#137:8#web_attach`, `#151:19#web_message`, `#188:19#attend_pages`, `#205:8#end_pages`, `#220:19#web_app_died`, `#231:19#has_web_feature`, `#245:4#message`, `#25:15#known`, `#40:19#web_call`, `#66:8#web_update`
+- `subsystems/android/activity/authority/processes.rs` — `#25:15#answers`, `#38:8#write_state`, `#67:19#process_call`
+- `subsystems/android/activity/authority/provider.rs` — `#108:15#skip_attribution`, `#116:15#read_projection`, `#128:15#typed`, `#143:15#opened`, `#162:15#greet`, `#174:15#known`, `#179:15#type_question`, `#191:15#type_answer`, `#32:15#mime`, `#84:15#open_mode`, `#99:15#read_uri`
+- `subsystems/android/activity/authority/providers.rs` — `#107:19#content_provider`, `#166:19#publish_providers`, `#4:15#published_providers`, `#61:19#mime_type`, `#86:19#media`
+- `subsystems/android/activity/authority/requests.rs` — `#27:15#malformed`, `#31:15#unanswered`, `#35:15#out_of_order`, `#39:15#finish`, `#48:19#activity`, `#55:19#dispatch`, `#5:15#tell_mac`
+- `subsystems/android/activity/authority/resting.rs` — `#23:19#wake_or_rest`, `#42:19#asleep`, `#47:19#bound`, `#51:19#wake`, `#64:19#hold`, `#75:19#rested`
+- `subsystems/android/activity/authority/senders.rs` — `#199:19#cancel`, `#208:19#describe`, `#230:19#issued`, `#237:19#send_sender`, `#268:19#notice_answered`, `#285:19#send_pending`, `#50:4#illegal`, `#55:19#owns`, `#60:19#get`
+- `subsystems/android/activity/authority/sizes.rs` — `#101:19#changes`, `#137:19#size_buckets`, `#152:19#window_sized`, `#182:19#apply_size`, `#199:19#with_process`, `#230:8#process`, `#243:19#change_size`, `#43:8#read`, `#69:8#filter`
+- `subsystems/android/activity/authority/storage.rs` — `#21:15#answers`, `#233:4#own_directory`, `#250:4#make_all`, `#30:4#allocatable`, `#36:8#allocatable_bytes`, `#44:19#storage_call`
+- `subsystems/android/activity/authority/storage_stats.rs` — `#133:8#no_statistics`, `#146:8#occupied_by`, `#182:4#check_user`, `#193:4#rounded`, `#206:4#total`, `#35:8#write`, `#46:4#write_cause`, `#56:15#answers`, `#61:19#storage_stats_call`
+- `subsystems/android/activity/authority/ui_mode.rs` — `#20:15#known`, `#36:19#answer_ui_mode`, `#40:8#ui_mode`
+
+## Fechamento da primeira leitura de Subsystems
+
+A conferência local por ID original em revisoes.tsv e posição atual encontrou 4.845 decisões distintas, nenhuma origem ausente e nenhuma posição divergente em relação ao código de 9d1142ba. O registro inclui 66 criações. Das 1.177 linhas que ainda requerem parecer ou reconciliação, 726 são de Activity e 451 de outras partes de Android. É uma verificação local anterior ao próximo relatório incremental do coordenador.
+
+Em package_installer.rs, write_info delega cinco campos a Writer::nullable_string. A origem produtiva de protocol.rs foi fundida com o emissor em wire.rs:450. O auxiliar de referência em protocol.rs:261 e seu import ficaram sob cfg(test). Os nove usos no gerador de parâmetros, na criação de sessão e na consulta ao instalador permanecem independentes. R241-SIT1 verifica a quantidade e a forma das escritas. Os recibos asmB4Nhm, qk4WKpL6 e M9XwDzV0 correspondem à passagem do controle negativo para a prova focal e à verificação de compilação da biblioteca e dos testes informada pela coordenação.
+
+O cruzamento por fonte diferenciou os 80 nomes em 81 pares de arquivo e função que usam captured_start. O auxiliar result de authority/tests.rs tem 42 chamadas em sete cenários e start tem 20 chamadas em 15 funções. A lista não conta como execução. O parecer de Interfaces complementou os vínculos de sessão e o de Shared identificou chamadas de finish_installs em end_session e o segundo teste direto de difference no observador de mídia.

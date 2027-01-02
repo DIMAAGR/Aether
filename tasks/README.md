@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+**02/01/2027 · [AET-241](241-reconstrucao-core.md) em revisão.** Todas as 6.930 origens têm uma decisão registrada. Faltam 1.177 revisões e reconciliações no checkpoint 9d1142ba. A validação integral segue pendente.
+
 **02/01/2027 · [AET-241](241-reconstrucao-core.md) em andamento.** QuickCore 0.24.1+235 local com insumos persistentes e correção da origem dos APKs APEX. Os dois testes nativos de perfil passaram (`zsRUDjVI`). Ainda pendem a abertura do aplicativo e a atualização da base offline. [Resultados e limites](../docs/progress/engineering-log.md#performance-and-build-results).
 
 **AET-241 · 02/01 · em curso.** [Candidata local 0.23.75+233](../docs/research/reconstrucao/core_onda2.md#build-233) disponível na CLI e no dashboard. Revisão arquitetural em andamento.
