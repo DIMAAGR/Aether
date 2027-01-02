@@ -68,6 +68,57 @@ struct Facades<'a,A:App>{app:&'a A,toast:Option<toast::Visible>}
 
 
 class Notifications(unittest.TestCase):
+    def test_vibration_words(self):
+        android = ROOT / "src/subsystems/android"
+        protocol = (android / "facades/channels/protocol.rs").read_text()
+        protocol = protocol.replace("pub(in super::super) ", "")
+        methods = "\n".join(function(protocol, name) for name in
+                            ("invalid", "size", "skip_sound", "skip_alerts"))
+        pilot(CORE + f"""
+use crate::core::constants::android::binder::TYPE_FD;
+#[path="{android}/binder/wire.rs"] mod wire;
+use std::io;
+use wire::Reader;
+""" + methods + r"""
+fn main(){
+    for n in [-1_i32,0,1,3] {
+        for width in [4,8] {
+            let mut bytes=n.to_le_bytes().to_vec();
+            bytes.resize(4+n.max(0) as usize*width,0x57);
+            bytes.extend(79_i32.to_le_bytes());
+            let mut r=Reader::new(&bytes);
+            r.skip_nullable_words(width).unwrap();
+            assert_eq!(r.i32().unwrap(),79);
+            assert!(r.is_empty());
+        }
+    }
+    for n in [-2_i32,2,i32::MAX] {
+        let mut bytes=n.to_le_bytes().to_vec();
+        bytes.extend(77_i64.to_le_bytes());
+        let mut r=Reader::new(&bytes);
+        assert_eq!(r.skip_nullable_words(8).unwrap_err().kind(),io::ErrorKind::InvalidData);
+        assert_eq!(r.position(),4);
+        assert_eq!(r.i64().unwrap(),77);
+    }
+    let mut overflow=Reader::new(&[2,0,0,0]);
+    assert_eq!(overflow.skip_nullable_words(usize::MAX).unwrap_err().kind(),io::ErrorKind::InvalidData);
+    let mut bytes=Vec::new();
+    // A four-byte stride would mistake the second duration for a flag.
+    for word in [0_i32,1,2,10,0,0,0,0,99] {bytes.extend(word.to_le_bytes());}
+    let mut r=Reader::new(&bytes);
+    skip_alerts(&mut r).unwrap();
+    assert_eq!(r.i32().unwrap(),99);
+    for end in 0..32 {
+        assert!(skip_alerts(&mut Reader::new(&bytes[..end])).is_err());
+    }
+}
+""")
+        notification = (android / "facades/notification.rs").read_text()
+        self.assertNotIn("fn words(", notification)
+        self.assertEqual(notification.count(".skip_nullable_words(4)"), 2)
+        self.assertIn("request.skip_nullable_words(8)", notification)
+        self.assertIn("request.skip_nullable_words(8)", methods)
+
     def test_text(self):
         example("notification", r"""
 pub(super) fn run(){

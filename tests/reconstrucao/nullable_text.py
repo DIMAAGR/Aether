@@ -6,6 +6,65 @@ from .selecao import ROOT
 
 
 class NullableText(unittest.TestCase):
+    def test_network_request(self):
+        android = ROOT / "src/subsystems/android"
+        folder = android / "facades/connectivity"
+        front = (folder / "mod.rs").read_text()
+        projection = (folder / "projection.rs").read_text()
+        start = front.index("pub(crate) struct Capabilities {")
+        fields = front[start:front.index("\n}", start)+2]
+        start = projection.index("pub(crate) fn read(r: &mut Reader")
+        read = projection[start:projection.index("\n    }", start)+6]
+        pilot(f"""
+use crate::core::constants::android::binder::TYPE_FD;
+#[path="{android}/binder/wire.rs"] mod wire;
+use wire::Reader;
+use std::io::{{self,ErrorKind::{{Unsupported,InvalidData}}}};
+const UID_RANGE:&str="android.net.UidRange";
+{fields}
+impl Capabilities {{ {read} }}
+""" + r"""
+fn parse(words:&[i32])->(io::Result<Capabilities>,u64){
+    let mut bytes=vec![0;32]; // three masks and two bandwidth fields
+    for n in words {bytes.extend(n.to_le_bytes());}
+    let mut r=Reader::new(&bytes);
+    (Capabilities::read(&mut r),r.position())
+}
+fn main(){
+    for (input,offset) in [(&[0,0][..],40),(&[-1,0,0][..],44)] {
+        let (res,at)=parse(input);
+        assert_eq!(res.err().unwrap().kind(),Unsupported);
+        assert_eq!(at,offset);
+    }
+    let mut words=vec![-1,-1,7,-1,0,0,0,0,0,-1,73,1,65,2,11,12,-1,9];
+    let (res,at)=parse(&words);
+    let caps=res.unwrap();
+    assert_eq!(at,32+4*words.len() as u64);
+    assert_eq!(caps.ssid.as_deref(),Some(""));
+    assert_eq!(caps.sub_ids,[11,12]);
+    assert_eq!(caps.enterprise,9);
+    words[11]=-2;
+    assert_eq!(parse(&words).0.err().unwrap().kind(),InvalidData);
+    for count in [-1,65] {
+        let mut rejected=vec![-1,-1,7,-1,count];
+        rejected.extend(0..65);
+        let (res,at)=parse(&rejected);
+        assert_eq!(res.err().unwrap().kind(),InvalidData);
+        assert_eq!(at,52);
+    }
+    let (short,at)=parse(&[-1,-1,7,-1,2,41]);
+    assert!(short.is_err());
+    assert_eq!(at,56);
+    let mut full=vec![-1,-1,7,-1,0,-1,0,0,-1,73,-1,64];
+    full.extend(0..64);
+    full.extend([-1,0]);
+    let caps=parse(&full).0.unwrap();
+    assert_eq!(caps.sub_ids.len(),64);
+    assert!(caps.ssid.is_none());
+}
+""")
+        self.assertIn("nullable_list(Some(64), Reader::i32)", read)
+
     def test_list_counts(self):
         android = ROOT / "src/subsystems/android"
         authority = android / "activity/authority"

@@ -143,12 +143,9 @@ impl Capabilities {
 
     pub(crate) fn read(r: &mut Reader<'_>) -> io::Result<Self> {
         let unsupported = || io::Error::from(io::ErrorKind::Unsupported);
-        let ints = |r: &mut Reader<'_>| -> io::Result<Vec<i32>> {
-            let count = usize::try_from(r.i32()?).map_err(|_| io::ErrorKind::InvalidData)?;
-            if count > 64 {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-            (0..count).map(|_| r.i32()).collect()
+        let ints = |r: &mut Reader<'_>| {
+            r.nullable_list(Some(64), Reader::i32)?
+                .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))
         };
         let [capabilities, forbidden, transports] = [r.i64()?, r.i64()?, r.i64()?];
         let bandwidth = [r.i32()?, r.i32()?];

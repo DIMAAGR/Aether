@@ -322,6 +322,20 @@ impl<'a> Reader<'a> {
         self.take(8)?;
         Ok(self.i32()? as u32 == INTERFACE_HEADER)
     }
+
+    /// Skip a nullable array of fixed-width words. Consume the payload as
+    /// one block so a truncated array leaves the cursor just after the count.
+    pub(crate) fn skip_nullable_words(&mut self, width: usize) -> io::Result<()> {
+        let count = self.i32()?;
+        if count == -1 {
+            return Ok(());
+        }
+        let bytes = usize::try_from(count)
+            .ok()
+            .and_then(|count| count.checked_mul(width))
+            .ok_or_else(invalid)?;
+        self.take(bytes).map(drop)
+    }
 }
 
 #[derive(Default)]

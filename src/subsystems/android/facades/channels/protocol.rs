@@ -42,14 +42,7 @@ pub(in super::super) fn skip_sound(request: &mut Reader<'_>) -> io::Result<()> {
 fn skip_alerts(request: &mut Reader<'_>) -> io::Result<()> {
     skip_sound(request)?;
     request.i32()?; // lights
-    let pattern = request.i32()?;
-    if pattern != -1 {
-        let bytes = usize::try_from(pattern)
-            .ok()
-            .and_then(|count| count.checked_mul(8))
-            .ok_or_else(invalid)?;
-        request.take(bytes)?;
-    }
+    request.skip_nullable_words(8)?;
     if request.i32()? != 0 {
         // VibrationEffect.Composed: a list of length-prefixed Parcelables
         // and the repeat index.

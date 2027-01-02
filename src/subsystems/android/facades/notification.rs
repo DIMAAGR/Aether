@@ -51,19 +51,6 @@ fn unsupported() -> io::Error {
     io::ErrorKind::Unsupported.into()
 }
 
-/// `count` words, or none when the array is null.
-fn words(request: &mut Reader<'_>, width: usize) -> io::Result<()> {
-    let count = request.i32()?;
-    if count == -1 {
-        return Ok(());
-    }
-    let bytes = usize::try_from(count)
-        .ok()
-        .and_then(|count| count.checked_mul(width))
-        .ok_or_else(invalid)?;
-    request.take(bytes).map(drop)
-}
-
 /// `Icon.writeToParcel`. The Mac shows the icon of the app instead.
 fn icon(request: &mut Reader<'_>) -> io::Result<()> {
     if !request.strict_bool()? {
@@ -82,8 +69,8 @@ fn icon(request: &mut Reader<'_>) -> io::Result<()> {
         _ => return Err(unsupported()),
     }
     if request.strict_bool()? {
-        request.list(|states| words(states, 4))?;
-        words(request, 4)?;
+        request.list(|states| states.skip_nullable_words(4))?;
+        request.skip_nullable_words(4)?;
     }
     request.i32().map(drop) // blend mode
 }
@@ -184,7 +171,7 @@ fn head(request: &mut Reader<'_>, notice: &mut Notice) -> io::Result<()> {
     channels::skip_sound(request)?;
     request.i32()?; // stream
     channels::skip_attributes(request)?;
-    words(request, 8)?; // vibration
+    request.skip_nullable_words(8)?; // vibration
     request.take(16)?; // lights and icon level
     sender(request)?; // full screen
     request.i32()?; // priority
