@@ -1,5 +1,20 @@
 # AET-249 · Fachadas de canais, notificações e toasts
 
+## AET-241 · Blocos de Parcel e conectividade em 02617a7f
+
+Em 72bffade, notification.words e channels.skip_alerts interpretavam a contagem de vetores de largura fixa. Ambos reconheciam -1, convertiam a contagem para usize, verificavam a multiplicação e consumiam o bloco inteiro. O método passou a Reader.skip_nullable_words em binder/wire.rs:328. O leitor continua sem criar um vetor. Em falha por bloco curto, a posição fica depois da contagem. O contrato pertence ao Binder. A largura e a decisão de ignorar o conteúdo pertencem às fachadas.
+
+| Consumidor | Operação conferida |
+| --- | --- |
+| notification.icon, linha 55 | Cada estado do ícone e a tabela de cores usam palavras de quatro bytes. A lista externa de estados continua obrigatória. |
+| notification.head, linha 153 | O padrão de vibração usa oito bytes por duração. O som e os atributos de áudio continuam com seus leitores próprios. |
+| channels.skip_alerts, linha 42 | Channel.read preserva os bytes via raw. O padrão usa oito bytes. Os segmentos de efeito composto ainda exigem a marca de parcelable, comprimento e índice de repetição. |
+| connectivity/projection.rs, Capabilities.read, linha 144 | As três listas de inteiros são obrigatórias. A contagem fica no Reader, o teto de 64 e a recusa de ausência ficam na fachada. A leitura de dados truncados avança por item. Não se usa consumo em bloco aqui. |
+
+Em Capabilities, uma classe de especificador presente já interrompe a leitura antes da segunda classe. SSID ausente e vazio continuam distintos. O nome declarado pelo solicitante é lido e descartado. callbacks.answer trata Unsupported como malformed, register distingue o pedido não atendido e Asked.read classifica o pedido de rede. Os pilotos não verificam a admissão completa desses três fluxos.
+
+ctOBNvE2 registrou a ausência do leitor comum. Zl3shpzc preservou os vetores de rede antes da falha de delegação. SFz2krzM passou ambos os pilotos. Nas primeiras mutações, 1ZEYOtH2 e vYf0DKPY só reprovaram nas verificações textuais. Depois da revisão das entradas, BHw1hX08 reprovou no marcador posterior ao padrão e PJj8T0aY reprovou ao aceitar a leitura de 65 inteiros até a validação seguinte. D9fDSvCh passou 16 testes, MmpCdzuh confirmou a formatação. Para reverter, restaurar words e seus três usos, o bloco do canal e a closure ints de 72bffade, mantendo os controles de cursor e de limite.
+
 Revisão da árvore 93520ed5, com linhas dos três módulos após o corte local. As medições e os controles constam em [tdd_notifications](tdd_notifications.md). As demais contagens nesta nota derivam da leitura. Os métodos marcados como preservados não receberam mudanças.
 
 ## Fronteiras

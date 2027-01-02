@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2027-01-02 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Parcel arrays and network requests](../research/reconstrucao/revisao_notifications.md#aet-241--blocos-de-parcel-e-conectividade-em-02617a7f).** 02617a7f moved fixed-width array consumption to Binder and reused bounded list reading for three network fields. D9fDSvCh passed 16 tests and HhNzKKdG passed 13 overlapping checks. MmpCdzuh passed formatting. Mutation controls BHw1hX08 and PJj8T0aY failed at runtime as expected. YV9j64Q0 accepted 127 references with zero rejections. Exit 1 remains due to 37 unproven requirements.
+
 **2027-01-02 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Optional Parcel lists](../research/reconstrucao/revisao_binder_wire.md#aet-241--listas-opcionais-em-8dea14bd).** 8dea14bd merged two readers into Binder. gJFT937d pinned the two cursor positions before migration. Qz1SNbR0 failed before the common API existed. kYrv1AjG passed ten focused tests, including missing data, bounded permissions and nullable items. k3G2Y1hY passed ten overlapping consumer checks. G6AYkD6W passed rustfmt for the three Rust files. mQ0kK35Q verified the graph and unchanged wire sections used by eight consumers. 6f5g6Fwr accepted 107 references and rejected none. The incremental check exited 1 with 37 unproven requirements. No memory or timing claims.
 
 **2027-01-02 · [AET-241](../../tasks/241-reconstrucao-core.md) · Local indexing.** mK2c5I63 removed an idle Rust incremental cache from a historical test checkout. A sync at 2f8f4af0 covered 5,330 eligible sources. Space remains limited.
