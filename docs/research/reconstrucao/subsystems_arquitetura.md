@@ -1363,3 +1363,15 @@ A identificação dos vizinhos em others::named alimenta a consulta de sujeitos 
 ## Prefixo de ServiceManager e integração de qualificação
 
 Em e8fcf23f, service_request escreve somente SERVICE_MANAGER_DESCRIPTOR e o nome. O piloto R241-SMP1 executa remote_registration com nome vazio, ASCII, acento e caractere suplementar, lê os campos, verifica a posição do handle e a ausência de cauda. Também confere a ligação dos cinco locais nos três arquivos. A inspeção das demais quatro chamadas não equivale a executá-las por esse piloto. A autoridade sobre cookies, transporte e resposta continua com os chamadores. No mesmo commit, a integração de SMP e QUAL passou nos 32 casos de XOglhL1o conforme o recibo do coordenador.
+
+## Representação de pacotes em Binder e declarações de permissão
+
+Os emissores de ComponentInfo e de provedores mantêm deslocamentos de ApplicationInfo dentro da parcela, inclusive para listas. O código de variante usado por ActivityInfo e ServiceInfo pertence a cada chamador. write_filter permanece como destino da fusão histórica de list e recebe sua decisão original separadamente. Em Out::s16 identificamos sete usos de UTF16 opcional em quatro tipos. A rotina repete a seleção entre Writer::string e i32(-1) de Writer::nullable_string. Shared e Interfaces confirmaram o mesmo contrato. A validação posterior deve cobrir None, vazio, caracteres suplementares, saída após prefixo e alinhamento, conservando o adaptador Out. A delegação ficou adiada durante a entrega da imagem. Nenhuma alteração de produção nesse recorte.
+
+## Registros de instalação, restrições e provedor de configurações
+
+A instalação nova e a atualização dependem de tempos diferentes. InstallTimes::stamp conserva a data de atualização dos pacotes da imagem quando há instalação prévia. A implementação para capturas sob cfg(test) recebe dois instantes independentes. O componente que escreve a lista e a publicação de dados usam a mesma escolha de contexto SELinux. R247-REC1 e REC2 são controles de integridade estrutural dos métodos selecionados. O vínculo com um controle de integridade não demonstra execução do método.
+
+## Assinatura, cache e configuração do sistema
+
+A descrição do assinante em settings/signing mantém o consumo exato dos campos e a distinção entre entrada admitida, imagem da plataforma e resultado autenticado. Os controles REC3, REC4 e FRT3 são estruturais. O modo de teste de cache_dir recusa o acesso ao cache de produção. Na resolução de bibliotecas, resolve_absent_optional_libraries não teve consumidor produtivo confirmado na busca atual. FRT3 conserva o recorte de origem e FRT4 e CATX1 chamam explicitamente o método. A revisão de visibilidade requer prova separada antes de restringir sua guarda.

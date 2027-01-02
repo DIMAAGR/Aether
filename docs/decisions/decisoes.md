@@ -1101,6 +1101,10 @@ Em 16/12/2026, a [saída do Pós-M06](../research/consolidacao-pos-m06.md#saída
 
 ## ADR 078 — Versão e número de build do Aether
 
+**Critério de entrega em 02/01/2027.** Antes de numerar cada candidata, confrontar as mudanças acumuladas desde o último MINOR com a experiência da CLI, das interfaces e da instalação. Registrar no diário a capacidade nova, como reproduzi-la e a evidência de aceite, ou identificar o marco consolidado. Se houver qualquer um dos dois, incrementar MINOR uma vez e zerar PATCH. A revisão ocorre a cada entrega, mesmo com o marco em andamento. A quantidade de correções, o tempo decorrido e o tamanho de uma refatoração não promovem a versão por si sós.
+
+Por exemplo, restaurar um arquivo ausente para o mesmo layout é PATCH. Permitir que a instalação local conserve os insumos e auxiliares do QuickCore fora da árvore de compilação do checkout é uma capacidade operacional verificável e abre a série 0.24. A prova deve identificar os recursos, os executáveis e os limites da instalação. Essa transição não declara concluídos o marco ou a AET-241.
+
 **Decisão aprovada em 17/12/2026.** A CLI e o dashboard exibiam 0.1.0 desde as primeiras provas. Identificar a entrega no campo package.version do Cargo.toml da raiz, em MAJOR.MINOR.PATCH+N. Iniciar em `0.6.0+1` pelo M06 concluído. O 1 inaugura a contagem explícita. Nenhum número foi atribuído retroativamente. O pacote do dashboard acompanha a raiz, com verificação automatizada de igualdade.
 
 Incrementar N uma vez por entrega executável distinta que se disponibiliza para uso ou validação compartilhada, inclusive uma nova candidata da mesma versão. Nunca reiniciar N. Incrementar PATCH ao entregar correções compatíveis, MINOR ao entregar uma capacidade pública nova ou consolidar um marco, zerando PATCH. Reservar 1.0 para o primeiro contrato público estável. Após a estabilização, incompatibilidades públicas incrementam MAJOR. Documentação, testes isolados e recompilações da mesma entrega não alteram o identificador.

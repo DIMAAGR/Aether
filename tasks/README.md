@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+**02/01/2027 · [AET-241](241-reconstrucao-core.md) em andamento.** QuickCore 0.24.0+234 local com insumos persistentes. Os dois testes nativos de perfil passaram na compilação final (`qqxXAYDo`). Ainda pendem a abertura do aplicativo e a atualização da base offline. [Resultados e limites](../docs/progress/engineering-log.md#performance-and-build-results).
+
 **AET-241 · 02/01 · em curso.** [Candidata local 0.23.75+233](../docs/research/reconstrucao/core_onda2.md#build-233) disponível na CLI e no dashboard. Revisão arquitetural em andamento.
 
 **AET-241 · 31/12 · em curso.** [Contrato de apresentação transferido ao Core](../docs/research/reconstrucao/core_onda2.md), cinco emissores e um receptor migrados. [32 testes nativos focais](../docs/progress/engineering-log.md). Revisão e reconciliação continuam.
