@@ -1,5 +1,20 @@
 # AET-249 · Leitura e escrita do Parcel Android
 
+## AET-241 · Listas opcionais em 8dea14bd
+
+O contrato de contagem pertence ao Reader de Binder. Os dois leitores locais usavam a mesma sentinela -1. Em 2f8f4af0, accounts/protocol.rs:43 consultava a primeira palavra em outro Reader antes de consumi-la e package_installer/protocol.rs:245 implementava a leitura dos elementos. As duas origens convergem em wire.rs:178. O Binder não escolhe o limite de permissões, o usuário admitido ou a operação de conta.
+
+| Consumidor | Contrato preservado |
+| --- | --- |
+| Reader.list, linha 168 | Lista obrigatória recusa -1. A contagem máxima é o número de palavras restantes, antes de chamar o leitor de itens. Uma lista obrigatória pode ter elementos opcionais, como a lista de canais. |
+| Ask.read, linha 53 | discovery chama a leitura. Três ramos leem features. HAS_FEATURES exige a lista após finish e validação de usuário. Uma lista vazia é distinta de ausência. O nome nulo de conta obrigatória e um formato inválido produzem exceções diferentes. |
+| Ask.receive, linha 131 | A autoridade vizinha recebe os campos em ordem, rejeita dados excedentes, código desconhecido, renomeação e presença de nome incompatível com a operação. O chamador converte o erro em malformed. |
+| SessionParams.read, linha 74 | O instalador limita a lista de permissões a 128 elementos e converte falha em malformed. O leitor de itens identifica truncamento em ordem, sem antecipar uma verificação por palavras restantes. |
+
+A prova gJFT937d executou os dois leitores anteriores com as palavras [2, 0]. Contas parou no byte 4 e o instalador no byte 8. Qz1SNbR0 registrou a falta da API comum antes da migração. O piloto test_list_counts compara essas posições, prefixos de zero a três bytes, -2, -1, zero, 1, 128 e 129, ausência do item e preservação da palavra seguinte. test_ask_readers exercita os dois métodos reais, nullable_account e valid_id com dados sintéticos e sem Bundle presente. O recorte fo562O0K passou dez testes. G6AYkD6W confirmou a formatação dos três arquivos Rust.
+
+O instalador antes reservava o vetor pelo total declarado. A coleta de resultados pode mudar a reserva, sem medição de desempenho nesta fase. A reversão deve restaurar os dois leitores, Reader.list e os cinco pontos de chamada em conjunto a partir de 2f8f4af0. Preservar os casos de posição e erro. O deslocamento das quatro criações de wire.rs mantém os símbolos interface_header, sized, slice e exception_header. O inventário original conserva seus IDs.
+
 Revisão estática de `5fed4a97`. Linhas relativas a `src/subsystems/android/binder/wire.rs` e consumidores sob `src/subsystems/android/`. O codec empresta bytes e posições de objetos e executa na thread chamadora do broker ou do serviço. Não cria thread, não publica serviço e não retém referências. O envelope de transporte, os direitos de chamada e a vida dos objetos permanecem com seus donos. Nenhuma execução de piloto nesta revisão.
 
 ## Contrato e custo por método

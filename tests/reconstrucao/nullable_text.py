@@ -71,6 +71,7 @@ fn main(){
     // A null list and a present list containing a null string are distinct.
     let bytes=[1,0,0,0,255,255,255,255];
     assert_eq!(permissions(&mut Reader::new(&bytes)).unwrap_err().kind(),InvalidData);
+    assert_eq!(Reader::new(&bytes).list(Reader::nullable_string).unwrap(),[None]);
 }
 """)
         self.assertNotIn("fn read_string_list(", installer)
